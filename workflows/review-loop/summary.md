@@ -10,7 +10,7 @@ something unclear, read `git log {{base}}..{{head}}` and the diff of that range.
 The summary covers the task, not the last round:
 
 - what of the task is done, and where: the main changes, files or commits;
-- what is not done or stays open: the mandatory items of the last review, the owner's unanswered questions, known
+- what is not done or stays open: the blocking items of the last review, the owner's unanswered questions, known
   limits;
 - what the owner decided along the way;
 - what you would do next.

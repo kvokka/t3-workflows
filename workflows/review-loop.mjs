@@ -11,8 +11,11 @@
 //   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
 // - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
 //   whole task, which `thread` gets.
-// - `continue` names an ended run: the new run takes over its task, reports, reviews, answers and base, and numbers
-//   its rounds after them. A `task` given with it is the owner's follow-up to that task.
+// - When the score stalls (no gain of MIN_GAIN over the best before in PATIENCE reviews), the owner decides: accept
+//   the work as it is, more rounds, or stop. Rounds that find a new edge case each time cost tokens and change nothing.
+// - `continue` names an ended run: the new run takes over its task, reports, reviews, scores, answers and base, and
+//   numbers its rounds after them. A `task` given with it is the owner's follow-up to that task. A run keeps what a
+//   continuing run takes over in T3's store: `t3 workflow show` gives a step's result cut to 8000 characters.
 //
 // The prompts are in review-loop/, read at the start of each run. The agents run with the project's runtime mode: one
 // that waits for approvals makes a session wait for the owner.
@@ -46,6 +49,15 @@ const QUIET = "30 minutes";
 const HISTORY = 4; // the reports and reviews a session gets
 const NOTE_SETS = 4; // the sets of repo notes a session gets
 const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
+// The score stalls when the best of the last PATIENCE reviews of this run is under the best before them plus MIN_GAIN:
+// a score that wobbles at one level (8.7, 8.9, 8.8) is no progress.
+const PATIENCE = 3;
+const MIN_GAIN = 0.3;
+// `since`: the reviews up to it are only the measure; the last PATIENCE must all come after it.
+const stalled = (scores, since) =>
+  scores.length - since >= PATIENCE &&
+  scores.length > PATIENCE &&
+  Math.max(...scores.slice(-PATIENCE)) < Math.max(...scores.slice(0, -PATIENCE)) + MIN_GAIN;
 
 const Payload = S.Struct({
   project: S.String, // the root checkout of a repository registered as a T3 project
@@ -79,14 +91,22 @@ const Ci = S.Struct({ code: S.Number, tail: S.String, head: S.String, dirty: S.N
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
 const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String });
-// What a run takes over from the run it continues.
-const Inherited = S.Struct({
-  ended: S.String, // how that run ended
-  task: S.NullOr(S.String), // its task; null for a run older than the `task` step
+// What a run keeps in the store for a run that continues it.
+const keptFields = {
+  task: S.String,
   base: S.String,
   history: S.Array(S.String),
   answers: S.Array(S.String),
+  scores: S.Array(S.Number), // the scores of its reviews and of the runs it continued, oldest first
   round: S.Number, // the last round it reached
+};
+const Kept = S.Struct(keptFields);
+const keptKey = (runId) => `review-loop/runs/${runId}`;
+// What a run takes over from the run it continues.
+const Inherited = S.Struct({
+  ...keptFields,
+  ended: S.String, // how that run ended
+  task: S.NullOr(S.String), // null when the run kept no whole task
 });
 
 // A command in a folder: its exit code and output. It never fails; a command that could not run or ran out of time
@@ -136,7 +156,12 @@ const coderEntry = (round, c) => `### Round ${round}, coder: ${c.status}\n${c.re
 const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
 const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}`;
 
-// An ended run of review-loop, read back from its journal: what a run that continues it takes over.
+// `t3 workflow show` cuts a result longer than this to a string that ends in an ellipsis.
+const SHOWN = 8000;
+const cut = (result) => typeof result === "string" && result.length > SHOWN && result.endsWith("…");
+
+// An ended run of review-loop: what a run that continues it takes over. A run of version 5 or later kept it in the
+// store; an older one is read back from what `t3 workflow show` gives of its steps, where a cut result is lost.
 const inherit = (runId) =>
   Effect.gen(function* () {
     const shown = yield* exec("t3", ["workflow", "show", runId, "--json"], homedir());
@@ -145,26 +170,38 @@ const inherit = (runId) =>
     if (run.workflow !== "review-loop") return yield* Effect.fail(new Error(`run ${runId} is a run of ${run.workflow}`));
     if (!["completed", "stopped", "cancelled", "skipped"].includes(run.status))
       return yield* Effect.fail(new Error(`run ${runId} is ${run.status}: continue it once it has ended`));
+    const ended = run.detail ?? run.status;
+    const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
+    if (Option.isSome(kept)) return { ...kept.value, ended };
+
     const done = Object.fromEntries(steps.filter((s) => s.status === "completed").map((s) => [s.name, s.result]));
     // A step.try's journal holds `{ outcome, value }`; `setup` was a plain step before version 4.
     const setup = done.setup?.outcome ? done.setup.value : done.setup;
     if (!setup) return yield* Effect.fail(new Error(`run ${runId} ended before it started its rounds`));
-    const before = done.inherit?.value ?? { history: [], answers: [], round: 0 };
-    const history = [...before.history];
+    const lost = cut(done.inherit);
+    const before = (lost ? null : done.inherit?.value) ?? { history: [], answers: [], scores: [], round: 0 };
+    const history = lost ? ["### The rounds of the runs it continued: lost, cut in the journal"] : [...before.history];
     const answers = [...before.answers];
+    const scores = [...(before.scores ?? [])];
     let round = before.round;
     for (const s of steps) {
       const coder = /^coder-(\d+)$/.exec(s.name);
       const reviewer = /^reviewer-(\d+)(-again)?$/.exec(s.name);
+      const gone = (who) => `### Round ${(coder ?? reviewer)[1]}, ${who}: lost, cut in the journal`;
       if (coder) {
         round = Math.max(round, Number(coder[1]));
-        if (s.status === "completed") history.push(coderEntry(coder[1], s.result));
+        if (s.status === "completed") history.push(cut(s.result) ? gone("coder") : coderEntry(coder[1], s.result));
         else if (s.status === "failed") history.push(deadCoderEntry(coder[1], s.detail));
-      } else if (reviewer && s.status === "completed") history.push(reviewEntry(reviewer[1], s.result));
-      else if (s.name.startsWith("answer-") && s.status === "completed") answers.push(s.result);
+      } else if (reviewer && s.status === "completed") {
+        if (cut(s.result)) history.push(gone("review"));
+        else {
+          history.push(reviewEntry(reviewer[1], s.result));
+          scores.push(s.result.score);
+        }
+      } else if (s.name.startsWith("answer-") && s.status === "completed" && !cut(s.result)) answers.push(s.result);
     }
-    const ended = run.detail ?? run.status;
-    return { ended, task: done.task ?? null, base: setup.base, history, answers, round };
+    const task = typeof done.task === "string" && !cut(done.task) ? done.task : null;
+    return { ended, task, base: setup.base, history, answers, scores, round };
   });
 
 // `{{name}}` of a prompt becomes its value. A value is not read again, so a task may hold braces of its own.
@@ -177,7 +214,7 @@ const bullets = (lines) => lines.map((line) => `- ${line}`).join("\n");
 
 export default workflow(
   "review-loop",
-  { version: 4, payload: Payload, asks: { owner: "Question of a review loop" } },
+  { version: 5, payload: Payload, asks: { owner: "Question of a review loop" } },
   (input, run) =>
     Effect.gen(function* () {
       const passScore = input.passScore ?? 9;
@@ -194,6 +231,9 @@ export default workflow(
       // What the sessions are told. All of it is rebuilt on a replay from the stored results of the steps.
       const history = []; // the reports of the coders and the reviews, oldest first
       const answers = []; // every answer of the owner
+      const scores = []; // the score of every review, those of the runs it continues first
+      let reached = 0; // the last round reached
+      let setupDone = null; // the place of the run, once it is set up
       let task = input.task ?? "";
       let headline = "(no task)";
 
@@ -208,12 +248,23 @@ export default workflow(
               worktreePath: setup.worktree,
               ...(setup.branch === "HEAD" ? {} : { branch: setup.branch }),
             };
+      // What a run that continues this one takes over, kept at the start of each round and at the end.
+      const keep = (name) =>
+        step(
+          `keep-${name}`,
+          { returns: S.Number },
+          Effect.map(
+            T3.store.entry(keptKey(run.id), Kept).set({ task, base: setupDone.base, history, answers, scores, round: reached }),
+            () => reached,
+          ),
+        );
       // The end of every run: a summary of the whole task, for `thread` and the run's result.
       const finish = (outcome, setup) =>
         Effect.gen(function* () {
           let summary = null;
           let where = "";
           if (setup) {
+            yield* keep("end");
             const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
             where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
             const summed = yield* agent.try("summary", {
@@ -264,6 +315,8 @@ export default workflow(
         inherited = read.value;
         history.push(...inherited.history);
         answers.push(...inherited.answers);
+        scores.push(...inherited.scores);
+        reached = inherited.round;
         if (inherited.task !== null) task = input.task ? `${inherited.task}\n\n## The owner's follow-up\n\n${input.task}` : inherited.task;
       }
       if (!task.trim())
@@ -305,6 +358,7 @@ export default workflow(
       );
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
+      setupDone = setup;
       let notes = yield* step("notes", { returns: RepoNoteSets }, recentRepoNotes(input.project, NOTE_SETS));
       // An agent's notes join the store; the step gives back the sets the next session gets.
       const keepNotes = (name, given) =>
@@ -346,6 +400,7 @@ export default workflow(
       let redCi = 0; // red CI runs in a row
       let coderFailed = false;
       let lastScore = "none";
+      let since = scores.length; // the stall check looks at the reviews after this one: those of this run, at first
       const ciText = (r) =>
         `\`${ci}\` exited ${r.code} at ${r.head}, with ${r.dirty} uncommitted paths. The end of its output:\n${r.tail}`;
       const first = (inherited?.round ?? 0) + 1;
@@ -384,6 +439,8 @@ export default workflow(
 
       for (let round = first; round <= last; round++) {
         yield* title(`r${round}/${last} ${headline}`);
+        yield* keep(round);
+        reached = round;
 
         // A coder session that dies does not end the run: its work may be in the tree, so the round goes on. The
         // session after a dead one pauses the run when it dies too.
@@ -432,6 +489,7 @@ export default workflow(
         if (reviewed.outcome === "failed") reviewed = yield* review(`reviewer-${round}-again`, agent);
         const r = reviewed.value;
         lastScore = `${r.score}/10`;
+        scores.push(r.score);
         history.push(reviewEntry(round, r));
         notes = yield* keepNotes(`reviewer-${round}`, r.notes);
         if (r.question) {
@@ -452,8 +510,43 @@ export default workflow(
           return { branch: setup.branch, worktree: setup.worktree, head: now.head, score: r.score, rounds: round, summary };
         }
         returned =
-          `The review of round ${round} sent the work back: ${short.join("; ")}. Its mandatory items come first.` +
+          `The review of round ${round} sent the work back: ${short.join("; ")}. Its blocking items come first.` +
           (ciRun.code !== 0 ? `\n${ciText(ciRun)}` : "");
+
+        if (round < last && stalled(scores, since)) {
+          const decision = yield* ask(`stall-${round}`, {
+            title: `The score stalls · ${headline}`,
+            kind: "owner",
+            data: {
+              question:
+                `The reviews of the last ${PATIENCE} rounds gave ${scores.slice(-PATIENCE).join(", ")} of 10, no gain of ` +
+                `${MIN_GAIN} over the best before (${Math.max(...scores.slice(0, -PATIENCE))}). The last review:\n\n${r.review}`,
+            },
+            choices: [
+              { value: "accept", description: "Take the work as it is: the run ends, and its summary lists what is left." },
+              { value: "more", description: `Go on; asked again after ${PATIENCE} more reviews. A reason goes to the next coder.` },
+              { value: "stop", description: "End the run. The branch keeps the work." },
+            ],
+          });
+          // An answer withdrawn unanswered goes on, as T3 says of a question that times out.
+          const choice = Option.isSome(decision) ? decision.value.choice : "more";
+          if (choice === "stop") return yield* end("the owner ended the run when the score stalled", setup);
+          if (choice === "accept") {
+            const summary = yield* finish(`accepted by the owner when the score stalled at ${r.score}/10 in round ${round}`, setup);
+            return { branch: setup.branch, worktree: setup.worktree, head: now.head, score: r.score, rounds: round, summary };
+          }
+          since = scores.length;
+          const reason = Option.isSome(decision) ? decision.value.reason?.trim() : "";
+          if (reason) {
+            const entry = yield* step(
+              `answer-stall-${round}`,
+              { returns: S.String },
+              Effect.succeed(`### Round ${round}, the score stalled; the owner went on: ${reason}`),
+            );
+            answers.push(entry);
+            returned += "\nThe owner went on after the score stalled: the answer is the last of the owner's answers.";
+          }
+        }
       }
       return yield* end(`not passed by round ${last}, the last review gave ${lastScore}`, setup);
     }),

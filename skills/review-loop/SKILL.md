@@ -8,7 +8,8 @@ description: Use when the user asks to run, start or send a task to the review l
 The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) takes one task through rounds of a coder, the
 project's full CI and a reviewer until a review gives the pass score. It works where this thread works, in its worktree
 or else in the project's checkout, on the branch checked out there, and reports to this thread. It asks the owner only
-what no agent can settle. You start the run; you do not do the task.
+what no agent can settle, and when the score stalls whether to accept the work, go on or stop. You start the run;
+you do not do the task.
 
 ## Where it runs
 
@@ -60,8 +61,9 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 
 A run is never extended: a new run with `"continue": "<run id>"` goes on from an ended one, with its task, reports,
 reviews, the owner's answers and base, and numbers its rounds after them. A `task` given with it is the owner's
-follow-up, added to the old task; leave it out for more rounds of the same task. A run older than this (it has no
-`task` step in `t3 workflow show`) kept no task: give the whole task. The run refuses to start while the run it
+follow-up, added to the old task; leave it out for more rounds of the same task. A run of version 4 or older (`version`
+in `t3 workflow show --json`) kept its history only in its journal, which `t3 workflow show` cuts: rounds longer than
+that are lost, and a run with no whole `task` step needs the whole task. The run refuses to start while the run it
 continues has not ended. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 
 ```sh
@@ -86,6 +88,8 @@ t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
 
 ## The end
 
-At every end a summarizer writes one summary of the whole task: what is done, what stays open, what the owner
+A run ends when a review passes, after its last round, or when the owner accepts the work or stops the run at the
+question a stalled score asks (three reviews with no gain of 0.3 over the best before). At every end a summarizer
+writes one summary of the whole task: what is done, what stays open, what the owner
 decided, what comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A
 cancelled run sends nothing.
