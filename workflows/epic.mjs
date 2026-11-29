@@ -28,7 +28,7 @@ import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
-import { LoopResult, Parent, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent, tree } from "./lib/shell.mjs";
+import { LoopResult, Parent, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
@@ -173,7 +173,14 @@ export default workflow(
     version: 1,
     payload: Payload,
     asks: { owner: "Question of an epic" },
-    onEnd: (input, end) => signalParent(input.parent, end),
+    // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
+    onEnd: (input, end) =>
+      Effect.gen(function* () {
+        if (end.outcome === "cancelled")
+          for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${end.id}/` }))
+            yield* T3.cancel(loop.id, `the epic run ${end.id} was cancelled`);
+        yield* signalParent(input.parent, end);
+      }),
   },
   (input, run) =>
     Effect.gen(function* () {
@@ -435,21 +442,6 @@ export default workflow(
           )
           .join("\n\n") || "(none: this repository shares no interface in this epic)";
       if (seams.length > 0) log.push(`# The seams\n\n${working.map((repo) => `## Seen from \`${repo}\`\n\n${seamText(repo)}`).join("\n\n")}`);
-      // A loop starts from a clean tree: what a seam session left uncommitted is committed for it.
-      for (const repo of working)
-        yield* step(
-          `seam-tree-${repo}`,
-          { returns: S.Number },
-          Effect.gen(function* () {
-            const { dirty } = yield* tree(places[repo].path);
-            if (dirty > 0) {
-              yield* git(places[repo].path, "add", "-A");
-              yield* git(places[repo].path, "commit", "-m", "chore(epic): what the seam sessions left uncommitted");
-            }
-            return dirty;
-          }),
-        );
-
       // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
       const wave = (tag, tasks, rounds) =>
         Effect.gen(function* () {
@@ -656,10 +648,12 @@ export default workflow(
         });
         if (down) yield* stack(`stack-down-${cycle}`, down);
         log.push(`# The triage of QA ${cycle}\n\n${sorted.value.note}`);
-        for (const [w, tasks] of sorted.value.waves.entries()) {
-          const todo = Object.fromEntries(tasks.filter((t) => working.includes(t.repo) && last[t.repo]?.runId).map((t) => [t.repo, t.task]));
-          if (Object.keys(todo).length > 0) yield* wave(`fix-${cycle}-${w + 1}`, todo, FOLLOW_ROUNDS);
-        }
+        const fixes = sorted.value.waves
+          .map((tasks) => Object.fromEntries(tasks.filter((t) => working.includes(t.repo) && last[t.repo]?.runId).map((t) => [t.repo, t.task])))
+          .filter((todo) => Object.keys(todo).length > 0);
+        // Nothing a repository could fix: another run of QA would find the same.
+        if (fixes.length === 0) return yield* finish("failed", `QA did not pass in its run ${cycle}, and the triage names no fix for a repository`);
+        for (const [w, todo] of fixes.entries()) yield* wave(`fix-${cycle}-${w + 1}`, todo, FOLLOW_ROUNDS);
         yield* reconcile(`fix-${cycle}`);
       }
       return yield* finish("failed", `QA did not pass in ${cycles} runs`);

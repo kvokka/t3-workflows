@@ -106,7 +106,21 @@ const mergeOf = (setup, branch, epic) =>
 
 export default workflow(
   "program",
-  { version: 1, payload: Payload, asks: { owner: "Question of a program" } },
+  {
+    version: 1,
+    payload: Payload,
+    asks: { owner: "Question of a program" },
+    // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
+    // it does.
+    onEnd: (input, end) =>
+      Effect.gen(function* () {
+        if (end.outcome !== "cancelled") return;
+        const key = `${input.program ?? end.id.slice(0, 8)}/m${input.milestone ?? 1}`;
+        for (const epic of yield* T3.runs({ workflow: EPIC, keyPrefix: key }))
+          if (epic.key === key && ["running", "waiting", "paused"].includes(epic.status))
+            yield* T3.cancel(epic.id, `the program run ${end.id} was cancelled`);
+      }),
+  },
   (input, run) =>
     Effect.gen(function* () {
       const id = input.program ?? run.id.slice(0, 8);

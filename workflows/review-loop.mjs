@@ -150,9 +150,11 @@ const inherit = (runId) =>
     if (shown.code !== 0) return yield* Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`));
     const { run, steps } = JSON.parse(shown.stdout);
     if (run.workflow !== "review-loop") return yield* Effect.fail(new Error(`run ${runId} is a run of ${run.workflow}`));
-    if (!["completed", "stopped", "cancelled", "skipped"].includes(run.status))
+    // A run writes its result before its `onEnd` signals the parent, and shows as ended only after that.
+    const result = yield* resultOf(runId, LoopResult).get;
+    if (Option.isNone(result) && !["completed", "stopped", "cancelled", "skipped"].includes(run.status))
       return yield* Effect.fail(new Error(`run ${runId} is ${run.status}: continue it once it has ended`));
-    const ended = run.detail ?? run.status;
+    const ended = Option.isSome(result) ? result.value.outcome : (run.detail ?? run.status);
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
     if (Option.isSome(kept)) return { ...kept.value, ended };
 
@@ -218,6 +220,7 @@ export default workflow(
       const scores = []; // the score of every review, those of the runs it continues first
       let reached = 0; // the last round reached
       let setupDone = null; // the place of the run, once it is set up
+      let lastCi = "(the full CI did not run)"; // the last result of the full CI, for the summary
       let task = input.task ?? "";
       let headline = "(no task)";
 
@@ -266,6 +269,7 @@ export default workflow(
                 task,
                 answers: answers.join("\n\n") || "(none)",
                 history: history.join("\n\n") || "(none)",
+                ci: lastCi,
               }),
             });
             summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
@@ -345,9 +349,10 @@ export default workflow(
               return yield* Effect.fail(new Error(`t3 thread show ${input.thread}: ${shown.out.trim()}`));
             worktree = JSON.parse(shown.stdout).thread.worktreePath ?? input.project;
           }
-          // The coders commit everything in the tree: the owner's uncommitted work stays out of their commits.
+          // The coders commit everything in the tree: the owner's uncommitted work stays out of their commits. An
+          // epic's worktree holds only the epic's own work, which the first coder takes over.
           const { dirty } = yield* tree(worktree);
-          if (dirty > 0)
+          if (dirty > 0 && !input.epic)
             return yield* Effect.fail(new Error(`${worktree} has ${dirty} uncommitted paths: commit or stash them first`));
           const branch = yield* git(worktree, "rev-parse", "--abbrev-ref", "HEAD");
           const base =
@@ -495,6 +500,7 @@ export default workflow(
             return { code: r.code, tail: r.out.slice(r.code === 0 ? -1500 : -6000), ...(yield* tree(setup.worktree)) };
           }),
         );
+        lastCi = ciText(ciRun);
         if (ciRun.code !== 0 && redCi < CI_RETURNS) {
           redCi++;
           returned = `The full CI is red: return ${redCi} of ${CI_RETURNS} before a reviewer looks at it. ${ciText(ciRun)}`;

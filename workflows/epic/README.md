@@ -1,0 +1,318 @@
+# Work across several repositories: `program`, `epic`, `review-loop`
+
+Three T3 workflows build on each other. Each one is a run of its own, visible on the Workflows page of T3.
+
+| Workflow | Its unit of work | It starts |
+|---|---|---|
+| `program` | a goal too large for one go (an MVP, a PRD), milestone by milestone | one `epic` per milestone |
+| `epic` | one feature in several repositories at once | one `review-loop` per repository |
+| `review-loop` | one task in one repository: rounds of a coder, the full CI and a reviewer | agent sessions |
+
+```mermaid
+flowchart TD
+  owner([Owner]) -->|"a goal, a PRD"| program
+  owner -->|a feature| epic
+  owner -->|a task in one repository| loop
+  program["program<br/>one run per milestone"] -->|the milestone's task| epic
+  epic["epic<br/>plan, seams, QA"] -->|"a repository's part"| loop["review-loop<br/>coder, CI, reviewer"]
+  loop -.->|"its end and result"| epic
+  epic -.->|"its end and result"| program
+```
+
+A workflow of another file is started by its name through the CLI (`child` in `lib/shell.mjs`): the engine's `invoke`
+takes only a definition of the same file. The started run gets `parent` in its input, signals its end there from its
+`onEnd`, and leaves its result in T3's store under `run-results/<run id>`.
+
+## The idea
+
+The repositories of one system are separate, and one of them is the **root**: it holds what they share (the rules,
+the design, what the system is, the roadmap) and names them. A feature is given at the root and spreads to the
+repositories that have to change.
+
+- **The root sees from above.** Its architect reads the root and a digest of each repository, written by a scout
+  there. It gives a repository a state to reach and how that is checked, never how to build it: the details are
+  planned where the code is, by that repository's own loop.
+- **The hub is code.** The run waits for the loops at no cost in tokens. The architect is a new, short session at
+  each point of decision (the plan, a QA verdict to take apart), fed from what the run gathered. No agent sits
+  through the work of the others.
+- **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
+  before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
+- **No chat between agents.** A session reads its neighbours' worktrees itself. What it needs a neighbour to do is
+  a **request** on the epic's board, which the workflow carries from round to round and from loop to loop.
+- **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
+  board of requests, the results of runs, the notes on a repository.
+
+## What the root repository provides
+
+`epic.json` at its root names the repositories, by paths relative to the root:
+
+```json
+{
+  "repos": {
+    "api": { "path": "../api", "about": "The HTTP API: accounts, orders" },
+    "web": {
+      "path": "../web",
+      "about": "The web application",
+      "coder": { "instanceId": "codex-coder", "model": "gpt-6.2-sol", "options": [{ "id": "reasoningEffort", "value": "high" }] }
+    }
+  },
+  "roadmap": "docs/roadmap.md"
+}
+```
+
+| Key | What |
+|---|---|
+| `repos.<name>.path` | the repository's checkout; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`) |
+| `repos.<name>.about` | one line the architect and the neighbours read |
+| `repos.<name>.coder`, `.reviewer` | that repository's own agents, as `{instanceId, model, options}` of a T3 provider instance: a repository may work on another harness than its neighbours |
+| `repos.<name>.ci` | its full CI, when its `t3.json` has no script named `ci` |
+| `roadmap` | the roadmap file of `program`; default `docs/roadmap.md` |
+
+The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
+`review-loop` takes it.
+
+QA needs the system running. Two scripts of the root's `t3.json` do that:
+
+```json
+{
+  "scripts": [
+    { "name": "stack-up", "command": "./scripts/stack-up.sh" },
+    { "name": "stack-down", "command": "./scripts/stack-down.sh" }
+  ]
+}
+```
+
+`stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
+background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
+the root's worktree with:
+
+| Variable | Value |
+|---|---|
+| `EPIC_ID` | the epic's id, to name what the stack creates (a compose project, a port range) |
+| `EPIC_ROOT` | the root's worktree of the epic |
+| `EPIC_REPO_<NAME>` | each repository's worktree of the epic, or its checkout when it is not part of the epic (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_EVIDENCE` | the folder QA saves its screenshots and recordings in |
+
+A root without `stack-up` gets no QA: the epic ends when the loops and the requests are settled, and says so.
+
+## An epic, phase by phase
+
+```mermaid
+flowchart TD
+  start([task at the root]) --> scouts["Scouts<br/>one read-only session per repository, in parallel"]
+  scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
+  plan -->|a question, or approvePlan| askPlan{{Owner}}
+  askPlan --> plan
+  plan --> seams["Seams<br/>serving side, then the using sides, then the serving side again"]
+  seams --> loops["A review-loop per repository, in parallel"]
+  loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
+  board -->|yes| follow["The loops concerned go on"]
+  follow --> board
+  board -->|no| up["stack-up"]
+  up --> qa["QA: a cheap agent with a browser<br/>judges each criterion"]
+  qa -->|pass| done([summary, result])
+  qa -->|"fail, and a run of QA is left"| triage["Architect: triage<br/>each failure to the repository that owes it"]
+  triage --> waves["Fix waves<br/>the serving side before its users"]
+  waves --> board
+  qa -->|fail, no run left| failed([summary, result: failed])
+```
+
+1. **Scouts.** One session per repository of `epic.json`, in its checkout, changing nothing. Each returns whether
+   the repository is involved and a digest: what it is, what of the feature lands there, what it needs from the
+   others and serves to them, what is unclear.
+2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
+   from outside when the feature is done: they are what QA judges), a task and a "done when" per repository that
+   has to change, and the seams. What the feature changes for all repositories (a rule, the design) it commits in
+   the root's worktree, which the others read: the root goes first without any queue. A question that no
+   repository could settle either goes to the owner, and the same thread of the architect plans again with the
+   answer. `approvePlan` puts every plan before the owner.
+3. **Seams.** See below.
+4. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
+   repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
+   When loops end without passing, the owner decides: more rounds, go on without them, or stop.
+5. **Requests.** See below.
+6. **QA.** `stack-up`, then one cheap session with a browser: it tries each criterion as a user would, saves
+   evidence, and says what it saw. It reads no code and looks for no causes.
+7. **Triage.** When QA fails and a run of QA is left (`cycles`, default 2), the architect, in a new session, finds
+   where each failure comes from, with the system still running, and writes the fixes as tasks in waves. The
+   repositories of a wave work in parallel, as loops that go on from their last run; a wave starts when the one
+   before it has ended. Then the requests are settled again, and QA runs again. A triage that names no fix for
+   a repository (the stack itself is broken, the criterion asks for what the plan left out) ends the epic as
+   failed, with its note in the summary.
+
+At every end a summarizer writes the summary of the whole epic, which the thread that started the run gets, and the
+run leaves its result in the store. Nothing is pushed or merged.
+
+### Seams
+
+```mermaid
+sequenceDiagram
+  participant E as epic (the run)
+  participant P as session in the serving repository
+  participant C as session in each using repository
+  E->>P: what must hold across the seam
+  P-->>E: the interface, committed (summary, files)
+  E->>C: what the serving side built
+  C-->>E: its side, committed, and what it lacks (gaps)
+  opt the users lack something
+    E->>P: the gaps
+    P-->>E: the interface, revised
+  end
+  Note over E,C: the loops start on committed code on both sides
+```
+
+The architect names a seam by who serves it, who uses it and what must hold across it: the behaviour each user
+needs, not its shape. The serving repository designs the shape, as it defines its interfaces, with stub handlers.
+Each using side builds its call against what was committed and reports what it lacks. One writer at a time, each in
+its own repository, and the second sees what the first committed: two sides never guess at once.
+
+The files of a seam are frozen for the loops: they change only for a request that their repository answered
+`done`, and then compatibly.
+
+### Requests
+
+While it builds, a repository may find that it needs something from a neighbour. It first reads the neighbour's
+worktree: most questions end there. What the neighbour has to *do* is a request.
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: a coder lists it in `requests`
+  open --> open: the next round lists it again
+  open --> [*]: a round leaves it out (withdrawn)
+  open --> done: the repository asked builds it
+  open --> refused: the repository asked refuses, with a reason
+  done --> acted: the asker's next round is shown the answer
+  refused --> acted: the asker's next round is shown the answer
+  acted --> [*]
+```
+
+- **A request is declared state, not an event.** Every round the coder returns the whole list of what its
+  repository still needs. A request it leaves out is withdrawn. So a session in round four cannot forget what
+  round one asked, and a request that is no longer needed goes away by itself. The reviewer checks that each
+  request kept is needed by the code.
+- **Every round sees the board**: the requests to its repository with its answers, and its own with theirs. A
+  repository that is still working picks a request up in its next round.
+- **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
+  `refused` with the reason and what the asker can do instead.
+- **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
+  answer they have not acted on, up to three times. What is still open then is named in the summary.
+
+The architect is not asked: an additive request between two repositories is theirs to settle. It comes in when QA
+fails.
+
+## A program, milestone by milestone
+
+```mermaid
+flowchart TD
+  goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
+  ms -->|the goal is reached| fin([done])
+  ms --> epic["epic: the milestone, from the branch program/id"]
+  epic --> merge{"passed and autoMerge?"}
+  merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
+  merge -->|no| askMerge{{"Owner: merge, drop, stop"}}
+  askMerge -->|merge| ff
+  askMerge -->|drop| next
+  askMerge -->|stop| halt([stopped])
+  ff --> next["Start the run of the next milestone, with the report of this one"]
+  next --> ms
+```
+
+- **Nothing is planned whole in advance.** The architect reads the goal, the roadmap and how the milestone before
+  ended, and details only the next milestone: a part that works end to end, sized to one epic. A loop that ran out
+  of rounds says the milestone was too large; the next one is cut smaller.
+- **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
+  path through the system.
+- **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, the
+  milestones done with what was learned, the milestones ahead as a short list. Every architect is a new session.
+- **The program's branches.** Every repository has `program/<id>`, and each milestone's epic starts from it. A
+  merged milestone moves those branches forward to it. `main` is never touched: the owner merges the program's
+  branches when they choose.
+- **`autoMerge`** merges a milestone that passed without asking. Without it, and always for a milestone that did
+  not pass, the owner decides: merge it as it is (the next milestone closes what it left open), drop it, or stop.
+- **One run per milestone.** A run starts the next one and ends, so each journal stays short.
+
+## Who decides what
+
+| Decision | Who |
+|---|---|
+| What the milestone is; what the roadmap says | the program's architect |
+| The criteria, which repositories change, what each reaches, where the seams are | the epic's architect |
+| What all repositories share (rules, design) | the epic's architect, in the root's worktree |
+| The shape of an interface | the repository that serves it |
+| How a repository builds its part | its loop: its coder and reviewer |
+| Whether a neighbour's request is built or refused | the repository asked |
+| Whether a criterion holds | QA, from what it sees |
+| Which repository owes the fix of a failed criterion | the epic's architect, at triage |
+| What the product should do; merging; going on when loops or the score stall | the owner |
+
+## Where things are
+
+| What | Where |
+|---|---|
+| An epic's work | the branch `epic/<id>` of the root and of each repository with a task, in `~/.t3/worktrees/<repository>/epic-<id>` |
+| A program's work | the branch `program/<id>` of the root and of every repository; the root's worktree of it is `~/.t3/worktrees/<root>/program-<id>` |
+| The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
+| The result of a run | T3's store, `run-results/<run id>` |
+| Notes on a repository, the history a `continue` takes over | T3's store, as `review-loop` keeps them |
+| QA's evidence | `$TMPDIR/epic-<id>/qa-<n>/` |
+
+`<id>` is the first eight characters of the run's id. The worktrees and branches stay after the run: remove them
+once the work is merged (`git worktree remove`, `git branch -d`).
+
+## Start a run
+
+```sh
+t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" --rawfile task task.md '{$root, $thread, $task}')"
+
+t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" '{$root, $thread, goal: "PRD.md", autoMerge: true}')"
+```
+
+The run, its loops and their questions are on the Workflows page of T3 ("Needs you"); `t3 workflow show <run>`
+prints its steps. An agent step is an ordinary thread, open to read and to steer.
+
+### The input of `epic`
+
+| Field | Default | What |
+|---|---|---|
+| `root` | | the absolute path of the root repository's checkout |
+| `task` | | the feature and the state the owner wants, whole |
+| `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
+| `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository |
+| `approvePlan` | `false` | put the architect's plan before the owner |
+| `rounds`, `passScore` | the loop's own | of each repository's loop |
+| `cycles` | `2` | runs of QA; each but the last is followed by fixes |
+| `architect`, `scout`, `seam`, `qa`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
+
+### The input of `program`
+
+| Field | Default | What |
+|---|---|---|
+| `root` | | the absolute path of the root repository's checkout |
+| `goal` | | what to build: the text, or the file of the root that holds it |
+| `thread` | | the thread that hears of every milestone |
+| `autoMerge` | `false` | merge a milestone that passed without asking |
+| `milestones` | `10` | at most this many milestones from this run on |
+| `base` | each checkout's `HEAD` | where the program's branches start |
+| `architect` | Opus on `claude-coder` | the program's architect |
+| `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
+| `program` | | the id of a program to go on with, after it reached its limit of milestones or stopped |
+
+## Limits
+
+- Nothing reaches GitHub: no issues, no pull requests, no push. The run leaves branches.
+- A session learns of a change at a neighbour at the start of its next round, not while it works.
+- Every repository of `epic.json` is scouted, also the ones a feature does not touch.
+- A request to a repository that has no task in the epic gets no answer; the summary names it.
+- A run waits seven days for a run it started; one that has not ended by then counts as not passed.
+- A run cancelled between `stack-up` and `stack-down` leaves the stack running: run the root's `stack-down` by hand.
+- The agents run with their project's runtime mode: one that waits for approvals makes a session wait for the owner.
+
+## Changing the workflows
+
+T3 reloads a changed top-level file by itself and reads a file of `lib/` once: after a change there, restart the
+`t3` daemon. Raise a workflow's `version` when its body changes, and keep the old version in the file while it has
+unfinished runs. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
+other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
+name) and run those.

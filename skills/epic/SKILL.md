@@ -1,0 +1,68 @@
+---
+name: epic
+description: Use when the user asks to build a feature across several repositories from their root repository, or a large goal (an MVP, a PRD) milestone by milestone - the T3 workflows `epic` and `program` - or to start, follow or go on with such a run.
+---
+
+# epic and program
+
+Two T3 workflows work across the repositories of one system, from its root repository. `epic`
+(`~/.t3/workflows/epic.mjs`) builds one feature: an architect plans it from the root, the interfaces between the
+repositories are built first, each repository builds its part in its own run of `review-loop`, and a QA agent with a
+browser judges the result against the running system. `program` (`~/.t3/workflows/program.mjs`) builds a goal too
+large for one epic, milestone by milestone, each milestone as an epic. `~/.t3/workflows/epic/README.md` describes
+both: read it before you answer a question about how they work. You start the run; you do not do the work.
+
+## Which one
+
+| The user gives | Start |
+|---|---|
+| one feature, with the state they want | `epic` |
+| a goal that takes several features (an MVP, a PRD, "build the product") | `program` |
+| a task for one repository | `review-loop` (its own skill) |
+
+## Before you start
+
+1. **The root** is the root checkout of the root repository, a T3 project: the first line of `git worktree list`.
+2. **`epic.json`** at its root names the repositories: `{"repos": {"<name>": {"path": "<relative to the root>",
+   "about": "<what it is>"}}}`. When it is missing, write it with the user: the names and paths are theirs to
+   confirm. Every repository is a T3 project, and its `t3.json` has a script named `ci` (the full CI).
+3. **QA** needs the scripts `stack-up` and `stack-down` in the root's `t3.json`: the README says what they get
+   and must print. Without `stack-up` the epic has no QA: tell the user so before you start, do not write the
+   scripts unasked.
+4. **Clean trees.** The work starts from the commit checked out in each repository (or from `base`, the same
+   branch name in every repository): what is not committed stays out. Say where it starts.
+5. **The task** (an epic) is the feature and the state the user wants, as they would check it, with what is out of
+   scope: everything an architect with no access to this conversation needs. Write it to a file. Show it to the
+   user and wait for their word only when the conversation has not settled it. **The goal** (a program) is that
+   text, or the path of the file in the root that holds it.
+
+## Start
+
+The key is unique per run:
+
+```sh
+t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --rawfile task <task file> \
+    '{$root, $thread, $task}')"
+
+t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg goal "<text or file>" \
+    '{$root, $thread, $goal, autoMerge: false}')"
+```
+
+`autoMerge` is the user's choice: `true` merges every milestone that passed into the program's branches without
+asking, `false` asks them at each milestone. Ask when they have not said. The other fields of both inputs
+(`approvePlan`, `rounds`, `cycles`, `base`, the models) are in the README: pass what the user asks for.
+
+Give the user the run id. The run, the loops it starts and their questions are on the Workflows page of T3 ("Needs
+you"); `t3 workflow show <run>` prints its steps. Do not wait for the run: it writes to this thread when it ends, a
+program after every milestone.
+
+## The end
+
+Nothing is pushed or merged into the default branch. An epic leaves the branch `epic/<id>` in the root and in each
+repository it changed, in worktrees under `~/.t3/worktrees/`; a program leaves `program/<id>` in every repository.
+The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.
+
+A program that reached its limit of milestones or was stopped goes on with a new run that names it:
+`"program": "<id>"`, with the same `root` and `goal`.

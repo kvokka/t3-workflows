@@ -21,6 +21,10 @@ Keep it short and plain. Reply with the summary alone: it is passed on as you wr
 
 {{task}}
 
+## The last run of the full CI
+
+{{ci}}
+
 ## The owner's answers
 
 {{answers}}
