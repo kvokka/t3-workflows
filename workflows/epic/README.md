@@ -146,7 +146,8 @@ flowchart TD
    failed, with its note in the summary.
 
 At every end a summarizer writes the summary of the whole epic, which the thread that started the run gets, and the
-run leaves its result in the store. Nothing is pushed or merged.
+run leaves its result in the store. Nothing is merged, and nothing is pushed unless the run has an issue: see
+[GitHub](#github).
 
 ### Seams
 
@@ -236,6 +237,45 @@ flowchart TD
   not pass, the owner decides: merge it as it is (the next milestone closes what it left open), drop it, or stop.
 - **One run per milestone.** A run starts the next one and ends, so each journal stays short.
 
+## GitHub
+
+Both workflows take `issue`, the address of an issue in the root repository, and then show their work on GitHub.
+Without it nothing reaches GitHub. The root and its repositories belong to one owner there: a sub-issue cannot hang
+under an issue of another owner.
+
+An epic with `issue`:
+
+- **The task** is the issue's title and body, when the input has no `task`.
+- **Once the plan stands**, it is a comment on the issue, and each repository with a task gets an issue of its own
+  as a sub-issue of the epic's: its task, its "done when", the seams it shares. A repository's issue is blocked by
+  the issues of the repositories that serve it.
+- **At the end**, whatever it is, once the plan stood: `epic/<id>` is pushed in the root and in each repository
+  where it has commits, with one pull request into the default branch, ready when the epic passed and a draft
+  otherwise. A repository's pull request closes its issue. One comment on the epic's issue then holds the summary,
+  the pull requests in the order to merge (the root, then a serving repository before those that use it) and what
+  QA found. The run's result names each repository's issue and pull request.
+- **`push: false`** leaves the branches where they are and opens no pull request.
+
+A program with `issue`:
+
+- **A milestone** is an issue of the root repository under the program's issue. Its epic runs with that issue and
+  `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
+  branch for a milestone alone: its work lands in `program/<id>`.
+- **A merged milestone** pushes `program/<id>` where it has commits and closes the milestone's issue and its
+  repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned.
+- **The run that ends the program** (the goal reached, the limit of milestones, a stop) opens one pull request per
+  repository from `program/<id>` into the default branch, or brings up to date the one an earlier end opened: ready
+  when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
+
+Nothing is merged, and the issue a run was given stays open: both are the owner's.
+
+GitHub is reached through `gh`, run in each repository's own checkout, which is how a call finds its repository
+(`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
+(`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
+relation before it writes. An issue that cannot be read, a plan that cannot be posted and a sub-issue that cannot
+be made hold the run, which goes on when resumed. What fails at the end (a push, a pull request) is told in the
+final comment and holds nothing back.
+
 ## Who decides what
 
 | Decision | Who |
@@ -270,6 +310,10 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
   --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" --rawfile task task.md '{$root, $thread, $task}')"
 
+t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" \
+    --arg issue https://github.com/org/root/issues/12 '{$root, $thread, $issue}')"
+
 t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
   --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" '{$root, $thread, goal: "PRD.md", autoMerge: true}')"
 ```
@@ -282,7 +326,9 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | Field | Default | What |
 |---|---|---|
 | `root` | | the absolute path of the root repository's checkout |
-| `task` | | the feature and the state the owner wants, whole |
+| `task` | the title and body of `issue` | the feature and the state the owner wants, whole |
+| `issue` | | the address of the epic's issue in the root repository: the run reports to it on [GitHub](#github) |
+| `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository |
 | `approvePlan` | `false` | put the architect's plan before the owner |
@@ -296,6 +342,7 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 |---|---|---|
 | `root` | | the absolute path of the root repository's checkout |
 | `goal` | | what to build: the text, or the file of the root that holds it |
+| `issue` | | the address of the program's issue in the root repository: the program reports to it on [GitHub](#github) |
 | `thread` | | the thread that hears of every milestone |
 | `autoMerge` | `false` | merge a milestone that passed without asking |
 | `milestones` | `10` | at most this many milestones from this run on |
@@ -306,7 +353,11 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 
 ## Limits
 
-- Nothing reaches GitHub: no issues, no pull requests, no push. The run leaves branches.
+- Without `issue` nothing reaches GitHub: the run leaves branches.
+- A pull request goes into the repository's default branch, also when the run started from another `base`, and the
+  branch is pushed to the remote `origin`.
+- A program's `goal` is always in its input: its issue is where it reports, not where it reads the goal.
+- A milestone that is neither merged nor dropped (a stop) leaves its issues open.
 - A session learns of a change at a neighbour at the start of its next round, not while it works.
 - Every repository of `epic.json` is scouted, also the ones a feature does not touch.
 - A request to a repository that has no task in the epic gets no answer; the summary names it.

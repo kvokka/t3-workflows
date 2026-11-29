@@ -8,6 +8,8 @@ The work is on the branch `{{branch}}` of each repository, in these worktrees:
 
 {{places}}
 
+{{landing}}
+
 The summary covers the epic, not its last step:
 
 - what of the request is done, per repository, and the state of each criterion;
