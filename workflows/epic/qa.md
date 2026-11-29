@@ -18,6 +18,8 @@ know):
   page shows, a recording of a flow that matters.
 - Save evidence under `{{evidence}}` (make the folder) and name the file in the criterion's `evidence`, with
   what you did and saw in a line. For a request: the command and what came back.
+- Never print an environment: not yours, not a process's, not a file of secrets. What you need of the system is
+  in what its start printed.
 - `pass` when you saw it hold. `fail` when you saw it not hold: what you did, what you expected from the criterion,
   what happened. `unverified` when you could not try it (say why): never a guess.
 - Then try the feature once as a whole, as the owner's request describes it, and say what a user would stumble on

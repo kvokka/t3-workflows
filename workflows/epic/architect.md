@@ -12,7 +12,8 @@ what fails comes back to you to take apart.
 ## What you decide
 
 - **The criteria**: what the owner can see or check when the feature is done, one outcome each, checkable from
-  outside against the running system. They are what QA judges, so no criterion about how the code looks.
+  outside against the running system. They are what QA judges, so no criterion about how the code looks, and
+  no address or port: QA gets those from the start of the system.
 - **A task per repository that has to change**: the state it reaches and how that is checked (`done`), in its own
   terms. Not the files, the functions or the steps: its loop plans those where the code is. Say what it may assume
   of the others only through a seam. A repository with nothing to change gets no task.

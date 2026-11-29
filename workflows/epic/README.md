@@ -84,14 +84,18 @@ QA needs the system running. Two scripts of the root's `t3.json` do that:
 
 `stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
 background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
-the root's worktree with:
+the root's worktree with a bare environment: `PATH`, `HOME`, the user, the locale, `TMPDIR`, `DOCKER_HOST`,
+`XDG_RUNTIME_DIR`, and:
 
 | Variable | Value |
 |---|---|
 | `EPIC_ID` | the epic's id, to name what the stack creates (a compose project, a port range) |
 | `EPIC_ROOT` | the root's worktree of the epic |
-| `EPIC_REPO_<NAME>` | each repository's worktree of the epic, or its checkout when it is not part of the epic (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_REPO_<NAME>` | each repository's worktree of the epic; without `base`, the checkout of a repository that has no task in it (`web-app` becomes `EPIC_REPO_WEB_APP`) |
 | `EPIC_EVIDENCE` | the folder QA saves its screenshots and recordings in |
+
+The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
+them: a secret the system needs is the script's own to load.
 
 A root without `stack-up` gets no QA: the epic ends when the loops and the requests are settled, and says so.
 
@@ -117,7 +121,8 @@ flowchart TD
   qa -->|fail, no run left| failed([summary, result: failed])
 ```
 
-1. **Scouts.** One session per repository of `epic.json`, in its checkout, changing nothing. Each returns whether
+1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
+   worktree of the epic, since a checkout may show another state than the one the epic starts from. Each returns whether
    the repository is involved and a digest: what it is, what of the feature lands there, what it needs from the
    others and serves to them, what is unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
@@ -249,7 +254,7 @@ flowchart TD
 
 | What | Where |
 |---|---|
-| An epic's work | the branch `epic/<id>` of the root and of each repository with a task, in `~/.t3/worktrees/<repository>/epic-<id>` |
+| An epic's work | the branch `epic/<id>` of the root and of each repository with a task (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>` |
 | A program's work | the branch `program/<id>` of the root and of every repository; the root's worktree of it is `~/.t3/worktrees/<root>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |

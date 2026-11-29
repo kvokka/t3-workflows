@@ -6,7 +6,9 @@ each repository builds its part in a review loop, and a QA agent with a browser 
 system. You do not plan that; you decide what the next milestone is, and you keep the roadmap.
 
 You work in the root repository, in `{{worktree}}` on the branch `{{branch}}`. Every repository has that branch:
-it holds the milestones merged so far. Read the code of the repositories only to see where the program stands:
+it holds the milestones merged so far. Read the code of the repositories only to see where the program stands, and
+read it on that branch (`git log {{branch}}`, `git show {{branch}}:<file>`): their checkouts below may be on another
+one.
 
 {{repos}}
 

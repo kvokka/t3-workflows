@@ -314,6 +314,8 @@ export default workflow(
         );
 
       let inherited = null;
+      // In an epic a follow-up comes from the epic: its triage, its board, or the owner through it.
+      const whose = input.epic ? "epic's" : "owner's";
       if (input.continue) {
         const read = yield* step.try("inherit", { returns: Inherited }, inherit(input.continue));
         if (read.outcome === "failed") return yield* end(`could not continue ${input.continue}: ${read.reason}`);
@@ -322,7 +324,7 @@ export default workflow(
         answers.push(...inherited.answers);
         scores.push(...inherited.scores);
         reached = inherited.round;
-        if (inherited.task !== null) task = input.task ? `${inherited.task}\n\n## The owner's follow-up\n\n${input.task}` : inherited.task;
+        if (inherited.task !== null) task = input.task ? `${inherited.task}\n\n## The ${whose} follow-up\n\n${input.task}` : inherited.task;
       }
       if (!task.trim())
         return yield* end(
@@ -401,7 +403,7 @@ export default workflow(
 
       let returned = inherited
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +
-          `The history goes on from it${input.task && inherited.task !== null ? "; the owner's follow-up is at the end of the task" : ""}.`
+          `The history goes on from it${input.task && inherited.task !== null ? `; the ${whose} follow-up is at the end of the task` : ""}.`
         : "(nothing: this is the first round)";
       let redCi = 0; // red CI runs in a row
       let coderFailed = false;

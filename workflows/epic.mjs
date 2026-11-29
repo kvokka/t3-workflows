@@ -50,6 +50,8 @@ const SCOUT_TIMEOUT = "30 minutes";
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "10 minutes";
 const STACK_TIMEOUT_MS = 20 * 60_000;
+// What the stack scripts keep of the server's environment.
+const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
 const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
 const RECONCILES = 3; // times the board of requests is settled in a row
 const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request, an answer or a defect
@@ -279,6 +281,12 @@ export default workflow(
       // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
       places.root = yield* step("worktree-root", { returns: Place }, worktreeOf(input.root, branch, input.base));
       const inRoot = { type: "existing_worktree", worktreePath: places.root.path, branch };
+      const inRepo = (repo) => ({ type: "existing_worktree", worktreePath: places[repo].path, branch });
+      // From a `base`, a checkout shows another state than the epic's (a program's milestones are on its branch): every
+      // repository gets its worktree first, for its scout, its neighbours and the stack.
+      if (input.base)
+        for (const name of names)
+          places[name] = yield* step(`worktree-${name}`, { returns: Place }, worktreeOf(repos[name].path, branch, input.base));
 
       // shortcut: every repository of epic.json is scouted; let the architect name the candidates first once a root
       // has more repositories than a feature touches.
@@ -286,6 +294,7 @@ export default workflow(
         names.map((name) =>
           agent.try(`scout-${name}`, {
             project: repos[name].path,
+            ...(places[name] ? { workspace: inRepo(name) } : {}),
             model: input.scout ?? SCOUT,
             title: `${headline} · scout ${name}`,
             timeout: SCOUT_TIMEOUT,
@@ -372,15 +381,14 @@ export default workflow(
 
       const working = plan.repos.map((r) => r.repo);
       for (const repo of working)
-        places[repo] = yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base));
-      const inRepo = (repo) => ({ type: "existing_worktree", worktreePath: places[repo].path, branch });
+        places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base));
       const criteria = numbered(plan.criteria);
       const neighbours = (repo) =>
         [`- the root (what the repositories share): \`${places.root.path}\``]
           .concat(
             names
               .filter((name) => name !== repo)
-              .map((name) => `- \`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${places[name] ? "" : ", not part of this epic"}`),
+              .map((name) => `- \`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${working.includes(name) ? "" : ", not part of this epic"}`),
           )
           .join("\n");
 
@@ -580,7 +588,10 @@ export default workflow(
       }
 
       const evidence = join(tmpdir(), `epic-${id}`);
+      // The stack gets a bare environment, not the server's: what it starts would carry the server's secrets, where a
+      // QA session that looks at a process finds them. A secret the system needs is the script's own to load.
       const env = {
+        ...Object.fromEntries(STACK_ENV.filter((name) => name in process.env).map((name) => [name, process.env[name]])),
         EPIC_ID: id,
         EPIC_ROOT: places.root.path,
         EPIC_EVIDENCE: evidence,
@@ -592,10 +603,13 @@ export default workflow(
         step(
           name,
           { returns: Ran },
-          Effect.map(exec("sh", ["-c", command], places.root.path, STACK_TIMEOUT_MS, env), (r) => ({
-            code: r.code,
-            tail: r.out.slice(-6000),
-          })),
+          Effect.map(
+            exec("env", ["-i", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], places.root.path, STACK_TIMEOUT_MS),
+            (r) => ({
+              code: r.code,
+              tail: r.out.slice(-6000),
+            }),
+          ),
         );
       for (let cycle = 1; cycle <= cycles; cycle++) {
         yield* title(`QA ${cycle}/${cycles} · ${headline}`);
