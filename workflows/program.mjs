@@ -1,0 +1,269 @@
+// program: a goal too large for one epic (an MVP, a PRD), built milestone by milestone.
+//
+//   architect picks the next milestone -> epic -> merge into the program's branches -> the next run, and again
+//
+// - Nothing is planned whole in advance. A run is one milestone: the architect reads the goal, the roadmap and how the
+//   milestone before ended, brings the roadmap up to date and details only the next milestone, sized to one epic: a
+//   part that works end to end and that QA can judge. The first one is the skeleton: every repository running
+//   together on the thinnest path through the system.
+// - The roadmap is a file of the root repository (`roadmap` of epic.json, default docs/roadmap.md), committed by the
+//   architect: the memory between milestones is git, and every architect is a new session that reads it.
+// - The milestone is built by a run of `epic` (epic.mjs), which starts from the program's branch `program/<id>` in
+//   every repository. A milestone that is merged moves those branches forward to it; `main` is never touched, and the
+//   owner merges the program's branches when they choose.
+// - `autoMerge` merges a milestone that passed without asking. Without it, and always for a milestone that did not
+//   pass, the owner decides: merge it as it is, drop it, or stop.
+// - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
+//
+// The prompt is in program/, read at the start of each run; epic/README.md describes the whole design.
+//
+//   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md","autoMerge":true}'
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { child, exec, fill, git, readPrompts, resultOf, startRun } from "./lib/shell.mjs";
+
+const { workflow, step, agent, ask, stop, title, subject } = T3;
+const S = Schema;
+
+const EPIC = "epic"; // the workflow of a milestone
+const PROGRAM = "program"; // this workflow, as the next run is started
+const Model = S.Struct({
+  instanceId: S.String,
+  model: S.String,
+  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
+});
+const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
+const SESSION_TIMEOUT = "1 hour";
+const QUIET = "10 minutes";
+const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
+
+const Payload = S.Struct({
+  root: S.String, // the root checkout of the root repository, a T3 project with epic.json
+  goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)
+  thread: S.optional(S.String), // the thread that starts the program: it hears of every milestone
+  autoMerge: S.optional(S.Boolean), // merge a milestone that passed without asking the owner; default false
+  milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
+  base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
+  architect: S.optional(Model),
+  epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, cycles, its models, ...
+  // What a run gives the run of the next milestone:
+  program: S.optional(S.String), // the program's id: its branches are program/<id>
+  milestone: S.optional(S.Number), // the number of this run's milestone
+  report: S.optional(S.String), // how the milestone before ended
+});
+
+const Setup = S.Struct({ worktree: S.String, roadmap: S.String, repos: S.Record(S.String, S.String) });
+const Milestone = S.Struct({
+  done: S.Boolean, // the goal is reached: no further milestone
+  title: S.String,
+  task: S.String, // the task of the milestone's epic, whole
+  note: S.String, // for the owner: where the program stands
+  question: S.optional(S.String),
+});
+// The result of a run of epic (EpicResult of epic.mjs).
+const EpicResult = S.Struct({
+  disposition: S.String,
+  outcome: S.String,
+  branch: S.String,
+  repos: S.Array(S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String })),
+  summary: S.NullOr(S.String),
+});
+
+// The program's branch in the root and in every repository of epic.json, and the root's worktree of it, where the
+// architect keeps the roadmap. All of it is made once and found again by the runs after.
+const setupOf = (root, branch, base) =>
+  Effect.gen(function* () {
+    const config = JSON.parse(
+      yield* Effect.tryPromise({
+        try: () => readFile(join(root, "epic.json"), "utf8"),
+        catch: (cause) => new Error(`${root} has no readable epic.json (${cause.message})`),
+      }),
+    );
+    const repos = Object.fromEntries(Object.entries(config.repos ?? {}).map(([name, repo]) => [name, resolve(root, repo.path)]));
+    for (const path of [root, ...Object.values(repos)])
+      if ((yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], path)).code !== 0)
+        yield* git(path, "branch", branch, yield* git(path, "rev-parse", "--verify", `${base ?? "HEAD"}^{commit}`));
+    // shortcut: the worktree goes under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
+    const worktree = join(homedir(), ".t3", "worktrees", basename(root), branch.replace("/", "-"));
+    if (!`${yield* git(root, "worktree", "list", "--porcelain")}\n`.includes(`worktree ${worktree}\n`))
+      yield* git(root, "worktree", "add", worktree, branch);
+    return { worktree, roadmap: config.roadmap ?? "docs/roadmap.md", repos };
+  });
+
+// A milestone's branch joins the program's branch, which only ever moves forward: the epic started from it.
+const mergeOf = (setup, branch, epic) =>
+  Effect.gen(function* () {
+    for (const { repo, path } of epic.repos) {
+      if (repo === "root") yield* git(setup.worktree, "merge", "--ff-only", epic.branch);
+      else {
+        yield* git(path, "merge-base", "--is-ancestor", branch, epic.branch);
+        yield* git(path, "branch", "-f", branch, epic.branch);
+      }
+    }
+    return epic.repos.length;
+  });
+
+export default workflow(
+  "program",
+  {
+    version: 1,
+    payload: Payload,
+    asks: { owner: "Question of a program" },
+    // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
+    // it does.
+    onEnd: (input, end) =>
+      Effect.gen(function* () {
+        if (end.outcome !== "cancelled") return;
+        const key = `${input.program ?? end.id.slice(0, 8)}/m${input.milestone ?? 1}`;
+        for (const epic of yield* T3.runs({ workflow: EPIC, keyPrefix: key }))
+          if (epic.key === key && ["running", "waiting", "paused"].includes(epic.status))
+            yield* T3.cancel(epic.id, `the program run ${end.id} was cancelled`);
+      }),
+  },
+  (input, run) =>
+    Effect.gen(function* () {
+      const id = input.program ?? run.id.slice(0, 8);
+      const n = input.milestone ?? 1;
+      const left = input.milestones ?? 10;
+      const branch = `program/${id}`;
+      const headline = input.goal.trim().split("\n")[0].slice(0, 60);
+      if (input.thread) yield* subject({ threadId: input.thread });
+      yield* title(`m${n} plan · ${headline}`);
+      const prompts = yield* step(
+        "prompts",
+        { returns: S.Record(S.String, S.String) },
+        readPrompts(new URL("./program/", import.meta.url), ["milestone"]),
+      );
+      // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this once
+      // T3 does.
+      const tell = (name, text) =>
+        input.thread
+          ? step(
+              name,
+              { returns: S.Number },
+              Effect.map(
+                exec("t3", [
+                  "thread",
+                  "send",
+                  input.thread,
+                  `The program ${id} (${headline}), milestone ${n}: ${text}\n\nGive the owner this, in the language you speak with them; do nothing else.`,
+                ]),
+                (r) => r.code,
+              ),
+            )
+          : Effect.void;
+      const end = (reason) => Effect.flatMap(tell("notify", reason), () => stop(reason));
+
+      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base));
+      if (placed.outcome === "failed") return yield* end(placed.reason);
+      const setup = placed.value;
+      const where =
+        `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
+        `${setup.roadmap} in ${setup.worktree}.`;
+
+      // The milestone: one thread of the architect, which goes on for each answer of the owner.
+      let milestone = null;
+      let planner = null;
+      let said = "";
+      for (let k = 1; k <= PLANS && milestone === null; k++) {
+        const planned = yield* agent(`milestone-${k}`, {
+          ...(planner
+            ? { thread: planner }
+            : {
+                project: input.root,
+                workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
+                model: input.architect ?? ARCHITECT,
+                title: `${headline} · milestone ${n}`,
+              }),
+          timeout: SESSION_TIMEOUT,
+          quiet: QUIET,
+          returns: Milestone,
+          brief: planner
+            ? `The owner answered: ${said}\n\nGive your result again, whole.`
+            : fill(prompts.milestone, {
+                goal: input.goal,
+                n,
+                roadmap: setup.roadmap,
+                worktree: setup.worktree,
+                branch,
+                report: input.report ?? "(none: this is the first milestone)",
+                repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n"),
+                quiet: QUIET,
+              }),
+        });
+        planner = planned.thread;
+        if (planned.value.question) {
+          const answer = yield* ask(`owner-milestone-${k}`, {
+            title: `Question of the architect · ${headline}`,
+            kind: "owner",
+            data: { question: planned.value.question },
+            choices: [
+              { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
+              { value: "stop", description: "End the program here. Its branches keep the work." },
+            ],
+          });
+          if (Option.isSome(answer) && answer.value.choice === "stop") return yield* end(`the owner ended the program. ${where}`);
+          said = Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)";
+          continue;
+        }
+        milestone = planned.value;
+      }
+      if (milestone === null) return yield* end(`no milestone after ${PLANS} sessions of the architect. ${where}`);
+      if (milestone.done) {
+        yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}`);
+        return { program: id, milestones: n - 1, branch, note: milestone.note };
+      }
+
+      yield* title(`m${n} ${milestone.title}`);
+      const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/m${n}`, {
+        ...(input.epic ?? {}),
+        root: input.root,
+        task: milestone.task,
+        base: branch,
+      });
+      const stored = yield* step(
+        `epic-${n}/result`,
+        { returns: S.NullOr(EpicResult) },
+        Effect.map(resultOf(built.runId, EpicResult).get, (result) => (Option.isSome(result) ? result.value : null)),
+      );
+      const passed = stored?.disposition === "passed";
+      const outcome = stored ? `${stored.disposition}: ${stored.outcome}` : `its run ${built.runId} ${built.outcome} with no result`;
+
+      // What happens to the milestone's work. Only one that passed is merged unasked.
+      let choice = stored && passed && input.autoMerge ? "merge" : "stop";
+      let reason = "";
+      if (stored && !(passed && input.autoMerge)) {
+        const answer = yield* ask(`owner-merge-${n}`, {
+          title: `Milestone ${n} ${passed ? "passed" : "did not pass"} · ${headline}`,
+          kind: "owner",
+          data: { question: `${milestone.title}\n\n${outcome}\n\n${stored.summary ?? ""}` },
+          choices: [
+            { value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." },
+            { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
+            { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
+          ],
+        });
+        // A question withdrawn unanswered ends the program: merging is the owner's word.
+        choice = Option.isSome(answer) ? answer.value.choice : "stop";
+        reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
+      }
+      if (choice === "stop")
+        return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
+      if (choice === "merge") yield* step(`merge-${n}`, { returns: S.Number }, mergeOf(setup, branch, stored));
+
+      const report =
+        `Milestone ${n}, "${milestone.title}": ${outcome}. ` +
+        (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${stored.branch}.`) +
+        (reason ? `\nThe owner said: ${reason}` : "") +
+        `\n\n${stored.summary ?? ""}`;
+      if (left <= 1) return yield* end(`${report}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
+      const next = yield* step(
+        "next",
+        { returns: S.String },
+        startRun(PROGRAM, `${id}/m${n + 1}`, { ...input, program: id, milestone: n + 1, milestones: left - 1, report }),
+      );
+      yield* tell("notify", `${report}\n\nThe next milestone is the run ${next}. ${where}`);
+      return { program: id, milestone: n, choice, next };
+    }),
+);

@@ -78,6 +78,8 @@ nothing; the workflow waits through {{quiet}} of silence.
   agent on any task here would need. Nothing about this task, and nothing the notes below already say. An empty
   list is a fine answer.
 
+{{epic}}
+
 ## The task
 
 <task>

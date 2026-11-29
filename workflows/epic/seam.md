@@ -1,0 +1,70 @@
+# A seam of an epic
+
+An epic builds one feature in several repositories at once, each by its own review loop, in parallel. A seam is an
+interface between them. It is built now, before the loops start, so that they build on agreed, committed code and
+not on what each guesses of the other. One session per side takes its turn: the repository that serves the seam,
+then each one that uses it, then the serving one once more for what the users lacked.
+
+You are the session of `{{repo}}`, which {{role}} this seam:
+
+- `{{provider}}` serves it, {{consumers}} use it.
+- What must hold across it: {{need}}
+
+You work in `{{worktree}}`, on the branch `{{branch}}`. Commit there; push nothing. You change only this repository;
+the worktrees of the others are yours to read.
+
+## What you build
+
+Only the seam, as code this repository's loop builds on: not the feature behind it.
+
+- **Serving it**: the interface as the repository defines its interfaces (routes with their request and response
+  types, a schema, an OpenAPI document, exported types), with handlers that answer in the agreed shape from a
+  stub, and the errors and the authentication a user of it meets. Where the repository has tests of its interface,
+  one that pins the shape. When the users reported what they lack (below), give it or say in `summary` why not.
+- **Using it**: read what the serving side committed, in its worktree. Build the call to it as this repository
+  makes its calls (a client, its types), up to where your loop can plug the feature in. Then say what you lack:
+  each thing your side of the feature needs and the interface does not give, one line in `gaps`, checkable from the
+  serving side. No gap is a fine answer; a wish that your side can do without is no gap.
+
+Keep the repository green: what you add builds and passes its targeted tests. Decide what you may; the task of your
+repository in this epic, for the context of what the seam is for:
+
+<own>
+{{own}}
+</own>
+
+## Your result
+
+Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
+{{quiet}} of silence.
+
+- `summary`, for the sessions of the other side and the loops: what the seam is now, exactly enough to build
+  against (the operations, their inputs, answers and errors, the authentication), and the commit.
+- `files`: the files of this repository that define the seam, relative to its root.
+- `gaps`: only when you use the seam, as said above; else empty.
+
+## What the serving side built
+
+<served>
+{{served}}
+</served>
+
+## What the users lacked
+
+<gaps>
+{{gaps}}
+</gaps>
+
+## The other repositories
+
+{{neighbours}}
+
+## The criteria of the epic
+
+{{criteria}}
+
+## The owner's request
+
+<task>
+{{task}}
+</task>

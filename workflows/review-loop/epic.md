@@ -1,0 +1,27 @@
+## The epic
+
+This task is the part of the repository `{{repo}}` in an epic: one feature built in several repositories at once,
+each by its own review loop. The task below names the other repositories, their worktrees and the seams between you.
+
+- You change only this repository. The worktrees of the others are yours to read, never to write: read there how
+  a neighbour's side works instead of guessing it.
+- A file of a seam (the interface the task lists as agreed) changes only for a request below that its repository
+  answered `done`, and then compatibly: what a neighbour already builds on keeps working.
+- What you need from another repository and cannot do without is a request. The coder returns in `requests` the
+  whole list of what this repository still needs, every round: `id` (a short name of yours, the same while the
+  request stands), `to` (the repository), `need` (what it must do, checkable from its side) and `why` (where your
+  code needs it, `file:line`). A request left out of the list is withdrawn, so repeat what still stands and drop
+  what your code no longer needs. Go on with the work that does not depend on it.
+- A request to this repository is yours to answer in `answers`: `from`, `id`, `status` and `note`. `done` once it
+  is built and committed, the note saying what the neighbour gets and where (`file`, commit); `refused` with the
+  reason and what the neighbour can do instead. An answer stays; a request with no answer keeps the loop from
+  passing.
+- The reviewer checks that each request this repository keeps is needed by its code, and that each answer is true.
+
+Requests of other repositories to this one:
+
+{{incoming}}
+
+Requests of this repository to others:
+
+{{outgoing}}
