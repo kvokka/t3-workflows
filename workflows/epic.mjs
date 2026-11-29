@@ -1,0 +1,667 @@
+// epic: one feature built in several repositories at once, from the root repository that describes them.
+//
+//   scouts -> architect's plan -> seams -> a review loop per repository -> requests -> QA -> triage, and again
+//
+// - The root repository holds what its repositories share (the rules, the design, what the system is) and `epic.json`,
+//   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
+//   checked, never how to build it. The details are planned where the code is, by that repository's own loop.
+// - The run is the hub and it is code: it waits for the loops at no cost in tokens, and the architect is a new, short
+//   session at each point of decision (the plan, a QA verdict to take apart), fed from what the run gathered.
+// - A seam is an interface between repositories. It is built before the loops start, by one session per side in turn:
+//   the repository that serves it first, then each one that uses it against what the first committed, then the first
+//   once more for what they lacked. The loops then run in parallel on agreed, committed code.
+// - Every repository works in its own worktree on the branch `epic/<id>`, each with its own agents (`epic.json` may
+//   give a repository its own coder and reviewer, on another harness). A session changes only its repository and reads
+//   the worktrees of the others.
+// - What a repository needs from another while it works is a request on the epic's board (lib/requests.mjs): its loop
+//   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
+//   to act on, until the board is settled.
+// - QA is a cheap agent with a browser that judges the criteria of the plan against the running system: the script
+//   `stack-up` of the root's t3.json starts it from the worktrees, `stack-down` stops it. A failed QA goes to the
+//   architect, who sends each defect to the repository that owes it, in waves (the serving side first).
+// - Nothing is pushed or merged: the run leaves the branches, a summary for `thread`, and its result in the store.
+//
+// The prompts are in epic/, read at the start of each run; epic/README.md describes the whole design.
+//
+//   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
+import { readFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
+import { LoopResult, Parent, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent, tree } from "./lib/shell.mjs";
+
+const { workflow, step, agent, ask, stop, title, subject } = T3;
+const S = Schema;
+
+const LOOP = "review-loop"; // the workflow of a repository's part
+const Model = S.Struct({
+  instanceId: S.String,
+  model: S.String,
+  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
+});
+const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
+const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5" };
+const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
+const QA = { instanceId: "claude-coder", model: "claude-sonnet-5-5" };
+const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra" };
+
+const SESSION_TIMEOUT = "1 hour";
+const SCOUT_TIMEOUT = "30 minutes";
+// How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
+const QUIET = "10 minutes";
+const STACK_TIMEOUT_MS = 20 * 60_000;
+const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
+const RECONCILES = 3; // times the board of requests is settled in a row
+const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request, an answer or a defect
+
+const Payload = S.Struct({
+  root: S.String, // the root checkout of the root repository, a T3 project with epic.json
+  task: S.String, // the feature and the state the owner wants
+  thread: S.optional(S.String), // the thread that starts the run: it gets the summary
+  base: S.optional(S.String), // the branch or commit the epic starts from in every repository; default: each checkout's HEAD
+  approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
+  rounds: S.optional(S.Number), // the rounds of a repository's loop; default: the loop's own
+  passScore: S.optional(S.Number), // the pass score of a repository's loop; default: the loop's own
+  cycles: S.optional(S.Number), // QA runs, each but the last followed by a round of fixes; default 2
+  architect: S.optional(Model),
+  scout: S.optional(Model),
+  seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
+  qa: S.optional(Model),
+  summarizer: S.optional(Model),
+  parent: S.optional(Parent), // the run that waits for the end of this one
+});
+
+// epic.json, with the paths made absolute, and the stack scripts of the root's t3.json.
+const Config = S.Struct({
+  repos: S.Record(
+    S.String,
+    S.Struct({
+      path: S.String,
+      about: S.String,
+      coder: S.optional(Model),
+      reviewer: S.optional(Model),
+      ci: S.optional(S.String),
+    }),
+  ),
+  up: S.NullOr(S.String),
+  down: S.NullOr(S.String),
+});
+const Digest = S.Struct({ involved: S.Boolean, digest: S.String });
+const Plan = S.Struct({
+  title: S.String,
+  criteria: S.Array(S.String),
+  repos: S.Array(S.Struct({ repo: S.String, task: S.String, done: S.String })),
+  seams: S.Array(S.Struct({ provider: S.String, consumers: S.Array(S.String), need: S.String })),
+  root: S.String, // what it changed in the root repository; empty when nothing
+  question: S.optional(S.String),
+});
+const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps: S.Array(S.String) });
+const Place = S.Struct({ path: S.String, base: S.String });
+const Ran = S.Struct({ code: S.Number, tail: S.String });
+const Verdict = S.Struct({
+  verdict: S.Literals(["pass", "fail"]),
+  criteria: S.Array(
+    S.Struct({ criterion: S.String, state: S.Literals(["pass", "fail", "unverified"]), evidence: S.String }),
+  ),
+  report: S.String,
+});
+const Triage = S.Struct({
+  waves: S.Array(S.Array(S.Struct({ repo: S.String, task: S.String }))),
+  note: S.String,
+});
+// What a run leaves for the run that waits for it (program.mjs). `passed`: QA passed, or the loops passed and the root
+// has no stack to run QA on.
+export const EpicResult = S.Struct({
+  disposition: S.Literals(["passed", "failed", "stopped"]),
+  outcome: S.String,
+  branch: S.String,
+  repos: S.Array(S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String })),
+  summary: S.NullOr(S.String),
+});
+
+const configOf = (root) =>
+  Effect.gen(function* () {
+    const text = yield* Effect.tryPromise({
+      try: () => readFile(join(root, "epic.json"), "utf8"),
+      catch: (cause) =>
+        new Error(
+          `${root} has no readable epic.json (${cause.message}): the root repository names its repositories there, ` +
+            `as {"repos": {"<name>": {"path": "<folder, relative to the root>", "about": "<what it is>"}}}.`,
+        ),
+    });
+    const repos = {};
+    for (const [name, repo] of Object.entries(JSON.parse(text).repos ?? {})) {
+      if (!/^[a-z0-9][a-z0-9_-]*$/.test(name))
+        return yield* Effect.fail(new Error(`epic.json: "${name}" is no name of a repository (a-z, 0-9, - and _)`));
+      const path = resolve(root, repo.path);
+      yield* git(path, "rev-parse", "--git-dir");
+      repos[name] = { ...repo, path, about: repo.about ?? "" };
+    }
+    if (Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
+    const scripts = yield* scriptsOf(root);
+    const command = (name) => scripts.find((script) => script.name === name)?.command ?? null;
+    return { repos, up: command("stack-up"), down: command("stack-down") };
+  });
+
+// A repository's worktree of the epic, on the epic's branch from `base`. T3 makes none here: an agent step makes a
+// worktree only together with its first session, and a loop needs the place before its first coder.
+// shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
+const worktreeOf = (repo, branch, base) =>
+  Effect.gen(function* () {
+    const path = join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
+    const listed = yield* git(repo, "worktree", "list", "--porcelain");
+    if (!`${listed}\n`.includes(`worktree ${path}\n`)) {
+      const start = yield* git(repo, "rev-parse", "--verify", `${base ?? "HEAD"}^{commit}`);
+      const exists = (yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], repo)).code === 0;
+      yield* git(repo, "worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, start]));
+      // What T3 runs in a worktree it makes itself.
+      for (const script of (yield* scriptsOf(path)).filter((s) => s.runOnWorktreeCreate)) {
+        const ran = yield* exec("sh", ["-c", script.command], path, STACK_TIMEOUT_MS);
+        if (ran.code !== 0)
+          return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
+      }
+    }
+    // The base is where the branch left the history it started from, also when the step runs again.
+    return { path, base: yield* git(path, "merge-base", "HEAD", base ?? (yield* git(repo, "rev-parse", "HEAD"))) };
+  });
+
+const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).join("\n");
+
+export default workflow(
+  "epic",
+  {
+    version: 1,
+    payload: Payload,
+    asks: { owner: "Question of an epic" },
+    onEnd: (input, end) => signalParent(input.parent, end),
+  },
+  (input, run) =>
+    Effect.gen(function* () {
+      const id = run.id.slice(0, 8);
+      const branch = `epic/${id}`;
+      const cycles = input.cycles ?? 2;
+      const headline = input.task.trim().split("\n")[0].slice(0, 70);
+      const architect = input.architect ?? ARCHITECT;
+      const prompts = yield* step(
+        "prompts",
+        { returns: S.Record(S.String, S.String) },
+        readPrompts(new URL("./epic/", import.meta.url), [
+          "scout",
+          "architect",
+          "seam",
+          "repo-task",
+          "qa",
+          "triage",
+          "summary",
+        ]),
+      );
+      if (input.thread) yield* subject({ threadId: input.thread });
+      yield* title(`plan · ${headline}`);
+
+      // What the run gathered, for the summary and the architect's later sessions. All of it is rebuilt on a replay
+      // from the stored results of the steps.
+      const log = [];
+      const places = {}; // repository -> its worktree and base, the root as "root"
+      const last = {}; // repository -> the last run of its loop
+      let plan = null;
+      let asked = 0; // the questions the run asked, to name them
+
+      const finish = (disposition, outcome) =>
+        Effect.gen(function* () {
+          const repos = [];
+          for (const [repo, place] of Object.entries(places))
+            repos.push({
+              repo,
+              path: repo === "root" ? input.root : config.value.repos[repo].path,
+              worktree: place.path,
+              head: (yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD"))),
+            });
+          let summary = null;
+          if (places.root) {
+            const summed = yield* agent.try("summary", {
+              project: input.root,
+              workspace: { type: "existing_worktree", worktreePath: places.root.path, branch },
+              model: input.summarizer ?? SUMMARIZER,
+              title: `${headline} · summary`,
+              timeout: "20 minutes",
+              brief: fill(prompts.summary, {
+                outcome,
+                task: input.task,
+                branch,
+                places: repos.map((r) => `- \`${r.repo}\`: \`${r.worktree}\`, at ${r.head}`).join("\n"),
+                log: log.join("\n\n") || "(nothing)",
+              }),
+            });
+            summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
+          }
+          yield* step(
+            "result",
+            { returns: S.Void },
+            Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary })),
+          );
+          // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
+          // step once T3 does.
+          if (input.thread)
+            yield* step(
+              "notify",
+              { returns: S.Number },
+              Effect.map(
+                exec("t3", [
+                  "thread",
+                  "send",
+                  input.thread,
+                  `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of ` +
+                    `each repository:\n${repos.map((r) => `- ${r.repo}: ${r.worktree}`).join("\n")}\n\n${summary ?? ""}\n\n` +
+                    `Give the owner this summary, in the language you speak with them; do nothing else.`,
+                ]),
+                (r) => r.code,
+              ),
+            );
+          return { disposition, outcome, branch, repos, summary };
+        });
+      const end = (reason) => Effect.flatMap(finish("stopped", reason), () => stop(reason));
+      const owner = (what, question, choices) =>
+        ask(`owner-${++asked}`, { title: `${what} · ${headline}`, kind: "owner", data: { question }, choices });
+
+      const config = yield* step.try("config", { returns: Config }, configOf(input.root));
+      if (config.outcome === "failed") return yield* end(config.reason);
+      const { repos, up, down } = config.value;
+      const names = Object.keys(repos);
+      const about = (list) => list.map((name) => `- \`${name}\`: ${repos[name].about}`).join("\n");
+
+      // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
+      places.root = yield* step("worktree-root", { returns: Place }, worktreeOf(input.root, branch, input.base));
+      const inRoot = { type: "existing_worktree", worktreePath: places.root.path, branch };
+
+      // shortcut: every repository of epic.json is scouted; let the architect name the candidates first once a root
+      // has more repositories than a feature touches.
+      const digests = yield* Effect.all(
+        names.map((name) =>
+          agent.try(`scout-${name}`, {
+            project: repos[name].path,
+            model: input.scout ?? SCOUT,
+            title: `${headline} · scout ${name}`,
+            timeout: SCOUT_TIMEOUT,
+            quiet: QUIET,
+            returns: Digest,
+            brief: fill(prompts.scout, { task: input.task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), quiet: QUIET }),
+          }),
+        ),
+        { concurrency: "unbounded" },
+      );
+      const scouted = names
+        .map((name, i) =>
+          digests[i].outcome === "done"
+            ? `### \`${name}\`${digests[i].value.involved ? "" : " (its scout holds it is not involved)"}\n${digests[i].value.digest}`
+            : `### \`${name}\`\n(no digest: ${digests[i].reason})`,
+        )
+        .join("\n\n");
+
+      // The plan: one thread of the architect, which goes on for each answer of the owner.
+      let said = "(nothing yet)";
+      let planner = null;
+      for (let n = 1; n <= PLANS && plan === null; n++) {
+        const planned = yield* agent(`plan-${n}`, {
+          ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
+          timeout: SESSION_TIMEOUT,
+          quiet: QUIET,
+          returns: Plan,
+          brief: planner
+            ? `The owner answered: ${said}\n\nGive the plan again, whole, as your result.`
+            : fill(prompts.architect, {
+                task: input.task,
+                repos: about(names),
+                digests: scouted,
+                root: places.root.path,
+                branch,
+                quiet: QUIET,
+              }),
+        });
+        planner = planned.thread;
+        const draft = planned.value;
+        const unknown = [...draft.repos.map((r) => r.repo), ...draft.seams.flatMap((s) => [s.provider, ...s.consumers])].filter(
+          (name) => !names.includes(name),
+        );
+        const outside = draft.seams.flatMap((s) => [s.provider, ...s.consumers]).filter((name) => !draft.repos.some((r) => r.repo === name));
+        if (unknown.length > 0 || outside.length > 0 || draft.repos.length === 0) {
+          said =
+            `(the workflow, not the owner) the plan cannot be run: ` +
+            [
+              unknown.length > 0 && `epic.json names no repository ${[...new Set(unknown)].join(", ")}`,
+              outside.length > 0 && `a seam names ${[...new Set(outside)].join(", ")}, which has no task in the plan`,
+              draft.repos.length === 0 && "it gives no repository a task",
+            ]
+              .filter(Boolean)
+              .join("; ");
+          continue;
+        }
+        const text =
+          `## ${draft.title}\n\nCriteria:\n${numbered(draft.criteria)}\n\n` +
+          draft.repos.map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}`).join("\n\n") +
+          `\n\nSeams:\n${draft.seams.map((s) => `- \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}: ${s.need}`).join("\n") || "(none)"}` +
+          (draft.root ? `\n\nChanged in the root: ${draft.root}` : "");
+        if (draft.question || input.approvePlan) {
+          const answer = yield* owner(
+            draft.question ? "Question of the architect" : "The plan of an epic",
+            draft.question ? `${draft.question}\n\nThe plan so far:\n\n${text}` : text,
+            [
+              ...(draft.question ? [] : [{ value: "approve", description: "Run the plan as it is." }]),
+              { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
+              { value: "stop", description: "End the run." },
+            ],
+          );
+          // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.
+          const choice = Option.isSome(answer) ? answer.value.choice : draft.question ? "answer" : "approve";
+          if (choice === "stop") return yield* end("the owner ended the run at the plan");
+          if (choice === "answer") {
+            said = Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)";
+            continue;
+          }
+        }
+        plan = draft;
+        log.push(`# The plan\n\n${text}`);
+      }
+      if (plan === null) return yield* end(`no plan after ${PLANS} sessions of the architect: ${said}`);
+
+      const working = plan.repos.map((r) => r.repo);
+      for (const repo of working)
+        places[repo] = yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base));
+      const inRepo = (repo) => ({ type: "existing_worktree", worktreePath: places[repo].path, branch });
+      const criteria = numbered(plan.criteria);
+      const neighbours = (repo) =>
+        [`- the root (what the repositories share): \`${places.root.path}\``]
+          .concat(
+            names
+              .filter((name) => name !== repo)
+              .map((name) => `- \`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${places[name] ? "" : ", not part of this epic"}`),
+          )
+          .join("\n");
+
+      // The seams, one after another: a repository may serve one and use another.
+      yield* title(`seams · ${headline}`);
+      const seams = [];
+      for (const [i, seam] of plan.seams.entries()) {
+        const side = (name, repo, role, extra) =>
+          agent(`seam-${i + 1}-${name}`, {
+            project: repos[repo].path,
+            workspace: inRepo(repo),
+            model: repos[repo].coder ?? input.seam ?? SEAM,
+            title: `${headline} · seam ${i + 1} ${repo}`,
+            timeout: SESSION_TIMEOUT,
+            quiet: QUIET,
+            returns: Side,
+            brief: fill(prompts.seam, {
+              task: input.task,
+              criteria,
+              repo,
+              role,
+              worktree: places[repo].path,
+              branch,
+              provider: seam.provider,
+              consumers: seam.consumers.join(", "),
+              need: seam.need,
+              own: plan.repos.find((r) => r.repo === repo).task,
+              neighbours: neighbours(repo),
+              quiet: QUIET,
+              ...extra,
+            }),
+          });
+        const first = yield* side("provider", seam.provider, "serves", {
+          served: "(nothing yet: you go first)",
+          gaps: "(none: this is the first pass)",
+        });
+        const served = (s) => `${s.summary}\n\nIts files, in the worktree of \`${seam.provider}\`:\n${s.files.map((f) => `- \`${f}\``).join("\n")}`;
+        const used = yield* Effect.all(
+          seam.consumers.map((repo) =>
+            side(`consumer-${repo}`, repo, "uses", { served: served(first.value), gaps: "(none: you report them)" }),
+          ),
+          { concurrency: "unbounded" },
+        );
+        const gaps = used.flatMap((u, n) => u.value.gaps.map((gap) => `\`${seam.consumers[n]}\`: ${gap}`));
+        const final =
+          gaps.length === 0
+            ? first.value
+            : (yield* side("provider-again", seam.provider, "serves", { served: served(first.value), gaps: gaps.map((g) => `- ${g}`).join("\n") })).value;
+        seams.push({ ...seam, summary: final.summary, files: final.files, gaps });
+      }
+      const seamText = (repo) =>
+        seams
+          .filter((s) => s.provider === repo || s.consumers.includes(repo))
+          .map(
+            (s) =>
+              `### \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}\n${s.need}\n\nAs built: ${s.summary}\n\n` +
+              `The files of the seam, in the worktree of \`${s.provider}\`:\n${s.files.map((f) => `- \`${f}\``).join("\n")}` +
+              (s.gaps.length > 0 ? `\n\nWhat the users lacked at first, given to \`${s.provider}\` since:\n${s.gaps.map((g) => `- ${g}`).join("\n")}` : ""),
+          )
+          .join("\n\n") || "(none: this repository shares no interface in this epic)";
+      if (seams.length > 0) log.push(`# The seams\n\n${working.map((repo) => `## Seen from \`${repo}\`\n\n${seamText(repo)}`).join("\n\n")}`);
+      // A loop starts from a clean tree: what a seam session left uncommitted is committed for it.
+      for (const repo of working)
+        yield* step(
+          `seam-tree-${repo}`,
+          { returns: S.Number },
+          Effect.gen(function* () {
+            const { dirty } = yield* tree(places[repo].path);
+            if (dirty > 0) {
+              yield* git(places[repo].path, "add", "-A");
+              yield* git(places[repo].path, "commit", "-m", "chore(epic): what the seam sessions left uncommitted");
+            }
+            return dirty;
+          }),
+        );
+
+      // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
+      const wave = (tag, tasks, rounds) =>
+        Effect.gen(function* () {
+          yield* Effect.all(
+            Object.entries(tasks).map(([repo, task]) =>
+              Effect.gen(function* () {
+                const before = last[repo]?.runId;
+                const ran = yield* child(`loop-${tag}-${repo}`, run.id, LOOP, `${run.id}/${tag}/${repo}`, {
+                  project: repos[repo].path,
+                  worktree: places[repo].path,
+                  epic: { id, repo },
+                  task,
+                  ...(before ? { continue: before } : { base: places[repo].base }),
+                  ...(rounds ? { rounds } : {}),
+                  ...(input.passScore ? { passScore: input.passScore } : {}),
+                  ...(repos[repo].ci ? { ci: repos[repo].ci } : {}),
+                  ...(repos[repo].coder ? { coder: repos[repo].coder } : {}),
+                  ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
+                });
+                const stored = yield* step(
+                  `loop-${tag}-${repo}/result`,
+                  { returns: S.NullOr(LoopResult) },
+                  Effect.map(resultOf(ran.runId, LoopResult).get, (result) => (Option.isSome(result) ? result.value : null)),
+                );
+                // A loop that has not ended cannot be gone on from: its repository keeps the run before it.
+                if (ran.outcome !== "timeout") last[repo] = { runId: ran.runId };
+                last[repo] = { ...last[repo], result: stored, outcome: ran.outcome };
+              }),
+            ),
+            { concurrency: "unbounded" },
+          );
+          const lines = Object.keys(tasks).map((repo) => {
+            const { result, outcome, runId } = last[repo];
+            return `## \`${repo}\`: ${result ? `${result.disposition} (${result.outcome})` : `the run ${runId ?? ""} ${outcome} with no result`}\n${result?.summary ?? ""}`;
+          });
+          log.push(`# The loops of ${tag}\n\n${lines.join("\n\n")}`);
+          return Object.keys(tasks).filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
+        });
+      // Loops that did not pass: the owner says whether the epic goes on without them.
+      const settle = (tag, failed) =>
+        Effect.gen(function* () {
+          let open = failed;
+          for (let n = 1; open.length > 0; n++) {
+            const answer = yield* owner(
+              "Loops of an epic did not pass",
+              `${open.map((repo) => `\`${repo}\`: ${last[repo].result?.outcome ?? last[repo].outcome}`).join("\n")}\n\n` +
+                open.map((repo) => last[repo].result?.summary ?? "").join("\n\n"),
+              [
+                { value: "more", description: "More rounds for them; a reason goes to their coders as your follow-up." },
+                { value: "go on", description: "Go on with the epic as they are." },
+                { value: "stop", description: "End the run. The branches keep the work." },
+              ],
+            );
+            const choice = Option.isSome(answer) ? answer.value.choice : "go on";
+            if (choice === "stop") return false;
+            if (choice === "go on") return true;
+            const reason = answer.value.reason?.trim();
+            open = yield* wave(
+              `${tag}-more-${n}`,
+              Object.fromEntries(open.filter((repo) => last[repo].runId).map((repo) => [repo, reason || undefined])),
+            );
+          }
+          return true;
+        });
+      // The board of requests, settled: the loops that owe an answer first, then those with an answer to act on.
+      const reconcile = (tag) =>
+        Effect.gen(function* () {
+          for (let k = 1; k <= RECONCILES; k++) {
+            const owed = yield* step(`board-${tag}-${k}-asked`, { returns: Board }, board(id));
+            const owing = working.filter((repo) => unanswered(owed, repo).length > 0);
+            if (owing.length > 0)
+              yield* wave(
+                `${tag}-requests-${k}`,
+                Object.fromEntries(
+                  owing.map((repo) => [
+                    repo,
+                    `Other repositories of the epic wait for this repository's answer to their requests, listed each ` +
+                      `round under "The epic": build each or refuse it with the reason, and answer it.`,
+                  ]),
+                ),
+                FOLLOW_ROUNDS,
+              );
+            const given = yield* step(`board-${tag}-${k}-answered`, { returns: Board }, board(id));
+            const acting = working.filter((repo) => unseen(given, repo).length > 0);
+            if (acting.length > 0)
+              yield* wave(
+                `${tag}-answers-${k}`,
+                Object.fromEntries(
+                  acting.map((repo) => [
+                    repo,
+                    `Other repositories answered this repository's requests, listed each round under "The epic": ` +
+                      `build on what each \`done\` gives, and do without what was \`refused\`.`,
+                  ]),
+                ),
+                FOLLOW_ROUNDS,
+              );
+            if (owing.length === 0 && acting.length === 0) return;
+          }
+        });
+
+      yield* title(`loops · ${headline}`);
+      const failed = yield* wave(
+        "build",
+        Object.fromEntries(
+          plan.repos.map((r) => [
+            r.repo,
+            fill(prompts["repo-task"], {
+              title: plan.title,
+              task: input.task,
+              criteria,
+              repo: r.repo,
+              own: r.task,
+              done: r.done,
+              seams: seamText(r.repo),
+              neighbours: neighbours(r.repo),
+            }),
+          ]),
+        ),
+        input.rounds,
+      );
+      if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
+      yield* reconcile("build");
+
+      const stray = (yield* step("board-end", { returns: Board }, board(id))).filter((q) => !q.answer);
+      if (stray.length > 0)
+        log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
+
+      if (up === null) {
+        const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
+        return yield* finish(
+          open.length === 0 ? "passed" : "failed",
+          open.length === 0
+            ? "the loops passed; no QA: the root's t3.json has no script named stack-up"
+            : `the loops of ${open.join(", ")} did not pass; no QA: the root's t3.json has no script named stack-up`,
+        );
+      }
+
+      const evidence = join(tmpdir(), `epic-${id}`);
+      const env = {
+        EPIC_ID: id,
+        EPIC_ROOT: places.root.path,
+        EPIC_EVIDENCE: evidence,
+        ...Object.fromEntries(
+          names.map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, places[name]?.path ?? repos[name].path]),
+        ),
+      };
+      const stack = (name, command) =>
+        step(
+          name,
+          { returns: Ran },
+          Effect.map(exec("sh", ["-c", command], places.root.path, STACK_TIMEOUT_MS, env), (r) => ({
+            code: r.code,
+            tail: r.out.slice(-6000),
+          })),
+        );
+      for (let cycle = 1; cycle <= cycles; cycle++) {
+        yield* title(`QA ${cycle}/${cycles} · ${headline}`);
+        const started = yield* stack(`stack-up-${cycle}`, up);
+        let found = `The stack did not start: \`${up}\` exited ${started.code}. The end of its output:\n${started.tail}`;
+        if (started.code === 0) {
+          const judged = yield* agent.try(`qa-${cycle}`, {
+            project: input.root,
+            workspace: inRoot,
+            model: input.qa ?? QA,
+            title: `${headline} · QA ${cycle}`,
+            timeout: SESSION_TIMEOUT,
+            quiet: QUIET,
+            returns: Verdict,
+            brief: fill(prompts.qa, { task: input.task, criteria, stack: started.tail, evidence: join(evidence, `qa-${cycle}`), quiet: QUIET }),
+          });
+          if (judged.outcome === "done") {
+            const v = judged.value;
+            found = `QA ${cycle}: ${v.verdict}\n\n${v.criteria.map((c) => `- ${c.state}: ${c.criterion} (${c.evidence})`).join("\n")}\n\n${v.report}`;
+            if (v.verdict === "pass") {
+              if (down) yield* stack(`stack-down-${cycle}`, down);
+              log.push(`# ${found}`);
+              return yield* finish("passed", `QA passed in its run ${cycle}`);
+            }
+          } else found = `QA ${cycle} gave no verdict: ${judged.reason}`;
+        }
+        log.push(`# ${found}`);
+        if (cycle === cycles) {
+          if (down) yield* stack(`stack-down-${cycle}`, down);
+          break;
+        }
+        // The architect takes the verdict apart while the stack still runs: it may look at it.
+        const sorted = yield* agent(`triage-${cycle}`, {
+          project: input.root,
+          workspace: inRoot,
+          model: architect,
+          title: `${headline} · triage ${cycle}`,
+          timeout: SESSION_TIMEOUT,
+          quiet: QUIET,
+          returns: Triage,
+          brief: fill(prompts.triage, {
+            task: input.task,
+            criteria,
+            found,
+            stack: started.tail,
+            log: log.join("\n\n"),
+            repos: working.map((repo) => `- \`${repo}\` (${repos[repo].about}): \`${places[repo].path}\``).join("\n"),
+            quiet: QUIET,
+          }),
+        });
+        if (down) yield* stack(`stack-down-${cycle}`, down);
+        log.push(`# The triage of QA ${cycle}\n\n${sorted.value.note}`);
+        for (const [w, tasks] of sorted.value.waves.entries()) {
+          const todo = Object.fromEntries(tasks.filter((t) => working.includes(t.repo) && last[t.repo]?.runId).map((t) => [t.repo, t.task]));
+          if (Object.keys(todo).length > 0) yield* wave(`fix-${cycle}-${w + 1}`, todo, FOLLOW_ROUNDS);
+        }
+        yield* reconcile(`fix-${cycle}`);
+      }
+      return yield* finish("failed", `QA did not pass in ${cycles} runs`);
+    }),
+);

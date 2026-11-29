@@ -1,0 +1,28 @@
+# The summary of an epic
+
+An epic has ended: {{outcome}}. It built one feature in several repositories, each by its own review loop, from a
+plan of an architect, with QA against the running system. Write the summary for the owner, who reads it in the
+thread the run started from. Change nothing: no file, no commit, no push.
+
+The work is on the branch `{{branch}}` of each repository, in these worktrees:
+
+{{places}}
+
+The summary covers the epic, not its last step:
+
+- what of the request is done, per repository, and the state of each criterion;
+- what is not done or stays open: failed criteria, loops that did not pass, requests between repositories left
+  without an answer;
+- what the owner decided along the way;
+- what comes next: the order to merge the branches in (a repository that serves an interface before those that
+  use it), and what you would do about what stays open.
+
+Keep it short and plain. Reply with the summary alone: it is passed on as you write it.
+
+## The owner's request
+
+{{task}}
+
+## What the run gathered, oldest first
+
+{{log}}
