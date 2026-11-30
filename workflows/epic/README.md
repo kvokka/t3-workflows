@@ -352,12 +352,10 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
-| `program` | | the id of a program to go on with, after it reached its limit of milestones or stopped |
+| `program` | | the id of a program to go on with, after it reached its limit of milestones or stopped: the run goes on after the last milestone whose epic ran, told how that one ended, and refuses to start while a run of the program is under way |
 
 ## Limits
 
-- Going on with a stopped program with `program` alone starts again at milestone 1, and so reuses the runs and
-  the issue of that milestone (their keys and markers are `<id>/m1`).
 - A push that fails when a milestone is merged is told nowhere; the end of a program reports its own pushes.
 - Without `issue` nothing reaches GitHub: the run leaves branches.
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
