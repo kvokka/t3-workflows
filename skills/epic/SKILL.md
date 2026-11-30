@@ -50,6 +50,19 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
     '{$root, $thread, $goal, autoMerge: false}')"
 ```
 
+**From a GitHub issue.** When the user names an issue of the root repository, pass its address as `issue`: the run
+then shows on GitHub (the plan, a sub-issue per repository, at the end the pushed branches and a pull request per
+repository; for a program, a sub-issue per milestone and the pull requests at its end). An epic needs no `task`
+then: it takes the issue's title and body, so read the issue first and tell the user when it does not say the state
+they want. A program still needs its `goal`. The root and its repositories must have one owner on GitHub, and `gh`
+must be logged in.
+
+```sh
+t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg issue "<issue address>" \
+    '{$root, $thread, $issue}')"
+```
+
 `autoMerge` is the user's choice: `true` merges every milestone that passed into the program's branches without
 asking, `false` asks them at each milestone. Ask when they have not said. The other fields of both inputs
 (`approvePlan`, `rounds`, `cycles`, `base`, the models) are in the README: pass what the user asks for.
@@ -60,9 +73,13 @@ program after every milestone.
 
 ## The end
 
-Nothing is pushed or merged into the default branch. An epic leaves the branch `epic/<id>` in the root and in each
+Nothing is merged into the default branch. An epic leaves the branch `epic/<id>` in the root and in each
 repository it changed, in worktrees under `~/.t3/worktrees/`; a program leaves `program/<id>` in every repository.
 The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.
+
+Without `issue` nothing is pushed either. With it, the branches that have commits are pushed and each has a pull
+request (a draft unless the epic passed, or the program reached its goal), listed in a comment on the issue and in
+the message the run sends. Merging them and closing the issue are the user's.
 
 A program that reached its limit of milestones or was stopped goes on with a new run that names it:
 `"program": "<id>"`, with the same `root` and `goal`.
