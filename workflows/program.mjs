@@ -14,6 +14,8 @@
 // - `autoMerge` merges a milestone that passed without asking. Without it, and always for a milestone that did not
 //   pass, the owner decides: merge it as it is, drop it, or stop.
 // - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
+// - A run given `program` without `milestone` (the owner going on after the limit of milestones or a stop) goes on
+//   after the last milestone whose epic ran, with a report of how it ended (`resumeOf`).
 // - With `issue`, the program's issue in the root repository, the program shows on GitHub (lib/github.mjs): a
 //   milestone is a sub-issue of it, and its epic hangs the repositories' issues under the milestone. That epic opens
 //   no pull request, since its work lands in the program's branches: a merged milestone pushes them and closes its
@@ -42,6 +44,7 @@ const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", option
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
+const MILESTONE_KEY = /\/m(\d+)$/; // the key of a milestone's epic, and of the program run that plans it: <id>/m<n>
 
 const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project with epic.json
@@ -99,6 +102,36 @@ const setupOf = (root, branch, base) =>
     return { worktree, roadmap: config.roadmap ?? "docs/roadmap.md", repos };
   });
 
+// Where a program stands, for a run that goes on with it: the milestone after the last one whose epic ran (its key
+// `<id>/m<n>` is taken for good), and how that one ended. Refused while a run of the program or its epic is under way.
+const Resume = S.Struct({ milestone: S.Number, report: S.NullOr(S.String) });
+const resumeOf = (id, self, branch) =>
+  Effect.gen(function* () {
+    // The first run of a program has the owner's key; its id starts with the program's id.
+    const programs = (yield* T3.runs({ workflow: PROGRAM })).filter((r) => r.id.startsWith(id) || r.key.startsWith(`${id}/`));
+    const epics = (yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` })).filter((r) => MILESTONE_KEY.test(r.key));
+    const busy = [...programs, ...epics].filter((r) => r.id !== self && r.endedAt === null);
+    if (busy.length > 0)
+      return yield* Effect.fail(new Error(`the program ${id} is still under way: ${busy.map((r) => `${r.workflow} ${r.id} (${r.status})`).join(", ")}`));
+    if (epics.length === 0) return { milestone: 1, report: null };
+    const n = (r) => Number(MILESTONE_KEY.exec(r.key)[1]);
+    const last = epics.reduce((a, b) => (n(b) > n(a) ? b : a));
+    const result = yield* resultOf(last.id, EpicResult).get;
+    if (Option.isNone(result))
+      return { milestone: n(last) + 1, report: `Milestone ${n(last)}: its epic ${last.id} ended (${last.status}) with no result; it is not merged.` };
+    const epic = result.value;
+    let merged = true;
+    for (const { path, head } of epic.repos)
+      merged &&= (yield* exec("git", ["merge-base", "--is-ancestor", head, branch], path)).code === 0;
+    return {
+      milestone: n(last) + 1,
+      report:
+        `Milestone ${n(last)}: ${epic.disposition}: ${epic.outcome}. ` +
+        (merged ? `It is merged into ${branch}.` : `It is not merged: ${branch} is without its work, which stays on ${epic.branch}.`) +
+        `\n\n${epic.summary ?? ""}`,
+    };
+  });
+
 // A milestone's branch joins the program's branch, which only ever moves forward: the epic started from it.
 const mergeOf = (setup, branch, epic) =>
   Effect.gen(function* () {
@@ -115,7 +148,7 @@ const mergeOf = (setup, branch, epic) =>
 export default workflow(
   "program",
   {
-    version: 2,
+    version: 3,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -123,20 +156,33 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome !== "cancelled") return;
-        const key = `${input.program ?? end.id.slice(0, 8)}/m${input.milestone ?? 1}`;
-        for (const epic of yield* T3.runs({ workflow: EPIC, keyPrefix: key }))
-          if (epic.key === key && ["running", "waiting", "paused"].includes(epic.status))
+        // One milestone's epic runs at a time; a run that goes on learns its number only in a step.
+        const id = input.program ?? end.id.slice(0, 8);
+        for (const epic of yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` }))
+          if (MILESTONE_KEY.test(epic.key) && epic.endedAt === null)
             yield* T3.cancel(epic.id, `the program run ${end.id} was cancelled`);
       }),
   },
   (input, run) =>
     Effect.gen(function* () {
       const id = input.program ?? run.id.slice(0, 8);
-      const n = input.milestone ?? 1;
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;
       const headline = input.goal.trim().split("\n")[0].slice(0, 60);
       if (input.thread) yield* subject({ threadId: input.thread });
+      const resumed =
+        input.program && input.milestone === undefined ? yield* step.try("resume", { returns: Resume }, resumeOf(id, run.id, branch)) : null;
+      if (resumed?.outcome === "failed") {
+        if (input.thread)
+          yield* step(
+            "notify",
+            { returns: S.Number },
+            Effect.map(exec("t3", ["thread", "send", input.thread, `The program ${id} cannot go on: ${resumed.reason}`]), (r) => r.code),
+          );
+        return yield* stop(resumed.reason);
+      }
+      const n = input.milestone ?? resumed?.value.milestone ?? 1;
+      const previous = input.report ?? resumed?.value.report ?? null;
       yield* title(`m${n} plan · ${headline}`);
       const prompts = yield* step(
         "prompts",
@@ -243,7 +289,7 @@ export default workflow(
                 roadmap: setup.roadmap,
                 worktree: setup.worktree,
                 branch,
-                report: input.report ?? "(none: this is the first milestone)",
+                report: previous ?? "(none: this is the first milestone)",
                 repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n"),
                 quiet: QUIET,
               }),
