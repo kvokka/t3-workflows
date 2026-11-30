@@ -62,10 +62,10 @@ repositories that have to change.
 
 | Key | What |
 |---|---|
-| `repos.<name>.path` | the repository's checkout; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`) |
+| `repos.<name>.path` | the repository's checkout; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
 | `repos.<name>.about` | one line the architect and the neighbours read |
 | `repos.<name>.coder`, `.reviewer` | that repository's own agents, as `{instanceId, model, options}` of a T3 provider instance: a repository may work on another harness than its neighbours |
-| `repos.<name>.ci` | its full CI, when its `t3.json` has no script named `ci` |
+| `repos.<name>.ci` | its full CI, in place of the script named `ci` of its `t3.json` |
 | `roadmap` | the roadmap file of `program`; default `docs/roadmap.md` |
 
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
@@ -84,15 +84,15 @@ QA needs the system running. Two scripts of the root's `t3.json` do that:
 
 `stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
 background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
-the root's worktree with a bare environment: `PATH`, `HOME`, the user, the locale, `TMPDIR`, `DOCKER_HOST`,
-`XDG_RUNTIME_DIR`, and:
+the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, the locale, `TZ`, `TMPDIR`,
+`DOCKER_HOST`, `XDG_RUNTIME_DIR`, and:
 
 | Variable | Value |
 |---|---|
 | `EPIC_ID` | the epic's id, to name what the stack creates (a compose project, a port range) |
 | `EPIC_ROOT` | the root's worktree of the epic |
 | `EPIC_REPO_<NAME>` | each repository's worktree of the epic; without `base`, the checkout of a repository that has no task in it (`web-app` becomes `EPIC_REPO_WEB_APP`) |
-| `EPIC_EVIDENCE` | the folder QA saves its screenshots and recordings in |
+| `EPIC_EVIDENCE` | the folder of QA's evidence: each run of QA saves its screenshots and recordings in `qa-<n>/` under it |
 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
 them: a secret the system needs is the script's own to load.
@@ -134,7 +134,9 @@ flowchart TD
 3. **Seams.** See below.
 4. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
-   When loops end without passing, the owner decides: more rounds, go on without them, or stop.
+   When loops of this first wave end without passing, the owner decides: more rounds (the loop's own default), go
+   on without them, or stop; unanswered, the run goes on. The later waves (requests, fixes) give a loop 4 rounds
+   and ask no one.
 5. **Requests.** See below.
 6. **QA.** `stack-up`, then one cheap session with a browser: it tries each criterion as a user would, saves
    evidence, and says what it saw. It reads no code and looks for no causes.
@@ -224,8 +226,8 @@ flowchart TD
 ```
 
 - **Nothing is planned whole in advance.** The architect reads the goal, the roadmap and how the milestone before
-  ended, and details only the next milestone: a part that works end to end, sized to one epic. A loop that ran out
-  of rounds says the milestone was too large; the next one is cut smaller.
+  ended, and details only the next milestone: a part that works end to end, sized to one epic. When in doubt, the
+  architect cuts a milestone smaller, and the one after a milestone that did not pass closes what it left open.
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
 - **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, the
@@ -272,8 +274,8 @@ Nothing is merged, and the issue a run was given stays open: both are the owner'
 GitHub is reached through `gh`, run in each repository's own checkout, which is how a call finds its repository
 (`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
-relation before it writes. An issue that cannot be read, a plan that cannot be posted and a sub-issue that cannot
-be made hold the run, which goes on when resumed. What fails at the end (a push, a pull request) is told in the
+relation before it writes. An issue that cannot be read ends the run. A plan that cannot be posted and a sub-issue
+that cannot be made hold the run, which goes on when resumed. What fails at the end (a push, a pull request) is told in the
 final comment and holds nothing back.
 
 ## Who decides what
@@ -300,6 +302,7 @@ final comment and holds nothing back.
 | The result of a run | T3's store, `run-results/<run id>` |
 | Notes on a repository, the history a `continue` takes over | T3's store, as `review-loop` keeps them |
 | QA's evidence | `$TMPDIR/epic-<id>/qa-<n>/` |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`, `fix-<cycle>-<wave>`; a program's milestone epic: `<id>/m<n>`, its next run: `<id>/m<n+1>` |
 
 `<id>` is the first eight characters of the run's id. The worktrees and branches stay after the run: remove them
 once the work is merged (`git worktree remove`, `git branch -d`).
@@ -353,6 +356,9 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 
 ## Limits
 
+- Going on with a stopped program with `program` alone starts again at milestone 1, and so reuses the runs and
+  the issue of that milestone (their keys and markers are `<id>/m1`).
+- A push that fails when a milestone is merged is told nowhere; the end of a program reports its own pushes.
 - Without `issue` nothing reaches GitHub: the run leaves branches.
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
   branch is pushed to the remote `origin`.
@@ -369,6 +375,8 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 
 T3 reloads a changed top-level file by itself and reads a file of `lib/` once: after a change there, restart the
 `t3` daemon. Raise a workflow's `version` when its body changes, and keep the old version in the file while it has
-unfinished runs. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
+unfinished runs (the default export may be a list of versions). The prompts are read in the first step of a run:
+a change reaches the runs started after it, without a restart. `program.mjs` keeps its own copy of the result of
+`epic` (`EpicResult`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
 other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
 name) and run those.

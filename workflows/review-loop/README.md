@@ -1,0 +1,111 @@
+# `review-loop`
+
+One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
+The code is `review-loop.mjs` (version 6), the prompts are in this folder. The skill `review-loop` starts a run
+from a chat and gives its input; [`epic`](../epic/README.md) runs one per repository.
+
+```mermaid
+flowchart TD
+  start([task]) --> coder["Coder: a new session"]
+  coder -->|question| ask{{Owner}}
+  ask -->|answer| coder
+  coder --> ci["The full CI"]
+  ci -->|"red, 3 times in a row at most"| coder
+  ci --> reviewer["Reviewer: a new session"]
+  reviewer -->|question| ask
+  reviewer --> gate{"Passes?"}
+  gate -->|yes| done([summary, result])
+  gate -->|no, the score stalls| stall{{"Owner: accept, more, stop"}}
+  gate -->|"no, a round is left"| coder
+  gate -->|no round left| failed([summary, result: not passed])
+  stall -->|more| coder
+```
+
+## A round
+
+1. **The coder** gets the task, the last four reports and reviews, every answer of the owner, the last four sets of
+   notes on the repository (`lib/repo-notes.mjs`) and why the work came back. It runs only the tests of what it
+   changes and commits its work.
+2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
+   one hour at most. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
+   at it all the same.
+3. **The reviewer** reads the diff from `base`, the CI's result and the last reviews, changes nothing, and returns a
+   score of 10, a verdict and the review.
+4. **The gate.** The round passes when the score is `passScore` or more, the verdict is `complete`, the CI is green,
+   `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
+   answer. Otherwise the next coder gets the reasons, the review's blocking items first.
+
+Each round is a new session of each agent. A coder session that dies does not end the run (its work may be in the
+tree); a second one in a row pauses it. A review that could not be written is written once more by a new session.
+
+## What blocks a review
+
+`reviewer.md` holds the rule: an item blocks only when it breaks something named (a "done when" criterion or a rule
+of the task, a rule of the repository, what a real user gets on an input that really occurs), is in scope, is shown
+and not speculated, is one checkable defect, and asks for no more rigor than the task and the code around it.
+Everything else is "Desirable" or "Unverified" and does not lower the score. A class of items found again every
+round is judged once.
+
+## The owner
+
+- **A question** of the coder or the reviewer that no agent can settle becomes a T3 question ("Needs you"). The
+  answer starts a new coder round and goes to every later session; `stop` ends the run.
+- **A stalled score**: when the best of the last three reviews of this run is under the best before them plus 0.3,
+  the owner is asked to accept the work as it is, go on (asked again after three more reviews) or stop. A question
+  withdrawn unanswered goes on.
+
+## Where it works
+
+In the place of `thread`, the thread that starts it: its worktree, or else the project's checkout, on the branch
+checked out there. The tree must be clean (an epic's worktree may hold the epic's own work). The run makes no
+worktree or branch of its own, and pushes and merges nothing. Without `thread` it works in the project's checkout
+and reports to no one.
+
+The CI command is the script named `ci` of `t3.json` at the project's root, read as strict JSON, or `ci` of the
+input.
+
+## The end
+
+A run ends when a review passes, after its last round, or when the owner accepts the work or stops it. A summarizer
+then writes one summary of the whole task (what is done, what stays open, what the owner decided, what comes next),
+which the run sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the
+summary) is in T3's store under `run-results/<run id>`. A cancelled run sends nothing.
+
+## `continue`
+
+A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports
+and reviews, the scores, the owner's answers and the base, and numbers its rounds after them; a `task` given with it
+is a follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`,
+since `t3 workflow show` cuts a step's result to 8000 characters; a run of version 4 or older is read back from that
+cut journal, so its long rounds are lost. A run refuses to continue one that has not ended.
+
+## As a repository's part of an epic
+
+`epic` starts it with `worktree` (the repository's worktree of the epic), `epic` (its id and the repository's name)
+and `parent`. Every round then shows the sessions the board of requests (`lib/requests.mjs`), keeps the coder's
+requests and answers there, and does not pass while a neighbour's request has no answer. At its end it signals
+`parent` from `onEnd`. See [Requests](../epic/README.md#requests).
+
+## The input
+
+| Field | Default | What |
+|---|---|---|
+| `project` | | the absolute path of the root checkout of a repository registered as a T3 project |
+| `thread` | | the thread the run works for and reports to: `$T3CODE_THREAD_ID` |
+| `task` | | the task, whole; with `continue`, the follow-up to it |
+| `continue` | | an ended run to go on from |
+| `ci` | the `ci` script of `t3.json` | the full CI |
+| `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
+| `passScore` | `9` | the score of 10 that passes |
+| `rounds` | `10` | the rounds of this run |
+| `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
+| `worktree`, `epic`, `parent` | | set by `epic` |
+
+Timeouts: the coder 2 hours, the reviewer 1 hour, the summary 20 minutes. A session silent for 30 minutes between
+turns is asked for its result. The agents run with the project's runtime mode: one that waits for approvals makes a
+session wait for the owner.
+
+## Changing it
+
+The prompts are read at the start of each run. See [Changing the workflows](../epic/README.md#changing-the-workflows)
+for `version` and `lib/`.
