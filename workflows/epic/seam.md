@@ -3,7 +3,8 @@
 An epic builds one feature in several repositories at once, each by its own review loop, in parallel. A seam is an
 interface between them. It is built now, before the loops start, so that they build on agreed, committed code and
 not on what each guesses of the other. One session per side takes its turn: the repository that serves the seam,
-then each one that uses it, then the serving one once more for what the users lacked.
+then each one that uses it, then the serving one once more for what the users lacked. Then a reviewer reads the seam
+on every side, and each side it finds wanting gets one more session to fix it.
 
 You are the session of `{{repo}}`, which {{role}} this seam:
 
@@ -27,6 +28,8 @@ Only the seam, as code this repository's loop builds on: not the feature behind 
 - **Where the seam is how the system is started**: the serving side is the repository that holds the scripts that
   start the system. It writes them, and says in `summary` what a service has to provide to be started (its start
   command or image, its port, its health check, its settings). A using side provides that, answering from a stub.
+- **After the review**: when the reviewer found something on your side (below), fix that and nothing else, or say
+  in `summary` why not. A using side reports in `gaps` only what the serving side still has to give.
 - **Using it**: read what the serving side committed, in its worktree. Build the call to it as this repository
   makes its calls (a client, its types), up to where your loop can plug the feature in. Then say what you lack:
   each thing your side of the feature needs and the interface does not give, one line in `gaps`, checkable from the
@@ -60,6 +63,12 @@ Submit it once. A turn that ends while your background work still runs submits n
 <gaps>
 {{gaps}}
 </gaps>
+
+## What the seam's reviewer found on your side
+
+<review>
+{{review}}
+</review>
 
 ## The other repositories
 
