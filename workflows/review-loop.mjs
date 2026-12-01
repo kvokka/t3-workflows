@@ -4,6 +4,7 @@
 //
 // - The coder runs only the tests of what it changes; the full CI is a step of the workflow, between the sessions.
 // - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
+// - What the CI fixes in the files by itself (a formatter) the workflow commits, and runs the CI again on it.
 // - A question no agent can settle goes to the owner as a T3 question; the answer starts a new coder round.
 // - A session gets the task, the last reports and reviews, every answer of the owner and the last notes on the
 //   repository (lib/repo-notes.mjs).
@@ -53,6 +54,7 @@ const QUIET = "30 minutes";
 const HISTORY = 4; // the reports and reviews a session gets
 const NOTE_SETS = 4; // the sets of repo notes a session gets
 const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
+const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
 // The score stalls when the best of the last PATIENCE reviews of this run is under the best before them plus MIN_GAIN:
 // a score that wobbles at one level (8.7, 8.9, 8.8) is no progress.
 const PATIENCE = 3;
@@ -95,7 +97,8 @@ const ReviewResult = S.Struct({
   question: S.optional(S.String),
   notes: RepoNotes,
 });
-const Ci = S.Struct({ code: S.Number, tail: S.String, head: S.String, dirty: S.Number });
+// `fixed`: the workflow committed what the first run of the CI changed, and this is the run after it.
+const Ci = S.Struct({ code: S.Number, tail: S.String, head: S.String, dirty: S.Number, fixed: S.optional(S.Boolean) });
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
 const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String, epic: S.String });
@@ -191,7 +194,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 6,
+    version: 7,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -410,7 +413,9 @@ export default workflow(
       let lastScore = "none";
       let since = scores.length; // the stall check looks at the reviews after this one: those of this run, at first
       const ciText = (r) =>
-        `\`${ci}\` exited ${r.code} at ${r.head}, with ${r.dirty} uncommitted paths. The end of its output:\n${r.tail}`;
+        `\`${ci}\` exited ${r.code} at ${r.head}, with ${r.dirty} uncommitted paths` +
+        (r.fixed ? `, after the workflow committed what its first run fixed in the files ("${CI_FIXES}")` : "") +
+        `. The end of its output:\n${r.tail}`;
       const first = (inherited?.round ?? 0) + 1;
       const last = first + rounds - 1;
       // In an epic: what the sessions of a round are told of the requests between its repositories.
@@ -498,8 +503,15 @@ export default workflow(
           `ci-${round}`,
           { returns: Ci },
           Effect.gen(function* () {
-            const r = yield* exec("sh", ["-c", ci], setup.worktree, CI_TIMEOUT_MS);
-            return { code: r.code, tail: r.out.slice(r.code === 0 ? -1500 : -6000), ...(yield* tree(setup.worktree)) };
+            const run = exec("sh", ["-c", ci], setup.worktree, CI_TIMEOUT_MS);
+            const clean = (yield* tree(setup.worktree)).dirty === 0;
+            let r = yield* run;
+            // What the CI fixed in tracked files (a formatter) is committed for it, and the CI runs once more on that
+            // commit: no coder round goes to formatting. Only from a clean tree: a coder's unfinished work is not the
+            // CI's. A commit with nothing to take, or one a hook refuses, changes nothing here.
+            const fixed = clean && (yield* exec("git", ["commit", "--all", "--message", CI_FIXES], setup.worktree)).code === 0;
+            if (fixed) r = yield* run;
+            return { code: r.code, tail: r.out.slice(r.code === 0 ? -1500 : -6000), fixed, ...(yield* tree(setup.worktree)) };
           }),
         );
         lastCi = ciText(ciRun);

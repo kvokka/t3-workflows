@@ -9,6 +9,9 @@ The other repositories of the system:
 
 {{others}}
 
+What the repositories share (the rules of the system, its design) is in the root repository. Read it in the root's
+worktree of this epic, `{{root}}`: the root's checkout may show another state.
+
 ## Your result
 
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through

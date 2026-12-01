@@ -13,7 +13,8 @@ and reviews, the owner's answers, the CI result. Nothing else of you survives.
 - An uncommitted tree at the start is the unfinished work of the coder before you, and it is yours: finish and
   commit it, or take it back and say so in your report.
 - First what the workflow returned the work for (below): the review's blocking items in their order, or the red CI.
-  An answer of the owner is a decision. Then the rest of the task.
+  An answer of the owner is a decision: where the repository keeps a record of the owner's decisions, the change
+  that acts on the answer records it there. Then the rest of the task.
 - An item you hold to be out of the task's scope, or uncheckable within its limits, you do not fake or force: say
   so in your report, with the reason, and the next reviewer judges it. Desirable items are yours to take or leave.
 - Hand work to subagents as you judge fit. The `expert`, on a stronger model, writes the plan or the design of a
@@ -23,6 +24,7 @@ and reviews, the owner's answers, the CI result. Nothing else of you survives.
   mechanical edit. Its report is the evidence of a weaker model: check what you act on. You commit what subagents
   change, after checking it.
 - Run only the tests of what you change, targeted. The full CI, `{{ci}}`, runs after your session: do not run it.
+  What it fixes in the files by itself (formatting) the workflow commits: that is not your work either.
 - Leave the tree clean: commit what builds, in finished parts; name in your report what is started and not finished.
 - What you may decide, decide, and say so in your report. Ask the owner only what no choice of yours can settle:
   finish the work that does not depend on it, then put one question in `question`. It reads on its own: the issue,
@@ -40,8 +42,9 @@ nothing; the workflow waits through {{quiet}} of silence.
   closed.
 - `question`: only as said above.
 - `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
-  agent on any task here would need. Nothing about this task, and nothing the notes below already say. An empty
-  list is a fine answer.
+  agent on any task here would need. Nothing about this task, and nothing the notes below already say. A fact the
+  repository's own documents for agents should hold, you write there, in your commit: a note is for what has no
+  place in them. An empty list is a fine answer.
 
 {{epic}}
 

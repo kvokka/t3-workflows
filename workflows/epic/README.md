@@ -80,6 +80,10 @@ repositories that have to change.
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
 `review-loop` takes it.
 
+The root may name itself, as `root` with the path `.`: it is then a repository of the epic like the others, for the
+code it holds (the stack scripts, a shared check), with a scout, a task and a loop of its own, in the root's
+worktree. Without that only the architect changes the root, its documents, and no loop reviews what it commits.
+
 The report of QA and the search for a cause both need the system running. Two scripts of the root's `t3.json` do
 that:
 
@@ -91,6 +95,8 @@ that:
   ]
 }
 ```
+
+They are read in the root's worktree of the epic, once the loops have ended: an epic may write them.
 
 `stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
 background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
@@ -107,7 +113,7 @@ the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
 them: a secret the system needs is the script's own to load.
 
-A root without `stack-up` gets no QA: the epic ends when the loops and the requests are settled, and says so.
+A root that has no `stack-up` by then gets no QA: the epic ends when the loops and the requests are settled, and says so.
 
 ## An epic, phase by phase
 
@@ -138,8 +144,11 @@ flowchart TD
    others and serves to them, what is unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
    from outside when the feature is done: they are what QA walks), a task and a "done when" per repository that
-   has to change, and the seams. What the feature changes for all repositories (a rule, the design) it commits in
-   the root's worktree, which the others read: the root goes first without any queue. A question that no
+   has to change, and the seams. Where the root keeps the criteria the system is accepted by
+   (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under the
+   numbers they have there: it gives a criterion no number of its own. What the feature changes for all
+   repositories (a rule, the design) it commits in the root's worktree, which the others read: the root goes
+   first without any queue. A question that no
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
    answer. `approvePlan` puts every plan before the owner.
 3. **Seams.** See below.
@@ -300,7 +309,8 @@ final comment and holds nothing back.
 |---|---|
 | What the milestone is; what the roadmap says | the program's architect |
 | The criteria, which repositories change, what each reaches, where the seams are | the epic's architect |
-| What all repositories share (rules, design) | the epic's architect, in the root's worktree |
+| What all repositories share (rules, design, the criteria of the system) | the epic's architect, in the root's worktree |
+| The root's own code (the stack scripts, a shared check) | the root's loop, when `epic.json` names `root` |
 | The shape of an interface | the repository that serves it |
 | How a repository builds its part | its loop: its coder and reviewer |
 | Whether a neighbour's request is built or refused | the repository asked |

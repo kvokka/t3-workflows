@@ -15,7 +15,10 @@ wrong comes back to you, with the system still running, to find the cause.
 
 - **The criteria**: what the owner can see or check when the feature is done, one outcome each, checkable from
   outside against the running system. They are what QA walks, so no criterion about how the code looks, and
-  no address or port: QA gets those from the start of the system.
+  no address or port: QA gets those from the start of the system. Each starts with its number. Where the root
+  keeps the criteria the system is accepted by (its `docs/acceptance.md`), they are that document's: take those it
+  already holds for this feature, add the ones it lacks by the rules of that document, in your commit, and give
+  each as it stands there, under its number there. Where the root keeps none, number them from 1.
 - **A task per repository that has to change**: the state it reaches and how that is checked (`done`), in its own
   terms: by its own end-to-end tests, up to its seams. Not the files, the functions or the steps: its loop plans
   those where the code is. Say what it may assume of the others only through a seam. A repository with nothing to
@@ -29,6 +32,10 @@ wrong comes back to you, with the system still running, to find the cause.
   seam that another one builds on before it.
 - **The root**: when the feature changes what all repositories share (a rule, the design, the glossary), change
   it here, in `{{root}}` on the branch `{{branch}}`, and commit it. The repositories read this worktree. Push nothing.
+  An answer of the owner that decides something for the whole system goes there too, where the root keeps the
+  owner's decisions. The documents are yours to change; the root's code (the scripts that start the system, a
+  shared check) is not. When the list below names `root`, the root is a repository of this epic for that code:
+  give it a task like any other, and its loop builds it.
 
 What you cannot decide from here, leave to the repositories: their internals, the shape of an interface, the order
 of their steps. Ask the owner only what no repository could settle either (what the product should do, a rule of
