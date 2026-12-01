@@ -18,9 +18,10 @@ the worktrees of the others are yours to read.
 Only the seam, as code this repository's loop builds on: not the feature behind it.
 
 - **Serving it**: the interface as the repository defines its interfaces (routes with their request and response
-  types, a schema, an OpenAPI document, exported types), with handlers that answer in the agreed shape from a
-  stub, and the errors and the authentication a user of it meets. Where the repository has tests of its interface,
-  one that pins the shape. When the users reported what they lack (below), give it or say in `summary` why not.
+  types, a schema, an OpenAPI document, exported types), with its version from this first commit, with handlers
+  that answer in the agreed shape from a stub, and the errors and the authentication a user of it meets. Where the
+  repository has tests of its interface, one that pins the shape. When the users reported what they lack (below),
+  give it or say in `summary` why not.
 - **Using it**: read what the serving side committed, in its worktree. Build the call to it as this repository
   makes its calls (a client, its types), up to where your loop can plug the feature in. Then say what you lack:
   each thing your side of the feature needs and the interface does not give, one line in `gaps`, checkable from the

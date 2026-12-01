@@ -33,12 +33,21 @@ repositories that have to change.
   there. It gives a repository a state to reach and how that is checked, never how to build it: the details are
   planned where the code is, by that repository's own loop.
 - **The hub is code.** The run waits for the loops at no cost in tokens. The architect is a new, short session at
-  each point of decision (the plan, a QA verdict to take apart), fed from what the run gathered. No agent sits
+  each point of decision (the plan, a QA report to take apart), fed from what the run gathered. No agent sits
   through the work of the others.
 - **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
   before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
 - **No chat between agents.** A session reads its neighbours' worktrees itself. What it needs a neighbour to do is
   a **request** on the epic's board, which the workflow carries from round to round and from loop to loop.
+- **The system is put together last.** A loop builds its repository up to its seams and starts no neighbour to
+  try its part against it. The whole runs once every loop has ended, as a step of the run, and what that step
+  finds comes back as tasks.
+- **Tests hold the behaviour, QA reports.** What the feature must keep doing is held by the end-to-end tests each
+  repository writes for its part. QA is no manual testing: it gathers the report of the work, what the running
+  system shows for each criterion, in pictures and recordings, for the architect and the owner.
+- **A failure is looked into where it happened.** When the report shows something wrong, the running system is
+  kept and handed to the architect, who finds the cause on it. Nothing is started again for a guess, and no fix
+  goes to a repository blind.
 - **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
   board of requests, the results of runs, the notes on a repository.
 
@@ -71,7 +80,8 @@ repositories that have to change.
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
 `review-loop` takes it.
 
-QA needs the system running. Two scripts of the root's `t3.json` do that:
+The report of QA and the search for a cause both need the system running. Two scripts of the root's `t3.json` do
+that:
 
 ```json
 {
@@ -89,7 +99,7 @@ the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, 
 
 | Variable | Value |
 |---|---|
-| `EPIC_ID` | the epic's id, to name what the stack creates (a compose project, a port range) |
+| `EPIC_ID` | the epic's id. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
 | `EPIC_ROOT` | the root's worktree of the epic |
 | `EPIC_REPO_<NAME>` | each repository's worktree of the epic; without `base`, the checkout of a repository that has no task in it (`web-app` becomes `EPIC_REPO_WEB_APP`) |
 | `EPIC_EVIDENCE` | the folder of QA's evidence: each run of QA saves its screenshots and recordings in `qa-<n>/` under it |
@@ -113,12 +123,13 @@ flowchart TD
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
   board -->|no| up["stack-up"]
-  up --> qa["QA: a cheap agent with a browser<br/>judges each criterion"]
-  qa -->|pass| done([summary, result])
-  qa -->|"fail, and a run of QA is left"| triage["Architect: triage<br/>each failure to the repository that owes it"]
-  triage --> waves["Fix waves<br/>the serving side before its users"]
+  up --> qa["QA: a cheap agent with a browser<br/>reports what each criterion shows"]
+  qa -->|pass| down1["stack-down"] --> done([summary, result])
+  qa -->|"a failure, no report, or no start"| triage["Architect: triage, the stack still running<br/>the cause of each failure, the repository that owes it"]
+  triage --> down2["stack-down"]
+  down2 -->|a run of QA is left| waves["Fix waves<br/>the serving side before its users"]
   waves --> board
-  qa -->|fail, no run left| failed([summary, result: failed])
+  down2 -->|no run left| failed([summary with the causes and the fixes named, result: failed])
 ```
 
 1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
@@ -126,7 +137,7 @@ flowchart TD
    the repository is involved and a digest: what it is, what of the feature lands there, what it needs from the
    others and serves to them, what is unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
-   from outside when the feature is done: they are what QA judges), a task and a "done when" per repository that
+   from outside when the feature is done: they are what QA walks), a task and a "done when" per repository that
    has to change, and the seams. What the feature changes for all repositories (a rule, the design) it commits in
    the root's worktree, which the others read: the root goes first without any queue. A question that no
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
@@ -139,13 +150,18 @@ flowchart TD
    and ask no one.
 5. **Requests.** See below.
 6. **QA.** `stack-up`, then one cheap session with a browser: it tries each criterion as a user would, saves
-   evidence, and says what it saw. It reads no code and looks for no causes.
-7. **Triage.** When QA fails and a run of QA is left (`cycles`, default 2), the architect, in a new session, finds
-   where each failure comes from, with the system still running, and writes the fixes as tasks in waves. The
-   repositories of a wave work in parallel, as loops that go on from their last run; a wave starts when the one
-   before it has ended. Then the requests are settled again, and QA runs again. A triage that names no fix for
-   a repository (the stack itself is broken, the criterion asks for what the plan left out) ends the epic as
-   failed, with its note in the summary.
+   screenshots and recordings, and says what it saw. It reads no code, looks for no causes and stands in for no
+   test. When every criterion holds, the stack goes down and the epic has passed.
+7. **Triage.** Whatever else happens (a criterion fails, QA gives no report, the stack does not start), the stack
+   is not stopped: the architect, in a new session, gets it as QA left it, with QA's report and evidence, finds
+   where each failure comes from, and writes the fixes as tasks in waves, each naming the end-to-end test that
+   holds the fix. It may send its subagents to read logs and try requests. Only then does `stack-down` run.
+   - **A run of QA is left** (`cycles`, default 2): the repositories of a wave work in parallel, as loops that go
+     on from their last run; a wave starts when the one before it has ended. Then the requests are settled again,
+     and QA runs again on a new start of the system. A triage that names no fix for a repository (the stack itself
+     is broken, the criterion asks for what the plan left out) ends the epic as failed.
+   - **None is left**: the epic ends as failed, and the causes and the fixes the architect named go into the
+     summary and the result, for the owner and for the run that goes on (a program's next milestone).
 
 At every end a summarizer writes the summary of the whole epic, which the thread that started the run gets, and the
 run leaves its result in the store. Nothing is merged, and nothing is pushed unless the run has an issue: see
@@ -205,8 +221,8 @@ stateDiagram-v2
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
   answer they have not acted on, up to three times. What is still open then is named in the summary.
 
-The architect is not asked: an additive request between two repositories is theirs to settle. It comes in when QA
-fails.
+The architect is not asked: an additive request between two repositories is theirs to settle. It comes in when the
+system put together shows a failure.
 
 ## A program, milestone by milestone
 
@@ -254,8 +270,8 @@ An epic with `issue`:
 - **At the end**, whatever it is, once the plan stood: `epic/<id>` is pushed in the root and in each repository
   where it has commits, with one pull request into the default branch, ready when the epic passed and a draft
   otherwise. A repository's pull request closes its issue. One comment on the epic's issue then holds the summary,
-  the pull requests in the order to merge (the root, then a serving repository before those that use it) and what
-  QA found. The run's result names each repository's issue and pull request.
+  the pull requests in the order to merge (the root, then a serving repository before those that use it), what QA
+  found and what the architect found behind it. The run's result names each repository's issue and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
 A program with `issue`:
@@ -288,8 +304,9 @@ final comment and holds nothing back.
 | The shape of an interface | the repository that serves it |
 | How a repository builds its part | its loop: its coder and reviewer |
 | Whether a neighbour's request is built or refused | the repository asked |
-| Whether a criterion holds | QA, from what it sees |
-| Which repository owes the fix of a failed criterion | the epic's architect, at triage |
+| What the feature must keep doing | the end-to-end tests of the repository that owns it |
+| What the running system shows for a criterion | QA, in its report |
+| The cause of a failure, and which repository owes the fix | the epic's architect, at triage, on the running system |
 | What the product should do; merging; going on when loops or the score stall | the owner |
 
 ## Where things are
@@ -336,7 +353,7 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `rounds`, `passScore` | the loop's own | of each repository's loop |
-| `cycles` | `2` | runs of QA; each but the last is followed by fixes |
+| `cycles` | `2` | runs of QA; one that did not pass goes to a triage, and each but the last to its fixes |
 | `architect`, `scout`, `seam`, `qa`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
 
 ### The input of `program`
