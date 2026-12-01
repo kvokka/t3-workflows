@@ -11,8 +11,9 @@ reach that step. What it finds comes back as a task.
 
 The one exception is the repository that holds the scripts that start the system: a start of the whole is its own
 end-to-end test. It may run them on the worktrees as they are, with an `EPIC_ID` of its own for what they create
-(never the epic's, which the run's own starts use), and it stops what it started. A neighbour that does not come
-up there is a request to it.
+(never the epic's, which the run's own starts use), and it stops what it started. A start may take long and cost
+money: it is for a change of how the system starts, once that change is written, not a check of every round. A
+neighbour that does not come up there is a request to it.
 
 ## The task of `{{repo}}`
 

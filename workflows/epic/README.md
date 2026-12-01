@@ -124,9 +124,7 @@ flowchart TD
   plan -->|a question, or approvePlan| askPlan{{Owner}}
   askPlan --> plan
   plan --> seams["Seams<br/>serving side, then the using sides, then the serving side again"]
-  seams -->|the root has a task| trial["Trial start<br/>stack-up and stack-down on the seams alone"]
-  trial --> loops["A review-loop per repository, in parallel"]
-  seams --> loops
+  seams --> loops["A review-loop per repository, in parallel"]
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
@@ -153,9 +151,7 @@ flowchart TD
    first without any queue. A question that no
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
    answer. `approvePlan` puts every plan before the owner.
-3. **Seams.** See below. When the root has a task, the run then starts the system once on the seams alone
-   (`stack-up`, then `stack-down`): a start that fails shows before the loops and not after them, and what it
-   printed goes into the task of the root's loop.
+3. **Seams.** See below.
 4. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
    When loops of this first wave end without passing, the owner decides: more rounds (the loop's own default), go

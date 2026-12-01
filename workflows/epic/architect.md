@@ -33,8 +33,7 @@ wrong comes back to you, with the system still running, to find the cause.
 - **How the system is started is such a seam.** When the list below names `root` and the feature adds a service
   to the system or changes how one is started or deployed, the root serves it and every repository it starts uses
   it: `need` says what a service has to provide to be started there. It is the first seam of the list, so the
-  root's side stands before the others build on it. The workflow then starts the system once on the seams alone,
-  before the loops, and gives the root's loop what that start showed.
+  root's side stands before the others build on it.
 - **The root**: when the feature changes what all repositories share (a rule, the design, the glossary), change
   it here, in `{{root}}` on the branch `{{branch}}`, and commit it. The repositories read this worktree. Push nothing.
   An answer of the owner that decides something for the whole system goes there too, where the root keeps the

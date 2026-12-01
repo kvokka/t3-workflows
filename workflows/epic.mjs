@@ -21,8 +21,7 @@
 //   end-to-end tests of the repositories hold the behaviour, and the report is feedback for the architect and the
 //   owner. When it shows a failure, or the stack or QA itself broke, the stack stays up and goes to the architect, who
 //   finds the cause on it and sends each defect to the repository that owes it, in waves (the serving side first).
-// - A start of the stack that fails is no run of QA. When the root has a task, the stack is started once on the
-//   seams alone, before the loops, and the root's loop gets what that start showed.
+// - A start of the stack that fails is no run of QA.
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
 //   there, a sub-issue in each repository with a task, and at the end the branches pushed, a pull request per
@@ -194,7 +193,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 5,
+    version: 6,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -700,24 +699,6 @@ export default workflow(
           }
         });
 
-      // The system on the seams alone, before a loop builds on them: a start that fails shows in minutes, not after the
-      // loops, and goes to the root's loop with its output. Only when the root has a task: the stack changes with it.
-      let trial = "";
-      if (working.includes("root")) {
-        const scripts = yield* stackOf("stack-trial");
-        if (scripts.up && scripts.down) {
-          yield* title(`trial start · ${headline}`);
-          const tried = yield* stack("stack-up-trial", scripts.up);
-          yield* stack("stack-down-trial", scripts.down);
-          const ended = `\`${scripts.up}\` exited ${tried.code}`;
-          trial =
-            `\n\n## The trial start of the system\n\nThe workflow started the system on the seams alone, before this loop, ` +
-            `the way it does for QA, and stopped it again: ${ended}.` +
-            (tried.code === 0 ? "" : ` Fix that first. The end of its output:\n${tried.tail}`);
-          log.push(`# The trial start on the seams: ${ended}` + (tried.code === 0 ? "" : `\n\n${tried.tail}`));
-        }
-      }
-
       yield* title(`loops · ${headline}`);
       const failed = yield* wave(
         "build",
@@ -733,7 +714,7 @@ export default workflow(
               done: r.done,
               seams: seamText(r.repo),
               neighbours: neighbours(r.repo),
-            }) + (r.repo === "root" ? trial : ""),
+            }),
           ]),
         ),
         input.rounds,
