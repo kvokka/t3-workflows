@@ -24,6 +24,9 @@ Only the seam, as code this repository's loop builds on: not the feature behind 
   give it or say in `summary` why not. The stub is the state between two steps of one piece of work, not code left
   for later: this repository's loop puts the feature behind it next and leaves no stub, so a rule of the repository
   against stubs does not stop this commit.
+- **Where the seam is how the system is started**: the serving side is the repository that holds the scripts that
+  start the system. It writes them, and says in `summary` what a service has to provide to be started (its start
+  command or image, its port, its health check, its settings). A using side provides that, answering from a stub.
 - **Using it**: read what the serving side committed, in its worktree. Build the call to it as this repository
   makes its calls (a client, its types), up to where your loop can plug the feature in. Then say what you lack:
   each thing your side of the feature needs and the interface does not give, one line in `gaps`, checkable from the
