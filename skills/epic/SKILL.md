@@ -26,10 +26,13 @@ start the run; you do not do the work.
 1. **The root** is the root checkout of the root repository, a T3 project: the first line of `git worktree list`.
 2. **`epic.json`** at its root names the repositories: `{"repos": {"<name>": {"path": "<relative to the root>",
    "about": "<what it is>"}}}`. When it is missing, write it with the user: the names and paths are theirs to
-   confirm. Every repository is a T3 project, and its `t3.json` has a script named `ci` (the full CI).
+   confirm. Every repository is a T3 project, and its `t3.json` has a script named `ci` (the full CI). A root
+   that holds code an epic has to change (the stack scripts, a shared check) names itself there, as `root` with
+   the path `.`: it then gets a task and a loop like the others.
 3. **QA** needs the scripts `stack-up` and `stack-down` in the root's `t3.json`: the README says what they get
-   and must print. Without `stack-up` the epic has no QA: tell the user so before you start, do not write the
-   scripts unasked.
+   and must print. They are read after the loops, so an epic whose task asks for them may write them, in the
+   root named as above. Without `stack-up` by then the epic has no QA: tell the user so before you start, do
+   not write the scripts unasked.
 4. **Clean trees.** The work starts from the commit checked out in each repository (or from `base`, the same
    branch name in every repository): what is not committed stays out. Say where it starts.
 5. **The task** (an epic) is the feature and the state the user wants, as they would check it, with what is out of

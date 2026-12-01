@@ -41,7 +41,8 @@ after this milestone and how that is checked, as a user would see it; what exist
 is out of this milestone. Not how to split it across repositories, and not how to build it.
 
 Ask the owner only what the goal leaves open and no later milestone could correct: one question in `question`,
-which reads on its own.
+which reads on its own. An answer that decides something for the whole system you commit with the roadmap, where
+the root keeps the owner's decisions.
 
 ## Your result
 

@@ -1,7 +1,7 @@
 # `review-loop`
 
 One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-The code is `review-loop.mjs` (version 6), the prompts are in this folder. The skill `review-loop` starts a run
+The code is `review-loop.mjs` (version 7), the prompts are in this folder. The skill `review-loop` starts a run
 from a chat and gives its input; [`epic`](../epic/README.md) runs one per repository.
 
 ```mermaid
@@ -28,7 +28,9 @@ flowchart TD
    changes and commits its work.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
    one hour at most. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
-   at it all the same.
+   at it all the same. What the CI fixed in tracked files by itself (a formatter) the run commits as
+   `style: apply the fixes of the full CI` and runs the CI once more on that commit, so no coder round goes to
+   formatting. It does so only from a tree the coder left clean, and leaves untracked files alone.
 3. **The reviewer** reads the diff from `base`, the CI's result and the last reviews, changes nothing, and returns a
    score of 10, a verdict and the review.
 4. **The gate.** The round passes when the score is `passScore` or more, the verdict is `complete`, the CI is green,

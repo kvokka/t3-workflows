@@ -20,7 +20,8 @@ How to build it is yours to plan: the architect of the epic saw this repository 
 ## The seams
 
 The interfaces this repository shares with others in this epic. They were built and committed before this loop
-started, and the loops of the other repositories build on them now.
+started, and the loops of the other repositories build on them now. What this repository serves there answers from
+a stub so far: this loop puts the feature behind it and leaves no stub.
 
 {{seams}}
 

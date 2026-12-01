@@ -148,7 +148,7 @@ const mergeOf = (setup, branch, epic) =>
 export default workflow(
   "program",
   {
-    version: 3,
+    version: 4,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -214,7 +214,8 @@ export default workflow(
       const pushAll = (tag) =>
         Effect.gen(function* () {
           const pushed = [];
-          for (const [name, path] of [["root", input.root], ...Object.entries(setup.repos)])
+          // epic.json may name the root itself, as `root`: it is pushed once.
+          for (const [name, path] of Object.entries({ root: input.root, ...setup.repos }))
             pushed.push({ name, path, ...(yield* step.try(`gh-push-${tag}-${name}`, { returns: S.Boolean }, push(path, branch, input.base ?? "HEAD"))) });
           return pushed;
         });

@@ -82,7 +82,7 @@ const Payload = S.Struct({
   parent: S.optional(Parent), // the run that waits for the end of this one
 });
 
-// epic.json, with the paths made absolute, and the stack scripts of the root's t3.json.
+// epic.json, with the paths made absolute.
 const Config = S.Struct({
   repos: S.Record(
     S.String,
@@ -94,9 +94,9 @@ const Config = S.Struct({
       ci: S.optional(S.String),
     }),
   ),
-  up: S.NullOr(S.String),
-  down: S.NullOr(S.String),
 });
+// The scripts `stack-up` and `stack-down` of the root's t3.json.
+const Stack = S.Struct({ up: S.NullOr(S.String), down: S.NullOr(S.String) });
 const Digest = S.Struct({ involved: S.Boolean, digest: S.String });
 const Plan = S.Struct({
   title: S.String,
@@ -150,13 +150,14 @@ const configOf = (root) =>
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(name))
         return yield* Effect.fail(new Error(`epic.json: "${name}" is no name of a repository (a-z, 0-9, - and _)`));
       const path = resolve(root, repo.path);
+      // The root's worktree is kept as `root`: a second name for it would give one tree two loops.
+      if ((name === "root") !== (path === resolve(root)))
+        return yield* Effect.fail(new Error(`epic.json: the name "root" and the path "." go together, for the root repository itself`));
       yield* git(path, "rev-parse", "--git-dir");
       repos[name] = { ...repo, path, about: repo.about ?? "" };
     }
     if (Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
-    const scripts = yield* scriptsOf(root);
-    const command = (name) => scripts.find((script) => script.name === name)?.command ?? null;
-    return { repos, up: command("stack-up"), down: command("stack-down") };
+    return { repos };
   });
 
 // A repository's worktree of the epic, on the epic's branch from `base`. T3 makes none here: an agent step makes a
@@ -182,13 +183,15 @@ const worktreeOf = (repo, branch, base) =>
   });
 
 const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).join("\n");
+// A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
+const listed = (lines) => lines.map((line) => `- ${line}`).join("\n");
 const seamLines = (seams) =>
   seams.map((s) => `- \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}: ${s.need}`).join("\n") || "(none)";
 
 export default workflow(
   "epic",
   {
-    version: 3,
+    version: 4,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -279,7 +282,7 @@ export default workflow(
             const landing =
               input.push === false
                 ? []
-                : ["root", ...mergeOrder(plan.repos.map((r) => r.repo), plan.seams)].flatMap((name) => repos.filter((r) => r.repo === name));
+                : [...new Set(["root", ...mergeOrder(plan.repos.map((r) => r.repo), plan.seams)])].flatMap((name) => repos.filter((r) => r.repo === name));
             for (const repo of landing) {
               const name = repo.repo;
               const part = plan.repos.find((r) => r.repo === name);
@@ -354,7 +357,7 @@ export default workflow(
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
       if (!task.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");
-      const { repos, up, down } = config.value;
+      const { repos } = config.value;
       const names = Object.keys(repos);
       const about = (list) => list.map((name) => `- \`${name}\`: ${repos[name].about}`).join("\n");
 
@@ -366,7 +369,7 @@ export default workflow(
       // repository gets its worktree first, for its scout, its neighbours and the stack.
       if (input.base)
         for (const name of names)
-          places[name] = yield* step(`worktree-${name}`, { returns: Place }, worktreeOf(repos[name].path, branch, input.base));
+          places[name] ??= yield* step(`worktree-${name}`, { returns: Place }, worktreeOf(repos[name].path, branch, input.base));
 
       // shortcut: every repository of epic.json is scouted; let the architect name the candidates first once a root
       // has more repositories than a feature touches.
@@ -380,7 +383,7 @@ export default workflow(
             timeout: SCOUT_TIMEOUT,
             quiet: QUIET,
             returns: Digest,
-            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), quiet: QUIET }),
+            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root: places.root.path, quiet: QUIET }),
           }),
         ),
         { concurrency: "unbounded" },
@@ -432,7 +435,7 @@ export default workflow(
           continue;
         }
         const text =
-          `## ${draft.title}\n\nCriteria:\n${numbered(draft.criteria)}\n\n` +
+          `## ${draft.title}\n\nCriteria:\n${listed(draft.criteria)}\n\n` +
           draft.repos.map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}`).join("\n\n") +
           `\n\nSeams:\n${seamLines(draft.seams)}` +
           (draft.root ? `\n\nChanged in the root: ${draft.root}` : "");
@@ -463,7 +466,7 @@ export default workflow(
       const working = plan.repos.map((r) => r.repo);
       for (const repo of working)
         places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base));
-      const criteria = numbered(plan.criteria);
+      const criteria = listed(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
       // by the issues of the repositories that serve it. A relation that GitHub refuses does not hold the work back.
       if (issue) {
@@ -493,10 +496,10 @@ export default workflow(
         }
       }
       const neighbours = (repo) =>
-        [`- the root (what the repositories share): \`${places.root.path}\``]
+        (repo === "root" ? [] : [`- the root (what the repositories share): \`${places.root.path}\``])
           .concat(
             names
-              .filter((name) => name !== repo)
+              .filter((name) => name !== repo && name !== "root")
               .map((name) => `- \`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${working.includes(name) ? "" : ", not part of this epic"}`),
           )
           .join("\n");
@@ -686,6 +689,15 @@ export default workflow(
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
 
+      // Read in the root's worktree: the epic's branch may hold stack scripts that the root's checkout does not.
+      const { up, down } = yield* step(
+        "stack",
+        { returns: Stack },
+        Effect.map(scriptsOf(places.root.path), (scripts) => {
+          const command = (name) => scripts.find((script) => script.name === name)?.command ?? null;
+          return { up: command("stack-up"), down: command("stack-down") };
+        }),
+      );
       if (up === null) {
         const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
         return yield* finish(
