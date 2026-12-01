@@ -8,9 +8,10 @@ description: Use when the user asks to build a feature across several repositori
 Two T3 workflows work across the repositories of one system, from its root repository. `epic`
 (`~/.t3/workflows/epic.mjs`) builds one feature: an architect plans it from the root, the interfaces between the
 repositories are built first, each repository builds its part in its own run of `review-loop`, and a QA agent with a
-browser judges the result against the running system. `program` (`~/.t3/workflows/program.mjs`) builds a goal too
-large for one epic, milestone by milestone, each milestone as an epic. `~/.t3/workflows/epic/README.md` describes
-both: read it before you answer a question about how they work. You start the run; you do not do the work.
+browser reports what the running system then shows: a report of the work, not a test. `program`
+(`~/.t3/workflows/program.mjs`) builds a goal too large for one epic, milestone by milestone, each milestone as an
+epic. `~/.t3/workflows/epic/README.md` describes both: read it before you answer a question about how they work. You
+start the run; you do not do the work.
 
 ## Which one
 

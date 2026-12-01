@@ -4,7 +4,7 @@
 //
 // - Nothing is planned whole in advance. A run is one milestone: the architect reads the goal, the roadmap and how the
 //   milestone before ended, brings the roadmap up to date and details only the next milestone, sized to one epic: a
-//   part that works end to end and that QA can judge. The first one is the skeleton: every repository running
+//   part that works end to end and that QA can walk. The first one is the skeleton: every repository running
 //   together on the thinnest path through the system.
 // - The roadmap is a file of the root repository (`roadmap` of epic.json, default docs/roadmap.md), committed by the
 //   architect: the memory between milestones is git, and every architect is a new session that reads it.

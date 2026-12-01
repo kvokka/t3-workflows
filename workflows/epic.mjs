@@ -6,7 +6,7 @@
 //   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
 //   checked, never how to build it. The details are planned where the code is, by that repository's own loop.
 // - The run is the hub and it is code: it waits for the loops at no cost in tokens, and the architect is a new, short
-//   session at each point of decision (the plan, a QA verdict to take apart), fed from what the run gathered.
+//   session at each point of decision (the plan, a QA report to take apart), fed from what the run gathered.
 // - A seam is an interface between repositories. It is built before the loops start, by one session per side in turn:
 //   the repository that serves it first, then each one that uses it against what the first committed, then the first
 //   once more for what they lacked. The loops then run in parallel on agreed, committed code.
@@ -16,9 +16,11 @@
 // - What a repository needs from another while it works is a request on the epic's board (lib/requests.mjs): its loop
 //   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
 //   to act on, until the board is settled.
-// - QA is a cheap agent with a browser that judges the criteria of the plan against the running system: the script
-//   `stack-up` of the root's t3.json starts it from the worktrees, `stack-down` stops it. A failed QA goes to the
-//   architect, who sends each defect to the repository that owes it, in waves (the serving side first).
+// - QA is a cheap agent with a browser that reports what the running system shows for the criteria of the plan: the
+//   script `stack-up` of the root's t3.json starts it from the worktrees, `stack-down` stops it. It tests nothing: the
+//   end-to-end tests of the repositories hold the behaviour, and the report is feedback for the architect and the
+//   owner. When it shows a failure, or the stack or QA itself broke, the stack stays up and goes to the architect, who
+//   finds the cause on it and sends each defect to the repository that owes it, in waves (the serving side first).
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
 //   there, a sub-issue in each repository with a task, and at the end the branches pushed, a pull request per
@@ -71,7 +73,7 @@ const Payload = S.Struct({
   approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
   rounds: S.optional(S.Number), // the rounds of a repository's loop; default: the loop's own
   passScore: S.optional(S.Number), // the pass score of a repository's loop; default: the loop's own
-  cycles: S.optional(S.Number), // QA runs, each but the last followed by a round of fixes; default 2
+  cycles: S.optional(S.Number), // runs of QA; one that did not pass goes to a triage, and each but the last to its fixes; default 2
   architect: S.optional(Model),
   scout: S.optional(Model),
   seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
@@ -118,6 +120,8 @@ const Triage = S.Struct({
   waves: S.Array(S.Array(S.Struct({ repo: S.String, task: S.String }))),
   note: S.String,
 });
+const fixLines = (waves) =>
+  waves.map((tasks, w) => `## Wave ${w + 1}\n\n${tasks.map((t) => `### \`${t.repo}\`\n${t.task}`).join("\n\n")}`).join("\n\n");
 // What a run leaves for the run that waits for it (program.mjs). `passed`: QA passed, or the loops passed and the root
 // has no stack to run QA on.
 export const EpicResult = S.Struct({
@@ -184,7 +188,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 2,
+    version: 3,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -231,6 +235,7 @@ export default workflow(
       let plan = null;
       let outline = ""; // the plan as the owner reads it
       let verdict = ""; // what the last run of QA found
+      let cause = ""; // what the architect found behind it
       let asked = 0; // the questions the run asked, to name them
 
       const finish = (disposition, outcome) =>
@@ -311,7 +316,8 @@ export default workflow(
                     ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
                     : `### Pull requests${disposition === "passed" ? "" : " (drafts)"}, in the order to merge\n\n` +
                       (numbered(pulls) || "(none: no repository has commits)")) +
-                  (verdict ? `\n\n<details><summary>What QA found</summary>\n\n${verdict}\n\n</details>` : ""),
+                  (verdict ? `\n\n<details><summary>What QA found</summary>\n\n${verdict}\n\n</details>` : "") +
+                  (cause ? `\n\n<details><summary>What the architect found behind it</summary>\n\n${cause}\n\n</details>` : ""),
               ),
             );
           }
@@ -716,6 +722,7 @@ export default workflow(
         );
       for (let cycle = 1; cycle <= cycles; cycle++) {
         yield* title(`QA ${cycle}/${cycles} · ${headline}`);
+        cause = "";
         const started = yield* stack(`stack-up-${cycle}`, up);
         let found = `The stack did not start: \`${up}\` exited ${started.code}. The end of its output:\n${started.tail}`;
         if (started.code === 0) {
@@ -742,12 +749,11 @@ export default workflow(
         }
         verdict = found;
         log.push(`# ${found}`);
-        if (cycle === cycles) {
-          if (down) yield* stack(`stack-down-${cycle}`, down);
-          break;
-        }
-        // The architect takes the verdict apart while the stack still runs: it may look at it.
-        const sorted = yield* agent(`triage-${cycle}`, {
+        // Something went wrong: the stack stays up and goes to the architect, who finds the cause on it. Also after the
+        // last run of QA, where no fix follows: the run then ends with causes and the fixes to make, not with what a
+        // user saw alone.
+        const final = cycle === cycles;
+        const sorted = yield* agent.try(`triage-${cycle}`, {
           project: input.root,
           workspace: inRoot,
           model: architect,
@@ -760,19 +766,34 @@ export default workflow(
             criteria,
             found,
             stack: started.tail,
+            evidence: join(evidence, `qa-${cycle}`),
+            next: final
+              ? "This was the last run of QA of this epic: no loop runs your waves. They go, with your note, to the owner " +
+                "and to whoever goes on with the work, who start from what you found instead of from what a user saw."
+              : "The loops run your waves next, and then QA reports again on a new start of the system.",
             log: log.join("\n\n"),
             repos: working.map((repo) => `- \`${repo}\` (${repos[repo].about}): \`${places[repo].path}\``).join("\n"),
             quiet: QUIET,
           }),
         });
         if (down) yield* stack(`stack-down-${cycle}`, down);
-        log.push(`# The triage of QA ${cycle}\n\n${sorted.value.note}`);
-        const fixes = sorted.value.waves
-          .map((tasks) => Object.fromEntries(tasks.filter((t) => working.includes(t.repo) && last[t.repo]?.runId).map((t) => [t.repo, t.task])))
-          .filter((todo) => Object.keys(todo).length > 0);
+        const triage = sorted.outcome === "done" ? sorted.value : { waves: [], note: `(no triage: ${sorted.reason})` };
+        const named = triage.waves
+          .map((tasks) => tasks.filter((t) => working.includes(t.repo) && last[t.repo]?.runId))
+          .filter((tasks) => tasks.length > 0);
+        cause = triage.note;
+        log.push(`# The triage of QA ${cycle}\n\n${triage.note}`);
+        if (final) {
+          if (named.length > 0) {
+            cause += `\n\n${fixLines(named)}`;
+            log.push(`# The fixes the triage names, not run: no run of QA is left\n\n${fixLines(named)}`);
+          }
+          break;
+        }
         // Nothing a repository could fix: another run of QA would find the same.
-        if (fixes.length === 0) return yield* finish("failed", `QA did not pass in its run ${cycle}, and the triage names no fix for a repository`);
-        for (const [w, todo] of fixes.entries()) yield* wave(`fix-${cycle}-${w + 1}`, todo, FOLLOW_ROUNDS);
+        if (named.length === 0) return yield* finish("failed", `QA did not pass in its run ${cycle}, and the triage names no fix for a repository`);
+        for (const [w, tasks] of named.entries())
+          yield* wave(`fix-${cycle}-${w + 1}`, Object.fromEntries(tasks.map((t) => [t.repo, t.task])), FOLLOW_ROUNDS);
         yield* reconcile(`fix-${cycle}`);
       }
       return yield* finish("failed", `QA did not pass in ${cycles} runs`);
