@@ -21,6 +21,8 @@
 //   end-to-end tests of the repositories hold the behaviour, and the report is feedback for the architect and the
 //   owner. When it shows a failure, or the stack or QA itself broke, the stack stays up and goes to the architect, who
 //   finds the cause on it and sends each defect to the repository that owes it, in waves (the serving side first).
+// - A start of the stack that fails is no run of QA. When the root has a task, the stack is started once on the
+//   seams alone, before the loops, and the root's loop gets what that start showed.
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
 //   there, a sub-issue in each repository with a task, and at the end the branches pushed, a pull request per
@@ -56,11 +58,12 @@ const SESSION_TIMEOUT = "1 hour";
 const SCOUT_TIMEOUT = "30 minutes";
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "10 minutes";
-const STACK_TIMEOUT_MS = 20 * 60_000;
+const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
 const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
 const RECONCILES = 3; // times the board of requests is settled in a row
+const STARTS = 2; // starts of the stack that may fail without taking a run of QA
 const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request, an answer or a defect
 
 const Payload = S.Struct({
@@ -191,7 +194,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 4,
+    version: 5,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -504,6 +507,41 @@ export default workflow(
           )
           .join("\n");
 
+      const evidence = join(tmpdir(), `epic-${id}`);
+      // The stack gets a bare environment, not the server's: what it starts would carry the server's secrets, where a
+      // QA session that looks at a process finds them. A secret the system needs is the script's own to load.
+      const env = {
+        ...Object.fromEntries(STACK_ENV.filter((name) => name in process.env).map((name) => [name, process.env[name]])),
+        EPIC_ID: id,
+        EPIC_ROOT: places.root.path,
+        EPIC_EVIDENCE: evidence,
+        ...Object.fromEntries(
+          names.map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, places[name]?.path ?? repos[name].path]),
+        ),
+      };
+      const stack = (name, command) =>
+        step(
+          name,
+          { returns: Ran },
+          Effect.map(
+            exec("env", ["-i", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], places.root.path, STACK_TIMEOUT_MS),
+            (r) => ({
+              code: r.code,
+              tail: r.out.slice(-6000),
+            }),
+          ),
+        );
+      // Read in the root's worktree: the epic's branch may hold stack scripts that the root's checkout does not.
+      const stackOf = (name) =>
+        step(
+          name,
+          { returns: Stack },
+          Effect.map(scriptsOf(places.root.path), (scripts) => {
+            const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
+            return { up: command("stack-up"), down: command("stack-down") };
+          }),
+        );
+
       // The seams, one after another: a repository may serve one and use another.
       yield* title(`seams · ${headline}`);
       const seams = [];
@@ -662,6 +700,24 @@ export default workflow(
           }
         });
 
+      // The system on the seams alone, before a loop builds on them: a start that fails shows in minutes, not after the
+      // loops, and goes to the root's loop with its output. Only when the root has a task: the stack changes with it.
+      let trial = "";
+      if (working.includes("root")) {
+        const scripts = yield* stackOf("stack-trial");
+        if (scripts.up && scripts.down) {
+          yield* title(`trial start · ${headline}`);
+          const tried = yield* stack("stack-up-trial", scripts.up);
+          yield* stack("stack-down-trial", scripts.down);
+          const ended = `\`${scripts.up}\` exited ${tried.code}`;
+          trial =
+            `\n\n## The trial start of the system\n\nThe workflow started the system on the seams alone, before this loop, ` +
+            `the way it does for QA, and stopped it again: ${ended}.` +
+            (tried.code === 0 ? "" : ` Fix that first. The end of its output:\n${tried.tail}`);
+          log.push(`# The trial start on the seams: ${ended}` + (tried.code === 0 ? "" : `\n\n${tried.tail}`));
+        }
+      }
+
       yield* title(`loops · ${headline}`);
       const failed = yield* wave(
         "build",
@@ -677,7 +733,7 @@ export default workflow(
               done: r.done,
               seams: seamText(r.repo),
               neighbours: neighbours(r.repo),
-            }),
+            }) + (r.repo === "root" ? trial : ""),
           ]),
         ),
         input.rounds,
@@ -689,15 +745,7 @@ export default workflow(
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
 
-      // Read in the root's worktree: the epic's branch may hold stack scripts that the root's checkout does not.
-      const { up, down } = yield* step(
-        "stack",
-        { returns: Stack },
-        Effect.map(scriptsOf(places.root.path), (scripts) => {
-          const command = (name) => scripts.find((script) => script.name === name)?.command ?? null;
-          return { up: command("stack-up"), down: command("stack-down") };
-        }),
-      );
+      const { up, down } = yield* stackOf("stack");
       if (up === null) {
         const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
         return yield* finish(
@@ -708,34 +756,13 @@ export default workflow(
         );
       }
 
-      const evidence = join(tmpdir(), `epic-${id}`);
-      // The stack gets a bare environment, not the server's: what it starts would carry the server's secrets, where a
-      // QA session that looks at a process finds them. A secret the system needs is the script's own to load.
-      const env = {
-        ...Object.fromEntries(STACK_ENV.filter((name) => name in process.env).map((name) => [name, process.env[name]])),
-        EPIC_ID: id,
-        EPIC_ROOT: places.root.path,
-        EPIC_EVIDENCE: evidence,
-        ...Object.fromEntries(
-          names.map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, places[name]?.path ?? repos[name].path]),
-        ),
-      };
-      const stack = (name, command) =>
-        step(
-          name,
-          { returns: Ran },
-          Effect.map(
-            exec("env", ["-i", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], places.root.path, STACK_TIMEOUT_MS),
-            (r) => ({
-              code: r.code,
-              tail: r.out.slice(-6000),
-            }),
-          ),
-        );
-      for (let cycle = 1; cycle <= cycles; cycle++) {
+      // `turn` names the steps, `cycle` counts the runs of QA: a start that fails goes to a triage and its fixes like a
+      // failed run of QA, and takes none, STARTS times at most.
+      for (let turn = 1, cycle = 1, starts = 0; cycle <= cycles; turn++) {
         yield* title(`QA ${cycle}/${cycles} · ${headline}`);
         cause = "";
-        const started = yield* stack(`stack-up-${cycle}`, up);
+        const started = yield* stack(`stack-up-${turn}`, up);
+        const counted = started.code === 0 || ++starts > STARTS;
         let found = `The stack did not start: \`${up}\` exited ${started.code}. The end of its output:\n${started.tail}`;
         if (started.code === 0) {
           const judged = yield* agent.try(`qa-${cycle}`, {
@@ -753,7 +780,7 @@ export default workflow(
             found = `QA ${cycle}: ${v.verdict}\n\n${v.criteria.map((c) => `- ${c.state}: ${c.criterion} (${c.evidence})`).join("\n")}\n\n${v.report}`;
             verdict = found;
             if (v.verdict === "pass") {
-              if (down) yield* stack(`stack-down-${cycle}`, down);
+              if (down) yield* stack(`stack-down-${turn}`, down);
               log.push(`# ${found}`);
               return yield* finish("passed", `QA passed in its run ${cycle}`);
             }
@@ -764,12 +791,12 @@ export default workflow(
         // Something went wrong: the stack stays up and goes to the architect, who finds the cause on it. Also after the
         // last run of QA, where no fix follows: the run then ends with causes and the fixes to make, not with what a
         // user saw alone.
-        const final = cycle === cycles;
-        const sorted = yield* agent.try(`triage-${cycle}`, {
+        const final = counted && cycle === cycles;
+        const sorted = yield* agent.try(`triage-${turn}`, {
           project: input.root,
           workspace: inRoot,
           model: architect,
-          title: `${headline} · triage ${cycle}`,
+          title: `${headline} · triage ${turn}`,
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: Triage,
@@ -788,7 +815,7 @@ export default workflow(
             quiet: QUIET,
           }),
         });
-        if (down) yield* stack(`stack-down-${cycle}`, down);
+        if (down) yield* stack(`stack-down-${turn}`, down);
         const triage = sorted.outcome === "done" ? sorted.value : { waves: [], note: `(no triage: ${sorted.reason})` };
         const named = triage.waves
           .map((tasks) => tasks.filter((t) => working.includes(t.repo) && last[t.repo]?.runId))
@@ -803,10 +830,15 @@ export default workflow(
           break;
         }
         // Nothing a repository could fix: another run of QA would find the same.
-        if (named.length === 0) return yield* finish("failed", `QA did not pass in its run ${cycle}, and the triage names no fix for a repository`);
+        if (named.length === 0)
+          return yield* finish(
+            "failed",
+            `${started.code === 0 ? `QA did not pass in its run ${cycle}` : "the system did not start"}, and the triage names no fix for a repository`,
+          );
         for (const [w, tasks] of named.entries())
-          yield* wave(`fix-${cycle}-${w + 1}`, Object.fromEntries(tasks.map((t) => [t.repo, t.task])), FOLLOW_ROUNDS);
-        yield* reconcile(`fix-${cycle}`);
+          yield* wave(`fix-${turn}-${w + 1}`, Object.fromEntries(tasks.map((t) => [t.repo, t.task])), FOLLOW_ROUNDS);
+        yield* reconcile(`fix-${turn}`);
+        if (counted) cycle++;
       }
       return yield* finish("failed", `QA did not pass in ${cycles} runs`);
     }),

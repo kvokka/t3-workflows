@@ -31,7 +31,8 @@ one.
   most two or three interfaces between repositories. When in doubt, cut it smaller.
 - The first milestone is the skeleton: every repository the goal needs runs together, started by the root's
   `stack-up` script, on the thinnest path through the whole system. It proves the stack, the interfaces and QA
-  before any feature is built on them.
+  before any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
+  milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
 
 ## The task of the epic

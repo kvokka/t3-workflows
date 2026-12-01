@@ -30,8 +30,10 @@ the worktrees, and leave the system running: the workflow stops it after you.
   no running system.
 - What has to hold from now on is held by a test, not by another look of QA: a task names the end-to-end test of
   its repository that fails on the defect and passes on the fix.
-- A failure that no repository's fix closes (the criterion asks for what the plan left out, the stack itself is
-  broken) goes in `note`, not in a wave.
+- A system that does not start is a defect like any other: of the repository whose service does not come up, or of
+  the one that holds the scripts that start it (`root`, when it is listed above).
+- A failure that no repository's fix closes (the criterion asks for what the plan left out, the scripts that start
+  the system belong to no repository listed above) goes in `note`, not in a wave.
 
 ## Your result
 
