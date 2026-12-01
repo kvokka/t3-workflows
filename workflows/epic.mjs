@@ -1,6 +1,6 @@
 // epic: one feature built in several repositories at once, from the root repository that describes them.
 //
-//   scouts -> architect's plan -> seams -> a review loop per repository -> requests -> QA -> triage, and again
+//   scouts -> architect's plan, reviewed -> seams, reviewed -> a review loop per repository -> requests -> QA -> triage, and again
 //
 // - The root repository holds what its repositories share (the rules, the design, what the system is) and `epic.json`,
 //   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
@@ -9,7 +9,10 @@
 //   session at each point of decision (the plan, a QA report to take apart), fed from what the run gathered.
 // - A seam is an interface between repositories. It is built before the loops start, by one session per side in turn:
 //   the repository that serves it first, then each one that uses it against what the first committed, then the first
-//   once more for what they lacked. The loops then run in parallel on agreed, committed code.
+//   once more for what they lacked, and a reviewer reads all sides once. The loops then run in parallel on agreed,
+//   committed code.
+// - The plan is reviewed before anything is built: every reviewer of PLAN_REVIEWERS reads each draft, on two harnesses,
+//   and the architect revises it, PLAN_REVIEWS times at most.
 // - Every repository works in its own worktree on the branch `epic/<id>`, each with its own agents (`epic.json` may
 //   give a repository its own coder and reviewer, on another harness). A session changes only its repository and reads
 //   the worktrees of the others.
@@ -36,7 +39,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
 import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
-import { LoopResult, Parent, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
+import { LoopResult, Parent, bullets, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
@@ -52,15 +55,24 @@ const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5" };
 const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 const QA = { instanceId: "claude-coder", model: "claude-sonnet-5-5" };
 const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra" };
+// Each draft of a plan is read by every one of them, in parallel, on two harnesses.
+const PLAN_REVIEWERS = [
+  { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] },
+  { instanceId: "codex-coder", model: "gpt-6.2-astra", options: [{ id: "reasoningEffort", value: "high" }] },
+];
+const SEAM_REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
 
 const SESSION_TIMEOUT = "1 hour";
 const SCOUT_TIMEOUT = "30 minutes";
+const REVIEW_TIMEOUT = "30 minutes"; // a review of a plan or a seam reads and writes nothing
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "10 minutes";
 const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
 const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
+const PLAN_REVIEWS = 2; // rounds of review a plan gets at most, each but a passing one followed by a session of the architect
+const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the architect sizes the tasks by
 const RECONCILES = 3; // times the board of requests is settled in a row
 const STARTS = 2; // starts of the stack that may fail without taking a run of QA
 const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request, an answer or a defect
@@ -81,6 +93,8 @@ const Payload = S.Struct({
   seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
   qa: S.optional(Model),
   summarizer: S.optional(Model),
+  planReviewers: S.optional(S.Array(Model)), // an empty list: the plan gets no review
+  seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
   parent: S.optional(Parent), // the run that waits for the end of this one
 });
 
@@ -107,7 +121,10 @@ const Plan = S.Struct({
   seams: S.Array(S.Struct({ provider: S.String, consumers: S.Array(S.String), need: S.String })),
   root: S.String, // what it changed in the root repository; empty when nothing
   question: S.optional(S.String),
+  replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
 });
+const PlanReview = S.Struct({ verdict: S.Literals(["pass", "revise"]), findings: S.String });
+const SeamReview = S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String });
 const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps: S.Array(S.String) });
 const Place = S.Struct({ path: S.String, base: S.String });
 const Ran = S.Struct({ code: S.Number, tail: S.String });
@@ -193,7 +210,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 6,
+    version: 7,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -221,7 +238,9 @@ export default workflow(
         readPrompts(new URL("./epic/", import.meta.url), [
           "scout",
           "architect",
+          "plan-review",
           "seam",
+          "seam-review",
           "repo-task",
           "qa",
           "triage",
@@ -401,20 +420,26 @@ export default workflow(
       // The plan: one thread of the architect, which goes on for each answer of the owner.
       let said = "(nothing yet)";
       let planner = null;
-      for (let n = 1; n <= PLANS && plan === null; n++) {
+      const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
+      const rounds = input.rounds ?? LOOP_ROUNDS;
+      let reviewed = 0; // the rounds of review the plan had
+      let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+      for (let n = 1; n <= PLANS + PLAN_REVIEWS && plan === null; n++) {
         const planned = yield* agent(`plan-${n}`, {
           ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: Plan,
           brief: planner
-            ? `The owner answered: ${said}\n\nGive the plan again, whole, as your result.`
+            ? `${said}\n\nGive the plan again, whole, as your result.`
             : fill(prompts.architect, {
                 task,
                 repos: about(names),
                 digests: scouted,
                 root: places.root.path,
                 branch,
+                rounds,
+                timeout: SESSION_TIMEOUT,
                 quiet: QUIET,
               }),
         });
@@ -441,6 +466,49 @@ export default workflow(
           draft.repos.map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}`).join("\n\n") +
           `\n\nSeams:\n${seamLines(draft.seams)}` +
           (draft.root ? `\n\nChanged in the root: ${draft.root}` : "");
+        // A plan with an open question waits for the owner's answer before it is reviewed.
+        if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
+          reviewed++;
+          if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
+          const reviews = yield* Effect.all(
+            reviewers.map((model, i) =>
+              agent.try(`plan-${n}-review-${i + 1}`, {
+                project: input.root,
+                workspace: inRoot,
+                model,
+                title: `${headline} · plan review ${reviewed}.${i + 1}`,
+                timeout: REVIEW_TIMEOUT,
+                quiet: QUIET,
+                returns: PlanReview,
+                brief: fill(prompts["plan-review"], {
+                  task,
+                  repos: about(names),
+                  digests: scouted,
+                  plan: text,
+                  root: places.root.path,
+                  branch,
+                  rounds,
+                  timeout: SESSION_TIMEOUT,
+                  review: reviewed,
+                  reviews: PLAN_REVIEWS,
+                  earlier,
+                  quiet: QUIET,
+                }),
+              }),
+            ),
+            { concurrency: "unbounded" },
+          );
+          const revise = reviews.flatMap((r, i) =>
+            r.outcome === "done" && r.value.verdict === "revise" ? [`### Reviewer ${i + 1}\n${r.value.findings}`] : [],
+          );
+          if (revise.length > 0) {
+            earlier = `Review ${reviewed}:\n\n${revise.join("\n\n")}`;
+            said =
+              `(the plan's reviewers, not the owner) Review ${reviewed} of ${PLAN_REVIEWS} of your plan found:\n\n${revise.join("\n\n")}\n\n` +
+              "Take what holds; what you do not take goes into `replies`, one line each, with the reason.";
+            continue;
+          }
+        }
         if (draft.question || input.approvePlan) {
           const answer = yield* owner(
             draft.question ? "Question of the architect" : "The plan of an epic",
@@ -455,7 +523,9 @@ export default workflow(
           const choice = Option.isSome(answer) ? answer.value.choice : draft.question ? "answer" : "approve";
           if (choice === "stop") return yield* end("the owner ended the run at the plan");
           if (choice === "answer") {
-            said = Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)";
+            said = Option.isSome(answer)
+              ? `The owner answered: ${answer.value.reason}`
+              : "The owner left it unanswered: decide it yourself and say what you chose.";
             continue;
           }
         }
@@ -463,7 +533,7 @@ export default workflow(
         outline = text;
         log.push(`# The plan\n\n${text}`);
       }
-      if (plan === null) return yield* end(`no plan after ${PLANS} sessions of the architect: ${said}`);
+      if (plan === null) return yield* end(`no plan after ${PLANS + PLAN_REVIEWS} sessions of the architect: ${said}`);
 
       const working = plan.repos.map((r) => r.repo);
       for (const repo of working)
@@ -567,6 +637,7 @@ export default workflow(
               own: plan.repos.find((r) => r.repo === repo).task,
               neighbours: neighbours(repo),
               quiet: QUIET,
+              review: "(none)",
               ...extra,
             }),
           });
@@ -586,7 +657,62 @@ export default workflow(
           gaps.length === 0
             ? first.value
             : (yield* side("provider-again", seam.provider, "serves", { served: served(first.value), gaps: gaps.map((g) => `- ${g}`).join("\n") })).value;
-        seams.push({ ...seam, summary: final.summary, files: final.files, gaps });
+        // One review of the seam as built, on both sides; a side it finds wanting fixes it, the serving side first.
+        let built = final;
+        const seamReviewer = input.seamReviewer === undefined ? SEAM_REVIEWER : input.seamReviewer;
+        if (seamReviewer) {
+          const sides = [seam.provider, ...seam.consumers];
+          const checked = yield* agent.try(`seam-${i + 1}-review`, {
+            project: repos[seam.provider].path,
+            workspace: inRepo(seam.provider),
+            model: seamReviewer,
+            title: `${headline} · seam ${i + 1} review`,
+            timeout: REVIEW_TIMEOUT,
+            quiet: QUIET,
+            returns: SeamReview,
+            brief: fill(prompts["seam-review"], {
+              task,
+              criteria,
+              provider: seam.provider,
+              consumers: seam.consumers.join(", "),
+              need: seam.need,
+              sides: [
+                `### \`${seam.provider}\` serves it, in \`${places[seam.provider].path}\`\n${served(final)}`,
+                ...used.map(
+                  (u, n) =>
+                    `### \`${seam.consumers[n]}\` uses it, in \`${places[seam.consumers[n]].path}\`\n${u.value.summary}\n\n` +
+                    `Its files:\n${u.value.files.map((f) => `- \`${f}\``).join("\n")}`,
+                ),
+              ].join("\n\n"),
+              gaps: gaps.map((g) => `- ${g}`).join("\n") || "(none)",
+              quiet: QUIET,
+            }),
+          });
+          const fixes = checked.outcome === "done" ? checked.value.fixes.filter((f) => sides.includes(f.repo)) : [];
+          const fixesOf = (repo) => bullets(fixes.filter((f) => f.repo === repo).map((f) => f.fix));
+          if (fixes.some((f) => f.repo === seam.provider))
+            built = (yield* side("provider-review", seam.provider, "serves", {
+              served: served(final),
+              gaps: "(none: the review below is what is left)",
+              review: fixesOf(seam.provider),
+            })).value;
+          yield* Effect.all(
+            seam.consumers
+              .filter((repo) => fixes.some((f) => f.repo === repo))
+              .map((repo) =>
+                side(`consumer-review-${repo}`, repo, "uses", {
+                  served: served(built),
+                  gaps: "(none: you report them)",
+                  review: fixesOf(repo),
+                }),
+              ),
+            { concurrency: "unbounded" },
+          );
+          log.push(
+            `# The review of the seam ${i + 1}\n\n${checked.outcome === "done" ? `${checked.value.note}\n\n${bullets(fixes.map((f) => `\`${f.repo}\`: ${f.fix}`))}` : `(no review: ${checked.reason})`}`,
+          );
+        }
+        seams.push({ ...seam, summary: built.summary, files: built.files, gaps });
       }
       const seamText = (repo) =>
         seams

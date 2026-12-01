@@ -121,9 +121,11 @@ A root that has no `stack-up` by then gets no QA: the epic ends when the loops a
 flowchart TD
   start([task at the root]) --> scouts["Scouts<br/>one read-only session per repository, in parallel"]
   scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
-  plan -->|a question, or approvePlan| askPlan{{Owner}}
+  plan --> review["Plan review<br/>Fable and Astra read each draft, in parallel"]
+  review -->|findings, 2 reviews at most| plan
+  review -->|a question, or approvePlan| askPlan{{Owner}}
   askPlan --> plan
-  plan --> seams["Seams<br/>serving side, then the using sides, then the serving side again"]
+  review --> seams["Seams<br/>serving side, then the using sides, then the serving side again, then a review"]
   seams --> loops["A review-loop per repository, in parallel"]
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
@@ -150,18 +152,28 @@ flowchart TD
    repositories (a rule, the design) it commits in the root's worktree, which the others read: the root goes
    first without any queue. A question that no
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
-   answer. `approvePlan` puts every plan before the owner.
-3. **Seams.** See below.
-4. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
+   answer. `approvePlan` puts every plan before the owner. The architect's prompt gives it the limits of the run
+   (the loop's rounds, a coder session's time, its own session, and that the coders work under the same context
+   budget as it does, which the `context-budget` plugin of the profiles tells each session), so it sizes each task
+   to what a loop finishes, and plans a first part that works end to end when the request is larger.
+3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
+   to `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.2 on `codex-coder`, both on high), in parallel, in
+   the root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the
+   tasks and the seams. When one asks to revise, the architect's thread gets the findings and plans again, and
+   `replies` says what it did not take and why; the next review sees both. Two reviews at most
+   (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
+   reviewer that fails counts as no finding.
+4. **Seams.** See below.
+5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
    When loops of this first wave end without passing, the owner decides: more rounds (the loop's own default), go
    on without them, or stop; unanswered, the run goes on. The later waves (requests, fixes) give a loop 4 rounds
    and ask no one.
-5. **Requests.** See below.
-6. **QA.** `stack-up`, then one cheap session with a browser: it tries each criterion as a user would, saves
+6. **Requests.** See below.
+7. **QA.** `stack-up`, then one cheap session with a browser: it tries each criterion as a user would, saves
    screenshots and recordings, and says what it saw. It reads no code, looks for no causes and stands in for no
    test. When every criterion holds, the stack goes down and the epic has passed.
-7. **Triage.** Whatever else happens (a criterion fails, QA gives no report, the stack does not start), the stack
+8. **Triage.** Whatever else happens (a criterion fails, QA gives no report, the stack does not start), the stack
    is not stopped: the architect, in a new session, gets it as QA left it, with QA's report and evidence, finds
    where each failure comes from, and writes the fixes as tasks in waves, each naming the end-to-end test that
    holds the fix. It may send its subagents to read logs and try requests. Only then does `stack-down` run.
@@ -195,13 +207,20 @@ sequenceDiagram
     E->>P: the gaps
     P-->>E: the interface, revised
   end
+  E->>E: a reviewer reads every side (Sol)
+  opt it finds a side wanting
+    E->>P: its fixes
+    E->>C: its fixes, against the revised interface
+  end
   Note over E,C: the loops start on committed code on both sides
 ```
 
 The architect names a seam by who serves it, who uses it and what must hold across it: the behaviour each user
 needs, not its shape. The serving repository designs the shape, as it defines its interfaces, with stub handlers.
 Each using side builds its call against what was committed and reports what it lacks. One writer at a time, each in
-its own repository, and the second sees what the first committed: two sides never guess at once.
+its own repository, and the second sees what the first committed: two sides never guess at once. Then one session
+of `seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every side in its worktree and names the fixes per side:
+the serving side makes its own first, then the using sides theirs, once, with no second review.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
@@ -369,6 +388,8 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | `rounds`, `passScore` | the loop's own | of each repository's loop |
 | `cycles` | `2` | runs of QA; one that did not pass goes to a triage, and each but the last to its fixes. A start of the system that fails is no run of QA |
 | `architect`, `scout`, `seam`, `qa`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
+| `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.2 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
+| `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |
 
 ### The input of `program`
 
