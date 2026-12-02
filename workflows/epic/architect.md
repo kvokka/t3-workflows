@@ -41,6 +41,12 @@ wrong comes back to you, with the system still running, to find the cause.
   owner's decisions. The documents are yours to change; the root's code (the scripts that start the system, a
   shared check) is not. When the list below names `root`, the root is a repository of this epic for that code:
   give it a task like any other, and its loop builds it.
+- **The rules of each task**: every session that builds gets the root's rules for all repositories
+  (`docs/system/rules.md`, `docs/system/overview.md`) whole. A topic of `docs/system/rules/` (listed below, each
+  with when it applies) it gets whole only when you name it in the task's `rules`; of the others it sees only that
+  line. Name each topic whose line the task comes under, and no other: a topic a task needs and lacks is left to the
+  coder's judgement, one it does not need costs every round its context. A rule that every task needs belongs in
+  `rules.md`, and one that only a topic's work needs in a topic: move it there in your commit when it is not.
 
 What you cannot decide from here, leave to the repositories: their internals, the shape of an interface, the order
 of their steps. Ask the owner only what no repository could settle either (what the product should do, a rule of
@@ -68,7 +74,7 @@ Submit it once. A turn that ends while your background work still runs submits n
 {{quiet}} of silence.
 
 - `title`: the epic in a line.
-- `criteria`, `repos` (`repo`, `task`, `done`), `seams` (`provider`, `consumers`, `need`): as above. The names of
+- `criteria`, `repos` (`repo`, `task`, `done`, `rules`: the names of its topics), `seams` (`provider`, `consumers`, `need`): as above. The names of
   repositories are those of the list below, exactly.
 - `root`: what you changed in the root repository, with the commit; empty when nothing.
 - `question`: only as said above.
@@ -83,6 +89,10 @@ Submit it once. A turn that ends while your background work still runs submits n
 ## The repositories
 
 {{repos}}
+
+## The topics of the rules
+
+{{topics}}
 
 ## What their scouts found
 

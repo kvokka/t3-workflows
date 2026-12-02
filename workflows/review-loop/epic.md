@@ -17,6 +17,14 @@ each by its own review loop. The task below names the other repositories, their 
   reason and what the neighbour can do instead. An answer stays; a request with no answer keeps the loop from
   passing.
 - The reviewer checks that each request this repository keeps is needed by its code, and that each answer is true.
+- The rules of the system below bind this repository beside its own: where they disagree, the system's hold, and the
+  disagreement goes into the report for the owner. A topic not given here binds the work that comes under its line:
+  that work reads its file first. The reviewer counts a breach of a rule given here, and such work done without its
+  topic, as findings.
+
+The rules of the system, from its root:
+
+{{rules}}
 
 Requests of other repositories to this one:
 

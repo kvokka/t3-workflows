@@ -83,8 +83,9 @@ cut journal, so its long rounds are lost. A run refuses to continue one that has
 
 ## As a repository's part of an epic
 
-`epic` starts it with `worktree` (the repository's worktree of the epic), `epic` (its id and the repository's name)
-and `parent`. Every round then shows the sessions the board of requests (`lib/requests.mjs`), keeps the coder's
+`epic` starts it with `worktree` (the repository's worktree of the epic), `epic` (its id, the repository's name and
+the [rules of the system](../epic/README.md#the-rules-of-the-system) it works under) and `parent`. Every round then
+shows the coder and the reviewer those rules and the board of requests (`lib/requests.mjs`), keeps the coder's
 requests and answers there, and does not pass while a neighbour's request has no answer. At its end it signals
 `parent` from `onEnd`. See [Requests](../epic/README.md#requests).
 

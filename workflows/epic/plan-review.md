@@ -26,6 +26,7 @@ digest leaves a doubt. You change nothing and commit nothing.
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
   it builds on; how the system is started is the first seam when the feature changes it.
 - **Against the project**: no contradiction of the root's documents or the owner's recorded decisions.
+- **Rules**: each task names in `Rules` every topic of the rules (below) whose line it comes under, and no other.
 
 Each finding is a defect of the plan, says where and what to do instead, and asks for no more than the request
 needs. A matter of taste is no finding. A finding the architect declined (below, with its reason) comes back only
@@ -56,6 +57,10 @@ Submit it once. A turn that ends while your background work still runs submits n
 ## The repositories
 
 {{repos}}
+
+## The topics of the rules
+
+{{topics}}
 
 ## What their scouts found
 
