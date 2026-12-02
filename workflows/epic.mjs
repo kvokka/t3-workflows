@@ -29,12 +29,15 @@
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
 //   there, a sub-issue in each repository with a task, and at the end the branches pushed, a pull request per
 //   repository and the list of them on the issue. Without it nothing reaches GitHub.
+// - The rules of the system are the root's (`docs/system/`, as the skill house-rules lays it out) and reach every
+//   session that builds, in its prompt: those for every task always, a topic only to the tasks the architect gives it
+//   to, and the others as a list of when each applies.
 //
 // The prompts are in epic/, read at the start of each run; epic/README.md describes the whole design.
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
@@ -117,7 +120,7 @@ const Digest = S.Struct({ involved: S.Boolean, digest: S.String });
 const Plan = S.Struct({
   title: S.String,
   criteria: S.Array(S.String),
-  repos: S.Array(S.Struct({ repo: S.String, task: S.String, done: S.String })),
+  repos: S.Array(S.Struct({ repo: S.String, task: S.String, done: S.String, rules: S.Array(S.String) })),
   seams: S.Array(S.Struct({ provider: S.String, consumers: S.Array(S.String), need: S.String })),
   root: S.String, // what it changed in the root repository; empty when nothing
   question: S.optional(S.String),
@@ -201,6 +204,55 @@ const worktreeOf = (repo, branch, base) =>
     return { path, base: yield* git(path, "merge-base", "HEAD", base ?? (yield* git(repo, "rev-parse", "HEAD"))) };
   });
 
+// The rules of the system, read in the root's worktree: the files that hold for every task, and the topics, each for the
+// tasks its line `When:` names. A root without them runs as before.
+const ALWAYS = ["docs/system/rules.md", "docs/system/overview.md"];
+const TOPICS = "docs/system/rules";
+const SystemRules = S.Struct({
+  always: S.Array(S.Struct({ file: S.String, text: S.String })),
+  topics: S.Array(S.Struct({ name: S.String, file: S.String, when: S.String, text: S.String })),
+});
+const absent = (cause) => cause?.code === "ENOENT";
+const rulesOf = (root) =>
+  Effect.tryPromise({
+    try: async () => {
+      const always = [];
+      for (const file of ALWAYS)
+        try {
+          always.push({ file, text: await readFile(join(root, file), "utf8") });
+        } catch (cause) {
+          if (!absent(cause)) throw cause;
+        }
+      const listed = await readdir(join(root, TOPICS)).catch((cause) => (absent(cause) ? [] : Promise.reject(cause)));
+      const topics = [];
+      for (const name of listed.filter((n) => n.endsWith(".md")).sort()) {
+        const file = `${TOPICS}/${name}`;
+        const text = await readFile(join(root, file), "utf8");
+        const when = /^When: (.+)$/m.exec(text)?.[1];
+        if (!when) throw new Error(`${file} has no line "When: <the tasks it binds>": no task could be given it`);
+        topics.push({ name: name.slice(0, -3), file, when, text });
+      }
+      return { always, topics };
+    },
+    catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+  });
+const topicLines = (topics) => topics.map((t) => `- \`${t.name}\` (\`${t.file}\`): ${t.when}`).join("\n");
+// What a session is told of the rules: the text of those it is given, and when each of the others applies.
+const rulesText = (rules, given, root) => {
+  const rest = rules.topics.filter((t) => !given.includes(t.name));
+  return (
+    [
+      ...[...rules.always, ...rules.topics.filter((t) => given.includes(t.name))].map(
+        (r) => `<rules file="${r.file}">\n${r.text.trim()}\n</rules>`,
+      ),
+      rest.length > 0 &&
+        `Not given to this task, each binding the work that comes under its line: read the file in \`${root}\` before such work.\n${topicLines(rest)}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n") || "(none: the root of the system keeps no shared rules)"
+  );
+};
+
 const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).join("\n");
 // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
 const listed = (lines) => lines.map((line) => `- ${line}`).join("\n");
@@ -210,7 +262,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 7,
+    version: 8,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -418,6 +470,8 @@ export default workflow(
         .join("\n\n");
 
       // The plan: one thread of the architect, which goes on for each answer of the owner.
+      const known = yield* step("rules-plan", { returns: SystemRules }, rulesOf(places.root.path));
+      const topics = topicLines(known.topics) || "(none: the root keeps no topics of rules)";
       let said = "(nothing yet)";
       let planner = null;
       const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
@@ -439,6 +493,7 @@ export default workflow(
                 root: places.root.path,
                 branch,
                 rounds,
+                topics,
                 timeout: SESSION_TIMEOUT,
                 quiet: QUIET,
               }),
@@ -448,13 +503,17 @@ export default workflow(
         const unknown = [...draft.repos.map((r) => r.repo), ...draft.seams.flatMap((s) => [s.provider, ...s.consumers])].filter(
           (name) => !names.includes(name),
         );
+        // The architect may add a topic in its commit: the names are checked against the root as it left it.
+        const drafted = yield* step(`rules-plan-${n}`, { returns: SystemRules }, rulesOf(places.root.path));
+        const unlisted = [...new Set(draft.repos.flatMap((r) => r.rules))].filter((name) => !drafted.topics.some((t) => t.name === name));
         const outside = draft.seams.flatMap((s) => [s.provider, ...s.consumers]).filter((name) => !draft.repos.some((r) => r.repo === name));
-        if (unknown.length > 0 || outside.length > 0 || draft.repos.length === 0) {
+        if (unknown.length > 0 || outside.length > 0 || unlisted.length > 0 || draft.repos.length === 0) {
           said =
             `(the workflow, not the owner) the plan cannot be run: ` +
             [
               unknown.length > 0 && `epic.json names no repository ${[...new Set(unknown)].join(", ")}`,
               outside.length > 0 && `a seam names ${[...new Set(outside)].join(", ")}, which has no task in the plan`,
+              unlisted.length > 0 && `the root has no topic of rules ${unlisted.join(", ")} in ${TOPICS}/`,
               draft.repos.length === 0 && "it gives no repository a task",
             ]
               .filter(Boolean)
@@ -463,7 +522,9 @@ export default workflow(
         }
         const text =
           `## ${draft.title}\n\nCriteria:\n${listed(draft.criteria)}\n\n` +
-          draft.repos.map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}`).join("\n\n") +
+          draft.repos
+            .map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}${r.rules.length > 0 ? `\n\nRules: ${r.rules.join(", ")}` : ""}`)
+            .join("\n\n") +
           `\n\nSeams:\n${seamLines(draft.seams)}` +
           (draft.root ? `\n\nChanged in the root: ${draft.root}` : "");
         // A plan with an open question waits for the owner's answer before it is reviewed.
@@ -488,6 +549,7 @@ export default workflow(
                   root: places.root.path,
                   branch,
                   rounds,
+                  topics,
                   timeout: SESSION_TIMEOUT,
                   review: reviewed,
                   reviews: PLAN_REVIEWS,
@@ -611,6 +673,11 @@ export default workflow(
           }),
         );
 
+      // The rules as the plan left the root; each wave reads them again, after what a triage committed there.
+      let rules = yield* step("rules", { returns: SystemRules }, rulesOf(places.root.path));
+      const givenTo = (...names) => [...new Set(plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules))];
+      const rulesFor = (...names) => rulesText(rules, givenTo(...names), places.root.path);
+
       // The seams, one after another: a repository may serve one and use another.
       yield* title(`seams · ${headline}`);
       const seams = [];
@@ -636,6 +703,7 @@ export default workflow(
               need: seam.need,
               own: plan.repos.find((r) => r.repo === repo).task,
               neighbours: neighbours(repo),
+              rules: rulesFor(repo),
               quiet: QUIET,
               review: "(none)",
               ...extra,
@@ -685,6 +753,7 @@ export default workflow(
                 ),
               ].join("\n\n"),
               gaps: gaps.map((g) => `- ${g}`).join("\n") || "(none)",
+              rules: rulesFor(...sides),
               quiet: QUIET,
             }),
           });
@@ -728,6 +797,7 @@ export default workflow(
       // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
       const wave = (tag, tasks, rounds) =>
         Effect.gen(function* () {
+          rules = yield* step(`rules-${tag}`, { returns: SystemRules }, rulesOf(places.root.path));
           yield* Effect.all(
             Object.entries(tasks).map(([repo, task]) =>
               Effect.gen(function* () {
@@ -735,7 +805,7 @@ export default workflow(
                 const ran = yield* child(`loop-${tag}-${repo}`, run.id, LOOP, `${run.id}/${tag}/${repo}`, {
                   project: repos[repo].path,
                   worktree: places[repo].path,
-                  epic: { id, repo },
+                  epic: { id, repo, rules: rulesFor(repo) },
                   task,
                   ...(before ? { continue: before } : { base: places[repo].base }),
                   ...(rounds ? { rounds } : {}),

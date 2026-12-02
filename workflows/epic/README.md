@@ -98,6 +98,22 @@ that:
 
 They are read in the root's worktree of the epic, once the loops have ended: an epic may write them.
 
+### The rules of the system
+
+What binds every repository is the root's, in `docs/system/` (as the skill `house-rules` lays it out), and reaches
+the sessions that build in their prompts, not at their choice:
+
+| File | Who gets it |
+|---|---|
+| `docs/system/rules.md`, `docs/system/overview.md` | every session of a seam, its reviewer, and every coder and reviewer of a loop: whole |
+| `docs/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
+
+The architect gets the list of topics and names those of each task; the plan's reviewers check that. A topic the plan
+names and the root lacks sends the plan back; a topic without its `When:` line stops the run. The run reads the files
+in the root's worktree before the seams and before each wave of loops, so what the architect commits there, at the
+plan or at a triage, reaches the next sessions. A root without `docs/system/` runs as before. What is the root's
+alone stays in its own `docs/agents/` and goes to no other repository.
+
 `stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
 background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
 the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, the locale, `TZ`, `TMPDIR`,
@@ -150,7 +166,8 @@ flowchart TD
    (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under the
    numbers they have there: it gives a criterion no number of its own. What the feature changes for all
    repositories (a rule, the design) it commits in the root's worktree, which the others read: the root goes
-   first without any queue. A question that no
+   first without any queue. Each task names the topics of the [rules of the system](#the-rules-of-the-system) it
+   comes under. A question that no
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
    answer. `approvePlan` puts every plan before the owner. The architect's prompt gives it the limits of the run
    (the loop's rounds, a coder session's time, its own session, and that the coders work under the same context

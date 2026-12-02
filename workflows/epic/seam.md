@@ -70,6 +70,13 @@ Submit it once. A turn that ends while your background work still runs submits n
 {{review}}
 </review>
 
+## The rules of the system
+
+They bind this repository beside its own. A topic not given here binds the work that comes under its line: read its
+file first.
+
+{{rules}}
+
 ## The other repositories
 
 {{neighbours}}

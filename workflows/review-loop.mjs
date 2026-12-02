@@ -69,7 +69,8 @@ const Payload = S.Struct({
   project: S.String, // the root checkout of a repository registered as a T3 project
   thread: S.optional(S.String), // the thread that starts the run: the run works in its place and reports to it
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
-  epic: S.optional(S.Struct({ id: S.String, repo: S.String })), // the epic and the repository this run is its part for
+  // the epic and the repository this run is its part for; `rules`: the rules of the system it works under, as the epic gives them
+  epic: S.optional(S.Struct({ id: S.String, repo: S.String, rules: S.optional(S.String) })),
   parent: S.optional(Parent), // the run that waits for the end of this one
   task: S.optional(S.String), // the task; with `continue`, the owner's follow-up to the task of that run
   continue: S.optional(S.String), // an ended run of review-loop to go on from
@@ -194,7 +195,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 7,
+    version: 8,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -418,9 +419,15 @@ export default workflow(
         `. The end of its output:\n${r.tail}`;
       const first = (inherited?.round ?? 0) + 1;
       const last = first + rounds - 1;
-      // In an epic: what the sessions of a round are told of the requests between its repositories.
+      // In an epic: what the sessions of a round are told of the rules of the system and of the requests between its
+      // repositories.
       let epicText = "";
-      const epicOf = (rows) => fill(prompts.epic, { repo: input.epic.repo, ...boardText(rows, input.epic.repo) });
+      const epicOf = (rows) =>
+        fill(prompts.epic, {
+          repo: input.epic.repo,
+          rules: input.epic.rules ?? "(none: the root of the system keeps no shared rules)",
+          ...boardText(rows, input.epic.repo),
+        });
       const told = (round) => ({
         epic: epicText,
         task,

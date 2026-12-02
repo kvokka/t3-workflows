@@ -37,6 +37,12 @@ Submit it once. A turn that ends while your background work still runs submits n
 
 {{gaps}}
 
+## The rules of the system
+
+They bind every side: a breach of one is a fix.
+
+{{rules}}
+
 ## The criteria of the epic
 
 {{criteria}}
