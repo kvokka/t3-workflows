@@ -16,7 +16,8 @@ The summary covers the epic, not its last step:
 - what is not done or stays open: failed criteria with the cause the architect found, loops that did not pass,
   requests between repositories left without an answer;
 - what the owner decided along the way, and what the agents chose where the owner had not decided (the choices
-  their reports name): the owner may still correct each;
+  their reports name, first those listed "For the owner": choices a rule keeps for the owner's word): the owner
+  confirms or corrects each;
 - what comes next: the order to merge the branches in (a repository that serves an interface before those that
   use it), and what you would do about what stays open.
 

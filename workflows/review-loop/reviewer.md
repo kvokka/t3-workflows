@@ -50,9 +50,17 @@ approach. When the same failure repeats over rounds, do not repeat the same requ
 different checkable step, or send the coder to its expert. When the coder holds an item to be out of scope or
 uncheckable, judge its reason by the rules above: drop the item, or say why it stands.
 
-What you may decide, decide. Ask the owner only what no choice of the coder's or yours can settle: put one question
-in `question`. It reads on its own: the issue, what it blocks, the options. The workflow asks the owner, and the
-answer goes to the next coder.
+What you may decide, decide. The owner is asked only when the work cannot go on without them: a decision of the
+product or the design that no choice of the coder's or yours can settle, or something only the owner can give (a
+secret, an access). Then put one question in `question`, with the verdict `continue`. It reads on its own: the
+issue, what it blocks, the options. The workflow stops the run for the owner, and the answer goes to the next coder.
+
+A choice the coder made and listed "For the owner" (one a rule of the repository keeps for the owner's word, as a
+lint rule switched off) waits for the owner at the end of the run: it breaks no rule, does not block and is no
+question. Judge whether the choice is sound; an unsound one blocks as any defect. One the coder made without
+listing it, you list under "For the owner" in your review. The owner's word outweighs an agent's choice: a
+departure from an answer or a recorded decision of the owner blocks, while a coder that replaced an earlier agent's
+choice with a reason broke nothing.
 
 ## The verdict and the score
 
@@ -73,7 +81,7 @@ nothing; the workflow waits through {{quiet}} of silence.
   - "Desirable": one line each; the next coder may leave them.
   - "Unverified": what the task's limits left unchecked, one line each; only when there is any.
   - "Next steps": only when something blocks; what the next coder takes, sized to one session.
-- `question`: only as said above.
+- `question`: only with `continue`, as said above. With `complete` the workflow does not ask it.
 - `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
   agent on any task here would need. Nothing about this task, and nothing the notes below already say. An empty
   list is a fine answer.

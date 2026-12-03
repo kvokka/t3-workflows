@@ -5,7 +5,9 @@
 // - The coder runs only the tests of what it changes; the full CI is a step of the workflow, between the sessions.
 // - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
 // - What the CI fixes in the files by itself (a formatter) the workflow commits, and runs the CI again on it.
-// - A question no agent can settle goes to the owner as a T3 question; the answer starts a new coder round.
+// - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`, a reviewer
+//   whose verdict is `continue`. The answer starts a new coder round. A choice an agent could make waits in its
+//   report ("For the owner") for the summary.
 // - A session gets the task, the last reports and reviews, every answer of the owner and the last notes on the
 //   repository (lib/repo-notes.mjs).
 // - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
@@ -138,7 +140,9 @@ const ciOfProject = (project) =>
       ),
   });
 
-const coderEntry = (round, c) => `### Round ${round}, coder: ${c.status}\n${c.report}`;
+// A question the run did not stop for stays in the history, for the reviewer and the summary.
+const coderEntry = (round, c) =>
+  `### Round ${round}, coder: ${c.status}\n${c.report}` + (c.question && c.status !== "blocked" ? `\nFor the owner: ${c.question}` : "");
 const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
 const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}`;
 
@@ -195,7 +199,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 8,
+    version: 9,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -500,7 +504,7 @@ export default workflow(
               Effect.asVoid(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? [])),
             );
           notes = yield* keepNotes(`coder-${round}`, c.notes);
-          if (c.question) {
+          if (c.status === "blocked" && c.question) {
             if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
             return yield* end("the owner ended the run", setup);
           }
@@ -544,7 +548,7 @@ export default workflow(
         scores.push(r.score);
         history.push(reviewEntry(round, r));
         notes = yield* keepNotes(`reviewer-${round}`, r.notes);
-        if (r.question) {
+        if (r.verdict === "continue" && r.question) {
           if (yield* answered(`owner-reviewer-${round}`, round, "the reviewer", r.question)) continue;
           return yield* end("the owner ended the run", setup);
         }

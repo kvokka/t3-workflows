@@ -13,7 +13,8 @@ The summary covers the task, not the last round:
 - what is not done or stays open: the blocking items of the last review, the owner's unanswered questions, known
   limits;
 - what the owner decided along the way, and what the agents chose where the owner had not decided (the choices
-  their reports name): the owner may still correct each;
+  their reports name, first those listed "For the owner": choices a rule keeps for the owner's word): the owner
+  confirms or corrects each;
 - what you would do next.
 
 Keep it short and plain. Reply with the summary alone: it is passed on as you write it.

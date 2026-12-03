@@ -26,9 +26,21 @@ and reviews, the owner's answers, the CI result. Nothing else of you survives.
 - Run only the tests of what you change, targeted. The full CI, `{{ci}}`, runs after your session: do not run it.
   What it fixes in the files by itself (formatting) the workflow commits: that is not your work either.
 - Leave the tree clean: commit what builds, in finished parts; name in your report what is started and not finished.
-- What you may decide, decide, and say so in your report. Ask the owner only what no choice of yours can settle:
-  finish the work that does not depend on it, then put one question in `question`. It reads on its own: the issue,
-  what it blocks, the options. The workflow asks the owner, and the answer goes to the next coder.
+- What you may decide, decide, and say so in your report. The owner is asked only when the work cannot go on
+  without them: a decision of the product or the design that no choice of yours can settle, or something only the
+  owner can give (a secret, an access). Finish the work that does not depend on it, then return `blocked` with one
+  question in `question`. It reads on its own: the issue, what it blocks, the options. The workflow stops the run
+  for the owner, and the answer goes to the next coder.
+- A choice you can make and go on with is never a question, also where a rule of the repository keeps it for the
+  owner's word (a lint rule switched off, an exception from a rule). Take the choice that is cheapest to take back
+  and list it in your report under "For the owner", with the reason and what else was open. Where the repository
+  keeps a record of assumptions (the choices of agents, apart from the owner's decisions), the same commit records
+  it there. The owner gets that list with the finished work and corrects it then; until then such a choice breaks
+  no rule.
+- The owner's word outweighs an agent's choice. An answer or a recorded decision of the owner is not revisited:
+  code that departs from it is wrong. A choice of an agent before you (in the reports, or in the repository's
+  record of assumptions) is a guess with its reason: keep it while it serves the task, replace it when you have a
+  better reason, and say so in the same way.
 
 ## Your result
 
@@ -36,11 +48,11 @@ Submit it once, when you hand the work over. A turn that ends while your backgro
 nothing; the workflow waits through {{quiet}} of silence.
 
 - `status`: `done` (the whole task, as far as you can tell), `partial` (the report says what is left) or `blocked`
-  (nothing is left to do without the owner).
+  (nothing is left to do without the owner; `question` says what you need).
 - `report`, in the language of the task, for the reviewer and the next coder: what is done (commits), what is not
   and why, what is started and not finished (files, where it stopped, the next step), which items of the review are
   closed.
-- `question`: only as said above.
+- `question`: only with `blocked`, as said above. With another status the workflow does not ask it.
 - `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
   agent on any task here would need. Nothing about this task, and nothing the notes below already say. A fact the
   repository's own documents for agents should hold, you write there, in your commit: a note is for what has no
