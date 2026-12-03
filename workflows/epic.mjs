@@ -26,6 +26,8 @@
 //   finds the cause on it and sends each defect to the repository that owes it, in waves (the serving side first).
 // - A start of the stack that fails is no run of QA.
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
+// - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
+//   loop, on its repository's issue.
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
 //   there, a sub-issue in each repository with a task, and at the end the branches pushed, a pull request per
 //   repository and the list of them on the issue. Without it nothing reaches GitHub.
@@ -41,6 +43,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
+import { persist } from "./lib/persist.mjs";
 import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
 import { LoopResult, Parent, bullets, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
 
@@ -86,6 +89,7 @@ const Payload = S.Struct({
   issue: S.optional(S.String), // the address of the epic's issue in the root repository: the run reports to it on GitHub
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
   thread: S.optional(S.String), // the thread that starts the run: it gets the summary
+  watcher: S.optional(S.String), // the thread that watches the run from above (a program's): told when it cannot go on
   base: S.optional(S.String), // the branch or commit the epic starts from in every repository; default: each checkout's HEAD
   approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
   rounds: S.optional(S.Number), // the rounds of a repository's loop; default: the loop's own
@@ -264,7 +268,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 9,
+    version: 10,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -482,25 +486,39 @@ export default workflow(
       let reviewed = 0; // the rounds of review the plan had
       let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
       for (let n = 1; n <= PLANS + PLAN_REVIEWS && plan === null; n++) {
-        const planned = yield* agent(`plan-${n}`, {
-          ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
-          timeout: SESSION_TIMEOUT,
-          quiet: QUIET,
-          returns: Plan,
-          brief: planner
-            ? `${said}\n\nGive the plan again, whole, as your result.`
-            : fill(prompts.architect, {
-                task,
-                repos: about(names),
-                digests: scouted,
-                root: places.root.path,
-                branch,
-                rounds,
-                topics,
-                timeout: SESSION_TIMEOUT,
-                quiet: QUIET,
-              }),
-        });
+        const planned = yield* persist(
+          `plan-${n}`,
+          (name, more) =>
+            agent.try(name, {
+              ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
+              timeout: SESSION_TIMEOUT,
+              quiet: QUIET,
+              returns: Plan,
+              brief:
+                (planner
+                  ? `${said}\n\nGive the plan again, whole, as your result.`
+                  : fill(prompts.architect, {
+                      task,
+                      repos: about(names),
+                      digests: scouted,
+                      root: places.root.path,
+                      branch,
+                      rounds,
+                      topics,
+                      timeout: SESSION_TIMEOUT,
+                      quiet: QUIET,
+                    })) + more,
+            }),
+          {
+            runId: run.id,
+            who: "the architect",
+            cwd: input.root,
+            issue,
+            thread: input.watcher ?? input.thread,
+            where: `The epic plans in the root's worktree ${places.root.path}, on the branch ${branch}.`,
+          },
+        );
+        if (planned === null) return yield* end("the owner ended the run when the architect died");
         planner = planned.thread;
         const draft = planned.value;
         const unknown = [...draft.repos.map((r) => r.repo), ...draft.seams.flatMap((s) => [s.provider, ...s.consumers])].filter(
@@ -816,6 +834,8 @@ export default workflow(
                   ...(repos[repo].ci ? { ci: repos[repo].ci } : {}),
                   ...(repos[repo].coder ? { coder: repos[repo].coder } : {}),
                   ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
+                  ...(tickets[repo] ? { issue: tickets[repo] } : {}),
+                  ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
                 });
                 const stored = yield* step(
                   `loop-${tag}-${repo}/result`,

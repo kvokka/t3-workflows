@@ -17,6 +17,9 @@ finds smaller things, so an item blocks only when it is worth that.
   edit, never by `git checkout` or `git stash`.
 - The full CI, `{{ci}}`, ran after the coder; its result is below. Do not run it again. Run the tests the diff
   touches, targeted, where you doubt them; a flake is a defect.
+- A doubt is checked through the project's own tests, tools and fault points, or a test in its own framework. Write
+  no harness that hooks into or stops other processes (`LD_PRELOAD`, interposed libc calls, `ptrace`, `SIGSTOP`):
+  the provider's safety filter ends a session that writes one, and the review is lost.
 - Red CI or an uncommitted tree is no reason to refuse the review: review the code and say what comes next.
 - Check that the coder's report is true, and that each blocking item of the last review is closed.
 - When an earlier review exists, review what changed since it (the commits of the last report) and check its items.

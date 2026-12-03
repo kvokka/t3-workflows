@@ -24,6 +24,8 @@
 //   branches: a milestone that is merged or dropped is a comment on the program's issue, and a merged one pushes the
 //   branches, keeps a pull request per repository from `program/<id>` (a draft until the goal is reached) and closes
 //   its issues. A question to the owner names the issue, the pull requests and the milestone's diff on GitHub.
+// - A session that dies twice (lib/persist.mjs) is told on the program's issue and to `thread`; the epic of a
+//   milestone gets `thread` as its `watcher`, and passes it on to its loops.
 //
 // The prompt is in program/, read at the start of each run; epic/README.md describes the whole design.
 //
@@ -32,6 +34,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Issue, close, comment, marker, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
+import { persist } from "./lib/persist.mjs";
 import { child, exec, fill, git, readPrompts, resultOf, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
@@ -179,7 +182,7 @@ const mergeOf = (setup, branch, epic) =>
 export default workflow(
   "program",
   {
-    version: 5,
+    version: 6,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -321,31 +324,38 @@ export default workflow(
       let planner = null;
       let said = "";
       for (let k = 1; k <= PLANS && milestone === null; k++) {
-        const planned = yield* agent(`milestone-${k}`, {
-          ...(planner
-            ? { thread: planner }
-            : {
-                project: input.root,
-                workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
-                model: input.architect ?? ARCHITECT,
-                title: `${headline} · milestone ${n}`,
-              }),
-          timeout: SESSION_TIMEOUT,
-          quiet: QUIET,
-          returns: Milestone,
-          brief: planner
-            ? `The owner answered: ${said}\n\nGive your result again, whole.`
-            : fill(prompts.milestone, {
-                goal: input.goal,
-                n,
-                roadmap: setup.roadmap,
-                worktree: setup.worktree,
-                branch,
-                report: previous ?? "(none: this is the first milestone)",
-                repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n"),
-                quiet: QUIET,
-              }),
-        });
+        const planned = yield* persist(
+          `milestone-${k}`,
+          (name, more) =>
+            agent.try(name, {
+              ...(planner
+                ? { thread: planner }
+                : {
+                    project: input.root,
+                    workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
+                    model: input.architect ?? ARCHITECT,
+                    title: `${headline} · milestone ${n}`,
+                  }),
+              timeout: SESSION_TIMEOUT,
+              quiet: QUIET,
+              returns: Milestone,
+              brief:
+                (planner
+                  ? `The owner answered: ${said}\n\nGive your result again, whole.`
+                  : fill(prompts.milestone, {
+                      goal: input.goal,
+                      n,
+                      roadmap: setup.roadmap,
+                      worktree: setup.worktree,
+                      branch,
+                      report: previous ?? "(none: this is the first milestone)",
+                      repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n"),
+                      quiet: QUIET,
+                    })) + more,
+            }),
+          { runId: run.id, who: "the architect of the milestone", cwd: input.root, issue, thread: input.thread, where },
+        );
+        if (planned === null) return yield* end(`the owner ended the program when the architect died. ${where}`);
         planner = planned.thread;
         if (planned.value.question) {
           const answer = yield* ask(`owner-milestone-${k}`, {
@@ -390,6 +400,7 @@ export default workflow(
         task: milestone.task,
         base: branch,
         ...(ticket ? { issue: ticket, push: false } : {}),
+        ...(input.thread ? { watcher: input.thread } : {}),
       });
       const stored = yield* step(
         `epic-${n}/result`,
