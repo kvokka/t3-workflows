@@ -51,7 +51,7 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 
 t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
   --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg goal "<text or file>" \
-    '{$root, $thread, $goal, autoMerge: false}')"
+    '{$root, $thread, $goal}')"
 ```
 
 **From a GitHub issue.** When the user names an issue of the root repository, pass its address as `issue`: the run
@@ -67,8 +67,10 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
     '{$root, $thread, $issue}')"
 ```
 
-`autoMerge` is the user's choice: `true` merges every milestone that passed into the program's branches without
-asking, `false` asks them at each milestone. Ask when they have not said. The other fields of both inputs
+A program builds to the goal without stopping for the user: every milestone that passed goes into the program's
+branches unasked, and only a milestone that did not pass, or a question no agent can settle, waits for them. Pass
+`autoMerge: false` only when the user asks to see the milestones: they are then shown each one that passed and
+gives them something to see or try, with its stand up and what QA saw. The other fields of both inputs
 (`approvePlan`, `rounds`, `cycles`, `base`, the models) are in the README: pass what the user asks for.
 
 Give the user the run id. The run, the loops it starts and their questions are on the Workflows page of T3 ("Needs

@@ -11,8 +11,10 @@
 // - The milestone is built by a run of `epic` (epic.mjs), which starts from the program's branch `program/<id>` in
 //   every repository. A milestone that is merged moves those branches forward to it; `main` is never touched, and the
 //   owner merges the program's branches when they choose.
-// - `autoMerge` merges a milestone that passed without asking. Without it, and always for a milestone that did not
-//   pass, the owner decides: merge it as it is, drop it, or stop.
+// - The owner is not asked to look at work midway. A milestone that passed is merged unasked, unless the owner asked
+//   to see the milestones (`autoMerge: false`) and this one gives them something to see or try (`review` of the
+//   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
+//   they decide, the milestone's stand is up for them to try, with what QA saw and where the work is.
 // - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
 // - A run given `program` without `milestone` (the owner going on after the limit of milestones or a stop) goes on
 //   after the last milestone whose epic ran, with a report of how it ended (`resumeOf`).
@@ -23,7 +25,7 @@
 //
 // The prompt is in program/, read at the start of each run; epic/README.md describes the whole design.
 //
-//   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md","autoMerge":true}'
+//   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -43,6 +45,7 @@ const Model = S.Struct({
 const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
+const STACK_TIMEOUT_MS = 60 * 60_000; // as in epic.mjs: a stack may be a deployment
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
 const MILESTONE_KEY = /\/m(\d+)$/; // the key of a milestone's epic, and of the program run that plans it: <id>/m<n>
 
@@ -51,7 +54,7 @@ const Payload = S.Struct({
   goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)
   thread: S.optional(S.String), // the thread that starts the program: it hears of every milestone
   issue: S.optional(S.String), // the address of the program's issue in the root repository: the program reports to it on GitHub
-  autoMerge: S.optional(S.Boolean), // merge a milestone that passed without asking the owner; default false
+  autoMerge: S.optional(S.Boolean), // false: the owner looks at each milestone that passed and gives them something to see; default true
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
@@ -68,8 +71,10 @@ const Milestone = S.Struct({
   title: S.String,
   task: S.String, // the task of the milestone's epic, whole
   note: S.String, // for the owner: where the program stands
+  review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
   question: S.optional(S.String),
 });
+const Ran = S.Struct({ code: S.Number, tail: S.String });
 // The result of a run of epic (EpicResult of epic.mjs).
 const EpicResult = S.Struct({
   disposition: S.String,
@@ -79,6 +84,7 @@ const EpicResult = S.Struct({
     S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
   ),
   summary: S.NullOr(S.String),
+  stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });
 
 // The program's branch in the root and in every repository of epic.json, and the root's worktree of it, where the
@@ -148,7 +154,7 @@ const mergeOf = (setup, branch, epic) =>
 export default workflow(
   "program",
   {
-    version: 4,
+    version: 5,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -348,20 +354,47 @@ export default workflow(
       const passed = stored?.disposition === "passed";
       const outcome = stored ? `${stored.disposition}: ${stored.outcome}` : `its run ${built.runId} ${built.outcome} with no result`;
 
-      // What happens to the milestone's work. Only one that passed is merged unasked.
-      let choice = stored && passed && input.autoMerge ? "merge" : "stop";
+      // What happens to the milestone's work. The owner sees one that did not pass, and one that passed only when they
+      // asked to see the milestones and this one has something to show; any other is merged unasked.
+      const look = stored !== null && (!passed || (input.autoMerge === false && milestone.review !== false));
+      let choice = stored && !look ? "merge" : "stop";
       let reason = "";
-      if (stored && !(passed && input.autoMerge)) {
+      if (look) {
+        // The milestone's stand stays up while the owner decides: they try the work instead of reading its code.
+        const stand = stored.stand ?? null;
+        const onStand = (name, command) =>
+          step(
+            name,
+            { returns: Ran },
+            Effect.map(
+              exec("env", ["-i", ...Object.entries(stand.env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], stand.cwd, STACK_TIMEOUT_MS),
+              (r) => ({ code: r.code, tail: r.out.slice(-3000) }),
+            ),
+          );
+        const up = stand ? yield* onStand(`stand-up-${n}`, stand.up) : null;
+        const material = [
+          up === null
+            ? "No stand: the root's t3.json has no script named stack-up."
+            : up.code === 0
+              ? `The stand is up until you answer:\n\n${up.tail}`
+              : `The stand did not start (\`${stand.up}\` exited ${up.code}):\n\n${up.tail}`,
+          stand ? `What QA saw, in pictures: ${stand.env.EPIC_EVIDENCE}` : "",
+          `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
+          ticket ? `The milestone on GitHub: ${ticket}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
         const answer = yield* ask(`owner-merge-${n}`, {
           title: `Milestone ${n} ${passed ? "passed" : "did not pass"} · ${headline}`,
           kind: "owner",
-          data: { question: `${milestone.title}\n\n${outcome}\n\n${stored.summary ?? ""}` },
+          data: { question: `${milestone.title}\n\n${outcome}\n\n${material}\n\n${stored.summary ?? ""}` },
           choices: [
             { value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." },
             { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
             { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
           ],
         });
+        if (up !== null && stand.down) yield* onStand(`stand-down-${n}`, stand.down);
         // A question withdrawn unanswered ends the program: merging is the owner's word.
         choice = Option.isSome(answer) ? answer.value.choice : "stop";
         reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";

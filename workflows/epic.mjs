@@ -155,6 +155,8 @@ export const EpicResult = S.Struct({
     S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
   ),
   summary: S.NullOr(S.String),
+  // How to bring up the epic's stand again, from its worktrees: the owner tries the work on it (program.mjs).
+  stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });
 
 const configOf = (root) =>
@@ -262,7 +264,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 8,
+    version: 9,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -312,6 +314,7 @@ export default workflow(
       let outline = ""; // the plan as the owner reads it
       let verdict = ""; // what the last run of QA found
       let cause = ""; // what the architect found behind it
+      let stand = null; // the stack scripts and their environment, once QA can run
       let asked = 0; // the questions the run asked, to name them
 
       const finish = (disposition, outcome) =>
@@ -400,7 +403,7 @@ export default workflow(
           yield* step(
             "result",
             { returns: S.Void },
-            Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary })),
+            Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, stand })),
           );
           // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
           // step once T3 does.
@@ -932,6 +935,7 @@ export default workflow(
             : `the loops of ${open.join(", ")} did not pass; no QA: the root's t3.json has no script named stack-up`,
         );
       }
+      stand = { cwd: places.root.path, env, up, down };
 
       // `turn` names the steps, `cycle` counts the runs of QA: a start that fails goes to a triage and its fixes like a
       // failed run of QA, and takes none, STARTS times at most.
