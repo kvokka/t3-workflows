@@ -1,18 +1,18 @@
 # `review-loop`
 
 One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-The code is `review-loop.mjs` (version 7), the prompts are in this folder. The skill `review-loop` starts a run
+The code is `review-loop.mjs` (version 9), the prompts are in this folder. The skill `review-loop` starts a run
 from a chat and gives its input; [`epic`](../epic/README.md) runs one per repository.
 
 ```mermaid
 flowchart TD
   start([task]) --> coder["Coder: a new session"]
-  coder -->|question| ask{{Owner}}
+  coder -->|blocked, with a question| ask{{Owner}}
   ask -->|answer| coder
   coder --> ci["The full CI"]
   ci -->|"red, 3 times in a row at most"| coder
   ci --> reviewer["Reviewer: a new session"]
-  reviewer -->|question| ask
+  reviewer -->|continue, with a question| ask
   reviewer --> gate{"Passes?"}
   gate -->|yes| done([summary, result])
   gate -->|no, the score stalls| stall{{"Owner: accept, more, stop"}}
@@ -50,8 +50,16 @@ round is judged once.
 
 ## The owner
 
-- **A question** of the coder or the reviewer that no agent can settle becomes a T3 question ("Needs you"). The
-  answer starts a new coder round and goes to every later session; `stop` ends the run.
+- **A question** becomes a T3 question ("Needs you") only when the work cannot go on without the owner: a decision
+  of the product or the design that no agent's choice can settle, or something only the owner can give (a secret,
+  an access). The coder asks it with the status `blocked`, the reviewer with the verdict `continue`; with another
+  status or verdict the run does not stop for it. The answer starts a new coder round and goes to every later
+  session; `stop` ends the run.
+- **A choice an agent can make** is made, also where a rule of the repository keeps it for the owner's word (a lint
+  rule switched off). The report lists it under "For the owner" (and the repository's record of assumptions, where
+  it keeps one), it blocks no review, and the summary puts it before the owner with the finished work, to confirm
+  or correct. The owner's word outweighs it: a later agent may replace an agent's choice with a reason, never an
+  answer or a recorded decision of the owner.
 - **A stalled score**: when the best of the last three reviews of this run is under the best before them plus 0.3,
   the owner is asked to accept the work as it is, go on (asked again after three more reviews) or stop. A question
   withdrawn unanswered goes on.
