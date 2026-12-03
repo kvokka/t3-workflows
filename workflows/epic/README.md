@@ -456,10 +456,12 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 ## Changing the workflows
 
 T3 reloads a changed top-level file by itself and reads a file of `lib/` once: after a change there, restart the
-`t3` daemon. Raise a workflow's `version` when its body changes, and keep the old version while it has unfinished runs: in the
-file (the default export may be a list of versions) or in a file of its own. Otherwise T3 takes
-none of the file's change, says so only in its log ("Some workflow definition changes were not taken"), and starts
-every new run on the old version, the next runs a program starts for itself included. The prompts are read in the first step of a run:
+`t3` daemon. Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
+beside it. T3 takes no change of a file while a run of a version it no longer defines is unfinished: it says so only
+in its log ("Some workflow definition changes were not taken") and starts every new run on the old version, the
+runs a program starts for itself included. So a change names, for the owner, the unfinished runs of the old version
+(`t3 workflow list`; `t3 workflow show --json <run>` gives `version`) and how to start each again once it is
+cancelled: a program goes on with `"program": "<id>"` after its last milestone that ran. The prompts are read in the first step of a run:
 a change reaches the runs started after it, without a restart. `program.mjs` keeps its own copy of the result of
 `epic` (`EpicResult`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
 other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder

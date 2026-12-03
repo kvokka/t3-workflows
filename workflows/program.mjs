@@ -179,7 +179,7 @@ const mergeOf = (setup, branch, epic) =>
 export default workflow(
   "program",
   {
-    version: 6,
+    version: 5,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
