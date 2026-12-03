@@ -414,6 +414,7 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | `issue` | | the address of the epic's issue in the root repository: the run reports to it on [GitHub](#github) |
 | `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
+| `watcher` | `thread` | the thread told when a session died twice and the run waits for the owner; a program passes its `thread`, and the epic passes it on to its loops |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `rounds`, `passScore` | the loop's own | of each repository's loop |
@@ -452,6 +453,9 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 - A run waits seven days for a run it started; one that has not ended by then counts as not passed.
 - A run cancelled between `stack-up` and `stack-down` leaves the stack running: run the root's `stack-down` by hand.
 - The agents run with their project's runtime mode: one that waits for approvals makes a session wait for the owner.
+- A session that dies is started again, told why; when that one dies too, the run says so on its issue and to the
+  watching thread and waits for the owner (`lib/persist.mjs`, "Rounds" of `review-loop/README.md`). A step that is
+  no agent and fails still pauses the run silently: T3 tells no one of a paused run.
 
 ## Changing the workflows
 

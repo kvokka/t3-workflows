@@ -22,6 +22,9 @@
 // - As a repository's part of an epic (`epic`, see epic.mjs) it works in `worktree`, shows each round the requests the
 //   repositories of the epic have of each other (lib/requests.mjs), keeps what its coder asks and answers, and does not
 //   pass while a neighbour's request has no answer. It signals its end to `parent` and leaves its result in the store.
+// - A session that dies is started again, told why (lib/persist.mjs); a reviewer's on the coder's model, since a
+//   provider that refused the content refuses it again. A second death is told on `issue` and to `watcher` (else
+//   `thread`), and the run waits for the owner's word.
 //
 // The prompts are in review-loop/, read at the start of each run. The agents run with the project's runtime mode: one
 // that waits for approvals makes a session wait for the owner.
@@ -32,6 +35,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { RepoNotes, RepoNoteSets, recentRepoNotes, saveRepoNotes } from "./lib/repo-notes.mjs";
 import { Answers, Board, Requests, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
+import { persist } from "./lib/persist.mjs";
 import { LoopResult, Parent, Tree, bullets, exec, fill, git, resultOf, signalParent, tree } from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
@@ -74,6 +78,8 @@ const Payload = S.Struct({
   // the epic and the repository this run is its part for; `rules`: the rules of the system it works under, as the epic gives them
   epic: S.optional(S.Struct({ id: S.String, repo: S.String, rules: S.optional(S.String) })),
   parent: S.optional(Parent), // the run that waits for the end of this one
+  issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
+  watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
   task: S.optional(S.String), // the task; with `continue`, the owner's follow-up to the task of that run
   continue: S.optional(S.String), // an ended run of review-loop to go on from
   ci: S.optional(S.String), // the full CI, `sh -c` where the run works; default: the script named `ci` of t3.json
@@ -176,8 +182,8 @@ const inherit = (runId) =>
     const scores = [...(before.scores ?? [])];
     let round = before.round;
     for (const s of steps) {
-      const coder = /^coder-(\d+)$/.exec(s.name);
-      const reviewer = /^reviewer-(\d+)(-again)?$/.exec(s.name);
+      const coder = /^coder-(\d+)(-again(-\d+)?)?$/.exec(s.name);
+      const reviewer = /^reviewer-(\d+)(-again(-\d+)?)?$/.exec(s.name);
       const gone = (who) => `### Round ${(coder ?? reviewer)[1]}, ${who}: lost, cut in the journal`;
       if (coder) {
         round = Math.max(round, Number(coder[1]));
@@ -198,7 +204,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 10,
+    version: 11,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -386,8 +392,8 @@ export default workflow(
         );
 
       const workspace = workspaceOf(setup);
-      const session = (start, name, role, model, timeout, returns, brief) =>
-        start(name, {
+      const session = (name, role, model, timeout, returns, brief) =>
+        agent.try(name, {
           project: input.project,
           workspace,
           model,
@@ -397,6 +403,15 @@ export default workflow(
           returns,
           brief,
         });
+      // Who is told when a session died twice, and what they look at.
+      const stuckOf = (who) => ({
+        runId: run.id,
+        who,
+        cwd: setup.worktree,
+        issue: input.issue,
+        thread: input.watcher ?? input.thread,
+        where: `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`,
+      });
       const askOwner = (name, who, question) =>
         ask(name, {
           title: `Question of ${who} · ${headline}`, // the question itself is the data, shown whole
@@ -413,7 +428,6 @@ export default workflow(
           `The history goes on from it${input.task && inherited.task !== null ? `; the ${whose} follow-up is at the end of the task` : ""}.`
         : "(nothing: this is the first round)";
       let redCi = 0; // red CI runs in a row
-      let coderFailed = false;
       let lastScore = "none";
       let since = scores.length; // the stall check looks at the reviews after this one: those of this run, at first
       const ciText = (r) =>
@@ -479,34 +493,26 @@ export default workflow(
             ),
           );
 
-        // A coder session that dies does not end the run: its work may be in the tree, so the round goes on. The
-        // session after a dead one pauses the run when it dies too.
-        const coded = yield* session(
-          coderFailed ? agent : agent.try,
+        // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
+        const coded = yield* persist(
           `coder-${round}`,
-          `coder r${round}`,
-          input.coder ?? CODER,
-          CODER_TIMEOUT,
-          CoderResult,
-          fill(prompts.coder, { ...told(round), returned }),
+          (name, more) =>
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + more),
+          stuckOf(`the coder of round ${round}`),
         );
-        coderFailed = coded.outcome === "failed";
-        if (coderFailed) {
-          history.push(deadCoderEntry(round, coded.reason));
-        } else {
-          const c = coded.value;
-          history.push(coderEntry(round, c));
-          if (input.epic)
-            yield* step(
-              `board-save-${round}`,
-              { returns: S.Void },
-              Effect.asVoid(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? [])),
-            );
-          notes = yield* keepNotes(`coder-${round}`, c.notes);
-          if (c.status === "blocked" && c.question) {
-            if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
-            return yield* end("the owner ended the run", setup);
-          }
+        if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
+        const c = coded.value;
+        history.push(coderEntry(round, c));
+        if (input.epic)
+          yield* step(
+            `board-save-${round}`,
+            { returns: S.Void },
+            Effect.asVoid(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? [])),
+          );
+        notes = yield* keepNotes(`coder-${round}`, c.notes);
+        if (c.status === "blocked" && c.question) {
+          if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
+          return yield* end("the owner ended the run", setup);
         }
 
         const ciRun = yield* step(
@@ -537,11 +543,13 @@ export default workflow(
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
         const brief = fill(prompts.reviewer, { ...told(round), ciResult: ciText(ciRun) });
-        const review = (name, start) =>
-          session(start, name, `reviewer r${round}`, input.reviewer ?? REVIEWER, REVIEWER_TIMEOUT, ReviewResult, brief);
-        // A review that could not be written is written once more by a new session; a second failure pauses the run.
-        let reviewed = yield* review(`reviewer-${round}`, agent.try);
-        if (reviewed.outcome === "failed") reviewed = yield* review(`reviewer-${round}-again`, agent);
+        const reviewed = yield* persist(
+          `reviewer-${round}`,
+          (name, more) =>
+            session(name, `reviewer r${round}`, more ? (input.coder ?? CODER) : (input.reviewer ?? REVIEWER), REVIEWER_TIMEOUT, ReviewResult, brief + more),
+          stuckOf(`the reviewer of round ${round}`),
+        );
+        if (reviewed === null) return yield* end(`the owner ended the run when the reviewer of round ${round} died`, setup);
         const r = reviewed.value;
         lastScore = `${r.score}/10`;
         scores.push(r.score);

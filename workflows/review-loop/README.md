@@ -36,8 +36,12 @@ flowchart TD
    `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
    answer. Otherwise the next coder gets the reasons, the review's blocking items first.
 
-Each round is a new session of each agent. A coder session that dies does not end the run (its work may be in the
-tree); a second one in a row pauses it. A review that could not be written is written once more by a new session.
+Each round is a new session of each agent. A session that dies (T3 itself starts it once more, with the same brief)
+is followed by a new one in the same round, told why it died: the provider's error and its last messages
+(`lib/persist.mjs`). A coder's finds the work of the dead one in the tree; a reviewer's runs on the coder's model,
+since a provider that refused the content refuses it again. When that one dies too, the run says so on `issue` (the
+repository's issue of an epic) and to `watcher` (the thread of the program or epic above it, else `thread`), and
+asks the owner: a new session or stop. T3 tells no one of a paused run or of a question, so nothing pauses silently.
 
 ## What blocks a review
 
@@ -112,7 +116,7 @@ requests and answers there, and does not pass while a neighbour's request has no
 | `passScore` | `9` | the score of 10 that passes |
 | `rounds` | `10` | the rounds of this run |
 | `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
-| `worktree`, `epic`, `parent` | | set by `epic` |
+| `worktree`, `epic`, `parent`, `issue`, `watcher` | | set by `epic`: `issue` (its repository's issue) and `watcher` (the thread above, else `thread`) are told when a session died twice |
 
 Timeouts: the coder 2 hours, the reviewer 1 hour, the summary 20 minutes. A session silent for 30 minutes between
 turns is asked for its result. The agents run with the project's runtime mode: one that waits for approvals makes a
