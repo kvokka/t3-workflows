@@ -41,9 +41,14 @@ one.
 after this milestone and how that is checked, as a user would see it; what exists already that it builds on; what
 is out of this milestone. Not how to split it across repositories, and not how to build it.
 
-Ask the owner only what the goal leaves open and no later milestone could correct: one question in `question`,
-which reads on its own. An answer that decides something for the whole system you commit with the roadmap, where
-the root keeps the owner's decisions.
+The owner is not asked to look at work midway, nor to say "go on": the program builds until the goal is reached.
+Ask the owner only what you cannot detail this milestone without, and what the goal leaves open and no later
+milestone could correct: one question in `question`. A question stops the whole program until they answer, so a
+decision that only a later milestone needs is not asked now: write it in the roadmap as open, at the milestone that
+needs it, and the run that plans that milestone asks it, if it is still open then. The question reads on its own
+and gives the owner what to decide on: the options, what each changes, your recommendation, and where to look
+(a file, a pull request, a stand). An answer that decides something for the whole system you commit with the
+roadmap, where the root keeps the owner's decisions.
 
 ## Your result
 
@@ -55,7 +60,11 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `task`: as above.
 - `note`, for the owner, in the language of the goal: where the program stands, what this milestone is and why it
   comes now, what is ahead.
-- `question`: only as said above.
+- `review`: `true` when after this milestone the owner can see or try something new, on the stand or in the
+  application; `false` for one only the agents need (groundwork, a refactor, an update of a dependency). An owner
+  who asked to see the milestones is shown only those with `true`.
+- `question`: only as said above. With a question, `title` and `task` stay empty: nothing is built until the
+  answer, and you give the whole result again with it.
 
 ## The goal
 

@@ -280,9 +280,9 @@ flowchart TD
   goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
   ms -->|the goal is reached| fin([done])
   ms --> epic["epic: the milestone, from the branch program/id"]
-  epic --> merge{"passed and autoMerge?"}
+  epic --> merge{"passed, and not one the owner asked to see?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
-  merge -->|no| askMerge{{"Owner: merge, drop, stop"}}
+  merge -->|no| askMerge{{"Owner, on the stand: merge, drop, stop"}}
   askMerge -->|merge| ff
   askMerge -->|drop| next
   askMerge -->|stop| halt([stopped])
@@ -300,8 +300,16 @@ flowchart TD
 - **The program's branches.** Every repository has `program/<id>`, and each milestone's epic starts from it. A
   merged milestone moves those branches forward to it. `main` is never touched: the owner merges the program's
   branches when they choose.
-- **`autoMerge`** merges a milestone that passed without asking. Without it, and always for a milestone that did
-  not pass, the owner decides: merge it as it is (the next milestone closes what it left open), drop it, or stop.
+- **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
+  its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
+  (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
+  milestone only the agents need, such as groundwork or a refactor, is merged unasked). They decide on the work
+  itself, not its code: the milestone's stand is up until they answer, brought up again from the epic's worktrees
+  by `stack-up` (the epic leaves its environment in its result), with the pictures of QA and the worktrees. Merge
+  it as it is (the next milestone closes what it left open), drop it, or stop.
+- **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
+  roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
+  options, what each changes, a recommendation.
 - **One run per milestone.** A run starts the next one and ends, so each journal stays short.
 
 ## GitHub
@@ -385,7 +393,7 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
     --arg issue https://github.com/org/root/issues/12 '{$root, $thread, $issue}')"
 
 t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
-  --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" '{$root, $thread, goal: "PRD.md", autoMerge: true}')"
+  --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" '{$root, $thread, goal: "PRD.md"}')"
 ```
 
 The run, its loops and their questions are on the Workflows page of T3 ("Needs you"); `t3 workflow show <run>`
@@ -416,7 +424,7 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | `goal` | | what to build: the text, or the file of the root that holds it |
 | `issue` | | the address of the program's issue in the root repository: the program reports to it on [GitHub](#github) |
 | `thread` | | the thread that hears of every milestone |
-| `autoMerge` | `false` | merge a milestone that passed without asking |
+| `autoMerge` | `true` | `false`: show the owner each milestone that passed and has something to see, on its stand, before it is merged |
 | `milestones` | `10` | at most this many milestones from this run on |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
