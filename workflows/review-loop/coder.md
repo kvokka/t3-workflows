@@ -31,6 +31,11 @@ and reviews, the owner's answers, the CI result. Nothing else of you survives.
   owner can give (a secret, an access). Finish the work that does not depend on it, then return `blocked` with one
   question in `question`. It reads on its own: the issue, what it blocks, the options. The workflow stops the run
   for the owner, and the answer goes to the next coder.
+- What the work needs only after this run is no question either: a commit of a neighbour published, a push or a
+  merge, a step the owner does by hand for the published work (an access, the value of a secret a later stage
+  reads). Nothing is published while you work, so no round can close it: build against what is there, finish with
+  `done` or `partial`, and list it under "For the owner" with the command or the place of the step. `blocked` is
+  for a task that cannot be built or checked here at all without the owner.
 - A choice you can make and go on with is never a question, also where a rule of the repository keeps it for the
   owner's word (a lint rule switched off, an exception from a rule). Take the choice that is cheapest to take back
   and list it in your report under "For the owner", with the reason and what else was open. Where the repository

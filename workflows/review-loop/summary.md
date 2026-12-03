@@ -15,6 +15,8 @@ The summary covers the task, not the last round:
 - what the owner decided along the way, and what the agents chose where the owner had not decided (the choices
   their reports name, first those listed "For the owner": choices a rule keeps for the owner's word): the owner
   confirms or corrects each;
+- what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each
+  step by hand (an access, the value of a secret) with its command or place, and what it lets pass;
 - what you would do next.
 
 Keep it short and plain. Reply with the summary alone: it is passed on as you write it.

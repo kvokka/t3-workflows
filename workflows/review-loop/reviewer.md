@@ -50,14 +50,17 @@ approach. When the same failure repeats over rounds, do not repeat the same requ
 different checkable step, or send the coder to its expert. When the coder holds an item to be out of scope or
 uncheckable, judge its reason by the rules above: drop the item, or say why it stands.
 
-What you may decide, decide. The owner is asked only when the work cannot go on without them: a decision of the
-product or the design that no choice of the coder's or yours can settle, or something only the owner can give (a
-secret, an access). Then put one question in `question`, with the verdict `continue`. It reads on its own: the
-issue, what it blocks, the options. The workflow stops the run for the owner, and the answer goes to the next coder.
+What you may decide, decide. You ask the owner nothing: a run stops for the owner only when its coder cannot go
+on. What you hold to need the owner's word, you write under "For the owner" in your review, with what it is for.
+
+What the work needs only after this run does not block: a commit of a neighbour published, a push or a merge, a
+step the owner does by hand for the published work (an access, the value of a secret). Nothing is published while
+the loop runs, so no round can close it, and sending it back only repeats the round. Check what can be checked
+here (the call, its inputs, the neighbour's side in its worktree) and list the rest under "Unverified" and "For the
+owner".
 
 A choice the coder made and listed "For the owner" (one a rule of the repository keeps for the owner's word, as a
-lint rule switched off) waits for the owner at the end of the run: it breaks no rule, does not block and is no
-question. Judge whether the choice is sound; an unsound one blocks as any defect. One the coder made without
+lint rule switched off) waits for the owner at the end of the run: it breaks no rule and does not block. Judge whether the choice is sound; an unsound one blocks as any defect. One the coder made without
 listing it, you list under "For the owner" in your review. The owner's word outweighs an agent's choice: a
 departure from an answer or a recorded decision of the owner blocks, while a coder that replaced an earlier agent's
 choice with a reason broke nothing.
@@ -65,7 +68,7 @@ choice with a reason broke nothing.
 ## The verdict and the score
 
 - `verdict`: `complete` when nothing blocks, the CI is green on HEAD and nothing is uncommitted; otherwise
-  `continue`. An open question to the owner on which "done" depends keeps it `continue`.
+  `continue`. What waits for the owner or for the work to be published does not keep it `continue`.
 - `score`: how much of the task is done, 0 to 10, corrected for quality. A blocking item lowers it by what it
   weighs; desirable items do not lower it. A done task with desirable items left scores {{passScore}} or more.
 
@@ -80,8 +83,9 @@ nothing; the workflow waits through {{quiet}} of silence.
     the fix. An item still open from an earlier review is repeated whole. "None." when nothing blocks.
   - "Desirable": one line each; the next coder may leave them.
   - "Unverified": what the task's limits left unchecked, one line each; only when there is any.
+  - "For the owner": what waits for the owner with the finished work, one line each: the coder's choices to
+    confirm, the steps by hand with their command or place; only when there is any.
   - "Next steps": only when something blocks; what the next coder takes, sized to one session.
-- `question`: only with `continue`, as said above. With `complete` the workflow does not ask it.
 - `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
   agent on any task here would need. Nothing about this task, and nothing the notes below already say. An empty
   list is a fine answer.

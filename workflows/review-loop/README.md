@@ -1,7 +1,7 @@
 # `review-loop`
 
 One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-The code is `review-loop.mjs` (version 9), the prompts are in this folder. The skill `review-loop` starts a run
+The code is `review-loop.mjs`, the prompts are in this folder. The skill `review-loop` starts a run
 from a chat and gives its input; [`epic`](../epic/README.md) runs one per repository.
 
 ```mermaid
@@ -12,7 +12,6 @@ flowchart TD
   coder --> ci["The full CI"]
   ci -->|"red, 3 times in a row at most"| coder
   ci --> reviewer["Reviewer: a new session"]
-  reviewer -->|continue, with a question| ask
   reviewer --> gate{"Passes?"}
   gate -->|yes| done([summary, result])
   gate -->|no, the score stalls| stall{{"Owner: accept, more, stop"}}
@@ -52,9 +51,12 @@ round is judged once.
 
 - **A question** becomes a T3 question ("Needs you") only when the work cannot go on without the owner: a decision
   of the product or the design that no agent's choice can settle, or something only the owner can give (a secret,
-  an access). The coder asks it with the status `blocked`, the reviewer with the verdict `continue`; with another
-  status or verdict the run does not stop for it. The answer starts a new coder round and goes to every later
-  session; `stop` ends the run.
+  an access) without which the task cannot be built or checked here. Only the coder asks it, with the status
+  `blocked`; with another status the run does not stop for it, and a reviewer asks nothing. The answer starts a new
+  coder round and goes to every later session; `stop` ends the run.
+- **What the work needs only after the run** (a neighbour's commit published, a push, a step the owner does by hand
+  for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and
+  the summary gives the owner each step with its command, with the finished work. Under an epic that is after QA.
 - **A choice an agent can make** is made, also where a rule of the repository keeps it for the owner's word (a lint
   rule switched off). The report lists it under "For the owner" (and the repository's record of assumptions, where
   it keeps one), it blocks no review, and the summary puts it before the owner with the finished work, to confirm

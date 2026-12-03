@@ -5,9 +5,9 @@
 // - The coder runs only the tests of what it changes; the full CI is a step of the workflow, between the sessions.
 // - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
 // - What the CI fixes in the files by itself (a formatter) the workflow commits, and runs the CI again on it.
-// - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`, a reviewer
-//   whose verdict is `continue`. The answer starts a new coder round. A choice an agent could make waits in its
-//   report ("For the owner") for the summary.
+// - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
+//   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
+//   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
 // - A session gets the task, the last reports and reviews, every answer of the owner and the last notes on the
 //   repository (lib/repo-notes.mjs).
 // - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
@@ -97,7 +97,6 @@ const ReviewResult = S.Struct({
   score: S.Number,
   verdict: S.Literals(["complete", "continue"]),
   review: S.String,
-  question: S.optional(S.String),
   notes: RepoNotes,
 });
 // `fixed`: the workflow committed what the first run of the CI changed, and this is the run after it.
@@ -199,7 +198,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 9,
+    version: 10,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -548,10 +547,6 @@ export default workflow(
         scores.push(r.score);
         history.push(reviewEntry(round, r));
         notes = yield* keepNotes(`reviewer-${round}`, r.notes);
-        if (r.verdict === "continue" && r.question) {
-          if (yield* answered(`owner-reviewer-${round}`, round, "the reviewer", r.question)) continue;
-          return yield* end("the owner ended the run", setup);
-        }
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         const short = [
