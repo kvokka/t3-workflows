@@ -56,7 +56,8 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 
 **From a GitHub issue.** When the user names an issue of the root repository, pass its address as `issue`: the run
 then shows on GitHub (the plan, a sub-issue per repository, at the end the pushed branches and a pull request per
-repository; for a program, a sub-issue per milestone and the pull requests at its end). An epic needs no `task`
+repository; for a program, a sub-issue per milestone, its report and draft pull requests that grow with each
+merged milestone). A program given no issue opens its own in the root repository. An epic needs no `task`
 then: it takes the issue's title and body, so read the issue first and tell the user when it does not say the state
 they want. A program still needs its `goal`. The root and its repositories must have one owner on GitHub, and `gh`
 must be logged in.

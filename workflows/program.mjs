@@ -18,10 +18,12 @@
 // - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
 // - A run given `program` without `milestone` (the owner going on after the limit of milestones or a stop) goes on
 //   after the last milestone whose epic ran, with a report of how it ended (`resumeOf`).
-// - With `issue`, the program's issue in the root repository, the program shows on GitHub (lib/github.mjs): a
-//   milestone is a sub-issue of it, and its epic hangs the repositories' issues under the milestone. That epic opens
-//   no pull request, since its work lands in the program's branches: a merged milestone pushes them and closes its
-//   issues, and the run that ends the program opens one pull request per repository from `program/<id>`.
+// - The program shows on GitHub (lib/github.mjs), on `issue`, the program's issue in the root repository, or on one it
+//   opens there itself when given none (`ownIssue`). A milestone is a sub-issue of it, and its epic hangs the
+//   repositories' issues under the milestone. That epic opens no pull request, since its work lands in the program's
+//   branches: a milestone that is merged or dropped is a comment on the program's issue, and a merged one pushes the
+//   branches, keeps a pull request per repository from `program/<id>` (a draft until the goal is reached) and closes
+//   its issues. A question to the owner names the issue, the pull requests and the milestone's diff on GitHub.
 //
 // The prompt is in program/, read at the start of each run; epic/README.md describes the whole design.
 //
@@ -138,6 +140,29 @@ const resumeOf = (id, self, branch) =>
     };
   });
 
+// shortcut: `gh` and `ownIssue` belong in lib/github.mjs, which T3 reads once per start of the server; move them there
+// with the next change that restarts it.
+const gh = (cwd, ...args) =>
+  Effect.flatMap(exec("gh", args, cwd), (r) =>
+    r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`gh ${args.slice(0, 2).join(" ")}: ${r.out.trim()}`)),
+  );
+// The program's issue in the root repository, for a program given none: found again by its marker among the 100
+// newest, opened otherwise.
+const ownIssue = (root, mark, title, body) =>
+  Effect.gen(function* () {
+    const listed = JSON.parse(yield* gh(root, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body"));
+    const found = listed.find((i) => i.body.includes(mark));
+    if (found) return found;
+    const text = `${body}\n\n${mark}`;
+    return { url: yield* gh(root, "issue", "create", "--title", title, "--body", text), title, body: text };
+  });
+// The changes of `to` over `from` on GitHub, once `to` is pushed; null when it has none.
+const compare = (path, from, to) =>
+  Effect.gen(function* () {
+    if (!(yield* push(path, to, from))) return null;
+    return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${to}`;
+  });
+
 // A milestone's branch joins the program's branch, which only ever moves forward: the epic started from it.
 const mergeOf = (setup, branch, epic) =>
   Effect.gen(function* () {
@@ -154,7 +179,7 @@ const mergeOf = (setup, branch, epic) =>
 export default workflow(
   "program",
   {
-    version: 5,
+    version: 6,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -213,8 +238,20 @@ export default workflow(
               ),
             )
           : Effect.void;
-      const read = input.issue ? yield* step.try("issue", { returns: Issue }, readIssue(input.root, input.issue)) : null;
-      const issue = read?.outcome === "done" ? read.value.url : null;
+      // A program given no issue opens its own; one that cannot be opened (a root not on GitHub) holds nothing back.
+      const read = yield* step.try(
+        "issue",
+        { returns: Issue },
+        input.issue
+          ? readIssue(input.root, input.issue)
+          : ownIssue(
+              input.root,
+              marker("program", id),
+              `Program ${id}: ${headline}`,
+              `The goal: ${input.goal}\n\nBuilt milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`,
+            ),
+      );
+      const issue = read.outcome === "done" ? read.value.url : null;
       let setup = null;
       // The program's branches on GitHub, where they have commits. A failure is told at the end and holds nothing back.
       const pushAll = (tag) =>
@@ -225,19 +262,19 @@ export default workflow(
             pushed.push({ name, path, ...(yield* step.try(`gh-push-${tag}-${name}`, { returns: S.Boolean }, push(path, branch, input.base ?? "HEAD"))) });
           return pushed;
         });
-      // The end of the program on GitHub: a pull request per repository from the program's branch, a draft while the
-      // goal is not reached, and the list of them on the program's issue and, as its result, for the thread.
-      const land = (reached, note) =>
+      // The program's branches on GitHub and a pull request per repository from each, a draft while the goal is not
+      // reached; the list of them, for the issue, the owner and the thread.
+      const publish = (tag, reached) =>
         Effect.gen(function* () {
           if (issue === null || setup === null) return "";
           const pulls = [];
-          for (const { name, path, outcome, value, reason } of yield* pushAll("end")) {
+          for (const { name, path, outcome, value, reason } of yield* pushAll(tag)) {
             if (outcome === "done" && !value) continue;
             const opened =
               outcome === "failed"
                 ? { outcome, reason }
                 : yield* step.try(
-                    `gh-pull-${name}`,
+                    `gh-pull-${tag}-${name}`,
                     { returns: S.String },
                     pullRequest(path, branch, {
                       title: read.value.title,
@@ -247,7 +284,14 @@ export default workflow(
                   );
             pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`}`);
           }
-          const list = `Pull requests${reached ? "" : " (drafts)"}:\n\n${pulls.join("\n") || "(none: no repository has commits)"}`;
+          return `\n\nPull requests${reached ? "" : " (drafts)"}:\n\n${pulls.join("\n") || "(none: no repository has commits)"}`;
+        });
+      // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its
+      // result, for the thread.
+      const land = (reached, note) =>
+        Effect.gen(function* () {
+          if (issue === null || setup === null) return "";
+          const list = yield* publish("end", reached);
           yield* step.try(
             "gh-end",
             { returns: S.String },
@@ -255,21 +299,22 @@ export default workflow(
               input.root,
               issue,
               marker("program", id, "end", run.id),
-              `## The program \`${id}\`: ${reached ? "the goal is reached" : `ended at milestone ${n}`}\n\n${note}\n\n${list}`,
+              `## The program \`${id}\`: ${reached ? "the goal is reached" : `ended at milestone ${n}`}\n\n${note}${list}`,
             ),
           );
-          return `\n\n${list}`;
+          return list;
         });
       const end = (reason) =>
         Effect.flatMap(land(false, reason), (pulls) => Effect.flatMap(tell("notify", `${reason}${pulls}`), () => stop(reason)));
 
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base));
       if (placed.outcome === "failed") return yield* end(placed.reason);
-      if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
+      if (input.issue && read.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
       setup = placed.value;
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
-        `${setup.roadmap} in ${setup.worktree}.`;
+        `${setup.roadmap} in ${setup.worktree}.` +
+        (issue ? ` The program on GitHub: ${issue}` : ` It is not on GitHub: ${read.reason}`);
 
       // The milestone: one thread of the architect, which goes on for each answer of the owner.
       let milestone = null;
@@ -306,7 +351,7 @@ export default workflow(
           const answer = yield* ask(`owner-milestone-${k}`, {
             title: `Question of the architect · ${headline}`,
             kind: "owner",
-            data: { question: planned.value.question },
+            data: { question: `${planned.value.question}\n\n${where}` },
             choices: [
               { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
               { value: "stop", description: "End the program here. Its branches keep the work." },
@@ -372,6 +417,14 @@ export default workflow(
             ),
           );
         const up = stand ? yield* onStand(`stand-up-${n}`, stand.up) : null;
+        // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
+        const diffs = [];
+        if (issue)
+          for (const r of stored.repos) {
+            const shown = yield* step.try(`gh-diff-${n}-${r.repo}`, { returns: S.NullOr(S.String) }, compare(r.path, branch, stored.branch));
+            if (shown.outcome === "failed" || shown.value) diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : shown.reason}`);
+          }
+        const drafts = yield* publish(`ask-${n}`, false);
         const material = [
           up === null
             ? "No stand: the root's t3.json has no script named stack-up."
@@ -380,7 +433,9 @@ export default workflow(
               : `The stand did not start (\`${stand.up}\` exited ${up.code}):\n\n${up.tail}`,
           stand ? `What QA saw, in pictures: ${stand.env.EPIC_EVIDENCE}` : "",
           `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
+          diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
           ticket ? `The milestone on GitHub: ${ticket}` : "",
+          issue ? `The program on GitHub: ${issue}${drafts}` : `The program is not on GitHub: ${read.reason}`,
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -412,7 +467,6 @@ export default workflow(
         });
       if (choice === "merge") {
         yield* step(`merge-${n}`, { returns: S.Number }, mergeOf(setup, branch, stored));
-        if (issue) yield* pushAll("merged");
         yield* closeAll("completed", (repos) => `Merged into \`${branch}\`:\n\n${repos.map((r) => `- \`${r.repo}\` at ${r.head}`).join("\n")}\n\n${outcome}`);
       } else yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
 
@@ -421,13 +475,21 @@ export default workflow(
         (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${stored.branch}.`) +
         (reason ? `\nThe owner said: ${reason}` : "") +
         `\n\n${stored.summary ?? ""}`;
+      // The milestone on the program's issue, with the pull requests it moved forward.
+      const pulls = choice === "merge" ? yield* publish(`m${n}`, false) : "";
+      if (issue)
+        yield* step.try(
+          `gh-report-${n}`,
+          { returns: S.String },
+          comment(input.root, issue, marker("program", id, `m${n}`, "report"), `## Milestone ${n}\n\n${report}${pulls}`),
+        );
       if (left <= 1) return yield* end(`${report}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
       const next = yield* step(
         "next",
         { returns: S.String },
-        startRun(PROGRAM, `${id}/m${n + 1}`, { ...input, program: id, milestone: n + 1, milestones: left - 1, report }),
+        startRun(PROGRAM, `${id}/m${n + 1}`, { ...input, ...(issue ? { issue } : {}), program: id, milestone: n + 1, milestones: left - 1, report }),
       );
-      yield* tell("notify", `${report}\n\nThe next milestone is the run ${next}. ${where}`);
+      yield* tell("notify", `${report}${pulls}\n\nThe next milestone is the run ${next}. ${where}`);
       return { program: id, milestone: n, choice, next };
     }),
 );

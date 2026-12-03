@@ -315,7 +315,9 @@ flowchart TD
 ## GitHub
 
 Both workflows take `issue`, the address of an issue in the root repository, and then show their work on GitHub.
-Without it nothing reaches GitHub. The root and its repositories belong to one owner there: a sub-issue cannot hang
+An epic without it reaches no GitHub; a program without it opens its own issue in the root repository (found again
+by its marker, so each run of the program reports to the same one) and goes on without GitHub only when the root is
+not there. The root and its repositories belong to one owner there: a sub-issue cannot hang
 under an issue of another owner.
 
 An epic with `issue`:
@@ -331,16 +333,20 @@ An epic with `issue`:
   found and what the architect found behind it. The run's result names each repository's issue and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
-A program with `issue`:
+A program:
 
 - **A milestone** is an issue of the root repository under the program's issue. Its epic runs with that issue and
   `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
   branch for a milestone alone: its work lands in `program/<id>`.
-- **A merged milestone** pushes `program/<id>` where it has commits and closes the milestone's issue and its
-  repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned.
-- **The run that ends the program** (the goal reached, the limit of milestones, a stop) opens one pull request per
-  repository from `program/<id>` into the default branch, or brings up to date the one an earlier end opened: ready
-  when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
+- **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
+  it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
+  repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. Either
+  way the milestone's report is a comment on the program's issue, with the pull requests, so the issue reads as the
+  program's log.
+- **A question to the owner** names the program's issue and its pull requests, the milestone's issue, and for a
+  milestone to merge its diff over `program/<id>` (its branch `epic/<id>` is pushed for that), next to its stand.
+- **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
+  to date: ready when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
 
 Nothing is merged, and the issue a run was given stays open: both are the owner's.
 
@@ -422,7 +428,7 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 |---|---|---|
 | `root` | | the absolute path of the root repository's checkout |
 | `goal` | | what to build: the text, or the file of the root that holds it |
-| `issue` | | the address of the program's issue in the root repository: the program reports to it on [GitHub](#github) |
+| `issue` | one the program opens in the root repository | the address of the program's issue in the root repository: the program reports to it on [GitHub](#github) |
 | `thread` | | the thread that hears of every milestone |
 | `autoMerge` | `true` | `false`: show the owner each milestone that passed and has something to see, on its stand, before it is merged |
 | `milestones` | `10` | at most this many milestones from this run on |
@@ -433,8 +439,9 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 
 ## Limits
 
-- A push that fails when a milestone is merged is told nowhere; the end of a program reports its own pushes.
-- Without `issue` nothing reaches GitHub: the run leaves branches.
+- A push that fails stops nothing: its reason stands in the list of pull requests, on the issue and before the owner.
+  A branch that adds a file under `.github/workflows/` needs a token with the `workflow` scope.
+- An epic without `issue` reaches no GitHub: the run leaves branches.
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
   branch is pushed to the remote `origin`.
 - A program's `goal` is always in its input: its issue is where it reports, not where it reads the goal.
@@ -449,8 +456,10 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 ## Changing the workflows
 
 T3 reloads a changed top-level file by itself and reads a file of `lib/` once: after a change there, restart the
-`t3` daemon. Raise a workflow's `version` when its body changes, and keep the old version in the file while it has
-unfinished runs (the default export may be a list of versions). The prompts are read in the first step of a run:
+`t3` daemon. Raise a workflow's `version` when its body changes, and keep the old version while it has unfinished runs: in the
+file (the default export may be a list of versions) or in a file of its own. Otherwise T3 takes
+none of the file's change, says so only in its log ("Some workflow definition changes were not taken"), and starts
+every new run on the old version, the next runs a program starts for itself included. The prompts are read in the first step of a run:
 a change reaches the runs started after it, without a restart. `program.mjs` keeps its own copy of the result of
 `epic` (`EpicResult`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
 other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
