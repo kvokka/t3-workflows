@@ -78,10 +78,15 @@ nothing; the workflow waits through {{quiet}} of silence.
   and why, what is started and not finished (files, where it stopped, the next step), which items of the review are
   closed.
 - `question`: only with `blocked`, as said above. With another status the workflow does not ask it.
-- `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
-  agent on any task here would need. Nothing about this task, and nothing the notes below already say. A fact the
-  repository's own documents for agents should hold, you write there, in your commit: a note is for what has no
-  place in them. An empty list is a fine answer.
+- `til`: 0 to 3 traps of this repository or of its tools that you fell into and that a session on another task
+  here would fall into too, each with `fact` (one line: what fails or misleads, and the way around it) and `cost`:
+  `seconds` (a command failed or was refused, and its message said what to do), `minutes` (you had to find the
+  cause yourself) or `round` (it cost a red full CI, a round of this loop, or half an hour and more). No session is
+  shown your report. The workflow counts the traps that sessions of several runs report, each on its own, and the
+  ones that repeat become the lines under "What trips sessions here" at the end of this prompt: so report a trap
+  even when it looks obvious, and say what it cost, not what it is worth. A line you were shown you do not repeat;
+  one that misled you, you report as wrong, with what holds instead. What the task taught you about its own code is
+  no trap: it is a comment at its place, in your commit. An empty list is a fine answer.
 - `checks`: 0 to 3 runs for the workflow to make after your session, each with `command` (one line for `sh -c`, run
   in the worktree on what you committed; it changes no tracked file) and `why` (what it shows that the full CI does
   not). Only a run that outlives your prompt cache and decides something about this task: each costs the round its
@@ -116,9 +121,3 @@ nothing; the workflow waits through {{quiet}} of silence.
 <answers>
 {{answers}}
 </answers>
-
-## Notes of earlier agents on this repository
-
-<notes>
-{{notes}}
-</notes>

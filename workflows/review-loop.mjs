@@ -15,8 +15,9 @@
 // - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
 //   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
 //   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
-// - A session gets the task, the last reports and reviews, every answer of the owner and the last notes on the
-//   repository (lib/repo-notes.mjs).
+// - A session gets the task, the last reports and reviews, every answer of the owner and the FAQ of the repository:
+//   the traps that sessions of several runs reported, each on its own (lib/faq.mjs). A coder reports its traps in
+//   `til`; a judge sorts them at the start of the next run on the repository, and no session is shown a report.
 // - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
 //   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
 // - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
@@ -40,7 +41,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { RepoNotes, RepoNoteSets, recentRepoNotes, saveRepoNotes } from "./lib/repo-notes.mjs";
+import { Pending, Sorted, Til, pending, saveTil, turn } from "./lib/faq.mjs";
 import { Answers, Board, Requests, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LoopResult, Parent, Tree, bullets, exec, fill, git, resultOf, signalParent, tree } from "./lib/shell.mjs";
@@ -67,7 +68,6 @@ const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "30 minutes";
 const HISTORY = 4; // the reports and reviews a session gets
-const NOTE_SETS = 4; // the sets of repo notes a session gets
 const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
 const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
 // What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
@@ -149,7 +149,7 @@ const CoderResult = S.Struct({
   status: S.Literals(["done", "partial", "blocked"]),
   report: S.String,
   question: S.optional(S.String),
-  notes: RepoNotes,
+  til: Til, // the traps it fell into
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
   requests: S.optional(Requests), // in an epic: everything it still needs from the other repositories
@@ -159,7 +159,6 @@ const ReviewResult = S.Struct({
   score: S.Number,
   verdict: S.Literals(["complete", "continue"]),
   review: S.String,
-  notes: RepoNotes,
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
 });
@@ -177,7 +176,7 @@ const Ci = S.Struct({
 });
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
-const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String, epic: S.String });
+const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String, epic: S.String, faq: S.String });
 // What a run keeps in the store for a run that continues it.
 const keptFields = {
   task: S.String,
@@ -276,7 +275,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 13,
+    version: 14,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -295,6 +294,7 @@ export default workflow(
             reviewer: await read("reviewer"),
             summary: await read("summary"),
             epic: await read("epic"),
+            faq: await read("faq"),
           };
         }),
       );
@@ -456,18 +456,36 @@ export default workflow(
       const limits =
         `\n\n## The limits of time\n\nOne test: ${minutes(budgets.test)} (\`${BUDGETS.test[0]}\`). The full CI: ` +
         `${minutes(budgets.ci)} (\`${BUDGETS.ci[0]}\`): the workflow stops it there, and it is then red.`;
-      let notes = yield* step("notes", { returns: RepoNoteSets }, recentRepoNotes(input.project, NOTE_SETS));
-      // An agent's notes join the store; the step gives back the sets the next session gets.
-      const keepNotes = (name, given) =>
-        step(
-          `notes-${name}`,
-          { returns: RepoNoteSets },
-          Effect.flatMap(saveRepoNotes(input.project, `${run.id}/${name}`, given), () =>
-            recentRepoNotes(input.project, NOTE_SETS),
-          ),
-        );
 
       const workspace = workspaceOf(setup);
+      // The traps of the repository (lib/faq.mjs): a judge sorts what the sessions of earlier runs reported, and the
+      // clock turns once for this run. Reports the judge did not sort wait for the next run.
+      const taken = yield* step("til", { returns: Pending }, pending(input.project));
+      const sorted =
+        taken.reports.length === 0
+          ? null
+          : yield* agent.try("faq-judge", {
+              project: input.project,
+              workspace,
+              model: input.summarizer ?? SUMMARIZER,
+              title: `${headline} · traps`,
+              timeout: SUMMARY_TIMEOUT,
+              returns: Sorted,
+              brief: fill(prompts.faq, {
+                reports: taken.reports.map((r, i) => `${i + 1}. ${r.fact}`).join("\n"),
+                facts: taken.facts.map((f) => `${f.id}. ${f.text}`).join("\n") || "(none yet)",
+              }),
+            });
+      const faq = yield* step(
+        "faq",
+        { returns: S.Array(S.String) },
+        turn(input.project, taken, sorted?.outcome === "done" ? sorted.value : null),
+      );
+      // Added here and not named in the prompts: a run of an older definition reads the same prompt files.
+      const faqSection =
+        "\n\n## What trips sessions here\n\nTraps of this repository and its tools that sessions of several runs fell " +
+        "into, each on its own. A line leaves the list after a while and returns when a session falls into it again." +
+        `\n\n<faq>\n${bullets(faq) || "(none yet)"}\n</faq>`;
       const session = (name, role, model, timeout, returns, brief) =>
         agent.try(name, {
           project: input.project,
@@ -551,7 +569,6 @@ export default workflow(
         ...setup,
         history: history.slice(-HISTORY).join("\n\n") || "(none yet)",
         answers: answers.join("\n\n") || "(none)",
-        notes: bullets(notes.flatMap((set) => set.notes)) || "(none)",
       });
       // An answer of the owner starts a new coder round; `false` when the owner ends the run.
       const answered = (name, round, who, question) =>
@@ -594,7 +611,7 @@ export default workflow(
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + limits + ciSection + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + limits + faqSection + ciSection + more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -606,7 +623,7 @@ export default workflow(
             { returns: S.Void },
             Effect.asVoid(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? [])),
           );
-        notes = yield* keepNotes(`coder-${round}`, c.notes);
+        yield* step(`til-${round}`, { returns: S.Void }, Effect.asVoid(saveTil(input.project, `${run.id}/coder-${round}`, c.til)));
         if (c.status === "blocked" && c.question) {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -662,7 +679,7 @@ export default workflow(
         const asked = input.epic ? yield* step(`board-gate-${round}`, { returns: Board }, board(input.epic.id)) : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, told(round)) + limits;
+        const brief = fill(prompts.reviewer, told(round)) + limits + faqSection;
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>
@@ -674,7 +691,6 @@ export default workflow(
         lastScore = `${r.score}/10`;
         scores.push(r.score);
         history.push(reviewEntry(round, r));
-        notes = yield* keepNotes(`reviewer-${round}`, r.notes);
         wanted = r.checks ?? [];
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
