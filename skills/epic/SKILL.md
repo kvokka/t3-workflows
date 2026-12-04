@@ -81,7 +81,9 @@ program after every milestone.
 ## The end
 
 Nothing is merged into the default branch. An epic leaves the branch `epic/<id>` in the root and in each
-repository it changed, in worktrees under `~/.t3/worktrees/`; a program leaves `program/<id>` in every repository.
+repository it changed, in worktrees under `~/.t3/worktrees/` (gone again once it passed and its branches are on
+GitHub); a program leaves `program/<id>` in every repository, with one worktree each, where its milestones were built.
+What the user writes in a comment on a program's issue reaches the architect of its next milestone.
 The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.
 
 Without `issue` nothing is pushed either. With it, the branches that have commits are pushed and each has a pull

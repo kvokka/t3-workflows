@@ -29,7 +29,22 @@ flowchart TD
    one hour at most. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
    at it all the same. What the CI fixed in tracked files by itself (a formatter) the run commits as
    `style: apply the fixes of the full CI` and runs the CI once more on that commit, so no coder round goes to
-   formatting. It does so only from a tree the coder left clean, and leaves untracked files alone.
+   formatting. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
+   of the run goes to a file, `$TMPDIR/review-loop-<id>/ci-<round>.log`, both streams in the order they came. The
+   next coder and the reviewer get its path, how long the run took, the lines of it that name a result or an error
+   (picked by their words: `test result`, `failed`, `error:` and the like) and its end.
+   **No session waits for a run whose output it would only read.** The slow tests are the CI's, and a session runs
+   no test to learn what the CI already showed: it reads the log. A run that outlives its prompt cache and that the
+   CI does not make (a build of an artifact, a soak, one slow scenario) it names in `checks` of its result, up to
+   three, each a command and why. The workflow makes them after the CI, one by one, where the CI ran, each into a
+   file of its own beside the CI's log, and the reviewer and the next coder get them with the CI's result. A
+   reviewer's are made after the next coder. They gate nothing: the reviewer judges what they show, and says when
+   one was not worth its time. A round with none has no such step. A session still waits, as its cache rule says,
+   on what only it can drive: a subagent, a service it starts and probes.
+   What the workflow failed to give a session (a result the log does not hold, a test every round needs that is
+   too slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
+   architect", and in a program the architect of the next milestone plans what the product can repair (a slow
+   suite split, a faster check).
 3. **The reviewer** reads the diff from `base`, the CI's result and the last reviews, changes nothing, and returns a
    score of 10, a verdict and the review.
 4. **The gate.** The round passes when the score is `passScore` or more, the verdict is `complete`, the CI is green,

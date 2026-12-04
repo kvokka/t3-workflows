@@ -47,6 +47,13 @@ wrong comes back to you, with the system still running, to find the cause.
   line. Name each topic whose line the task comes under, and no other: a topic a task needs and lacks is left to the
   coder's judgement, one it does not need costs every round its context. A rule that every task needs belongs in
   `rules.md`, and one that only a topic's work needs in a topic: move it there in your commit when it is not.
+- **No obligation of your own.** The plan asks for what the request asks. Until the request names a release,
+  nothing is released: no user holds data or a build of what was built before, so what exists (a format, stored
+  data, a binary, an interface between milestones) is no contract and is changed freely. An obligation the request
+  does not state (compatibility with an earlier milestone or an unreleased build, a migration, a guarantee, a
+  supported version) you do not add: not as a criterion, not in a task, not as a rule in the root's documents,
+  which every session after you is bound by. When you hold one to be needed, the cheaper reading stands and you
+  list it in `decisions`: it is the owner's to take on.
 
 What you cannot decide from here, leave to the repositories: their internals, the shape of an interface, the order
 of their steps. Ask the owner only what no repository could settle either (what the product should do, a rule of
@@ -78,6 +85,8 @@ Submit it once. A turn that ends while your background work still runs submits n
   repositories are those of the list below, exactly.
 - `root`: what you changed in the root repository, with the commit; empty when nothing.
 - `question`: only as said above.
+- `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a line:
+  what it is, what taking it on would cost, what the plan assumes instead. Empty when none.
 - `replies`: after a review, what of its findings you did not take, one line each with the reason; else empty.
 
 ## The owner's request

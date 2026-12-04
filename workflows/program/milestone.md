@@ -34,6 +34,16 @@ one.
   before any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
+- A milestone is no release. Until the goal names a release, no user holds data or a build of an earlier milestone:
+  what it wrote (a format, stored data, a binary, an interface) is no contract, and the next one changes it freely.
+  A task asks for no migration from, and no compatibility with, the state of an earlier milestone; "survive an
+  upgrade" in a goal speaks of the releases it names.
+- An obligation the goal does not state (a compatibility, a guarantee, a limit, a supported version) is the owner's
+  to take on, not yours and not the epic's: leave it out of the task and the roadmap, the cheaper reading stands,
+  and list it in `decisions`.
+- The report below may say what the process lacked ("For the architect"): a test too slow for a session to run, a
+  result the CI did not show. What the product can repair (a slow suite split, a faster check, a missing document
+  for agents) is work of a milestone like any other: plan it when it costs every round more than it takes to fix.
 
 ## The task of the epic
 
@@ -63,6 +73,9 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `review`: `true` when after this milestone the owner can see or try something new, on the stand or in the
   application; `false` for one only the agents need (groundwork, a refactor, an update of a dependency). An owner
   who asked to see the milestones is shown only those with `true`.
+- `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a
+  line: what it is, what taking it on would cost, what you assumed instead. Empty when none. The workflow puts them
+  before the owner and goes on without waiting; what the owner says comes to the architect of a later milestone.
 - `question`: only as said above. With a question, `title` and `task` stay empty: nothing is built until the
   answer, and you give the whole result again with it.
 

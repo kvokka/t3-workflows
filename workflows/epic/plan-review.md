@@ -25,6 +25,10 @@ digest leaves a doubt. You change nothing and commit nothing.
 - **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
   it builds on; how the system is started is the first seam when the feature changes it.
+- **Scope**: nothing the request does not ask for. An obligation of the architect's own (compatibility with an
+  earlier milestone or an unreleased build, a migration, a guarantee, a supported version) is a defect, as a
+  criterion, in a task or as a rule it committed to the root's documents: until the request names a release, what
+  exists is changed freely. Name it to be cut; the architect lists it for the owner in `decisions` instead.
 - **Against the project**: no contradiction of the root's documents or the owner's recorded decisions.
 - **Rules**: each task names in `Rules` every topic of the rules (below) whose line it comes under, and no other.
 

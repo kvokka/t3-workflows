@@ -17,6 +17,9 @@ The summary covers the task, not the last round:
   confirms or corrects each;
 - what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each
   step by hand (an access, the value of a secret) with its command or place, and what it lets pass;
+- what the process lacked, as the reports and reviews list it under "The process lacked", under the heading "For
+  the architect": each once, with how often it came up. It is for whoever plans the next work, not for the owner to
+  act on; leave the heading out when there is none;
 - what you would do next.
 
 Keep it short and plain. Reply with the summary alone: it is passed on as you write it.

@@ -16,7 +16,8 @@ The sides and their worktrees are below; read their files there. You change noth
 - The sides agree: each call matches the shape, the errors and the authentication as the serving side defined them.
 - It is the repository's own way of defining an interface, versioned, and its errors and authentication are there.
 - The using side builds only the call, the serving side only the interface and its stubs: not the feature.
-- Each side builds and its targeted tests pass, where you can run them cheaply.
+- Each side builds and its targeted tests pass, where you can run them cheaply: never a repository's full CI, and no
+  run that outlives your prompt cache and whose output you would only read. The loops that follow make those.
 
 A fix is a defect on one side that a loop would otherwise build on, said so that side can make it in one session. A
 matter of taste is no fix: the loops still change their own code behind the seam.

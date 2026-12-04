@@ -11,6 +11,12 @@
 // - The milestone is built by a run of `epic` (epic.mjs), which starts from the program's branch `program/<id>` in
 //   every repository. A milestone that is merged moves those branches forward to it; `main` is never touched, and the
 //   owner merges the program's branches when they choose.
+// - Every repository has one worktree of the program, and each milestone's epic builds in it on its own branch: the
+//   milestones follow one another, so one folder per repository holds their builds, and a milestone starts on the
+//   build cache of the one before.
+// - A milestone is no release: what an earlier one wrote binds no later one. An obligation the goal does not state is
+//   the owner's to take on: the architect leaves it out and names it (`decisions`), the run puts it before the owner
+//   and goes on, and what the owner writes on the program's issue reaches the architect of the next milestone.
 // - The owner is not asked to look at work midway. A milestone that passed is merged unasked, unless the owner asked
 //   to see the milestones (`autoMerge: false`) and this one gives them something to see or try (`review` of the
 //   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
@@ -35,7 +41,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Issue, close, comment, marker, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { child, exec, fill, git, readPrompts, resultOf, startRun } from "./lib/shell.mjs";
+import { child, exec, fill, git, readPrompts, resultOf, scriptsOf, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
@@ -70,13 +76,15 @@ const Payload = S.Struct({
   report: S.optional(S.String), // how the milestone before ended
 });
 
-const Setup = S.Struct({ worktree: S.String, roadmap: S.String, repos: S.Record(S.String, S.String) });
+// `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
+const Setup = S.Struct({ worktree: S.String, roadmap: S.String, repos: S.Record(S.String, S.String), places: S.Record(S.String, S.String) });
 const Milestone = S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone
   title: S.String,
   task: S.String, // the task of the milestone's epic, whole
   note: S.String, // for the owner: where the program stands
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
+  decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
 });
 const Ran = S.Struct({ code: S.Number, tail: S.String });
@@ -92,8 +100,19 @@ const EpicResult = S.Struct({
   stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });
 
-// The program's branch in the root and in every repository of epic.json, and the root's worktree of it, where the
-// architect keeps the roadmap. All of it is made once and found again by the runs after.
+// A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
+// a stash named after its branch, not into the next one.
+const home = (path, branch) =>
+  Effect.gen(function* () {
+    const on = yield* git(path, "rev-parse", "--abbrev-ref", "HEAD");
+    if (on === branch) return;
+    if ((yield* git(path, "status", "--porcelain")) !== "") yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${on}`);
+    yield* git(path, "switch", branch);
+  });
+
+// The program's branch in the root and in every repository of epic.json, and a worktree of it in each: the root's is
+// where the architect keeps the roadmap, and every milestone's epic builds in them, on its own branch, so one folder
+// per repository holds the builds of the whole program. All of it is made once and found again by the runs after.
 const setupOf = (root, branch, base) =>
   Effect.gen(function* () {
     const config = JSON.parse(
@@ -106,11 +125,23 @@ const setupOf = (root, branch, base) =>
     for (const path of [root, ...Object.values(repos)])
       if ((yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], path)).code !== 0)
         yield* git(path, "branch", branch, yield* git(path, "rev-parse", "--verify", `${base ?? "HEAD"}^{commit}`));
-    // shortcut: the worktree goes under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
-    const worktree = join(homedir(), ".t3", "worktrees", basename(root), branch.replace("/", "-"));
-    if (!`${yield* git(root, "worktree", "list", "--porcelain")}\n`.includes(`worktree ${worktree}\n`))
-      yield* git(root, "worktree", "add", worktree, branch);
-    return { worktree, roadmap: config.roadmap ?? "docs/roadmap.md", repos };
+    // shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
+    const places = {};
+    // epic.json may name the root itself: one folder for both names.
+    for (const [name, path] of Object.entries({ ...repos, root })) {
+      const place = join(homedir(), ".t3", "worktrees", basename(path), branch.replace("/", "-"));
+      places[name] = place;
+      if (!`${yield* git(path, "worktree", "list", "--porcelain")}\n`.includes(`worktree ${place}\n`)) {
+        yield* git(path, "worktree", "add", place, branch);
+        // What T3 runs in a worktree it makes itself: the epics find the folder made and run none.
+        for (const script of (yield* scriptsOf(place)).filter((s) => s.runOnWorktreeCreate)) {
+          const ran = yield* exec("sh", ["-c", script.command], place, STACK_TIMEOUT_MS);
+          if (ran.code !== 0) return yield* Effect.fail(new Error(`${script.name} in ${place} exited ${ran.code}: ${ran.out.slice(-2000)}`));
+        }
+      }
+      yield* home(place, branch);
+    }
+    return { worktree: places.root, roadmap: config.roadmap ?? "docs/roadmap.md", repos, places };
   });
 
 // Where a program stands, for a run that goes on with it: the milestone after the last one whose epic ran (its key
@@ -159,30 +190,35 @@ const ownIssue = (root, mark, title, body) =>
     const text = `${body}\n\n${mark}`;
     return { url: yield* gh(root, "issue", "create", "--title", title, "--body", text), title, body: text };
   });
-// The changes of `to` over `from` on GitHub, once `to` is pushed; null when it has none.
-const compare = (path, from, to) =>
+// The changes of the commit `head` of `to` over `from` on GitHub, once `to` is pushed; null when it has none. The
+// commit and not the branch: it is what a merge takes.
+const compare = (path, from, to, head) =>
   Effect.gen(function* () {
     if (!(yield* push(path, to, from))) return null;
-    return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${to}`;
+    return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
   });
 
-// A milestone's branch joins the program's branch, which only ever moves forward: the epic started from it.
+// A milestone joins the program's branch, which only ever moves forward: the epic started from it. What joins is the
+// commit the epic ended on, not its branch, which may have moved since the owner was shown it.
 const mergeOf = (setup, branch, epic) =>
   Effect.gen(function* () {
-    for (const { repo, path } of epic.repos) {
-      if (repo === "root") yield* git(setup.worktree, "merge", "--ff-only", epic.branch);
-      else {
-        yield* git(path, "merge-base", "--is-ancestor", branch, epic.branch);
-        yield* git(path, "branch", "-f", branch, epic.branch);
-      }
+    for (const { repo, head } of epic.repos) {
+      yield* home(setup.places[repo], branch);
+      yield* git(setup.places[repo], "merge", "--ff-only", head);
     }
     return epic.repos.length;
+  });
+// A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
+const homeAll = (setup, branch) =>
+  Effect.gen(function* () {
+    for (const place of new Set(Object.values(setup.places))) yield* home(place, branch);
+    return Object.keys(setup.places).length;
   });
 
 export default workflow(
   "program",
   {
-    version: 6,
+    version: 7,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -319,6 +355,33 @@ export default workflow(
         `${setup.roadmap} in ${setup.worktree}.` +
         (issue ? ` The program on GitHub: ${issue}` : ` It is not on GitHub: ${read.reason}`);
 
+      // What the owner wrote on the program's issue: the comments of those who may write to the repository that no run
+      // wrote (a run's carry a marker). It is how the owner speaks to a program that does not stop for them; a
+      // passer-by's comment on a public issue decides nothing.
+      const heard = issue
+        ? yield* step.try(
+            "heard",
+            { returns: S.String },
+            Effect.map(gh(input.root, "issue", "view", issue, "--json", "comments"), (out) =>
+              JSON.parse(out)
+                .comments.filter((c) => !c.body.includes("<!-- t3 ") && ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation))
+                .slice(-20)
+                .map((c) => `- ${c.author?.login ?? "someone"}, ${c.createdAt}: ${c.body.trim().slice(0, 2000)}`)
+                .join("\n"),
+            ),
+          )
+        : null;
+      // Added here and not named in the prompt: a run of an older definition reads the same prompt file.
+      const ownerSaid =
+        `\n\n## What the owner said on the program's issue\n\nEach is a decision of the owner: act on it, and commit it ` +
+        `with the roadmap where the root keeps the owner's decisions, unless it is there already.\n\n<said>\n` +
+        (heard === null
+          ? "(the program has no issue on GitHub)"
+          : heard.outcome === "done"
+            ? heard.value || "(nothing)"
+            : `(the issue's comments could not be read: ${heard.reason})`) +
+        `\n</said>`;
+
       // The milestone: one thread of the architect, which goes on for each answer of the owner.
       let milestone = null;
       let planner = null;
@@ -351,7 +414,7 @@ export default workflow(
                       report: previous ?? "(none: this is the first milestone)",
                       repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n"),
                       quiet: QUIET,
-                    })) + more,
+                    }) + ownerSaid) + more,
             }),
           { runId: run.id, who: "the architect of the milestone", cwd: input.root, issue, thread: input.thread, where },
         );
@@ -394,11 +457,29 @@ export default workflow(
             ),
           )
         : null;
+      // What the architect left out for the owner to take on: put before them, and the program goes on without it.
+      if (milestone.decisions?.length) {
+        const left =
+          `the architect left these obligations out of the plan, since the goal does not state them. Each is the owner's ` +
+          `to take on; until then the program builds without it. ` +
+          (issue
+            ? `An answer is a comment on ${issue}: the architect of the next milestone reads it there.`
+            : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`) +
+          `\n\n${milestone.decisions.map((d) => `- ${d}`).join("\n")}`;
+        if (issue)
+          yield* step.try(
+            `gh-decisions-${n}`,
+            { returns: S.String },
+            comment(input.root, issue, marker("program", id, `m${n}`, "decisions"), `## Milestone ${n}: left to the owner\n\nFor "${milestone.title}" ${left}`),
+          );
+        yield* tell("decisions", left);
+      }
       const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/m${n}`, {
         ...(input.epic ?? {}),
         root: input.root,
         task: milestone.task,
         base: branch,
+        worktrees: setup.places,
         ...(ticket ? { issue: ticket, push: false } : {}),
         ...(input.thread ? { watcher: input.thread } : {}),
       });
@@ -432,7 +513,7 @@ export default workflow(
         const diffs = [];
         if (issue)
           for (const r of stored.repos) {
-            const shown = yield* step.try(`gh-diff-${n}-${r.repo}`, { returns: S.NullOr(S.String) }, compare(r.path, branch, stored.branch));
+            const shown = yield* step.try(`gh-diff-${n}-${r.repo}`, { returns: S.NullOr(S.String) }, compare(r.path, branch, stored.branch, r.head));
             if (shown.outcome === "failed" || shown.value) diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : shown.reason}`);
           }
         const drafts = yield* publish(`ask-${n}`, false);
@@ -479,7 +560,10 @@ export default workflow(
       if (choice === "merge") {
         yield* step(`merge-${n}`, { returns: S.Number }, mergeOf(setup, branch, stored));
         yield* closeAll("completed", (repos) => `Merged into \`${branch}\`:\n\n${repos.map((r) => `- \`${r.repo}\` at ${r.head}`).join("\n")}\n\n${outcome}`);
-      } else yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
+      } else {
+        yield* step(`home-${n}`, { returns: S.Number }, homeAll(setup, branch));
+        yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
+      }
 
       const report =
         `Milestone ${n}, "${milestone.title}": ${outcome}. ` +

@@ -13,7 +13,8 @@
 //   committed code.
 // - The plan is reviewed before anything is built: every reviewer of PLAN_REVIEWERS reads each draft, on two harnesses,
 //   and the architect revises it, PLAN_REVIEWS times at most.
-// - Every repository works in its own worktree on the branch `epic/<id>`, each with its own agents (`epic.json` may
+// - Every repository works in its own worktree on the branch `epic/<id>` (or in the folder `worktrees` names for it,
+//   which a program keeps from milestone to milestone), each with its own agents (`epic.json` may
 //   give a repository its own coder and reviewer, on another harness). A session changes only its repository and reads
 //   the worktrees of the others.
 // - What a repository needs from another while it works is a request on the epic's board (lib/requests.mjs): its loop
@@ -91,6 +92,9 @@ const Payload = S.Struct({
   thread: S.optional(S.String), // the thread that starts the run: it gets the summary
   watcher: S.optional(S.String), // the thread that watches the run from above (a program's): told when it cannot go on
   base: S.optional(S.String), // the branch or commit the epic starts from in every repository; default: each checkout's HEAD
+  // The folders the run works in, by repository (`root` for the root), in place of worktrees of its own: the caller
+  // keeps them (a program, from milestone to milestone) and gets them back on the epic's branch.
+  worktrees: S.optional(S.Record(S.String, S.String)),
   approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
   rounds: S.optional(S.Number), // the rounds of a repository's loop; default: the loop's own
   passScore: S.optional(S.Number), // the pass score of a repository's loop; default: the loop's own
@@ -128,6 +132,7 @@ const Plan = S.Struct({
   seams: S.Array(S.Struct({ provider: S.String, consumers: S.Array(S.String), need: S.String })),
   root: S.String, // what it changed in the root repository; empty when nothing
   question: S.optional(S.String),
+  decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
   replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
 });
 const PlanReview = S.Struct({ verdict: S.Literals(["pass", "revise"]), findings: S.String });
@@ -190,15 +195,22 @@ const configOf = (root) =>
 
 // A repository's worktree of the epic, on the epic's branch from `base`. T3 makes none here: an agent step makes a
 // worktree only together with its first session, and a loop needs the place before its first coder.
+// In `place`, a folder the caller keeps, the branch is checked out instead: what the work before left there that git
+// does not track (a build cache) serves this epic, and one folder holds it for all of them.
 // shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
-const worktreeOf = (repo, branch, base) =>
+const worktreeOf = (repo, branch, base, place) =>
   Effect.gen(function* () {
-    const path = join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
-    const listed = yield* git(repo, "worktree", "list", "--porcelain");
-    if (!`${listed}\n`.includes(`worktree ${path}\n`)) {
+    const path = place ?? join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
+    const listed = `${yield* git(repo, "worktree", "list", "--porcelain")}\n`.includes(`worktree ${path}\n`);
+    if (place && !listed) return yield* Effect.fail(new Error(`${place} is no worktree of ${repo}`));
+    const made = place ? (yield* git(path, "rev-parse", "--abbrev-ref", "HEAD")) === branch : listed;
+    if (!made) {
       const start = yield* git(repo, "rev-parse", "--verify", `${base ?? "HEAD"}^{commit}`);
       const exists = (yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], repo)).code === 0;
-      yield* git(repo, "worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, start]));
+      if (place) yield* git(path, "switch", ...(exists ? [branch] : ["-c", branch, start]));
+      else yield* git(repo, "worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, start]));
+    }
+    if (!made && !place) {
       // What T3 runs in a worktree it makes itself.
       for (const script of (yield* scriptsOf(path)).filter((s) => s.runOnWorktreeCreate)) {
         const ran = yield* exec("sh", ["-c", script.command], path, STACK_TIMEOUT_MS);
@@ -268,7 +280,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 10,
+    version: 11,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -409,6 +421,14 @@ export default workflow(
             { returns: S.Void },
             Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, stand })),
           );
+          // The worktrees the run made itself go once the work passed and is whole on GitHub: a build folder in each is
+          // what fills a disk. git refuses one with changes it does not hold, and that one stays.
+          const landed = disposition === "passed" && repos.some((r) => r.pull) && repos.every((r) => r.pull || r.head === places[r.repo].base);
+          const gone = new Set(); // the repositories whose worktree is removed
+          if (landed && !input.worktrees)
+            for (const r of repos)
+              if ((yield* step.try(`worktree-${r.repo}/remove`, { returns: S.String }, git(r.path, "worktree", "remove", r.worktree))).outcome === "done")
+                gone.add(r.repo);
           // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
           // step once T3 does.
           if (input.thread)
@@ -421,7 +441,7 @@ export default workflow(
                   "send",
                   input.thread,
                   `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of ` +
-                    `each repository:\n${repos.map((r) => `- ${r.repo}: ${r.worktree}${r.pull ? `, pull request ${r.pull}` : ""}`).join("\n")}\n\n${summary ?? ""}\n\n` +
+                    `each repository:\n${repos.map((r) => `- ${r.repo}: ${[!gone.has(r.repo) && r.worktree, r.pull && `pull request ${r.pull}`].filter(Boolean).join(", ") || "no commits"}`).join("\n")}\n\n${summary ?? ""}\n\n` +
                     `Give the owner this summary, in the language you speak with them; do nothing else.`,
                 ]),
                 (r) => r.code,
@@ -442,14 +462,14 @@ export default workflow(
       const about = (list) => list.map((name) => `- \`${name}\`: ${repos[name].about}`).join("\n");
 
       // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
-      places.root = yield* step("worktree-root", { returns: Place }, worktreeOf(input.root, branch, input.base));
+      places.root = yield* step("worktree-root", { returns: Place }, worktreeOf(input.root, branch, input.base, input.worktrees?.root));
       const inRoot = { type: "existing_worktree", worktreePath: places.root.path, branch };
       const inRepo = (repo) => ({ type: "existing_worktree", worktreePath: places[repo].path, branch });
       // From a `base`, a checkout shows another state than the epic's (a program's milestones are on its branch): every
       // repository gets its worktree first, for its scout, its neighbours and the stack.
       if (input.base)
         for (const name of names)
-          places[name] ??= yield* step(`worktree-${name}`, { returns: Place }, worktreeOf(repos[name].path, branch, input.base));
+          places[name] ??= yield* step(`worktree-${name}`, { returns: Place }, worktreeOf(repos[name].path, branch, input.base, input.worktrees?.[name]));
 
       // shortcut: every repository of epic.json is scouted; let the architect name the candidates first once a root
       // has more repositories than a feature touches.
@@ -547,7 +567,8 @@ export default workflow(
             .map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}${r.rules.length > 0 ? `\n\nRules: ${r.rules.join(", ")}` : ""}`)
             .join("\n\n") +
           `\n\nSeams:\n${seamLines(draft.seams)}` +
-          (draft.root ? `\n\nChanged in the root: ${draft.root}` : "");
+          (draft.root ? `\n\nChanged in the root: ${draft.root}` : "") +
+          (draft.decisions?.length ? `\n\nFor the owner, left out of the plan:\n${listed(draft.decisions)}` : "");
         // A plan with an open question waits for the owner's answer before it is reviewed.
         if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
           reviewed++;
@@ -620,7 +641,7 @@ export default workflow(
 
       const working = plan.repos.map((r) => r.repo);
       for (const repo of working)
-        places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base));
+        places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base, input.worktrees?.[repo]));
       const criteria = listed(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
       // by the issues of the repositories that serve it. A relation that GitHub refuses does not hold the work back.
@@ -842,8 +863,15 @@ export default workflow(
                   { returns: S.NullOr(LoopResult) },
                   Effect.map(resultOf(ran.runId, LoopResult).get, (result) => (Option.isSome(result) ? result.value : null)),
                 );
-                // A loop that has not ended cannot be gone on from: its repository keeps the run before it.
-                if (ran.outcome !== "timeout") last[repo] = { runId: ran.runId };
+                // A loop that has not ended cannot be gone on from: its repository keeps the run before it. It is ended
+                // here: the epic goes on without it, and its folder may be another epic's next.
+                if (ran.outcome === "timeout")
+                  yield* step.try(
+                    `loop-${tag}-${repo}/cancel`,
+                    { returns: S.Void },
+                    Effect.asVoid(T3.cancel(ran.runId, `the epic run ${run.id} waited for it no longer`)),
+                  );
+                else last[repo] = { runId: ran.runId };
                 last[repo] = { ...last[repo], result: stored, outcome: ran.outcome };
               }),
             ),
