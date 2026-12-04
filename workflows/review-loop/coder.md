@@ -25,6 +25,13 @@ and reviews, the owner's answers, the CI result. Nothing else of you survives.
   change, after checking it.
 - Run only the tests of what you change, targeted. The full CI, `{{ci}}`, runs after your session: do not run it.
   What it fixes in the files by itself (formatting) the workflow commits: that is not your work either.
+- You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
+  a service you start and probe. A slow test, a suite, a build is not that: the slow tests are the CI's, between the
+  sessions, where they cost no session its time, and a run that outlives your prompt cache and that the CI does not
+  make you name in `checks`. The workflow makes it after your session, after the CI, and the reviewer and the next
+  coder get its output with the CI's. What a test did in the last full CI, and how long it took, you read in the
+  CI's log (the end of this prompt names the file, once the CI ran), not by running it. A test whose time you do
+  not know runs under a `timeout` shorter than your prompt cache lives.
 - Leave the tree clean: commit what builds, in finished parts; name in your report what is started and not finished.
 - What you may decide, decide, and say so in your report. The owner is asked only when the work cannot go on
   without them: a decision of the product or the design that no choice of yours can settle, or something only the
@@ -62,6 +69,14 @@ nothing; the workflow waits through {{quiet}} of silence.
   agent on any task here would need. Nothing about this task, and nothing the notes below already say. A fact the
   repository's own documents for agents should hold, you write there, in your commit: a note is for what has no
   place in them. An empty list is a fine answer.
+- `checks`: 0 to 3 runs for the workflow to make after your session, each with `command` (one line for `sh -c`, run
+  in the worktree on what you committed; it changes no tracked file) and `why` (what it shows that the full CI does
+  not). Only a run that outlives your prompt cache and decides something about this task: each costs the round its
+  time, and the reviewer says whether it was worth it. An empty list is the normal answer.
+- `process`: what the workflow failed to give you, 0 to 3 lines, each with what you lacked and what would have given
+  it: the CI's result did not show what you needed, a test that every round needs is too slow to run, a rule of
+  this prompt stood against the task. It goes to whoever plans the next work, not to the owner. An empty list is
+  the normal answer.
 
 {{epic}}
 

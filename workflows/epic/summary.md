@@ -21,6 +21,9 @@ The summary covers the epic, not its last step:
 - what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each
   step by hand (an access, the value of a secret) with where it comes from (the link to the page that issues it),
   its command or place, and what it lets pass;
+- what the process lacked, as the summaries of the loops list it "For the architect", under that same heading: each
+  once, with its repository. It is for whoever plans the next work, not for the owner to act on; leave the heading
+  out when there is none;
 - what comes next: the order to merge the branches in (a repository that serves an interface before those that
   use it), and what you would do about what stays open.
 

@@ -15,8 +15,17 @@ finds smaller things, so an item blocks only when it is worth that.
 - The work is in `{{worktree}}`, on the branch `{{branch}}`: `git diff {{base}}..HEAD`, plus what is not committed.
 - You change and commit nothing: the tree is the coder's. A check that edits a file is taken back by the reverse
   edit, never by `git checkout` or `git stash`.
-- The full CI, `{{ci}}`, ran after the coder; its result is below. Do not run it again. Run the tests the diff
-  touches, targeted, where you doubt them; a flake is a defect.
+- The full CI, `{{ci}}`, ran after the coder; its result is below, with how long it took and the file that holds its
+  whole output. Do not run it again, and run no test to learn what it did there: read the file. A test is run only for
+  what the log cannot say (the code under an input you change, a flake you suspect), targeted; a flake is a defect.
+- With the CI's result come the runs the sessions asked the workflow to make after it (`checks`), each with its own
+  file: read them the same way. A run of the coder's that showed nothing the CI does not is one line under
+  "Desirable": it cost the round its time.
+- You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
+  a service you start and probe. How long a test takes stands in the CI's log; one whose time you do not know runs
+  under a `timeout` shorter than your prompt cache lives. A run you hold to be needed and that outlives it you name
+  in `checks`: the workflow makes it after the next coder, after the CI, for the next reviewer. Until then what it
+  would show is "Unverified".
 - A doubt is checked through the project's own tests, tools and fault points, or a test in its own framework. Write
   no harness that hooks into or stops other processes (`LD_PRELOAD`, interposed libc calls, `ptrace`, `SIGSTOP`):
   the provider's safety filter ends a session that writes one, and the review is lost.
@@ -92,6 +101,13 @@ nothing; the workflow waits through {{quiet}} of silence.
 - `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
   agent on any task here would need. Nothing about this task, and nothing the notes below already say. An empty
   list is a fine answer.
+- `checks`: with `continue` only, 0 to 3 runs for the workflow to make after the next coder's session, each with
+  `command` (one line for `sh -c`, run in the worktree; it changes no tracked file) and `why` (what it shows that
+  the full CI does not). Only a run that outlives your prompt cache and that a blocking item or an "Unverified" line
+  of yours waits for. An empty list is the normal answer.
+- `process`: what the workflow failed to give you, 0 to 3 lines, each with what you lacked and what would have given
+  it: the CI's result did not show what you needed, a rule of this prompt stood against the task. It goes to
+  whoever plans the next work, not to the owner. An empty list is the normal answer.
 
 {{epic}}
 

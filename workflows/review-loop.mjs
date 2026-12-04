@@ -3,6 +3,11 @@
 //   coder -> full CI -> reviewer -> gate, and again; each round is a new session of each agent.
 //
 // - The coder runs only the tests of what it changes; the full CI is a step of the workflow, between the sessions.
+//   Its whole output is kept in a file: a session reads there what a test did, and waits for no run whose output it
+//   would only read. A run that outlives its prompt cache and that the CI does not make it names in `checks`: the
+//   workflow makes it after the CI, and the reviewer and the next coder get its output with the CI's. What the
+//   workflow failed to give a session it reports as `process`, which goes up with the summary to whoever plans the
+//   next work.
 // - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
 // - What the CI fixes in the files by itself (a formatter) the workflow commits, and runs the CI again on it.
 // - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
@@ -30,8 +35,8 @@
 // that waits for approvals makes a session wait for the owner.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RepoNotes, RepoNoteSets, recentRepoNotes, saveRepoNotes } from "./lib/repo-notes.mjs";
 import { Answers, Board, Requests, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
@@ -61,6 +66,42 @@ const HISTORY = 4; // the reports and reviews a session gets
 const NOTE_SETS = 4; // the sets of repo notes a session gets
 const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
 const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
+// What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
+const CI_FOUND = 40;
+const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\berror(\[\w+\])?:|\bError:/;
+// shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
+// project name the pattern once one does.
+const found = (text) =>
+  text
+    .split("\n")
+    .filter((line) => RESULT_LINE.test(line) && !/\bok$/.test(line.trim()))
+    .slice(-CI_FOUND)
+    .map((line) => line.slice(0, 300))
+    .join("\n");
+const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
+// A command in a folder, both streams to one file as they come, so a result stands next to what led to it.
+const logged = (command, log, cwd) =>
+  Effect.gen(function* () {
+    const began = Date.now();
+    const { code } = yield* exec("sh", ["-c", `{ ${command}\n} > "$0" 2>&1`, log], cwd, CI_TIMEOUT_MS);
+    return { code, seconds: Math.round((Date.now() - began) / 1000) };
+  });
+// What a session is shown of such a file. Its end is enough for that; the file may be of any size.
+const shown = (log, cwd, end) =>
+  Effect.map(exec("tail", ["-c", String(8 << 20), log], cwd), ({ stdout }) => ({ found: found(stdout), tail: stdout.slice(-end) }));
+// A run a session asks the workflow to make after it: one that outlives the session's prompt cache.
+const CHECKS = 3; // the runs of one round
+const Check = S.Struct({ command: S.String, why: S.String });
+const Checked = S.Struct({
+  command: S.String,
+  why: S.String,
+  by: S.String, // who asked for it
+  code: S.Number,
+  seconds: S.Number,
+  log: S.String,
+  found: S.String,
+  tail: S.String,
+});
 // The score stalls when the best of the last PATIENCE reviews of this run is under the best before them plus MIN_GAIN:
 // a score that wobbles at one level (8.7, 8.9, 8.8) is no progress.
 const PATIENCE = 3;
@@ -96,6 +137,8 @@ const CoderResult = S.Struct({
   report: S.String,
   question: S.optional(S.String),
   notes: RepoNotes,
+  process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
+  checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
   requests: S.optional(Requests), // in an epic: everything it still needs from the other repositories
   answers: S.optional(Answers), // in an epic: its answers to their requests
 });
@@ -104,9 +147,21 @@ const ReviewResult = S.Struct({
   verdict: S.Literals(["complete", "continue"]),
   review: S.String,
   notes: RepoNotes,
+  process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
+  checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
 });
-// `fixed`: the workflow committed what the first run of the CI changed, and this is the run after it.
-const Ci = S.Struct({ code: S.Number, tail: S.String, head: S.String, dirty: S.Number, fixed: S.optional(S.Boolean) });
+// `fixed`: the workflow committed what the first run of the CI changed, and this is the run after it. `log`: the file
+// with its whole output; `found`: the lines of it that name a result or an error.
+const Ci = S.Struct({
+  code: S.Number,
+  seconds: S.Number,
+  log: S.String,
+  found: S.String,
+  tail: S.String,
+  head: S.String,
+  dirty: S.Number,
+  fixed: S.optional(S.Boolean),
+});
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
 const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String, epic: S.String });
@@ -145,11 +200,15 @@ const ciOfProject = (project) =>
       ),
   });
 
+// What a session says the workflow failed to give it stays in the history, for the summary.
+const lacked = (process) => (process?.length ? `\nThe process lacked:\n${bullets(process)}` : "");
 // A question the run did not stop for stays in the history, for the reviewer and the summary.
 const coderEntry = (round, c) =>
-  `### Round ${round}, coder: ${c.status}\n${c.report}` + (c.question && c.status !== "blocked" ? `\nFor the owner: ${c.question}` : "");
+  `### Round ${round}, coder: ${c.status}\n${c.report}` +
+  (c.question && c.status !== "blocked" ? `\nFor the owner: ${c.question}` : "") +
+  lacked(c.process);
 const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
-const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}`;
+const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}` + lacked(r.process);
 
 // `t3 workflow show` cuts a result longer than this to a string that ends in an ellipsis.
 const SHOWN = 8000;
@@ -204,7 +263,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 11,
+    version: 12,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -431,9 +490,21 @@ export default workflow(
       let lastScore = "none";
       let since = scores.length; // the stall check looks at the reviews after this one: those of this run, at first
       const ciText = (r) =>
-        `\`${ci}\` exited ${r.code} at ${r.head}, with ${r.dirty} uncommitted paths` +
+        `\`${ci}\` exited ${r.code} after ${minutes(r.seconds)}, at ${r.head}, with ${r.dirty} uncommitted paths` +
         (r.fixed ? `, after the workflow committed what its first run fixed in the files ("${CI_FIXES}")` : "") +
-        `. The end of its output:\n${r.tail}`;
+        `. Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.\n\n` +
+        `The lines of it that name a result or an error, picked by their words:\n${r.found || "(none)"}\n\n` +
+        `The end of it:\n${r.tail}`;
+      const checksText = (ran) =>
+        ran
+          .map(
+            (r) =>
+              `\n\n### \`${r.command}\`, asked by ${r.by}: ${r.why}\n\nIt exited ${r.code} after ${minutes(r.seconds)}; its whole ` +
+              `output is in \`${r.log}\`.\n\nThe lines of it that name a result or an error:\n${r.found || "(none)"}\n\nThe end of it:\n${r.tail}`,
+          )
+          .join("");
+      let wanted = []; // the runs the last reviewer asked for: made after the next coder
+      const logs = join(tmpdir(), `review-loop-${run.id.slice(0, 8)}`); // the whole output of the CI and of those runs
       const first = (inherited?.round ?? 0) + 1;
       const last = first + rounds - 1;
       // In an epic: what the sessions of a round are told of the rules of the system and of the requests between its
@@ -449,6 +520,7 @@ export default workflow(
         epic: epicText,
         task,
         ci,
+        ciResult: lastCi,
         passScore,
         round,
         rounds: last,
@@ -493,11 +565,13 @@ export default workflow(
             ),
           );
 
+        // Added here and not named in the prompt: a run of an older definition reads the same prompt files.
+        const ciSection = `\n\n## The last run of the full CI\n\n<ci>\n${lastCi}\n</ci>`;
         // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + ciSection + more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -519,21 +593,44 @@ export default workflow(
           `ci-${round}`,
           { returns: Ci },
           Effect.gen(function* () {
-            const run = exec("sh", ["-c", ci], setup.worktree, CI_TIMEOUT_MS);
+            const log = join(logs, `ci-${round}.log`);
+            yield* Effect.promise(() => mkdir(logs, { recursive: true }));
+            const once = logged(ci, log, setup.worktree);
             const clean = (yield* tree(setup.worktree)).dirty === 0;
-            let r = yield* run;
+            let r = yield* once;
             // What the CI fixed in tracked files (a formatter) is committed for it, and the CI runs once more on that
             // commit: no coder round goes to formatting. Only from a clean tree: a coder's unfinished work is not the
             // CI's. A commit with nothing to take, or one a hook refuses, changes nothing here.
             const fixed = clean && (yield* exec("git", ["commit", "--all", "--message", CI_FIXES], setup.worktree)).code === 0;
-            if (fixed) r = yield* run;
-            return { code: r.code, tail: r.out.slice(r.code === 0 ? -1500 : -6000), fixed, ...(yield* tree(setup.worktree)) };
+            if (fixed) r = yield* once;
+            return { ...r, log, ...(yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 6000)), fixed, ...(yield* tree(setup.worktree)) };
           }),
         );
-        lastCi = ciText(ciRun);
+        // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
+        // shortcut: not beside the CI, which may commit a formatter's fixes and shares the folder's build and ports;
+        // run them beside it once a project shows that its checks and its CI can share the folder.
+        const runs = [...wanted.map((k) => ({ ...k, by: "the last reviewer" })), ...(c.checks ?? []).map((k) => ({ ...k, by: "the coder" }))].slice(0, CHECKS);
+        wanted = [];
+        const checked =
+          runs.length === 0
+            ? []
+            : yield* step(
+                `checks-${round}`,
+                { returns: S.Array(Checked) },
+                Effect.gen(function* () {
+                  const ran = [];
+                  for (const [i, k] of runs.entries()) {
+                    const log = join(logs, `check-${round}-${i + 1}.log`);
+                    const r = yield* logged(k.command, log, setup.worktree);
+                    ran.push({ ...k, ...r, log, ...(yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 3000)) });
+                  }
+                  return ran;
+                }),
+              );
+        lastCi = ciText(ciRun) + (checked.length > 0 ? `\n\n## The runs the sessions asked for, made after the CI${checksText(checked)}` : "");
         if (ciRun.code !== 0 && redCi < CI_RETURNS) {
           redCi++;
-          returned = `The full CI is red: return ${redCi} of ${CI_RETURNS} before a reviewer looks at it. ${ciText(ciRun)}`;
+          returned = `The full CI is red: return ${redCi} of ${CI_RETURNS} before a reviewer looks at it. Its result is below.`;
           continue;
         }
         redCi = 0;
@@ -542,7 +639,7 @@ export default workflow(
         const asked = input.epic ? yield* step(`board-gate-${round}`, { returns: Board }, board(input.epic.id)) : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, { ...told(round), ciResult: ciText(ciRun) });
+        const brief = fill(prompts.reviewer, told(round));
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>
@@ -555,6 +652,7 @@ export default workflow(
         scores.push(r.score);
         history.push(reviewEntry(round, r));
         notes = yield* keepNotes(`reviewer-${round}`, r.notes);
+        wanted = r.checks ?? [];
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         const short = [
@@ -570,8 +668,7 @@ export default workflow(
           return { branch: setup.branch, worktree: setup.worktree, head: now.head, score: r.score, rounds: round, summary };
         }
         returned =
-          `The review of round ${round} sent the work back: ${short.join("; ")}. Its blocking items come first.` +
-          (ciRun.code !== 0 ? `\n${ciText(ciRun)}` : "");
+          `The review of round ${round} sent the work back: ${short.join("; ")}. Its blocking items come first.`;
 
         if (round < last && stalled(scores, since)) {
           const decision = yield* ask(`stall-${round}`, {

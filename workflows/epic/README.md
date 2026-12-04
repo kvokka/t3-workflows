@@ -172,11 +172,13 @@ flowchart TD
    answer. `approvePlan` puts every plan before the owner. The architect's prompt gives it the limits of the run
    (the loop's rounds, a coder session's time, its own session, and that the coders work under the same context
    budget as it does, which the `context-budget` plugin of the profiles tells each session), so it sizes each task
-   to what a loop finishes, and plans a first part that works end to end when the request is larger.
+   to what a loop finishes, and plans a first part that works end to end when the request is larger. It adds no
+   obligation the request does not state: one it holds to be needed it leaves out and lists in `decisions`, which
+   the plan shows "For the owner, left out of the plan".
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
    to `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.2 on `codex-coder`, both on high), in parallel, in
    the root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the
-   tasks and the seams. When one asks to revise, the architect's thread gets the findings and plans again, and
+   tasks, the seams, and that the plan takes on no obligation the request does not state. When one asks to revise, the architect's thread gets the findings and plans again, and
    `replies` says what it did not take and why; the next review sees both. Two reviews at most
    (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
    reviewer that fails counts as no finding.
@@ -298,8 +300,20 @@ flowchart TD
 - **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, the
   milestones done with what was learned, the milestones ahead as a short list. Every architect is a new session.
 - **The program's branches.** Every repository has `program/<id>`, and each milestone's epic starts from it. A
-  merged milestone moves those branches forward to it. `main` is never touched: the owner merges the program's
-  branches when they choose.
+  merged milestone moves those branches forward to the commit its epic ended on. `main` is never touched: the owner
+  merges the program's branches when they choose.
+- **One folder per repository.** Every repository has one worktree of the program, and each milestone's epic builds
+  in it, on its own branch `epic/<id>` (`worktrees` of the epic's input): the milestones follow one another, so one
+  folder holds their builds, and a milestone starts on the build cache of the one before. After a merge or a drop
+  the folder is back on `program/<id>`; what a milestone left uncommitted goes to a stash named after its branch.
+- **A milestone is no release.** What an earlier milestone wrote (a format, stored data, a binary) binds no later
+  one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
+  guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
+  the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
+  owner (a comment on the program's issue, a message to `thread`) and goes on.
+- **The owner speaks on the program's issue.** The architect of each milestone gets the comments there that no run
+  wrote, of those who may write to the repository (its owner, a member, a collaborator), as the owner's decisions.
+  It is how the owner corrects a program that does not stop for them.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
@@ -377,16 +391,18 @@ final comment and holds nothing back.
 
 | What | Where |
 |---|---|
-| An epic's work | the branch `epic/<id>` of the root and of each repository with a task (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>` |
-| A program's work | the branch `program/<id>` of the root and of every repository; the root's worktree of it is `~/.t3/worktrees/<root>/program-<id>` |
+| An epic's work | the branch `epic/<id>` of the root and of each repository with a task (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>`; a milestone's, in the program's worktrees |
+| A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |
 | Notes on a repository, the history a `continue` takes over | T3's store, as `review-loop` keeps them |
 | QA's evidence | `$TMPDIR/epic-<id>/qa-<n>/` |
 | The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`, `fix-<turn>-<wave>` (a turn is a start of the system for QA); a program's milestone epic: `<id>/m<n>`, its next run: `<id>/m<n+1>` |
 
-`<id>` is the first eight characters of the run's id. The worktrees and branches stay after the run: remove them
-once the work is merged (`git worktree remove`, `git branch -d`).
+`<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
+removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
+worktree, a program's, and the branches stay after the run: remove them once the work is merged
+(`git worktree remove`, `git branch -d`).
 
 ## Start a run
 
@@ -416,6 +432,7 @@ prints its steps. An agent step is an ordinary thread, open to read and to steer
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
 | `watcher` | `thread` | the thread told when a session died twice and the run waits for the owner; a program passes its `thread`, and the epic passes it on to its loops |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository |
+| `worktrees` | worktrees of its own | the folder the run works in, per repository (`root` for the root): the epic's branch is checked out in it; a program passes its own |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `rounds`, `passScore` | the loop's own | of each repository's loop |
 | `cycles` | `2` | runs of QA; one that did not pass goes to a triage, and each but the last to its fixes. A start of the system that fails is no run of QA |
@@ -466,7 +483,9 @@ in its log ("Some workflow definition changes were not taken") and starts every 
 runs a program starts for itself included. So a change names, for the owner, the unfinished runs of the old version
 (`t3 workflow list`; `t3 workflow show --json <run>` gives `version`) and how to start each again once it is
 cancelled: a program goes on with `"program": "<id>"` after its last milestone that ran. The prompts are read in the first step of a run:
-a change reaches the runs started after it, without a restart. `program.mjs` keeps its own copy of the result of
+a change reaches the runs started after it, without a restart, those T3 still starts on an old version too. So a
+prompt names no `{{value}}` that an old version does not give (its `fill` would fail the run): what only the new code
+has, it adds to the brief itself, after the prompt. `program.mjs` keeps its own copy of the result of
 `epic` (`EpicResult`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
 other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
 name) and run those.
