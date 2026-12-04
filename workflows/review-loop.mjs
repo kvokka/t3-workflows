@@ -8,6 +8,8 @@
 //   workflow makes it after the CI, and the reviewer and the next coder get its output with the CI's. What the
 //   workflow failed to give a session it reports as `process`, which goes up with the summary to whoever plans the
 //   next work.
+// - Time is a budget the project sets in its environment: CI_BUDGET_SECONDS for the full CI, TEST_BUDGET_SECONDS for
+//   one test. The CI is stopped at its budget and is then red; the sessions are told both.
 // - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
 // - What the CI fixes in the files by itself (a formatter) the workflow commits, and runs the CI again on it.
 // - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
@@ -59,7 +61,9 @@ const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra" };
 const CODER_TIMEOUT = "2 hours";
 const REVIEWER_TIMEOUT = "1 hour";
 const SUMMARY_TIMEOUT = "20 minutes";
-const CI_TIMEOUT_MS = 60 * 60_000;
+const CHECK_SECONDS = 60 * 60; // a run a session asked for
+// The budgets of time of a project: variables of its environment, each with the seconds a project that sets none gets.
+const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "30 minutes";
 const HISTORY = 4; // the reports and reviews a session gets
@@ -79,12 +83,21 @@ const found = (text) =>
     .map((line) => line.slice(0, 300))
     .join("\n");
 const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
-// A command in a folder, both streams to one file as they come, so a result stands next to what led to it.
-const logged = (command, log, cwd) =>
+// A command in a folder, both streams to one file as they come, so a result stands next to what led to it. `timeout`
+// stops it after `seconds` with every process of its group, so a suite cut short leaves no test running.
+const logged = (command, log, cwd, seconds) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code } = yield* exec("sh", ["-c", `{ ${command}\n} > "$0" 2>&1`, log], cwd, CI_TIMEOUT_MS);
+    const args = ["--kill-after=10", String(seconds), "sh", "-c", `{ ${command}\n} > "$0" 2>&1`, log];
+    const { code } = yield* exec("timeout", args, cwd, (seconds + 30) * 1000);
     return { code, seconds: Math.round((Date.now() - began) / 1000) };
+  });
+// The budgets of a project where the run works, as mise gives its environment there (`[env]` of its mise.toml).
+const Budgets = S.Struct({ ci: S.Number, test: S.Number });
+const budgetsOf = (cwd) =>
+  Effect.map(exec("mise", ["env", "--json"], cwd), ({ code, stdout }) => {
+    const env = code === 0 ? JSON.parse(stdout) : {};
+    return Object.fromEntries(Object.entries(BUDGETS).map(([key, [name, seconds]]) => [key, Number(env[name]) > 0 ? Number(env[name]) : seconds]));
   });
 // What a session is shown of such a file. Its end is enough for that; the file may be of any size.
 const shown = (log, cwd, end) =>
@@ -263,7 +276,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 12,
+    version: 13,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -439,6 +452,10 @@ export default workflow(
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
       setupDone = setup;
+      const budgets = yield* step("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
+      const limits =
+        `\n\n## The limits of time\n\nOne test: ${minutes(budgets.test)} (\`${BUDGETS.test[0]}\`). The full CI: ` +
+        `${minutes(budgets.ci)} (\`${BUDGETS.ci[0]}\`): the workflow stops it there, and it is then red.`;
       let notes = yield* step("notes", { returns: RepoNoteSets }, recentRepoNotes(input.project, NOTE_SETS));
       // An agent's notes join the store; the step gives back the sets the next session gets.
       const keepNotes = (name, given) =>
@@ -490,9 +507,15 @@ export default workflow(
       let lastScore = "none";
       let since = scores.length; // the stall check looks at the reviews after this one: those of this run, at first
       const ciText = (r) =>
-        `\`${ci}\` exited ${r.code} after ${minutes(r.seconds)}, at ${r.head}, with ${r.dirty} uncommitted paths` +
+        `\`${ci}\` exited ${r.code} after ${minutes(r.seconds)} of a budget of ${minutes(budgets.ci)}, at ${r.head}, with ` +
+        `${r.dirty} uncommitted paths` +
         (r.fixed ? `, after the workflow committed what its first run fixed in the files ("${CI_FIXES}")` : "") +
-        `. Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.\n\n` +
+        "." +
+        (r.seconds >= budgets.ci
+          ? ` It was stopped at that budget (\`${BUDGETS.ci[0]}\`), so the tests it did not reach have no result. A CI over ` +
+            `its budget is red: what is slow there is made fast before anything else, and the budget is the owner's to raise.`
+          : "") +
+        ` Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.\n\n` +
         `The lines of it that name a result or an error, picked by their words:\n${r.found || "(none)"}\n\n` +
         `The end of it:\n${r.tail}`;
       const checksText = (ran) =>
@@ -571,7 +594,7 @@ export default workflow(
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + ciSection + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + limits + ciSection + more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -595,7 +618,7 @@ export default workflow(
           Effect.gen(function* () {
             const log = join(logs, `ci-${round}.log`);
             yield* Effect.promise(() => mkdir(logs, { recursive: true }));
-            const once = logged(ci, log, setup.worktree);
+            const once = logged(ci, log, setup.worktree, budgets.ci);
             const clean = (yield* tree(setup.worktree)).dirty === 0;
             let r = yield* once;
             // What the CI fixed in tracked files (a formatter) is committed for it, and the CI runs once more on that
@@ -621,7 +644,7 @@ export default workflow(
                   const ran = [];
                   for (const [i, k] of runs.entries()) {
                     const log = join(logs, `check-${round}-${i + 1}.log`);
-                    const r = yield* logged(k.command, log, setup.worktree);
+                    const r = yield* logged(k.command, log, setup.worktree, CHECK_SECONDS);
                     ran.push({ ...k, ...r, log, ...(yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 3000)) });
                   }
                   return ran;
@@ -639,7 +662,7 @@ export default workflow(
         const asked = input.epic ? yield* step(`board-gate-${round}`, { returns: Board }, board(input.epic.id)) : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, told(round));
+        const brief = fill(prompts.reviewer, told(round)) + limits;
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>

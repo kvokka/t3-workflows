@@ -42,7 +42,9 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 3. **The CI.** The workflow runs the script named `ci` of `t3.json` at the project's root. When it has none, ask
    the user for the command of the full CI and offer to add it:
    `{"scripts": [{"name": "ci", "command": "<command>"}]}`. A command given for this run only goes in the input
-   as `"ci"`.
+   as `"ci"`. The workflow stops the CI at the project's budget, `CI_BUDGET_SECONDS` of its environment (`[env]` of
+   `mise.toml`), 300 seconds when it sets none, and a stopped CI is red: when the project's CI takes longer, say so
+   to the user before you start, since the budget is theirs to raise.
 4. **The task** is everything a coder with no access to this conversation needs: the goal, the decisions already
    made, what is out of scope, how "done" is checked. Write it to a file. Show it to the user and wait for their
    word only when the conversation has not settled it: not when they gave the text, approved it, or said to start.

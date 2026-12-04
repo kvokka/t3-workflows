@@ -24,20 +24,24 @@ flowchart TD
 
 1. **The coder** gets the task, the last four reports and reviews, every answer of the owner, the last four sets of
    notes on the repository (`lib/repo-notes.mjs`) and why the work came back. It runs only the tests of what it
-   changes and commits its work.
+   changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
+   test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
+   deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
-   one hour at most. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
+   under [the project's budget of time](#the-budgets-of-time). A run that reaches the budget is stopped with every
+   process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
    at it all the same. What the CI fixed in tracked files by itself (a formatter) the run commits as
    `style: apply the fixes of the full CI` and runs the CI once more on that commit, so no coder round goes to
    formatting. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
    of the run goes to a file, `$TMPDIR/review-loop-<id>/ci-<round>.log`, both streams in the order they came. The
    next coder and the reviewer get its path, how long the run took, the lines of it that name a result or an error
    (picked by their words: `test result`, `failed`, `error:` and the like) and its end.
-   **No session waits for a run whose output it would only read.** The slow tests are the CI's, and a session runs
-   no test to learn what the CI already showed: it reads the log. A run that outlives its prompt cache and that the
+   **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI
+   already showed: it reads the log. A run that outlives its prompt cache and that the
    CI does not make (a build of an artifact, a soak, one slow scenario) it names in `checks` of its result, up to
    three, each a command and why. The workflow makes them after the CI, one by one, where the CI ran, each into a
-   file of its own beside the CI's log, and the reviewer and the next coder get them with the CI's result. A
+   file of its own beside the CI's log, an hour each at most, and the reviewer and the next coder get them with
+   the CI's result. A
    reviewer's are made after the next coder. They gate nothing: the reviewer judges what they show, and says when
    one was not worth its time. A round with none has no such step. A session still waits, as its cache rule says,
    on what only it can drive: a subagent, a service it starts and probes.
@@ -46,7 +50,8 @@ flowchart TD
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow
    suite split, a faster check).
 3. **The reviewer** reads the diff from `base`, the CI's result and the last reviews, changes nothing, and returns a
-   score of 10, a verdict and the review.
+   score of 10, a verdict and the review. A test the round added that is slower than it has to be blocks, and so
+   does a budget the coder raised; compatibility with what was built before a release does not.
 4. **The gate.** The round passes when the score is `passScore` or more, the verdict is `complete`, the CI is green,
    `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
    answer. Otherwise the next coder gets the reasons, the review's blocking items first.
@@ -94,6 +99,19 @@ and reports to no one.
 
 The CI command is the script named `ci` of `t3.json` at the project's root, read as strict JSON, or `ci` of the
 input.
+
+## The budgets of time
+
+The CI runs on every round, so a slow test is paid for again each round. A project sets its budgets as variables
+of its environment, `[env]` of its `mise.toml`, where its test runner, its gate and its own CI read them too:
+
+| Variable | Default | What it limits |
+|---|---|---|
+| `CI_BUDGET_SECONDS` | `300` | the full CI: the workflow stops it there, and it is red |
+| `TEST_BUDGET_SECONDS` | `20` | one test: the project's test runner enforces it, the workflow only tells the sessions |
+
+A run reads them once, at its start, with `mise env --json` where it works: a change of them reaches the next run.
+The budget counts the whole command, a cold build included. An agent never raises a budget: it is the owner's.
 
 ## The end
 

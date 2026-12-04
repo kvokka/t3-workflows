@@ -6,7 +6,7 @@ below for context.
 
 The system is put together once, after every loop has ended: it is started whole, and a QA agent reports what it
 shows for those criteria. That step is not this loop's. Do not start the other repositories to try this one against
-them: build to the seams as committed, hold what this part must do with its own end-to-end tests, and let the run
+them: build to the seams as committed, hold what this part must do with its own acceptance tests, and let the run
 reach that step. What it finds comes back as a task.
 
 The one exception is the repository that holds the scripts that start the system: a start of the whole is its own

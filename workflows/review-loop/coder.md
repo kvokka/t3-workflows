@@ -24,14 +24,27 @@ and reviews, the owner's answers, the CI result. Nothing else of you survives.
   mechanical edit. Its report is the evidence of a weaker model: check what you act on. You commit what subagents
   change, after checking it.
 - Run only the tests of what you change, targeted. The full CI, `{{ci}}`, runs after your session: do not run it.
-  What it fixes in the files by itself (formatting) the workflow commits: that is not your work either.
+  What it fixes in the files by itself (formatting) the workflow commits: that is not your work either. It runs
+  under a budget of time: a run that reaches it is stopped and is red, and the round after it makes the tests
+  faster before anything else.
 - You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
-  a service you start and probe. A slow test, a suite, a build is not that: the slow tests are the CI's, between the
-  sessions, where they cost no session its time, and a run that outlives your prompt cache and that the CI does not
-  make you name in `checks`. The workflow makes it after your session, after the CI, and the reviewer and the next
+  a service you start and probe. A suite, a build, a long run is not that: the full CI runs between the sessions, and a run
+  that outlives your prompt cache and that the CI does not make you name in `checks`. The workflow makes it after your session, after the CI, and the reviewer and the next
   coder get its output with the CI's. What a test did in the last full CI, and how long it took, you read in the
   CI's log (the end of this prompt names the file, once the CI ran), not by running it. A test whose time you do
   not know runs under a `timeout` shorter than your prompt cache lives.
+- A test is fast, or it is a defect: the CI runs on every round, so a slow test is paid for again each round, and
+  one too slow to run here is no help to you. One test and the whole CI each have a limit of time (the end of
+  this prompt names them); they are the owner's, and you never raise them. A behaviour is held by the cheapest
+  test that fails when it breaks: a test in its own process that drives the product through its ways in, moves
+  the clock itself (it never sleeps and never waits for real time) and gives a double to what lies outside the
+  repository: a neighbour, a cloud, a tool that builds or deploys, each relied on to work as documented. No test
+  of yours brings up a stand or such a tool unless the task names that test. Code that a test can cover only
+  slowly is changed until a fast test covers it.
+- A passing test prints its result and nothing else: take your debug output out, keep the product's logs for the
+  tests that fail, and fix a warning at its cause. The CI's whole output goes to the reviewer and the next coder.
+- Nothing is released until the task names a release: nobody holds data, a format or a build of an earlier round
+  or milestone, so you keep no compatibility with it and write no migration from it.
 - Leave the tree clean: commit what builds, in finished parts; name in your report what is started and not finished.
 - What you may decide, decide, and say so in your report. The owner is asked only when the work cannot go on
   without them: a decision of the product or the design that no choice of yours can settle, or something only the

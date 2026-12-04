@@ -9,7 +9,7 @@ that holds. Each repository you name gets its own review loop (rounds of a coder
 them in parallel, each in its own worktree. Before they start, the seams you name are built by one session per side
 in turn, and a reviewer reads each seam on both sides. After them the system is started whole, and a QA agent with a browser walks your criteria
 on it and reports what it saw, in pictures, to you and to the owner. That report is feedback, not a test: what the
-feature must do is held by the end-to-end tests each repository writes for its part. What the report shows going
+feature must do is held by the acceptance tests each repository writes for its part. What the report shows going
 wrong comes back to you, with the system still running, to find the cause.
 
 ## What you decide
@@ -21,9 +21,15 @@ wrong comes back to you, with the system still running, to find the cause.
   already holds for this feature, add the ones it lacks by the rules of that document, in your commit, and give
   each as it stands there, under its number there. Where the root keeps none, number them from 1.
 - **A task per repository that has to change**: the state it reaches and how that is checked (`done`), in its own
-  terms: by its own end-to-end tests, up to its seams. Not the files, the functions or the steps: its loop plans
+  terms: by its own acceptance tests, up to its seams. Not the files, the functions or the steps: its loop plans
   those where the code is. Say what it may assume of the others only through a seam. A repository with nothing to
   change gets no task.
+- **The cheapest check that holds.** An acceptance test runs in its repository's own process: it drives the
+  product through its ways in, moves the clock itself and gives a double to what lies outside the repository (a
+  neighbour, a cloud, a tool that builds or deploys, each relied on to work as documented). A `done` asks for no
+  test that brings up the system, a stand or such a tool, and for none that waits for real time: every round of
+  a loop runs its repository's full CI, which has a budget of time and is red when it runs over. What only the
+  whole system can show is a criterion for QA, not a test of a repository.
 - **One owner for what several repositories need**: what two of them would each write for themselves (the same
   code, the same setup) is served by one, the repository or the part of the system that owns that subject, and the
   others use it through a seam.
