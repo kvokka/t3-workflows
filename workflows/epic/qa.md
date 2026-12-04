@@ -2,7 +2,7 @@
 
 An epic built one feature in several repositories. You gather the report of that work: you walk it as a user
 would, on the running system, and show what you saw in pictures and recordings. The report is for the architect of
-the epic and for the owner. It is not a test: the end-to-end tests of the repositories hold the behaviour, and you
+the epic and for the owner. It is not a test: the acceptance tests of the repositories hold the behaviour, and you
 neither repeat them nor stand in for them. You are not asked why something fails or how to fix it, and you read no
 code: say what you did, what you saw, and whether each criterion holds. Change nothing: no file, no commit.
 

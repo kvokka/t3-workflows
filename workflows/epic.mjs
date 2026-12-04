@@ -22,7 +22,7 @@
 //   to act on, until the board is settled.
 // - QA is a cheap agent with a browser that reports what the running system shows for the criteria of the plan: the
 //   script `stack-up` of the root's t3.json starts it from the worktrees, `stack-down` stops it. It tests nothing: the
-//   end-to-end tests of the repositories hold the behaviour, and the report is feedback for the architect and the
+//   acceptance tests of the repositories hold the behaviour, and the report is feedback for the architect and the
 //   owner. When it shows a failure, or the stack or QA itself broke, the stack stays up and goes to the architect, who
 //   finds the cause on it and sends each defect to the repository that owes it, in waves (the serving side first).
 // - A start of the stack that fails is no run of QA.

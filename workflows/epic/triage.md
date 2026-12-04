@@ -28,7 +28,7 @@ the worktrees, and leave the system running: the workflow stops it after you.
   says what is wrong (what a user does and sees, and where in this repository it comes from, with what showed
   it), the state to reach and how it is checked. It reads on its own: its coder has not seen the QA report and has
   no running system.
-- What has to hold from now on is held by a test, not by another look of QA: a task names the end-to-end test of
+- What has to hold from now on is held by a test, not by another look of QA: a task names the acceptance test of
   its repository that fails on the defect and passes on the fix.
 - A system that does not start is a defect like any other: of the repository whose service does not come up, or of
   the one that holds the scripts that start it (`root`, when it is listed above).

@@ -42,8 +42,8 @@ repositories that have to change.
 - **The system is put together last.** A loop builds its repository up to its seams and starts no neighbour to
   try its part against it. The whole runs once every loop has ended, as a step of the run, and what that step
   finds comes back as tasks.
-- **Tests hold the behaviour, QA reports.** What the feature must keep doing is held by the end-to-end tests each
-  repository writes for its part. QA is no manual testing: it gathers the report of the work, what the running
+- **Tests hold the behaviour, QA reports.** What the feature must keep doing is held by the acceptance tests each
+  repository writes for its part, in its own process: no task asks for a test on the system brought up. QA is no manual testing: it gathers the report of the work, what the running
   system shows for each criterion, in pictures and recordings, for the architect and the owner.
 - **A failure is looked into where it happened.** When the report shows something wrong, the running system is
   kept and handed to the architect, who finds the cause on it. Nothing is started again for a guess, and no fix
@@ -194,7 +194,7 @@ flowchart TD
    test. When every criterion holds, the stack goes down and the epic has passed.
 8. **Triage.** Whatever else happens (a criterion fails, QA gives no report, the stack does not start), the stack
    is not stopped: the architect, in a new session, gets it as QA left it, with QA's report and evidence, finds
-   where each failure comes from, and writes the fixes as tasks in waves, each naming the end-to-end test that
+   where each failure comes from, and writes the fixes as tasks in waves, each naming the acceptance test that
    holds the fix. It may send its subagents to read logs and try requests. Only then does `stack-down` run.
    - **A run of QA is left** (`cycles`, default 2): the repositories of a wave work in parallel, as loops that go
      on from their last run; a wave starts when the one before it has ended. Then the requests are settled again,
@@ -382,7 +382,7 @@ final comment and holds nothing back.
 | The shape of an interface | the repository that serves it |
 | How a repository builds its part | its loop: its coder and reviewer |
 | Whether a neighbour's request is built or refused | the repository asked |
-| What the feature must keep doing | the end-to-end tests of the repository that owns it |
+| What the feature must keep doing | the acceptance tests of the repository that owns it |
 | What the running system shows for a criterion | QA, in its report |
 | The cause of a failure, and which repository owes the fix | the epic's architect, at triage, on the running system |
 | What the product should do; merging; going on when loops or the score stall | the owner |

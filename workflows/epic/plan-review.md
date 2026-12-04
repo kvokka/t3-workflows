@@ -20,8 +20,11 @@ digest leaves a doubt. You change nothing and commit nothing.
   asks for everything at once is the most costly defect: name what to cut, and which first part works end to end.
 - **Criteria**: each one outcome, checkable from outside on the running system, with its number; together they
   cover the owner's request, or the plan says it is a part.
-- **Tasks**: a state and how it is checked, by the repository's own end-to-end tests; not files or steps. Every
-  repository that has to change has one, and none that does not.
+- **Tasks**: a state and how it is checked, by the repository's own acceptance tests; not files or steps. Every
+  repository that has to change has one, and none that does not. A `done` that asks for a test on the system
+  brought up, on a tool outside the repository (a container engine, an infrastructure tool, a cloud) or on real
+  time passing is a defect: every round of the loop pays for such a test, out of the budget of time of the
+  repository's CI. Name the check in the repository's own process that holds the same.
 - **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
   it builds on; how the system is started is the first seam when the feature changes it.
