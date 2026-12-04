@@ -39,6 +39,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Issue, close, comment, marker, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { child, exec, fill, git, readPrompts, resultOf, scriptsOf, startRun } from "./lib/shell.mjs";
@@ -218,7 +219,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 7,
+    version: 8,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -570,14 +571,24 @@ export default workflow(
         (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${stored.branch}.`) +
         (reason ? `\nThe owner said: ${reason}` : "") +
         `\n\n${stored.summary ?? ""}`;
-      // The milestone on the program's issue, with the pull requests it moved forward.
+      // The milestone on the program's issue, with the pull requests it moved forward and the tokens its sessions
+      // spent (lib/usage.mjs); a count that fails leaves the report without them.
       const pulls = choice === "merge" ? yield* publish(`m${n}`, false) : "";
-      if (issue)
+      if (issue) {
+        const tokens = yield* step.try(
+          `usage-${n}`,
+          { returns: S.String },
+          Effect.flatMap(exec("node", [fileURLToPath(new URL("./lib/usage.mjs", import.meta.url)), run.id], homedir()), (r) =>
+            r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`lib/usage.mjs: ${r.out.trim()}`)),
+          ),
+        );
+        const spent = tokens.outcome === "done" ? `\n\n${tokens.value}` : "";
         yield* step.try(
           `gh-report-${n}`,
           { returns: S.String },
-          comment(input.root, issue, marker("program", id, `m${n}`, "report"), `## Milestone ${n}\n\n${report}${pulls}`),
+          comment(input.root, issue, marker("program", id, `m${n}`, "report"), `## Milestone ${n}\n\n${report}${pulls}${spent}`),
         );
+      }
       if (left <= 1) return yield* end(`${report}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
       const next = yield* step(
         "next",

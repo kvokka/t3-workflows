@@ -356,7 +356,9 @@ A program:
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. Either
   way the milestone's report is a comment on the program's issue, with the pull requests, so the issue reads as the
-  program's log.
+  program's log. Under the report, folded, are the tokens the milestone's sessions spent, by step and model:
+  `lib/usage.mjs` counts them from T3's own database for the milestone's run and every run under it, and
+  `node ~/.t3/workflows/lib/usage.mjs <runId>` counts any run (an epic, a review loop) the same way by hand.
 - **A question to the owner** names the program's issue and its pull requests, the milestone's issue, and for a
   milestone to merge its diff over `program/<id>` (its branch `epic/<id>` is pushed for that), next to its stand.
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
