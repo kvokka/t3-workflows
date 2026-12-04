@@ -22,8 +22,8 @@ flowchart TD
 
 ## A round
 
-1. **The coder** gets the task, the last four reports and reviews, every answer of the owner, the last four sets of
-   notes on the repository (`lib/repo-notes.mjs`) and why the work came back. It runs only the tests of what it
+1. **The coder** gets the task, the last four reports and reviews, every answer of the owner, [the FAQ of the
+   repository](#the-traps-of-a-repository) and why the work came back. It runs only the tests of what it
    changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
    deploys, or real time passing.
@@ -62,6 +62,31 @@ is followed by a new one in the same round, told why it died: the provider's err
 since a provider that refused the content refuses it again. When that one dies too, the run says so on `issue` (the
 repository's issue of an epic) and to `watcher` (the thread of the program or epic above it, else `thread`), and
 asks the owner: a new session or stop. T3 tells no one of a paused run or of a question, so nothing pauses silently.
+
+## The traps of a repository
+
+Sessions fall into the same traps of a repository and its tools, run after run, and none sees what the one before
+paid. The workflow carries over only the traps that repeat (`lib/faq.mjs`):
+
+- **A coder reports.** `til` of its result holds the traps it fell into, each with what it cost: `seconds` (a
+  command failed and said what to do), `minutes` (it had to find the cause) or `round` (a red full CI, a round, half
+  an hour and more). No session is shown a report, so a second report of a trap is a second session that fell into
+  it on its own.
+- **A judge sorts, the workflow counts.** At the start of each run on the repository a session on the summarizer's
+  model sorts the reports of the runs before into the facts kept: the same fact, a refinement of it, or a
+  contradiction. It compares texts and checks nothing in the code. A run's report adds 1, 2 or 4 points to its fact
+  by its cost, once per run. A fact that reaches 8 points becomes a line of the FAQ, so no single run makes one. A
+  run whose judge dies leaves its reports for the next run.
+- **Every session gets the FAQ**: its ten lines with the most points, under "What trips sessions here".
+- **A line is retired on purpose**, after 5, 10 or 20 runs on the repository by its cost: only a session that falls
+  into the trap again shows that the line is still needed. One such report brings it back for twice as long. A
+  retired line that nobody falls into for twice its life is forgotten, and so is a fact with no new report in 20
+  runs. A report that contradicts a line takes it out of the FAQ: the fact starts again as what the session found
+  instead.
+
+The facts are in T3's store under `repo-faq/<project>` and the reports that wait for a judge under
+`repo-til/<project>/`: `t3 workflow store list repo-faq/` shows each fact with its state, points and age. Deleting a
+key only starts its count again.
 
 ## What blocks a review
 
@@ -151,7 +176,7 @@ requests and answers there, and does not pass while a neighbour's request has no
 | `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
 | `worktree`, `epic`, `parent`, `issue`, `watcher` | | set by `epic`: `issue` (its repository's issue) and `watcher` (the thread above, else `thread`) are told when a session died twice |
 
-Timeouts: the coder 2 hours, the reviewer 1 hour, the summary 20 minutes. A session silent for 30 minutes between
+Timeouts: the coder 2 hours, the reviewer 1 hour, the summary and the judge of the traps 20 minutes each. A session silent for 30 minutes between
 turns is asked for its result. The agents run with the project's runtime mode: one that waits for approvals makes a
 session wait for the owner.
 

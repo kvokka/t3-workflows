@@ -49,7 +49,7 @@ repositories that have to change.
   kept and handed to the architect, who finds the cause on it. Nothing is started again for a guess, and no fix
   goes to a repository blind.
 - **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
-  board of requests, the results of runs, the notes on a repository.
+  board of requests, the results of runs, the traps of a repository.
 
 ## What the root repository provides
 
@@ -395,7 +395,7 @@ final comment and holds nothing back.
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |
-| Notes on a repository, the history a `continue` takes over | T3's store, as `review-loop` keeps them |
+| [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
 | QA's evidence | `$TMPDIR/epic-<id>/qa-<n>/` |
 | The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`, `fix-<turn>-<wave>` (a turn is a start of the system for QA); a program's milestone epic: `<id>/m<n>`, its next run: `<id>/m<n+1>` |
 

@@ -111,9 +111,6 @@ nothing; the workflow waits through {{quiet}} of silence.
   - "For the owner": what waits for the owner with the finished work, one line each: the coder's choices to
     confirm, the steps by hand with their command or place; only when there is any.
   - "Next steps": only when something blocks; what the next coder takes, sized to one session.
-- `notes`: 0 to 3 facts about this repository (its code, tooling or rules) that you had to discover and that the next
-  agent on any task here would need. Nothing about this task, and nothing the notes below already say. An empty
-  list is a fine answer.
 - `checks`: with `continue` only, 0 to 3 runs for the workflow to make after the next coder's session, each with
   `command` (one line for `sh -c`, run in the worktree; it changes no tracked file) and `why` (what it shows that
   the full CI does not). Only a run that outlives your prompt cache and that a blocking item or an "Unverified" line
@@ -147,9 +144,3 @@ nothing; the workflow waits through {{quiet}} of silence.
 <answers>
 {{answers}}
 </answers>
-
-## Notes of earlier agents on this repository
-
-<notes>
-{{notes}}
-</notes>
