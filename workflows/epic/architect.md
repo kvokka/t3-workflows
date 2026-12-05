@@ -79,16 +79,21 @@ not get done in one pass: its loops run out of rounds halfway, and nothing works
   code. Each answer of the owner or the reviewers is one more turn of this session, in the same context.
 
 So size each task to what its loop can finish, with rounds to spare. When the request is larger, plan the first
-part that works end to end, and say in `title` and the criteria that it is a part: the rest is a later epic.
+part that works end to end, and name in `rest` what of the request you left out: the rest is a later epic, and
+whoever plans it reads `rest` and nothing else of this plan.
 
 ## Your result
 
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `title`: the epic in a line.
+- `title`: what the epic builds, in at most 70 characters: the title of an issue and of a pull request. No number of
+  a milestone or a part, no list of what is in it.
 - `criteria`, `repos` (`repo`, `task`, `done`, `rules`: the names of its topics), `seams` (`provider`, `consumers`, `need`): as above. The names of
-  repositories are those of the list below, exactly.
+  repositories are those of the list below, exactly. `task` and `done` are read on an issue as well: markdown, one
+  list item per thing to build or to hold, never one paragraph of them.
+- `rest`: what of the owner's request this epic does not build, as a later epic would take it up; empty when the
+  plan builds all of it.
 - `root`: what you changed in the root repository, with the commit; empty when nothing.
 - `question`: only as said above.
 - `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a line:

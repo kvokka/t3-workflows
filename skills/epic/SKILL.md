@@ -55,9 +55,9 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 **From a GitHub issue.** When the user names an issue of the root repository, pass its address as `issue`: the run
-then shows on GitHub (the plan, a sub-issue per repository, at the end the pushed branches and a pull request per
-repository; for a program, a sub-issue per milestone, its report and draft pull requests that grow with each
-merged milestone). A program given no issue opens its own in the root repository. An epic needs no `task`
+then shows on GitHub (the plan, a sub-issue per repository unless the root alone has a task, at the end the pushed branches and a pull request per
+repository; for a program, a sub-issue per milestone, two short comments per milestone and draft pull requests
+that grow with each merged milestone). The issues carry a type and a status where the organization has them. A program given no issue opens its own in the root repository. An epic needs no `task`
 then: it takes the issue's title and body, so read the issue first and tell the user when it does not say the state
 they want. A program still needs its `goal`. The root and its repositories must have one owner on GitHub, and `gh`
 must be logged in.
@@ -88,7 +88,15 @@ The summary the run sends names what is done, what stays open and the order to m
 
 Without `issue` nothing is pushed either. With it, the branches that have commits are pushed and each has a pull
 request (a draft unless the epic passed, or the program reached its goal), listed in a comment on the issue and in
-the message the run sends. Merging them and closing the issue are the user's.
+the message the run sends. Merging them and closing the issue are the user's; only the one pull request of a
+program that opened its issue itself and reached its goal closes that issue when merged.
 
 A program that reached its limit of milestones or was stopped goes on with a new run that names it:
-`"program": "<id>"`, with the same `root` and `goal`.
+`"program": "<id>"`, with the same `root` and `goal` and its `issue`. Given only the program's issue, take all of
+it from there: the id from the marker `<!-- t3 program <id> -->` (in the body of an issue the program opened, in
+every comment of its runs otherwise), the goal from the line "The goal:" of that body or from the user, and the root
+from the T3 project of the issue's repository.
+
+```sh
+gh issue view <issue address> --json body,comments --jq '.body, .comments[].body' | grep -om1 't3 program [0-9a-f]*'
+```

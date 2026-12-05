@@ -10,7 +10,7 @@ import { exec, git } from "./shell.mjs";
 const S = Schema;
 const LIMIT = 60_000; // GitHub refuses a body over 65536 characters
 
-const gh = (cwd, ...args) =>
+export const gh = (cwd, ...args) =>
   Effect.flatMap(exec("gh", args, cwd), (r) =>
     r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`gh ${args.slice(0, 2).join(" ")}: ${r.out.trim()}`)),
   );
@@ -21,6 +21,71 @@ const marked = (body, mark) => `${body.slice(0, LIMIT)}\n\n${mark}`;
 
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String });
 export const readIssue = (cwd, url) => json(cwd, "issue", "view", url, "--json", "url,title,body");
+// An issue of the repository of `cwd` that a run opens for itself, found again by its marker among the 100 newest.
+export const ownIssue = (cwd, mark, title, body) =>
+  Effect.gen(function* () {
+    const found = (yield* json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body")).find((i) => i.body.includes(mark));
+    if (found) return found;
+    const text = marked(body, mark);
+    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text };
+  });
+// The addresses of the sub-issues of `issue`, oldest first.
+export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
+
+// What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
+// "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository
+// neither, so the step of a caller may fail there: it holds nothing back.
+const STATUSES = "query($url: URI!) { resource(url: $url) { ... on Issue { id repository { planningStatuses(first: 30) { nodes { id name } } } } } }";
+const SET_STATUS = "mutation($issue: ID!, $status: ID!) { setIssueStatus(input: {issueId: $issue, statusId: $status}) { clientMutationId } }";
+export const sign = (cwd, issue, { type, status }) =>
+  Effect.gen(function* () {
+    const failed = [];
+    if (type) {
+      const typed = yield* exec("gh", ["issue", "edit", issue, "--type", type], cwd);
+      if (typed.code !== 0) failed.push(`the type ${type}: ${typed.out.trim()}`);
+    }
+    if (status) {
+      const read = yield* exec("gh", ["api", "graphql", "-f", `query=${STATUSES}`, "-f", `url=${issue}`], cwd);
+      const found = read.code === 0 ? JSON.parse(read.stdout).data?.resource : null;
+      const to = found?.repository.planningStatuses.nodes.find((s) => s.name === status);
+      const set = to
+        ? yield* exec("gh", ["api", "graphql", "-f", `query=${SET_STATUS}`, "-f", `issue=${found.id}`, "-f", `status=${to.id}`], cwd)
+        : { code: 1, out: read.code === 0 ? "the repository has no such status" : read.out };
+      if (set.code !== 0) failed.push(`the status ${status}: ${set.out.trim()}`);
+    }
+    return failed.length > 0 ? yield* Effect.fail(new Error(failed.join("; "))) : issue;
+  });
+
+// What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
+// marker, and one a run has read carries its 👀 (`markRead`). A passer-by's comment on a public issue decides nothing.
+// shortcut: among the 100 newest comments, the last `limit`; page once an owner writes more between two readings.
+const COMMENTS =
+  "query($url: URI!) { resource(url: $url) { ... on Issue { comments(last: 100) { nodes { id body createdAt authorAssociation author { login } reactionGroups { content viewerHasReacted } } } } } }";
+export const Said = S.Array(S.Struct({ id: S.String, by: S.String, at: S.String, body: S.String }));
+export const fresh = (comments, limit) =>
+  comments
+    .filter(
+      (c) =>
+        !c.body.includes("<!-- t3 ") &&
+        ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
+        !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
+    )
+    .slice(-limit)
+    .map((c) => ({ id: c.id, by: c.author?.login ?? "someone", at: c.createdAt, body: c.body.trim().slice(0, 2000) }));
+export const unread = (cwd, issue, limit = 20) =>
+  Effect.map(json(cwd, "api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`), (r) => fresh(r.data.resource.comments.nodes, limit));
+// 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
+// fails costs only that: the comment is read once more.
+export const markRead = (cwd, ids) =>
+  Effect.gen(function* () {
+    for (const id of ids)
+      yield* exec(
+        "gh",
+        ["api", "graphql", "-f", "query=mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { clientMutationId } }", "-f", `id=${id}`],
+        cwd,
+      );
+    return ids.length;
+  });
 
 // A comment on an issue, one per marker; its address.
 export const comment = (cwd, issue, mark, body) =>
