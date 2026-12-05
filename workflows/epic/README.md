@@ -305,7 +305,10 @@ flowchart TD
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
 - **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, the
-  milestones done with what was learned, the milestones ahead as a short list. Every architect is a new session.
+  owner's decisions, the milestones done as one line each, what still holds for the work ahead, the milestones
+  ahead as a short list. Every architect is a new session that reads all of it, so it grows with what is open, not
+  with the milestones done: the architect removes a line once it is no longer true or the code says it, and what a
+  milestone built is in its issue.
 - **The program's branches.** Every repository has `program/<id>`, and each milestone's epic starts from it. A
   merged milestone moves those branches forward to the commit its epic ended on. `main` is never touched: the owner
   merges the program's branches when they choose.
@@ -317,13 +320,19 @@ flowchart TD
   one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
   guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
   the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
-  owner with its `note` (one comment on the program's issue, "Milestone N: the plan", and a message to `thread`)
+  owner with its `note` (one comment on the program's issue, named after the milestone, and a message to `thread`)
   and goes on.
-- **The owner speaks on the program's issue.** The architect of each milestone gets the comments there that no run
-  wrote, of those who may write to the repository (its owner, a member, a collaborator), as the owner's decisions.
-  Each comment it got is marked with 👀, and its `note` answers them and asks what a later milestone needs. It is
-  how the owner corrects a program that does not stop for them. A question that stops the program (the
-  architect's, a milestone to merge) is a comment there too, for GitHub to tell the owner; it is answered in T3.
+- **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run
+  wrote and none has read, of those who may write to the repository (its owner, a member, a collaborator), as the
+  owner's decisions. Its `note` answers them and asks what a later milestone needs, and it commits them with the
+  roadmap. Once its plan stands, each comment it got is marked with 👀, and no later architect is given it again:
+  the roadmap is where they read what the owner decided. It is how the owner corrects a program that does not stop
+  for them. A question that stops the program (the architect's, a milestone to merge) is a comment there too, for
+  GitHub to tell the owner; it is answered in T3.
+- **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to
+  end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
+  what was left out in its closing comment, in its report and before the architect of the next milestone, whose
+  issue names the milestone it follows; that one gets a comment with the address of the next.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
@@ -348,25 +357,43 @@ An epic with `issue`:
 
 - **The task** is the issue's title and body, when the input has no `task`.
 - **Once the plan stands**, it is a comment on the issue, and each repository with a task gets an issue of its own
-  as a sub-issue of the epic's: its task, its "done when", the seams it shares. A repository's issue is blocked by
-  the issues of the repositories that serve it.
+  as a sub-issue of the epic's, typed "Task": its task, its "done when", the seams it shares. A repository's issue
+  is blocked by the issues of the repositories that serve it. When the root alone has a task, there is no
+  sub-issue: the epic's issue is that task's, and the plan on it says the same.
+- **Where the work stands** is the status of the issues: the epic's is "In progress" from the plan on and "In
+  review" once it passed and its pull requests are open; a repository's is "In progress" until its pull request
+  closes it. GitHub offers types and statuses to the repositories of an organization; where it has none, the step
+  that sets them fails in the journal and holds nothing back.
 - **At the end**, whatever it is, once the plan stood: `epic/<id>` is pushed in the root and in each repository
   where it has commits, with one pull request into the default branch, ready when the epic passed and a draft
-  otherwise. A repository's pull request closes its issue. One comment on the epic's issue then holds the summary,
-  the pull requests in the order to merge (the root, then a serving repository before those that use it), what QA
-  found and what the architect found behind it. The run's result names each repository's issue and pull request.
+  otherwise. A repository's pull request closes its sub-issue, and none closes the epic's issue: with several
+  pull requests no single merge ends the epic, and with one the owner still says when it is done. One comment on
+  the epic's issue then holds the summary (what is done, what the owner owes, then the details), what the plan left
+  for a later epic, the pull requests in the order to merge (the root, then a serving repository before those that
+  use it), what QA found and what the architect found behind it. The run's result names each repository's issue
+  and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
 A program:
 
-- **A milestone** is an issue of the root repository under the program's issue. Its epic runs with that issue and
+- **The program's issue** is the owner's page. One the program opened itself is named after the goal (the first
+  heading of the file the goal names) and typed "Epic"; the program's id is in its body, as the name of the branch
+  and in the marker, and nowhere in a title. It is "In progress" from the first run until the architect holds the
+  goal reached, then "In review": the state of its sub-issues says nothing of it, since the next milestone is
+  opened only when it is planned.
+- **A milestone** is an issue of the root repository under the program's issue, typed "Feature", "In progress"
+  while it is built and "In review" while the owner decides on it. Its epic runs with that issue and
   `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
   branch for a milestone alone: its work lands in `program/<id>`.
+- **Two comments per milestone** on the program's issue, each a few lines in groups led by one sign: when it is
+  planned, the architect's `note` (💬) and what it left to the owner (🙋), with the addresses of the milestone's
+  issue and of the roadmap; when it ends, what was done (✅, or ⚠️ when it did not pass), what the owner owes
+  (🙋), what was left for a later milestone (🧩) and the pull requests (🔀). The plan, the whole summary and what
+  QA found are on the milestone's issue.
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
-  repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. Either
-  way the milestone's report is a comment on the program's issue, with the pull requests, so the issue reads as the
-  program's log. Under the report, folded, are the tokens the milestone's sessions spent, by step and model with
+  repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A
+  pull request lists the program's milestones. Under the milestone's report, folded, are the tokens the milestone's sessions spent, by step and model with
   its prompt cache lifetime, and the cache writes that wrote again a context the cache had lost (`rewrite`, an
   expired cache above all: what weighs a short cache against a long one):
   `lib/usage.mjs` counts them from T3's own database for the milestone's run and every run under it, and
@@ -377,6 +404,10 @@ A program:
   the owner asked to see it); the summary of its epic, a report, follows under its own heading.
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
   to date: ready when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
+- **What closes the program's issue.** The owner, or their merge of the program's pull request when three things
+  hold: the architect held the goal reached, the program has one pull request, and it opened the issue itself.
+  Only then does the pull request say "Closes"; before that, and with several repositories, it says "Part of", so
+  no merge midway and no merge of one repository of several ends the program on GitHub.
 
 Nothing is merged, and the issue a run was given stays open: both are the owner's.
 
@@ -470,7 +501,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
-| `program` | | the id of a program to go on with, after it reached its limit of milestones or stopped: the run goes on after the last milestone whose epic ran, told how that one ended, and refuses to start while a run of the program is under way |
+| `program` | | the id of a program to go on with, after it reached its limit of milestones or stopped: the run goes on after the last milestone whose epic ran, told how that one ended, and refuses to start while a run of the program is under way. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
 
 ## Limits
 

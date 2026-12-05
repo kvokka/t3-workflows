@@ -1,0 +1,35 @@
+// What a run reads of an issue's comments (lib/github.mjs), without T3 or GitHub: `node lib/github.test.mjs`.
+import assert from "node:assert/strict";
+
+// The module only builds its schemas from T3's globals at import.
+const any = new Proxy(function () {}, { get: () => any, apply: () => any });
+Object.assign(globalThis, { Schema: any, Effect: any, T3: any, Option: any });
+const { fresh, marker } = await import("./github.mjs");
+
+const c = (id, body, authorAssociation = "MEMBER", seen = false) => ({
+  id,
+  body,
+  authorAssociation,
+  createdAt: `2026-01-0${id}`,
+  author: { login: "owner" },
+  reactionGroups: [
+    { content: "THUMBS_UP", viewerHasReacted: true },
+    { content: "EYES", viewerHasReacted: seen },
+  ],
+});
+const read = fresh(
+  [
+    c(1, "read by an earlier run", "MEMBER", true),
+    c(2, `a run's own report\n\n${marker("program", "abc", "m1", "report")}`),
+    c(3, "a passer-by", "NONE"),
+    c(4, " new, from the owner "),
+    c(5, "x".repeat(3000), "OWNER"),
+  ],
+  20,
+);
+assert.deepEqual(read.map((r) => r.id), [4, 5]);
+assert.equal(read[0].body, "new, from the owner");
+assert.equal(read[1].body.length, 2000);
+// Only the last `limit` of them.
+assert.deepEqual(fresh([c(1, "a"), c(2, "b"), c(3, "c")], 2).map((r) => r.id), [2, 3]);
+console.log("ok");

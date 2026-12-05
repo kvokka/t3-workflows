@@ -10,24 +10,34 @@ The work is on the branch `{{branch}}` of each repository, in these worktrees:
 
 {{landing}}
 
-The summary covers the epic, not its last step:
+The summary covers the epic, not its last step. It has three parts, since the owner reads the first two on a
+page that holds many epics and opens the third only when they want to know more.
+
+`done`, two to four lines: what of the request works now and what QA showed, and in one line what of it is not
+done or was left for a later epic. No lists, no names of commits or branches.
+
+`owner`, what the owner has to give or say, one line each, readable on its own; empty when nothing:
+
+- what the agents chose where the owner had not decided (the choices their reports name, first those listed "For
+  the owner": choices a rule keeps for the owner's word), each as the choice made, for the owner to confirm or
+  correct;
+- what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each
+  step by hand (an access, the value of a secret) with where it comes from (the link to the page that issues it),
+  its command or place, and what it lets pass.
+
+`details`, everything else, in markdown:
 
 - what of the request is done, per repository, and the state of each criterion;
 - what is not done or stays open: failed criteria with the cause the architect found, loops that did not pass,
-  requests between repositories left without an answer;
-- what the owner decided along the way, and what the agents chose where the owner had not decided (the choices
-  their reports name, first those listed "For the owner": choices a rule keeps for the owner's word): the owner
-  confirms or corrects each;
-- what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each
-  step by hand (an access, the value of a secret) with where it comes from (the link to the page that issues it),
-  its command or place, and what it lets pass;
+  requests between repositories left without an answer, what the plan left for a later epic;
+- what the owner decided along the way;
 - what the process lacked, as the summaries of the loops list it "For the architect", under that same heading: each
   once, with its repository. It is for whoever plans the next work, not for the owner to act on; leave the heading
   out when there is none;
 - what comes next: the order to merge the branches in (a repository that serves an interface before those that
   use it), and what you would do about what stays open.
 
-Keep it short and plain. Reply with the summary alone: it is passed on as you write it.
+Keep it short and plain: each part is passed on as you write it. Submit the three parts as your result, once.
 
 ## The owner's request
 

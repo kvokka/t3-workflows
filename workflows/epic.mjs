@@ -30,8 +30,10 @@
 // - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
 //   loop, on its repository's issue.
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
-//   there, a sub-issue in each repository with a task, and at the end the branches pushed, a pull request per
-//   repository and the list of them on the issue. Without it nothing reaches GitHub.
+//   there, a sub-issue in each repository with a task (none when the root alone has one: the issue is its own), and
+//   at the end the branches pushed, a pull request per repository and the list of them on the issue. Only a
+//   repository's sub-issue is closed by its pull request: the epic's issue is the owner's to close. Without it
+//   nothing reaches GitHub.
 // - The rules of the system are the root's (`docs/system/`, as the skill house-rules lays it out) and reach every
 //   session that builds, in its prompt: those for every task always, a topic only to the tasks the architect gives it
 //   to, and the others as a list of when each applies.
@@ -44,7 +46,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, question, readIssue, subIssue } from "./lib/github.mjs";
+import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, question, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
 import { LoopResult, Parent, bullets, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
@@ -132,6 +134,7 @@ const Plan = S.Struct({
   repos: S.Array(S.Struct({ repo: S.String, task: S.String, done: S.String, rules: S.Array(S.String) })),
   seams: S.Array(S.Struct({ provider: S.String, consumers: S.Array(S.String), need: S.String })),
   root: S.String, // what it changed in the root repository; empty when nothing
+  rest: S.optional(S.String), // what of the request this epic does not build, for a later one; empty when it builds all
   question: S.optional(S.String),
   decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
   replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
@@ -148,6 +151,8 @@ const Verdict = S.Struct({
   ),
   report: S.String,
 });
+// `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
+const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
 const Triage = S.Struct({
   waves: S.Array(S.Array(S.Struct({ repo: S.String, task: S.String }))),
   note: S.String,
@@ -160,11 +165,15 @@ export const EpicResult = S.Struct({
   disposition: S.Literals(["passed", "failed", "stopped"]),
   outcome: S.String,
   branch: S.String,
-  // `issue` is the repository's sub-issue and `pull` its pull request, of a run with `issue`.
+  // `issue` is the repository's sub-issue (null when the epic's issue is its own) and `pull` its pull request, of a run
+  // with `issue`.
   repos: S.Array(
     S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
   ),
   summary: S.NullOr(S.String),
+  brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))), // the summary's head, for a short report
+  rest: S.optional(S.NullOr(S.String)), // what of the request the plan left for a later epic
+  issue: S.optional(S.NullOr(S.String)), // the epic's own issue
   // How to bring up the epic's stand again, from its worktrees: the owner tries the work on it (program.mjs).
   stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });
@@ -275,13 +284,15 @@ const rulesText = (rules, given, root) => {
 const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).join("\n");
 // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
 const listed = (lines) => lines.map((line) => `- ${line}`).join("\n");
+// The groups of a report to the owner, each led by one sign.
+const needs = (owner) => (owner.length > 0 ? `🙋 **Needs the owner**\n\n${listed(owner)}\n\n` : "");
 const seamLines = (seams) =>
   seams.map((s) => `- \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}: ${s.need}`).join("\n") || "(none)";
 
 export default workflow(
   "epic",
   {
-    version: 14,
+    version: 15,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -326,7 +337,7 @@ export default workflow(
       const log = [];
       const places = {}; // repository -> its worktree and base, the root as "root"
       const last = {}; // repository -> the last run of its loop
-      const tickets = {}; // repository -> its sub-issue of `issue`
+      const tickets = {}; // repository -> its sub-issue of `issue`; none when the root alone has a task
       let plan = null;
       let outline = ""; // the plan as the owner reads it
       let verdict = ""; // what the last run of QA found
@@ -347,6 +358,8 @@ export default workflow(
               pull: null,
             });
           let summary = null;
+          let brief = null;
+          const rest = plan?.rest?.trim() || null;
           if (places.root) {
             const summed = yield* agent.try("summary", {
               project: input.root,
@@ -354,6 +367,7 @@ export default workflow(
               model: input.summarizer ?? SUMMARIZER,
               title: `${headline} · summary`,
               timeout: "20 minutes",
+              returns: Summary,
               brief: fill(prompts.summary, {
                 outcome,
                 task,
@@ -367,7 +381,8 @@ export default workflow(
                 log: log.join("\n\n") || "(nothing)",
               }),
             });
-            summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
+            if (summed.outcome === "done") brief = { done: summed.value.done, owner: summed.value.owner };
+            summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.reason})`;
           }
           // GitHub, once the plan is on the issue. A failure here is told in the comment and never holds the result back.
           if (issue && plan) {
@@ -392,7 +407,7 @@ export default workflow(
                         draft: disposition !== "passed",
                         body:
                           (part
-                            ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name]}`
+                            ? `${part.task}\n\nDone when: ${part.done}${tickets[name] ? `\n\nCloses ${tickets[name]}` : ""}`
                             : `What the repositories share, as the epic changed it: ${plan.root}`) +
                           `\n\nPart of ${issue}, built by the epic \`${id}\`: ${outcome}.`,
                       }),
@@ -407,20 +422,25 @@ export default workflow(
                 input.root,
                 issue,
                 marker("epic", run.id, "end"),
-                `## The epic \`${id}\` ${disposition}: ${outcome}\n\n${summary ?? ""}\n\n` +
+                `## The epic \`${id}\` ${disposition}: ${outcome}\n\n${disposition === "passed" ? "✅" : "⚠️"} ${summary ?? ""}\n\n` +
+                  (rest ? `🧩 **Not built here, for a later epic**\n\n${rest}\n\n` : "") +
                   (input.push === false
                     ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
-                    : `### Pull requests${disposition === "passed" ? "" : " (drafts)"}, in the order to merge\n\n` +
+                    : `🔀 **Pull requests${disposition === "passed" ? "" : " (drafts)"}, in the order to merge**\n\n` +
                       (numbered(pulls) || "(none: no repository has commits)")) +
                   (verdict ? `\n\n<details><summary>What QA found</summary>\n\n${verdict}\n\n</details>` : "") +
                   (cause ? `\n\n<details><summary>What the architect found behind it</summary>\n\n${cause}\n\n</details>` : ""),
               ),
             );
+            // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
+            // and the program says where it stands.
+            if (input.push !== false && disposition === "passed" && repos.some((r) => r.pull))
+              yield* step.try("gh-review", { returns: S.String }, sign(input.root, issue, { status: "In review" }));
           }
           yield* step(
             "result",
             { returns: S.Void },
-            Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, stand })),
+            Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, brief, rest, issue, stand })),
           );
           // The worktrees the run made itself go once the work passed and is whole on GitHub: a build folder in each is
           // what fills a disk. git refuses one with changes it does not hold, and that one stays.
@@ -575,6 +595,7 @@ export default workflow(
             .join("\n\n") +
           `\n\nSeams:\n${seamLines(draft.seams)}` +
           (draft.root ? `\n\nChanged in the root: ${draft.root}` : "") +
+          (draft.rest?.trim() ? `\n\nNot built by this epic, for a later one: ${draft.rest.trim()}` : "") +
           (draft.decisions?.length ? `\n\nFor the owner, left out of the plan:\n${listed(draft.decisions)}` : "");
         // A plan with an open question waits for the owner's answer before it is reviewed.
         if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
@@ -675,13 +696,16 @@ export default workflow(
       const criteria = listed(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
       // by the issues of the repositories that serve it. A relation that GitHub refuses does not hold the work back.
+      // When the root alone has a task, the epic's issue is that task's: the plan on it says all a sub-issue would.
       if (issue) {
+        const alone = plan.repos.length === 1 && plan.repos[0].repo === "root";
+        if (input.push !== false) yield* step.try("gh-status", { returns: S.String }, sign(input.root, issue, { status: "In progress" }));
         yield* step(
           "gh-plan",
           { returns: S.String },
           comment(input.root, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${outline}`),
         );
-        for (const r of plan.repos)
+        for (const r of alone ? [] : plan.repos) {
           tickets[r.repo] = yield* step(
             `gh-issue-${r.repo}`,
             { returns: S.String },
@@ -689,13 +713,15 @@ export default workflow(
               repos[r.repo].path,
               issue,
               marker("epic", run.id, r.repo),
-              `${plan.title}: ${r.repo}`,
+              `${r.repo}: ${plan.title}`, // the repository first: a long title is cut at its end
               `${r.task}\n\n**Done when:** ${r.done}\n\n**Seams:**\n` +
                 `${seamLines(plan.seams.filter((s) => s.provider === r.repo || s.consumers.includes(r.repo)))}\n\n` +
                 `The part of \`${r.repo}\` in ${issue}, built by the epic \`${id}\` on the branch \`${branch}\`.`,
             ),
           );
-        for (const repo of working) {
+          yield* step.try(`gh-sign-${r.repo}`, { returns: S.String }, sign(repos[r.repo].path, tickets[r.repo], { type: "Task", status: "In progress" }));
+        }
+        for (const repo of alone ? [] : working) {
           const serving = [...new Set(plan.seams.filter((s) => s.consumers.includes(repo) && s.provider !== repo).map((s) => tickets[s.provider]))];
           if (serving.length > 0)
             yield* step.try(`gh-blocked-${repo}`, { returns: S.Number }, blockedBy(repos[repo].path, tickets[repo], serving));
@@ -891,7 +917,7 @@ export default workflow(
                   ...(repos[repo].ci ? { ci: repos[repo].ci } : {}),
                   ...(repos[repo].coder ? { coder: repos[repo].coder } : {}),
                   ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
-                  ...(tickets[repo] ? { issue: tickets[repo] } : {}),
+                  ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                   ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
                 }, shown(repo));
                 const stored = yield* step(

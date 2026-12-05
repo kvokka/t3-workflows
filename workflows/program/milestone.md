@@ -17,10 +17,20 @@ one.
 
 1. Read the goal (below; when it names a file, read it here), the roadmap `{{roadmap}}` when it exists, and how
    the milestone before ended (below).
-2. Bring the roadmap up to date and commit it. It holds: the goal in a few lines; the milestones done, each with
-   what it gave and what was learned that changes the plan; the milestones ahead as a short list, one line each,
-   in the order to build them. Do not detail what is ahead: it will change. A milestone that did not pass or was
-   dropped is not done: say what it leaves open, and plan around it.
+2. Bring the roadmap up to date and commit it. Every architect after you reads all of it and nothing else of the
+   milestones before, so it holds what binds the work ahead, not the story of the work done:
+   - the goal in a few lines;
+   - the owner's decisions;
+   - the milestones done, one line each: what it gave, how it ended, and its issue when the report names one.
+     What was built and how is in that issue and in the code;
+   - what still holds: the facts a later milestone has to respect (a limit of what is built, a risk taken, a
+     thing put off to a named milestone), one line each. Add what the milestone before taught, and remove a line
+     once it is no longer true or the code, the goal or the system's documents say it;
+   - the milestones ahead as a short list, one line each, in the order to build them. Do not detail what is
+     ahead: it will change.
+
+   A roadmap that tells each done milestone at length is brought to this shape. A milestone that did not pass or
+   was dropped is not done: say what it leaves open, and plan around it.
 3. Detail only the next milestone, as the task of its epic.
 
 ## The size and shape of a milestone
@@ -34,6 +44,9 @@ one.
   before any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
+- An epic may build a part of its milestone: the report then names what it left out. That is not done. It is the
+  next milestone, unless the roadmap must put something before it, and the roadmap lists it until it is built or
+  the owner drops it.
 - A milestone is no release. Until the goal names a release, no user holds data or a build of an earlier milestone:
   what it wrote (a format, stored data, a binary, an interface) is no contract, and the next one changes it freely.
   A task asks for no migration from, and no compatibility with, the state of an earlier milestone; "survive an
@@ -71,14 +84,17 @@ roadmap, where the root keeps the owner's decisions.
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `done`: `true` when the goal is reached and nothing is left to build; then `title` and `task` are empty.
-- `title`: the milestone in a line.
+- `done`: `true` when the goal is reached and nothing is left to build, what an epic left out included; then
+  `title` and `task` are empty.
+- `title`: what the milestone gives, in at most 70 characters: the title of its issue. No number of the milestone,
+  no list of what is in it.
 - `task`: as above.
-- `note`, for the owner, in the language of the goal: first the answer to what they said on the program's issue,
-  when they said something no roadmap commit holds yet (what you took on, what not and why); then where the program
-  stands, what this milestone is and why it comes now, what is ahead, and what you would ask them that a later
-  milestone needs (the open decisions of the roadmap). The workflow posts it on the program's issue; the owner
-  answers there.
+- `note`, for the owner, in the language of the goal, a few lines: first the answer to what they said on the
+  program's issue (below), when they said something: what you took on, what not and why; then what this milestone
+  is and why it comes now, in a line or two; then what you would ask them that a later milestone needs (the open
+  decisions of the roadmap), one line each. Not where the program stands or what is ahead: the roadmap says that,
+  and the workflow links it and the milestone's issue under your note on the program's issue, where the owner
+  answers.
 - `review`: `true` when after this milestone the owner can see or try something new, on the stand or in the
   application; `false` for one only the agents need (groundwork, a refactor, an update of a dependency). An owner
   who asked to see the milestones is shown only those with `true`.
