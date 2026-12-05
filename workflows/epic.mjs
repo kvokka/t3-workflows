@@ -40,6 +40,7 @@
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
+import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -280,7 +281,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 13,
+    version: 14,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -579,7 +580,24 @@ export default workflow(
         if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
           reviewed++;
           if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
-          const reviews = yield* Effect.all(
+          // The architect's thread waits for the reviews longer than its prompt cache lives. A keeper, one turn of that
+          // thread, keeps the cache: each round of its command is a request, and the marker of the ended reviews ends it.
+          // A timer of the run cannot do it: a sleep of the run starts again on every wake, and T3 loses a second
+          // durable sleep while an agent step waits.
+          // shortcut: the keeper's turn stays in the architect's context, since a step cannot continue a thread from an
+          // earlier turn; once T3 can fork a thread there from a workflow, send the next session to the thread as it
+          // was before the keeper.
+          const marker = join(tmpdir(), `epic-${id}`, `plan-${n}-reviewed`);
+          const keeper = agent.try(`plan-${n}-keeper`, {
+            thread: planner,
+            timeout: SESSION_TIMEOUT,
+            brief:
+              "(the workflow, not the owner) The reviews of your plan still run. Keep this turn open until they end, so " +
+              "your prompt cache lives: run this one command in the foreground with a timeout of 300000 ms, and run it " +
+              "again each time it prints `still`, until it prints `done`. Then reply with the one word: waiting.\n\n" +
+              `node -e "const f=require('fs'),t=Date.now(),i=setInterval(()=>{if(f.existsSync('${marker}')){console.log('done');process.exit(0)}if(Date.now()-t>230000){console.log('still');process.exit(0)}},1000)"`,
+          });
+          const reviewing = Effect.all(
             reviewers.map((model, i) =>
               agent.try(`plan-${n}-review-${i + 1}`, {
                 project: input.root,
@@ -608,6 +626,12 @@ export default workflow(
             ),
             { concurrency: "unbounded" },
           );
+          const ended = step(
+            `plan-${n}-reviewed`,
+            { returns: S.String },
+            Effect.sync(() => (mkdirSync(join(tmpdir(), `epic-${id}`), { recursive: true }), writeFileSync(marker, ""), marker)),
+          );
+          const [reviews] = yield* Effect.all([Effect.tap(reviewing, () => ended), keeper], { concurrency: "unbounded" });
           const revise = reviews.flatMap((r, i) =>
             r.outcome === "done" && r.value.verdict === "revise" ? [`### Reviewer ${i + 1}\n${r.value.findings}`] : [],
           );
