@@ -91,8 +91,9 @@ request (a draft unless the epic passed, or the program reached its goal), liste
 the message the run sends. Merging them and closing the issue are the user's; only the one pull request of a
 program that opened its issue itself and reached its goal closes that issue when merged.
 
-A program that reached its limit of milestones or was stopped goes on with a new run that names it:
-`"program": "<id>"`, with the same `root` and `goal` and its `issue`. Given only the program's issue, take all of
+A program that reached its limit of milestones, was stopped or cancelled, or lost a run to a restart of T3 goes on
+with a new run that names it: `"program": "<id>"`, with the same `root` and `goal` and its `issue`. A milestone that
+was neither merged nor dropped is planned again by it, on its issue. Given only the program's issue, take all of
 it from there: the id from the marker `<!-- t3 program <id> -->` (in the body of an issue the program opened, in
 every comment of its runs otherwise), the goal from the line "The goal:" of that body or from the user, and the root
 from the T3 project of the issue's repository.
@@ -100,3 +101,12 @@ from the T3 project of the issue's repository.
 ```sh
 gh issue view <issue address> --json body,comments --jq '.body, .comments[].body' | grep -om1 't3 program [0-9a-f]*'
 ```
+
+## A run that does not go on
+
+A `paused` run waits on a step that failed; T3 runs it again by itself after 5, 20 and 80 minutes. Once its cause is
+fixed, `t3 workflow resume <run>` runs that step again, and nothing else is lost. Never cancel a run to make it go
+on: a cancelled run is never resumed. When T3 answers that the run's workflow version is not registered, its server
+restarted after the workflow changed, and the run never goes on: for a program or its milestone's epic, go on with
+the program as above, and the new run ends what cannot go on, plans that milestone again on its issue and says so
+there. For an epic of its own, tell the user, with the run id and T3's answer.
