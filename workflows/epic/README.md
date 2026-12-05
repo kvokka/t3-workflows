@@ -203,7 +203,8 @@ flowchart TD
      ends the epic as failed.
    - **The system did not start**: no QA ran, so the start takes no run of QA, twice at most. Its triage and its
      fixes go as above, to the repository whose service does not come up or to the root for its scripts, and the
-     system is started again.
+     system is started again. A criterion QA could not check because of how the system was started (a setting, a
+     timer) goes the same way, to the repository of the scripts.
    - **None is left**: the epic ends as failed, and the causes and the fixes the architect named go into the
      summary and the result, for the owner and for the run that goes on (a program's next milestone).
 
@@ -361,6 +362,8 @@ A program:
   `node ~/.t3/workflows/lib/usage.mjs <runId>` counts any run (an epic, a review loop) the same way by hand.
 - **A question to the owner** names the program's issue and its pull requests, the milestone's issue, and for a
   milestone to merge its diff over `program/<id>` (its branch `epic/<id>` is pushed for that), next to its stand.
+  The question of a milestone to merge opens with what is decided and why (it did not pass, with its outcome, or
+  the owner asked to see it); the summary of its epic, a report, follows under its own heading.
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
   to date: ready when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
 
