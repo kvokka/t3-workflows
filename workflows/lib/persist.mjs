@@ -2,7 +2,6 @@
 // `agent` that dies again pauses the run without a word to anyone: T3 tells no one of a paused run, nor of a question
 // a run waits on. So a workflow starts its sessions through `persist`: the next session is told why the last one died,
 // and when that one dies too, the owner is told on the issue and in the thread that watches the run, and asked.
-// T3 reads an imported file once: a change here needs a restart of the server.
 import { homedir } from "node:os";
 import { comment, marker } from "./github.mjs";
 import { exec } from "./shell.mjs";

@@ -6,7 +6,7 @@
 // for twice as long. The clock is the runs on the repository: a silent run is what ages a fact.
 // All of it is in T3's store: a lost count costs only the time to count again.
 // Files of lib/ are no workflow definitions (T3 loads only the top-level files of ~/.t3/workflows): a workflow
-// imports what it uses. T3 reads an imported file once: a change here needs a restart of the server.
+// imports what it uses.
 const S = Schema;
 
 // What a trap cost the session that reports it; the workflow's prompt says what each means.

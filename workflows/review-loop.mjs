@@ -58,7 +58,7 @@ const Model = S.Struct({
 });
 const CODER = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 const REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
-const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra" };
+const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
 
 const CODER_TIMEOUT = "2 hours";
 const REVIEWER_TIMEOUT = "1 hour";
@@ -276,7 +276,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 15,
+    version: 16,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),

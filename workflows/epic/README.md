@@ -524,8 +524,10 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 
 ## Changing the workflows
 
-T3 reloads a changed top-level file by itself and reads a file of `lib/` once: after a change there, restart the
-`t3` daemon. Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
+T3 reloads a changed file by itself, a file of `lib/` too: it reloads every workflow that imports it, under the same
+`version`, so a change of `lib/` reaches the unfinished runs at once. One that renames, adds or reorders the steps a
+helper makes (`persist`, `child`) changes the body of every workflow that imports it: raise their `version`.
+Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
 beside it. T3 takes no change of a file while a run of a version it no longer defines is unfinished: it says so only
 in its log ("Some workflow definition changes were not taken") and starts every new run on the old version, the
 runs a program starts for itself included. So a change names, for the owner, the unfinished runs of the old version
