@@ -280,7 +280,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 12,
+    version: 13,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -846,6 +846,12 @@ export default workflow(
       const wave = (tag, tasks, rounds) =>
         Effect.gen(function* () {
           rules = yield* step(`rules-${tag}`, { returns: SystemRules }, rulesOf(places.root.path));
+          // The title names the loops running: the runs of their repositories.
+          const running = {};
+          const shown = (repo) => (runId) => {
+            running[repo] = runId;
+            return title(`loops ${tag} · ${Object.entries(running).map(([r, id]) => `${r} ${id}`).join(", ")} · ${headline}`);
+          };
           yield* Effect.all(
             Object.entries(tasks).map(([repo, task]) =>
               Effect.gen(function* () {
@@ -863,7 +869,7 @@ export default workflow(
                   ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
                   ...(tickets[repo] ? { issue: tickets[repo] } : {}),
                   ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
-                });
+                }, shown(repo));
                 const stored = yield* step(
                   `loop-${tag}-${repo}/result`,
                   { returns: S.NullOr(LoopResult) },
@@ -952,7 +958,6 @@ export default workflow(
           }
         });
 
-      yield* title(`loops · ${headline}`);
       const failed = yield* wave(
         "build",
         Object.fromEntries(

@@ -220,7 +220,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 10,
+    version: 11,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -503,7 +503,7 @@ export default workflow(
         worktrees: setup.places,
         ...(ticket ? { issue: ticket, push: false } : {}),
         ...(input.thread ? { watcher: input.thread } : {}),
-      });
+      }, (runId) => title(`m${n} · epic ${runId} · ${milestone.title}`));
       const stored = yield* step(
         `epic-${n}/result`,
         { returns: S.NullOr(EpicResult) },

@@ -78,14 +78,16 @@ export const signalParent = (parent, end) =>
     ? T3.signal({ runId: parent.runId, wait: parent.wait }, { outcome: end.outcome, reason: end.reason ?? null })
     : Effect.void;
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);
-// Body only: start a run and wait for its end. `None` when it has not ended within `timeout`.
-export const child = (name, self, workflow, key, input, timeout = "7 days") =>
+// Body only: start a run and wait for its end. `None` when it has not ended within `timeout`. `started` gets the started
+// run's id before the wait: the engine links no run started through the CLI to its parent, so the parent names it itself.
+export const child = (name, self, workflow, key, input, started = () => Effect.void, timeout = "7 days") =>
   Effect.gen(function* () {
     const runId = yield* T3.step(
       `${name}/start`,
       { returns: S.String },
       startRun(workflow, key, { ...input, parent: { runId: self, wait: name } }),
     );
+    yield* started(runId);
     const ended = yield* T3.wait(name, { returns: RunEnd, timeout });
     return { runId, outcome: Option.isSome(ended) ? ended.value.outcome : "timeout" };
   });

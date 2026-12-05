@@ -21,7 +21,9 @@ flowchart TD
 
 A workflow of another file is started by its name through the CLI (`child` in `lib/shell.mjs`): the engine's `invoke`
 takes only a definition of the same file. The started run gets `parent` in its input, signals its end there from its
-`onEnd`, and leaves its result in T3's store under `run-results/<run id>`.
+`onEnd`, and leaves its result in T3's store under `run-results/<run id>`. T3 does not link a run started so to its
+parent, so the parent puts the started run's id in its own title while it waits: a program `m<n> · epic <run id> ·
+<milestone>`, an epic `loops <wave> · <repository> <run id>, … · <task>` (`t3 workflow show <run id>`).
 
 ## The idea
 
