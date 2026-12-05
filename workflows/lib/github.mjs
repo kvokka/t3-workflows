@@ -29,6 +29,18 @@ export const comment = (cwd, issue, mark, body) =>
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 
+// A question that stops the run `runId`, `spec` of its `ask` named `name`, on its issue as well: GitHub tells the owner
+// of it, who answers it in T3. Its address.
+export const question = (cwd, issue, runId, name, spec) =>
+  comment(
+    cwd,
+    issue,
+    marker("ask", runId, name),
+    `## ${spec.title}\n\nThe run ${runId} waits for the owner.\n\n${spec.data.question}\n\n` +
+      `Answer it in T3, or \`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"<choice>","reason":"<text>"}'\` ` +
+      `with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}. A comment here does not answer it.`,
+  );
+
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker;
 // its address.
 export const subIssue = (cwd, parent, mark, title, body) =>

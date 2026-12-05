@@ -41,7 +41,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Issue, close, comment, marker, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
+import { Issue, close, comment, marker, pullRequest, push, question, readIssue, subIssue } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { child, exec, fill, git, readPrompts, resultOf, scriptsOf, startRun } from "./lib/shell.mjs";
 
@@ -394,20 +394,7 @@ export default workflow(
       // T3; a comment there does not answer it.
       const asking = (name, spec) =>
         Effect.gen(function* () {
-          if (issue)
-            yield* step.try(
-              `gh-${name}`,
-              { returns: S.String },
-              comment(
-                input.root,
-                issue,
-                marker("program", id, `m${n}`, name),
-                `## Milestone ${n}: the program waits for the owner\n\n${spec.data.question}\n\n` +
-                  `Answer it in T3, the question "${spec.title}", or \`t3 workflow signal --run ${run.id} --wait ${name} ` +
-                  `'{"choice":"<choice>","reason":"<text>"}'\` with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}. ` +
-                  `A comment here does not answer it.`,
-              ),
-            );
+          if (issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(input.root, issue, run.id, name, spec));
           return yield* ask(name, spec);
         });
 

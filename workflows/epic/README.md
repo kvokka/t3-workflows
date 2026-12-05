@@ -429,7 +429,8 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 The run, its loops and their questions are on the Workflows page of T3 ("Needs you"); `t3 workflow show <run>`
-prints its steps. An agent step is an ordinary thread, open to read and to steer.
+prints its steps. A question that stops a run is also a comment on the run's issue, when it has one
+(`question` of `lib/github.mjs`), for GitHub to tell the owner; it is answered in T3. An agent step is an ordinary thread, open to read and to steer.
 
 ### The input of `epic`
 
