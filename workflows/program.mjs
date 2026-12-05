@@ -16,7 +16,8 @@
 //   build cache of the one before.
 // - A milestone is no release: what an earlier one wrote binds no later one. An obligation the goal does not state is
 //   the owner's to take on: the architect leaves it out and names it (`decisions`), the run puts it before the owner
-//   and goes on, and what the owner writes on the program's issue reaches the architect of the next milestone.
+//   with the architect's `note` and goes on, and what the owner writes on the program's issue reaches the architect
+//   of the next milestone, which marks it with 👀 and answers in its `note`.
 // - The owner is not asked to look at work midway. A milestone that passed is merged unasked, unless the owner asked
 //   to see the milestones (`autoMerge: false`) and this one gives them something to see or try (`review` of the
 //   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
@@ -219,7 +220,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 9,
+    version: 10,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -358,18 +359,24 @@ export default workflow(
 
       // What the owner wrote on the program's issue: the comments of those who may write to the repository that no run
       // wrote (a run's carry a marker). It is how the owner speaks to a program that does not stop for them; a
-      // passer-by's comment on a public issue decides nothing.
+      // passer-by's comment on a public issue decides nothing. Each comment read gets 👀, so the owner sees it reached
+      // an architect; a reaction that fails costs only that sign.
       const heard = issue
         ? yield* step.try(
             "heard",
             { returns: S.String },
-            Effect.map(gh(input.root, "issue", "view", issue, "--json", "comments"), (out) =>
-              JSON.parse(out)
+            Effect.gen(function* () {
+              const read = JSON.parse(yield* gh(input.root, "issue", "view", issue, "--json", "comments"))
                 .comments.filter((c) => !c.body.includes("<!-- t3 ") && ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation))
-                .slice(-20)
-                .map((c) => `- ${c.author?.login ?? "someone"}, ${c.createdAt}: ${c.body.trim().slice(0, 2000)}`)
-                .join("\n"),
-            ),
+                .slice(-20);
+              for (const c of read)
+                yield* exec(
+                  "gh",
+                  ["api", "graphql", "-f", "query=mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { clientMutationId } }", "-f", `id=${c.id}`],
+                  input.root,
+                );
+              return read.map((c) => `- ${c.author?.login ?? "someone"}, ${c.createdAt}: ${c.body.trim().slice(0, 2000)}`).join("\n");
+            }),
           )
         : null;
       // Added here and not named in the prompt: a run of an older definition reads the same prompt file.
@@ -458,23 +465,24 @@ export default workflow(
             ),
           )
         : null;
-      // What the architect left out for the owner to take on: put before them, and the program goes on without it.
-      if (milestone.decisions?.length) {
-        const left =
-          `the architect left these obligations out of the plan, since the goal does not state them. Each is the owner's ` +
-          `to take on; until then the program builds without it. ` +
-          (issue
-            ? `An answer is a comment on ${issue}: the architect of the next milestone reads it there.`
-            : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`) +
-          `\n\n${milestone.decisions.map((d) => `- ${d}`).join("\n")}`;
-        if (issue)
-          yield* step.try(
-            `gh-decisions-${n}`,
-            { returns: S.String },
-            comment(input.root, issue, marker("program", id, `m${n}`, "decisions"), `## Milestone ${n}: left to the owner\n\nFor "${milestone.title}" ${left}`),
-          );
-        yield* tell("decisions", left);
-      }
+      // The architect's word to the owner (where the program stands, its answer to what they said, what it asks of
+      // them) and what it left out for them to take on: put before them, and the program goes on without waiting.
+      const owed = milestone.decisions?.length
+        ? `\n\n### Left to the owner\n\nThe architect left these obligations out of the plan, since the goal does not state them. ` +
+          `Each is the owner's to take on; until then the program builds without it.\n\n${milestone.decisions.map((d) => `- ${d}`).join("\n")}`
+        : "";
+      const plan =
+        `${milestone.note}${owed}\n\n` +
+        (issue
+          ? `An answer is a comment on ${issue}: the architect of the next milestone reads it there and marks it with 👀.`
+          : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`);
+      if (issue)
+        yield* step.try(
+          `gh-plan-${n}`,
+          { returns: S.String },
+          comment(input.root, issue, marker("program", id, `m${n}`, "plan"), `## Milestone ${n}: the plan\n\n"${milestone.title}"\n\n${plan}`),
+        );
+      yield* tell("plan", plan);
       const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/m${n}`, {
         ...(input.epic ?? {}),
         root: input.root,

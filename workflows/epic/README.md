@@ -311,10 +311,12 @@ flowchart TD
   one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
   guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
   the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
-  owner (a comment on the program's issue, a message to `thread`) and goes on.
+  owner with its `note` (one comment on the program's issue, "Milestone N: the plan", and a message to `thread`)
+  and goes on.
 - **The owner speaks on the program's issue.** The architect of each milestone gets the comments there that no run
   wrote, of those who may write to the repository (its owner, a member, a collaborator), as the owner's decisions.
-  It is how the owner corrects a program that does not stop for them.
+  Each comment it got is marked with 👀, and its `note` answers them and asks what a later milestone needs. It is
+  how the owner corrects a program that does not stop for them.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a

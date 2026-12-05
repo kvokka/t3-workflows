@@ -74,8 +74,11 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `done`: `true` when the goal is reached and nothing is left to build; then `title` and `task` are empty.
 - `title`: the milestone in a line.
 - `task`: as above.
-- `note`, for the owner, in the language of the goal: where the program stands, what this milestone is and why it
-  comes now, what is ahead.
+- `note`, for the owner, in the language of the goal: first the answer to what they said on the program's issue,
+  when they said something no roadmap commit holds yet (what you took on, what not and why); then where the program
+  stands, what this milestone is and why it comes now, what is ahead, and what you would ask them that a later
+  milestone needs (the open decisions of the roadmap). The workflow posts it on the program's issue; the owner
+  answers there.
 - `review`: `true` when after this milestone the owner can see or try something new, on the stand or in the
   application; `false` for one only the agents need (groundwork, a refactor, an update of a dependency). An owner
   who asked to see the milestones is shown only those with `true`.
