@@ -4,7 +4,6 @@
 // Every function here is the body of a step, and a step may run twice. So each one first looks for what it would make
 // (an issue or a comment by the marker in its body, a pull request by its branch, a relation by reading it) and makes
 // only what is missing.
-// T3 reads an imported file once: a change here needs a restart of the server.
 import { exec, git } from "./shell.mjs";
 
 const S = Schema;

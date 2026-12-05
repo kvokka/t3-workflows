@@ -61,10 +61,10 @@ const Model = S.Struct({
   options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
 });
 const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5" };
+const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
 const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-const QA = { instanceId: "claude-coder", model: "claude-sonnet-5-5" };
-const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra" };
+const QA = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
+const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
 // Each draft of a plan is read by every one of them, in parallel, on two harnesses.
 const PLAN_REVIEWERS = [
   { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] },
@@ -292,7 +292,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 15,
+    version: 16,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.

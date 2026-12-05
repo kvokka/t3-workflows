@@ -4,7 +4,6 @@
 // needs from its neighbours, and a request it leaves out is withdrawn. So a later session cannot forget a request, and
 // one that is no longer needed goes away by itself. The repository asked answers it (`done` or `refused`), and an answer
 // stays. `seen` holds the answers a repository's coder was shown, so the epic knows who has yet to act on one.
-// T3 reads an imported file once: a change here needs a restart of the server.
 const S = Schema;
 
 // `id` is the asker's own short name for the request, kept while the request is kept.

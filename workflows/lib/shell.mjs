@@ -1,6 +1,5 @@
 // What the workflows share to reach outside the engine: a command in a folder, git, a project's t3.json scripts,
 // prompts, and the runs of another workflow.
-// T3 reads an imported file once: a change here needs a restart of the server.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
