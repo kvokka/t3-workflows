@@ -145,7 +145,8 @@ The budget counts the whole command, a cold build included. An agent never raise
 A run ends when a review passes, after its last round, or when the owner accepts the work or stops it. A summarizer
 then writes one summary of the whole task (what is done, what stays open, what the owner decided, what comes next),
 which the run sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the
-summary) is in T3's store under `run-results/<run id>`. A cancelled run sends nothing.
+summary) is in T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread`
+and its issue that it was cancelled, and why; one of an epic is told by the epic.
 
 ## `continue`
 

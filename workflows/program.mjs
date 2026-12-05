@@ -23,8 +23,12 @@
 //   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
 //   they decide, the milestone's stand is up for them to try, with what QA saw and where the work is.
 // - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
-// - A run given `program` without `milestone` (the owner going on after the limit of milestones or a stop) goes on
-//   after the last milestone whose epic ran, with a report of how it ended (`resumeOf`).
+// - A run given `program` without `milestone` (the owner going on after the limit of milestones, a stop, a cancel or a
+//   restart of the T3 server) goes on where the program stands (`resumeOf`): after the last milestone that was merged
+//   or dropped, or with the one that was not, planned again under its number and on its issue. A run that cannot go
+//   on (T3 restarted without its version) is ended there, and what its end leaves undone is done and told.
+// - A cancelled run leaves no work behind it: its epic is cancelled, a stand it brought up is stopped, and its issue
+//   says so (`onEnd`).
 // - The program shows on GitHub (lib/github.mjs), on `issue`, the program's issue in the root repository, or on one it
 //   opens there itself when given none (`ownIssue`). A milestone is a sub-issue of it, and its epic hangs the
 //   repositories' issues under the milestone. That epic opens no pull request, since its work lands in the program's
@@ -49,9 +53,12 @@ import { fileURLToPath } from "node:url";
 import {
   Issue,
   Said,
+  abandon,
   close,
   comment,
+  foundIssue,
   gh,
+  madeBy,
   markRead,
   marker,
   ownIssue,
@@ -64,14 +71,15 @@ import {
   subIssues,
   unread,
 } from "./lib/github.mjs";
-import { persist } from "./lib/persist.mjs";
-import { child, exec, fill, git, readPrompts, resultOf, scriptsOf, startRun } from "./lib/shell.mjs";
+import { child, persist } from "./lib/persist.mjs";
+import { STACK_TIMEOUT_MS, exec, fill, git, onStand, readPrompts, resultOf, scriptsOf, standOf, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
 
 const EPIC = "epic"; // the workflow of a milestone
 const PROGRAM = "program"; // this workflow, as the next run is started
+const LOOP = "review-loop"; // the workflow of an epic's repository
 const Model = S.Struct({
   instanceId: S.String,
   model: S.String,
@@ -80,9 +88,16 @@ const Model = S.Struct({
 const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
-const STACK_TIMEOUT_MS = 60 * 60_000; // as in epic.mjs: a stack may be a deployment
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
-const MILESTONE_KEY = /\/m(\d+)$/; // the key of a milestone's epic, and of the program run that plans it: <id>/m<n>
+// The key of a milestone's epic, and of the program run that plans it: <id>/m<n>, and <id>/m<n>.<attempt> for the
+// epic of a milestone planned again.
+const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?$/;
+export const attemptOf = (key) => {
+  const [, n, attempt] = MILESTONE_KEY.exec(key);
+  return { n: Number(n), attempt: Number(attempt ?? 1) };
+};
+// A milestone that is merged or dropped is settled: the program goes on with the next one.
+const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
 
 // A milestone whose epic built a part: its issue, and what it left for a later milestone.
 const Before = S.Struct({ issue: S.String, rest: S.String });
@@ -174,36 +189,139 @@ const setupOf = (root, branch, base) =>
     return { worktree: places.root, roadmap: config.roadmap ?? "docs/roadmap.md", repos, places };
   });
 
-// Where a program stands, for a run that goes on with it: the milestone after the last one whose epic ran (its key
-// `<id>/m<n>` is taken for good), and how that one ended. Refused while a run of the program or its epic is under way.
-const Resume = S.Struct({ milestone: S.Number, report: S.NullOr(S.String), before: S.optional(S.NullOr(Before)) });
-const resumeOf = (id, self, branch) =>
+// The runs of T3 as the CLI lists them: only it says a run's version, and which runs T3 no longer has the version of
+// (`retired`).
+const listed = Effect.flatMap(exec("t3", ["workflow", "list", "--json"], homedir()), (r) =>
+  r.code === 0 ? Effect.succeed(JSON.parse(r.stdout)) : Effect.fail(new Error(`t3 workflow list: ${r.out.trim()}`)),
+);
+const milestoneEpics = (id) => Effect.map(T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` }), (runs) => runs.filter((r) => MILESTONE_KEY.test(r.key)));
+// Every run of a program carries its tag. A run of an older version is found by its id or key, or, when it went on
+// under the owner's key, by the epic of the program its title names while it waits.
+const tagOf = (id) => `program-${id}`;
+const programRuns = (id) =>
   Effect.gen(function* () {
-    // The first run of a program has the owner's key; its id starts with the program's id.
-    const programs = (yield* T3.runs({ workflow: PROGRAM })).filter((r) => r.id.startsWith(id) || r.key.startsWith(`${id}/`));
-    const epics = (yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` })).filter((r) => MILESTONE_KEY.test(r.key));
-    const busy = [...programs, ...epics].filter((r) => r.id !== self && r.endedAt === null);
-    if (busy.length > 0)
-      return yield* Effect.fail(new Error(`the program ${id} is still under way: ${busy.map((r) => `${r.workflow} ${r.id} (${r.status})`).join(", ")}`));
-    if (epics.length === 0) return { milestone: 1, report: null };
-    const n = (r) => Number(MILESTONE_KEY.exec(r.key)[1]);
-    const last = epics.reduce((a, b) => (n(b) > n(a) ? b : a));
-    const result = yield* resultOf(last.id, EpicResult).get;
-    if (Option.isNone(result))
-      return { milestone: n(last) + 1, report: `Milestone ${n(last)}: its epic ${last.id} ended (${last.status}) with no result; it is not merged.` };
-    const epic = result.value;
-    let merged = true;
-    for (const { path, head } of epic.repos)
-      merged &&= (yield* exec("git", ["merge-base", "--is-ancestor", head, branch], path)).code === 0;
+    const tagged = yield* T3.runs({ workflow: PROGRAM, tag: tagOf(id) });
+    const epics = yield* milestoneEpics(id);
+    const older = (yield* T3.runs({ workflow: PROGRAM })).filter(
+      (r) =>
+        !tagged.some((t) => t.id === r.id) &&
+        (r.id.startsWith(id) || r.key.startsWith(`${id}/`) || epics.some((e) => r.title.includes(`epic ${e.id}`))),
+    );
+    return [...tagged, ...older];
+  });
+// The epic a run of the program started, for its `onEnd`: a cancel ends that one and no other.
+const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.String);
+
+// What a run that goes on with a program ends first: a run of the program or of its epic that T3 has no version of
+// any more never goes on, so it is cancelled with the run that waits for it, and what its `onEnd` would do (T3 runs
+// none without the version) is done here: its loops cancelled, its stand stopped. What it ended, and why, for the
+// owner. Refused while any other run of the program is under way.
+const endStuck = (id, self) =>
+  Effect.gen(function* () {
+    const busy = [...(yield* programRuns(id)), ...(yield* milestoneEpics(id))].filter((r) => r.id !== self && r.endedAt === null);
+    if (busy.length === 0) return [];
+    const all = yield* listed;
+    const of = (r) => all.find((l) => l.runId === r.id) ?? {};
+    const retired = busy.filter((r) => of(r).retired);
+    // One milestone's epic runs at a time, and its program's run waits for it: one of them retired stops both. A
+    // program's run retired while its epic still works is waited for: the epic's end may be good work.
+    // shortcut: an epic that ends after its program's run was retired is planned again; take its result over (the
+    // owner's merge question) once that happens.
+    if (!retired.some((r) => r.workflow === EPIC) && retired.length < busy.length)
+      return yield* Effect.fail(
+        new Error(
+          `the program ${id} is still under way: ` +
+            busy
+              .map((r) => `${r.workflow} ${r.id} (${r.status}${of(r).retired ? ", which T3 cannot go on with" : r.status === "paused" ? `: resume it, \`t3 workflow resume ${r.id}\`` : ""})`)
+              .join(", "),
+        ),
+      );
+    const why = (r) =>
+      of(r).retired
+        ? `the T3 server restarted without ${r.workflow}@${of(r).version}, the version the run started on, so it cannot go on ` +
+          `(it was ${r.status}${of(r).detail ? `: ${of(r).detail}` : ""})`
+        : `it waited for ${retired.map((x) => `${x.workflow} ${x.id}`).join(", ")}, which cannot go on`;
+    const ended = [];
+    // The epic first: a program's run cancelled first would cancel it with its own reason.
+    for (const r of [...busy.filter((r) => r.workflow === EPIC), ...busy.filter((r) => r.workflow !== EPIC)]) {
+      const reason = why(r);
+      yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
+      let line = `${r.workflow} ${r.id}: ${reason}`;
+      if (of(r).retired) {
+        if (r.workflow === EPIC)
+          for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
+            if (loop.endedAt === null) yield* T3.cancel(loop.id, `its epic ${r.id} cannot go on: ${reason}`);
+        const stand = Option.getOrNull(yield* standOf(r.id).get);
+        if (stand?.down) {
+          const down = yield* onStand(stand, stand.down);
+          if (down.code === 0) yield* standOf(r.id).delete;
+          line += down.code === 0 ? "; its stand is stopped" : `; its stand did not stop (\`${stand.down}\` exited ${down.code}: ${down.out.slice(-500)})`;
+        }
+      }
+      ended.push(line);
+    }
+    return ended;
+  });
+
+// Where a program stands, for a run that goes on with it. A milestone that is settled is followed by the next one. One
+// that is not (its epic stopped, failed or was cancelled) is planned again under its number and on its issue, by an
+// epic of the key `<id>/m<n>.<attempt>`; `again` names what the attempt before left on GitHub, for the run to close.
+const Resume = S.Struct({
+  milestone: S.Number,
+  attempt: S.Number,
+  report: S.NullOr(S.String),
+  before: S.optional(S.NullOr(Before)),
+  again: S.NullOr(S.Struct({ ticket: S.String, epic: S.String, how: S.String })),
+});
+const resumeOf = (id, branch, root, issue, ended) =>
+  Effect.gen(function* () {
+    const epics = yield* milestoneEpics(id);
+    if (epics.length === 0) return { milestone: 1, attempt: 1, report: null, again: null };
+    const order = (r) => attemptOf(r.key).n * 1000 + attemptOf(r.key).attempt;
+    const last = epics.reduce((a, b) => (order(b) > order(a) ? b : a));
+    const { n, attempt } = attemptOf(last.key);
+    const found = yield* resultOf(last.id, EpicResult).get;
+    const epic = Option.isSome(found) ? found.value : null;
+    // A program run of an older version kept no record of a milestone settled: its epic's work in the program's
+    // branch is taken for a merge. The epics of those runs are of version 16 or older.
+    let settled = Option.getOrNull(yield* settledOf(id, n).get);
+    if (settled === null && epic?.repos.length && ((yield* listed).find((l) => l.runId === last.id)?.version ?? 0) <= 16) {
+      let merged = true;
+      for (const { path, head } of epic.repos) merged &&= (yield* exec("git", ["merge-base", "--is-ancestor", head, branch], path)).code === 0;
+      if (merged) settled = "merged";
+    }
+    if (settled && epic)
+      return {
+        milestone: n + 1,
+        attempt: 1,
+        report:
+          `Milestone ${n}: ${epic.disposition}: ${epic.outcome}. ` +
+          (settled === "merged" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${epic.branch}.`) +
+          (epic.issue ? ` Its issue: ${epic.issue}` : "") +
+          (settled === "merged" ? leftOut(epic.rest) : "") +
+          `\n\n${epic.summary ?? ""}`,
+        before: settled === "merged" && epic.issue && epic.rest ? { issue: epic.issue, rest: epic.rest } : null,
+        again: null,
+      };
+    const how = epic
+      ? `its epic ${last.id} ended ${epic.disposition}: ${epic.outcome}. It is not merged: its work stays on ${epic.branch}`
+      : `its epic ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`;
+    const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
+    // The milestone before this one, as its own attempt was told of it.
+    const prior = epics.filter((r) => attemptOf(r.key).n === n - 1).reduce((a, b) => (order(b) > order(a) ? b : a), null);
+    const told = prior ? Option.getOrNull(yield* resultOf(prior.id, EpicResult).get) : null;
     return {
-      milestone: n(last) + 1,
+      milestone: n,
+      attempt: attempt + 1,
       report:
-        `Milestone ${n(last)}: ${epic.disposition}: ${epic.outcome}. ` +
-        (merged ? `It is merged into ${branch}.` : `It is not merged: ${branch} is without its work, which stays on ${epic.branch}.`) +
-        (epic.issue ? ` Its issue: ${epic.issue}` : "") +
-        leftOut(epic.rest) +
-        `\n\n${epic.summary ?? ""}`,
-      before: merged && epic.issue && epic.rest ? { issue: epic.issue, rest: epic.rest } : null,
+        `Milestone ${n} did not end, and this run plans it again, under its number` +
+        (ticket ? ` and on its issue ${ticket}` : "") +
+        `: ${how}.` +
+        (ended.length ? `\nThis run ended what could not go on:\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
+        `\nPlan it from where the program stands: the same, smaller, or another way, as what it met calls for.` +
+        (epic ? `\n\n${epic.summary ?? ""}` : ""),
+      before: told?.issue && told.rest && Option.getOrNull(yield* settledOf(id, n - 1).get) !== "dropped" ? { issue: told.issue, rest: told.rest } : null,
+      again: ticket ? { ticket, epic: last.id, how } : null,
     };
   });
 
@@ -243,19 +361,34 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 12,
+    version: 13,
     payload: Payload,
     asks: { owner: "Question of a program" },
-    // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
-    // it does.
+    // A cancelled run cleans up after itself: the milestone's epic is a run of its own, which T3 does not cancel with
+    // the program; the stand it brought up for the owner goes down; and the program's issue says what happened and how
+    // to go on. The epic tells its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome !== "cancelled") return;
-        // One milestone's epic runs at a time; a run that goes on learns its number only in a step.
         const id = input.program ?? end.id.slice(0, 8);
-        for (const epic of yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` }))
-          if (MILESTONE_KEY.test(epic.key) && epic.endedAt === null)
-            yield* T3.cancel(epic.id, `the program run ${end.id} was cancelled`);
+        // Only the epic this run started: an `onEnd` that runs again later must not end the epic of a run that went on.
+        const epic = Option.getOrNull(yield* epicOf(end.id).get);
+        if (epic) yield* T3.cancel(epic, `the program run ${end.id} was cancelled`);
+        // The stand once: an `onEnd` that runs again finds it gone, and leaves the stand of a later run alone.
+        const stand = Option.getOrNull(yield* standOf(end.id).get);
+        const down = stand?.down ? yield* onStand(stand, stand.down) : null;
+        if (stand) yield* standOf(end.id).delete;
+        const issue = input.issue ?? (yield* foundIssue(input.root, marker("program", id)))?.url;
+        if (issue)
+          yield* comment(
+            input.root,
+            issue,
+            marker("program", id, "cancelled", end.id),
+            `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
+              (epic ? `Its milestone's epic ${epic} is cancelled with it; its issue says what it leaves. ` : "") +
+              (down ? (down.code === 0 ? "The stand it brought up is stopped. " : `The stand it brought up did not stop (\`${stand.down}\` exited ${down.code}):\n\n${down.out.slice(-2000)}\n\n`) : "") +
+              `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again, on its issue.`,
+          );
       }),
   },
   (input, run) =>
@@ -265,21 +398,92 @@ export default workflow(
       const branch = `program/${id}`;
       const headline = yield* step("headline", { returns: S.String }, headlineOf(input.root, input.goal));
       if (input.thread) yield* subject({ threadId: input.thread });
+      yield* T3.tags([tagOf(id)]);
+      // A program given no issue opens its own; one that cannot be opened (a root not on GitHub) holds nothing back.
+      const read = yield* step.try(
+        "issue",
+        { returns: Issue },
+        input.issue
+          ? readIssue(input.root, input.issue)
+          : ownIssue(
+              input.root,
+              marker("program", id),
+              headline,
+              `The goal: ${input.goal}\n\nBuilt milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`,
+            ),
+      );
+      const issue = read.outcome === "done" ? read.value.url : null;
+      // An issue the program opened itself carries its marker: it is named as the program is and typed as an epic,
+      // also one opened under another name. An issue the owner gave keeps its title and type.
+      const own = issue !== null && read.value.body.includes(marker("program", id));
+      const named = own ? headline : (read.value?.title ?? headline);
+      if (own) {
+        if (read.value.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
+        yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
+      }
+      const going = input.program && input.milestone === undefined;
+      // What going on ends is a step of its own: what it ended stays told when a later step fails.
+      const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
       const resumed =
-        input.program && input.milestone === undefined ? yield* step.try("resume", { returns: Resume }, resumeOf(id, run.id, branch)) : null;
+        stuck?.outcome === "failed"
+          ? stuck
+          : going
+            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, issue, stuck.value))
+            : null;
+      const ended = stuck?.outcome === "done" ? stuck.value : [];
       if (resumed?.outcome === "failed") {
+        // What it ended before it failed is told with the failure: no later run finds it.
+        const reason = resumed.reason + (ended.length ? `\n\nThe run ended first:\n${ended.map((e) => `- ${e}`).join("\n")}` : "");
+        if (issue)
+          yield* step.try(
+            "gh-refused",
+            { returns: S.String },
+            comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\nThe run ${run.id}: ${reason}`),
+          );
         if (input.thread)
           yield* step(
             "notify",
             { returns: S.Number },
-            Effect.map(exec("t3", ["thread", "send", input.thread, `The program ${id} cannot go on: ${resumed.reason}`]), (r) => r.code),
+            Effect.map(exec("t3", ["thread", "send", input.thread, `The program ${id} cannot go on: ${reason}`]), (r) => r.code),
           );
-        return yield* stop(resumed.reason);
+        return yield* stop(reason);
       }
       const n = input.milestone ?? resumed?.value.milestone ?? 1;
       const previous = input.report ?? resumed?.value.report ?? null;
       const before = input.before ?? resumed?.value.before ?? null;
-      yield* title(`m${n} plan · ${headline}`);
+      const attempt = resumed?.value.attempt ?? 1;
+      // The milestone's name in keys and markers: a milestone planned again has its own epic and comments.
+      const m = attempt > 1 ? `m${n}.${attempt}` : `m${n}`;
+      // What going on ended is told on the program's issue: the owner learns of it there, not from a run that is gone.
+      if (issue && ended.length)
+        yield* step.try(
+          "gh-resumed",
+          { returns: S.String },
+          comment(
+            input.root,
+            issue,
+            marker("program", id, m, "resumed"),
+            `## The program goes on: milestone ${n} is planned again\n\nThe run ${run.id} ended what could not go on:\n\n` +
+              `${ended.map((e) => `- ${e}`).join("\n")}\n\nNothing of it is merged. Milestone ${n} is planned again, on its issue.`,
+          ),
+        );
+      // The milestone's issue says it is planned again, and the issues of the attempt before go.
+      const again = resumed?.value.again ?? null;
+      if (again)
+        yield* step.try(
+          "gh-again",
+          { returns: S.Array(S.String) },
+          abandon(
+            input.root,
+            again.ticket,
+            marker("program", id, m, "again"),
+            madeBy("epic", again.epic),
+            `## Milestone ${n} is planned again\n\nIts attempt before did not end: ${again.how}.` +
+              (ended.length ? `\n\nThe run ${run.id} of the program ended:\n\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
+              `\n\nThe run ${run.id} plans milestone ${n} again, on this issue; the issues of the attempt before are closed.`,
+          ),
+        );
+      yield* title(`${m} plan · ${headline}`);
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
@@ -303,28 +507,6 @@ export default workflow(
               ),
             )
           : Effect.void;
-      // A program given no issue opens its own; one that cannot be opened (a root not on GitHub) holds nothing back.
-      const read = yield* step.try(
-        "issue",
-        { returns: Issue },
-        input.issue
-          ? readIssue(input.root, input.issue)
-          : ownIssue(
-              input.root,
-              marker("program", id),
-              headline,
-              `The goal: ${input.goal}\n\nBuilt milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`,
-            ),
-      );
-      const issue = read.outcome === "done" ? read.value.url : null;
-      // An issue the program opened itself carries its marker: it is named as the program is and typed as an epic,
-      // also one opened under another name. An issue the owner gave keeps its title and type.
-      const own = issue !== null && read.value.body.includes(marker("program", id));
-      const named = own ? headline : (read.value?.title ?? headline);
-      if (own) {
-        if (read.value.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
-        yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
-      }
       const status = (name, of, to) => (of ? step.try(name, { returns: S.String }, sign(input.root, of, { status: to })) : Effect.void);
       yield* status("gh-status", issue, "In progress");
       let setup = null;
@@ -488,7 +670,7 @@ export default workflow(
         return { program: id, milestones: n - 1, branch, note: milestone.note };
       }
 
-      yield* title(`m${n} ${milestone.title}`);
+      yield* title(`${m} ${milestone.title}`);
       const ticket = issue
         ? yield* step(
             `gh-milestone-${n}`,
@@ -510,7 +692,7 @@ export default workflow(
           yield* step.try(
             `gh-after-${n}`,
             { returns: S.String },
-            comment(input.root, before.issue, marker("program", id, `m${n}`, "after"), `🧩 The milestone after this one: ${ticket}`),
+            comment(input.root, before.issue, marker("program", id, m, "after"), `🧩 The milestone after this one: ${ticket}`),
           );
       }
       // The architect's word to the owner (its answer to what they said, what the milestone is) and what it left out
@@ -531,7 +713,7 @@ export default workflow(
             comment(
               input.root,
               issue,
-              marker("program", id, `m${n}`, "plan"),
+              marker("program", id, m, "plan"),
               `## Milestone ${n} planned: ${milestone.title}\n\n${plan}\n\n` +
                 `📎 The milestone: ${ticket} · the roadmap: ${issue.split("/issues/")[0]}/blob/${branch}/${setup.roadmap}\n\n` +
                 `An answer is a comment here: the architect of the next milestone reads it and marks it with 👀.`,
@@ -546,7 +728,7 @@ export default workflow(
               : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`),
         );
       }
-      const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/m${n}`, {
+      const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/${m}`, {
         ...(input.epic ?? {}),
         root: input.root,
         task: milestone.task,
@@ -554,7 +736,9 @@ export default workflow(
         worktrees: setup.places,
         ...(ticket ? { issue: ticket, push: false } : {}),
         ...(input.thread ? { watcher: input.thread } : {}),
-      }, (runId) => title(`m${n} · epic ${runId} · ${milestone.title}`));
+      }, { runId: run.id, cwd: input.root, issue, thread: input.thread, where }, (runId) =>
+        Effect.flatMap(step(`epic-${n}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => title(`${m} · epic ${runId} · ${milestone.title}`)),
+      );
       const stored = yield* step(
         `epic-${n}/result`,
         { returns: S.NullOr(EpicResult) },
@@ -571,16 +755,11 @@ export default workflow(
       if (look) {
         // The milestone's stand stays up while the owner decides: they try the work instead of reading its code.
         const stand = stored.stand ?? null;
-        const onStand = (name, command) =>
-          step(
-            name,
-            { returns: Ran },
-            Effect.map(
-              exec("env", ["-i", ...Object.entries(stand.env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], stand.cwd, STACK_TIMEOUT_MS),
-              (r) => ({ code: r.code, tail: r.out.slice(-3000) }),
-            ),
-          );
-        const up = stand ? yield* onStand(`stand-up-${n}`, stand.up) : null;
+        const standStep = (name, command) =>
+          step(name, { returns: Ran }, Effect.map(onStand(stand, command), (r) => ({ code: r.code, tail: r.out.slice(-3000) })));
+        // Kept for `onEnd`: a run cancelled while the owner decides stops the stand.
+        if (stand) yield* step(`stand-${n}`, { returns: S.Void }, Effect.asVoid(standOf(run.id).set(stand)));
+        const up = stand ? yield* standStep(`stand-up-${n}`, stand.up) : null;
         // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
         const diffs = [];
         if (issue)
@@ -620,7 +799,7 @@ export default workflow(
             { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
           ],
         });
-        if (up !== null && stand.down) yield* onStand(`stand-down-${n}`, stand.down);
+        if (up !== null && stand.down) yield* standStep(`stand-down-${n}`, stand.down);
         // A question withdrawn unanswered ends the program: merging is the owner's word.
         choice = Option.isSome(answer) ? answer.value.choice : "stop";
         reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
@@ -631,14 +810,16 @@ export default workflow(
       const closeAll = (reason, note) =>
         Effect.gen(function* () {
           if (ticket === null) return;
-          const mark = marker("program", id, `m${n}`, "closed");
+          const mark = marker("program", id, m, "closed");
           for (const r of stored.repos.filter((r) => r.issue))
             yield* step.try(`gh-close-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, note([r]), reason));
           yield* step.try("gh-close", { returns: S.String }, close(input.root, ticket, mark, note(stored.repos), reason));
         });
       const rest = stored.rest ?? null;
       if (choice === "merge") {
-        yield* step(`merge-${n}`, { returns: S.Number }, mergeOf(setup, branch, stored));
+        // Settled in the same step: a run that goes on after this one starts with the next milestone, also one that
+        // stopped before its epic ran.
+        yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), () => settledOf(id, n).set("merged")));
         yield* closeAll(
           "completed",
           (repos) =>
@@ -646,7 +827,7 @@ export default workflow(
             (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
         );
       } else {
-        yield* step(`home-${n}`, { returns: S.Number }, homeAll(setup, branch));
+        yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch), () => settledOf(id, n).set("dropped")));
         yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
       }
 
@@ -684,7 +865,7 @@ export default workflow(
         yield* step.try(
           `gh-report-${n}`,
           { returns: S.String },
-          comment(input.root, issue, marker("program", id, `m${n}`, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
+          comment(input.root, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
         );
       }
       if (left <= 1) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);

@@ -2,7 +2,6 @@
 // prompts, and the runs of another workflow.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 const S = Schema;
@@ -59,37 +58,26 @@ export const readPrompts = (folder, names) =>
     Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(new URL(`${name}.md`, folder), "utf8")]))),
   );
 
-// A run of another workflow. The engine's `invoke` takes a definition of the same file, so a workflow of another file
-// is started by its name through the CLI; the same key is the same run. The started run gets `parent` in its input
-// and signals its end there (`signalParent` in its `onEnd`); what it leaves for its parent is in the store (`resultOf`).
+// A run of another workflow. The engine's `invoke` takes the definition, and a file that imports another workflow's file
+// defines that workflow twice, which T3 refuses: so a workflow of another file is started by its name, in the server
+// (`T3.start` takes the latest version of it); the same key is the same run. The started run gets `parent` in its
+// input and signals its end there (`signalParent` in its `onEnd`): the engine links no run started so to its parent.
+// What it leaves for its parent is in the store (`resultOf`). `child` of lib/persist.mjs starts one and waits for it.
 export const RunEnd = S.Struct({ outcome: S.String, reason: S.NullOr(S.String) });
 export const Parent = S.Struct({ runId: S.String, wait: S.String });
-export const startRun = (workflow, key, input) =>
-  Effect.flatMap(
-    exec("t3", ["workflow", "start", workflow, "--key", key, "--input", JSON.stringify(input), "--json"], homedir()),
-    (r) =>
-      r.code === 0
-        ? Effect.succeed(JSON.parse(r.stdout).run.runId)
-        : Effect.fail(new Error(`t3 workflow start ${workflow}: ${r.out.trim()}`)),
-  );
+export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: workflow }, input, { key }), (started) => started.runId);
 export const signalParent = (parent, end) =>
   parent
     ? T3.signal({ runId: parent.runId, wait: parent.wait }, { outcome: end.outcome, reason: end.reason ?? null })
     : Effect.void;
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);
-// Body only: start a run and wait for its end. `None` when it has not ended within `timeout`. `started` gets the started
-// run's id before the wait: the engine links no run started through the CLI to its parent, so the parent names it itself.
-export const child = (name, self, workflow, key, input, started = () => Effect.void, timeout = "7 days") =>
-  Effect.gen(function* () {
-    const runId = yield* T3.step(
-      `${name}/start`,
-      { returns: S.String },
-      startRun(workflow, key, { ...input, parent: { runId: self, wait: name } }),
-    );
-    yield* started(runId);
-    const ended = yield* T3.wait(name, { returns: RunEnd, timeout });
-    return { runId, outcome: Option.isSome(ended) ? ended.value.outcome : "timeout" };
-  });
+// The stand of an epic (the root's stack scripts, the folder and the bare environment they run in), kept while it may be
+// up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
+export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) });
+export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
+export const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
+export const onStand = (stand, command) =>
+  exec("env", ["-i", ...Object.entries(stand.env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], stand.cwd, STACK_TIMEOUT_MS);
 
 // What a run of review-loop leaves for the run that waits for it. `passed` is a review that passed; `accepted` is the owner taking
 // the work as it is when the score stalled; `stopped` is every other end.

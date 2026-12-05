@@ -43,7 +43,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Pending, Sorted, Til, pending, saveTil, turn } from "./lib/faq.mjs";
 import { Answers, Board, Requests, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
-import { question } from "./lib/github.mjs";
+import { comment, marker, question } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LoopResult, Parent, Tree, bullets, exec, fill, git, resultOf, signalParent, tree } from "./lib/shell.mjs";
 
@@ -279,7 +279,19 @@ export default workflow(
     version: 16,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
-    onEnd: (input, end) => signalParent(input.parent, end),
+    // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
+    onEnd: (input, end) =>
+      Effect.gen(function* () {
+        yield* signalParent(input.parent, end);
+        if (end.outcome !== "cancelled" || input.parent) return;
+        const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
+        if (input.issue) yield* comment(input.project, input.issue, marker("review-loop", end.id, "cancelled"), text);
+        // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
+        if (input.thread) {
+          const sent = yield* exec("t3", ["thread", "send", input.thread, `${text}\n\nGive the owner this, in the language you speak with them; do nothing else.`], homedir());
+          if (sent.code !== 0) return yield* Effect.fail(`the thread ${input.thread} was not told: ${sent.out.trim()}`);
+        }
+      }),
   },
   (input, run) =>
     Effect.gen(function* () {

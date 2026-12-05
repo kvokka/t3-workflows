@@ -16,14 +16,19 @@ export const gh = (cwd, ...args) =>
 const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
 // What marks an issue or a comment as made by a run: an HTML comment, which GitHub does not show.
 export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
+// The start of the marker of everything a run made whose marker begins with `parts` (`epic <run id>`).
+export const madeBy = (...parts) => `<!-- t3 ${parts.join(" ")} `;
 const marked = (body, mark) => `${body.slice(0, LIMIT)}\n\n${mark}`;
 
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String });
 export const readIssue = (cwd, url) => json(cwd, "issue", "view", url, "--json", "url,title,body");
-// An issue of the repository of `cwd` that a run opens for itself, found again by its marker among the 100 newest.
+// The issue of the repository of `cwd` that carries `mark` in its body, among the 100 newest; undefined when none.
+export const foundIssue = (cwd, mark) =>
+  Effect.map(json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body"), (issues) => issues.find((i) => i.body.includes(mark)));
+// An issue of the repository of `cwd` that a run opens for itself, found again by its marker.
 export const ownIssue = (cwd, mark, title, body) =>
   Effect.gen(function* () {
-    const found = (yield* json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body")).find((i) => i.body.includes(mark));
+    const found = yield* foundIssue(cwd, mark);
     if (found) return found;
     const text = marked(body, mark);
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text };
@@ -105,16 +110,16 @@ export const question = (cwd, issue, runId, name, spec) =>
       `with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}. A comment here does not answer it.`,
   );
 
-// An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker;
-// its address.
+// An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker,
+// its title and body brought up to date (a milestone planned again keeps its issue); its address.
 export const subIssue = (cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
     // shortcut: a repeat finds the issue among the 100 newest of the repository; search for the marker once a step
     // may repeat later than that.
-    const listed = yield* json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,body");
-    const url =
-      listed.find((i) => i.body.includes(mark))?.url ??
-      (yield* gh(cwd, "issue", "create", "--title", title.slice(0, 200), "--body", marked(body, mark)));
+    const found = yield* foundIssue(cwd, mark);
+    const text = [title.slice(0, 200), marked(body, mark)];
+    if (found && (found.title !== text[0] || found.body.trim() !== text[1].trim())) yield* gh(cwd, "issue", "edit", found.url, "--title", text[0], "--body", text[1]);
+    const url = found?.url ?? (yield* gh(cwd, "issue", "create", "--title", text[0], "--body", text[1]));
     // The parent is a call of its own, also for gh's `--parent`: a repeat may find the issue without one, and GitHub
     // refuses a parent given twice.
     if (!(yield* json(cwd, "issue", "view", url, "--json", "parent")).parent) yield* gh(cwd, "issue", "edit", url, "--parent", parent);
@@ -136,6 +141,22 @@ export const close = (cwd, issue, mark, body, reason = "completed") =>
     const said = yield* comment(cwd, issue, mark, body);
     yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return said;
+  });
+
+// What a run that ended without its result leaves on `issue`: a comment that says how (`text`, one per `mark`), and the
+// open sub-issues it made (`made` in their body: the start of the run's marker) closed as not planned with it. The
+// addresses of those it closed.
+export const abandon = (cwd, issue, mark, made, text) =>
+  Effect.gen(function* () {
+    yield* comment(cwd, issue, mark, text);
+    const closed = [];
+    for (const url of yield* subIssues(cwd, issue)) {
+      const { body, state } = yield* json(cwd, "issue", "view", url, "--json", "body,state");
+      if (state !== "OPEN" || !body.includes(made)) continue;
+      yield* close(cwd, url, mark, text, "not planned");
+      closed.push(url);
+    }
+    return closed;
   });
 
 // `branch` on GitHub, when it has commits beyond `base`; whether it has.

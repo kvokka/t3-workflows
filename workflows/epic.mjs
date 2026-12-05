@@ -46,10 +46,24 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, question, readIssue, sign, subIssue } from "./lib/github.mjs";
-import { persist } from "./lib/persist.mjs";
+import { Issue, abandon, blockedBy, comment, madeBy, marker, mergeOrder, pullRequest, push, question, readIssue, sign, subIssue } from "./lib/github.mjs";
+import { child, persist } from "./lib/persist.mjs";
 import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
-import { LoopResult, Parent, bullets, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
+import {
+  LoopResult,
+  STACK_TIMEOUT_MS,
+  Parent,
+  bullets,
+  exec,
+  fill,
+  git,
+  onStand,
+  readPrompts,
+  resultOf,
+  scriptsOf,
+  signalParent,
+  standOf,
+} from "./lib/shell.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
@@ -77,7 +91,6 @@ const SCOUT_TIMEOUT = "30 minutes";
 const REVIEW_TIMEOUT = "30 minutes"; // a review of a plan or a seam reads and writes nothing
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "10 minutes";
-const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
 const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
@@ -292,15 +305,37 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 16,
+    version: 17,
     payload: Payload,
     asks: { owner: "Question of an epic" },
-    // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
+    // A cancelled run cleans up after itself: the loops are runs of their own, which T3 does not cancel with the epic;
+    // the stand goes down; and the issue says how the run ended and closes the issues it made, the thread hears of it.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        if (end.outcome === "cancelled")
+        if (end.outcome === "cancelled") {
           for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${end.id}/` }))
-            yield* T3.cancel(loop.id, `the epic run ${end.id} was cancelled`);
+            if (loop.endedAt === null) yield* T3.cancel(loop.id, `the epic run ${end.id} was cancelled`);
+          // The stand once: an `onEnd` that runs again finds it gone, and leaves alone the stand of a later epic in the
+          // same folders (a program's).
+          const stand = Option.getOrNull(yield* standOf(end.id).get);
+          const down = stand?.down ? yield* onStand(stand, stand.down) : null;
+          if (stand) yield* standOf(end.id).delete;
+          const stood = (yield* T3.runs({ workflow: "epic" })).find((r) => r.id === end.id)?.title;
+          const text =
+            `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
+            (stood ? ` It stood at: ${stood}.` : "") +
+            `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
+            (down ? (down.code === 0 ? "Its stand is stopped. " : `Its stand did not stop (\`${stand.down}\` exited ${down.code}):\n\n${down.out.slice(-2000)}\n\n`) : "") +
+            "The issues it made for its repositories are closed.";
+          yield* signalParent(input.parent, end);
+          if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "ended"), madeBy("epic", end.id), text);
+          // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
+          if (input.thread) {
+            const sent = yield* exec("t3", ["thread", "send", input.thread, `${text}\n\nGive the owner this, in the language you speak with them; do nothing else.`], homedir());
+            if (sent.code !== 0) return yield* Effect.fail(`the thread ${input.thread} was not told: ${sent.out.trim()}`);
+          }
+          return;
+        }
         yield* signalParent(input.parent, end);
       }),
   },
@@ -752,13 +787,7 @@ export default workflow(
         step(
           name,
           { returns: Ran },
-          Effect.map(
-            exec("env", ["-i", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], places.root.path, STACK_TIMEOUT_MS),
-            (r) => ({
-              code: r.code,
-              tail: r.out.slice(-6000),
-            }),
-          ),
+          Effect.map(onStand({ cwd: places.root.path, env }, command), (r) => ({ code: r.code, tail: r.out.slice(-6000) })),
         );
       // Read in the root's worktree: the epic's branch may hold stack scripts that the root's checkout does not.
       const stackOf = (name) =>
@@ -919,21 +948,21 @@ export default workflow(
                   ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
                   ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                   ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
+                }, {
+                  runId: run.id,
+                  cwd: repos[repo].path,
+                  issue: tickets[repo] ?? issue,
+                  thread: input.watcher ?? input.thread,
+                  where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
                 }, shown(repo));
                 const stored = yield* step(
                   `loop-${tag}-${repo}/result`,
                   { returns: S.NullOr(LoopResult) },
                   Effect.map(resultOf(ran.runId, LoopResult).get, (result) => (Option.isSome(result) ? result.value : null)),
                 );
-                // A loop that has not ended cannot be gone on from: its repository keeps the run before it. It is ended
-                // here: the epic goes on without it, and its folder may be another epic's next.
-                if (ran.outcome === "timeout")
-                  yield* step.try(
-                    `loop-${tag}-${repo}/cancel`,
-                    { returns: S.Void },
-                    Effect.asVoid(T3.cancel(ran.runId, `the epic run ${run.id} waited for it no longer`)),
-                  );
-                else last[repo] = { runId: ran.runId };
+                // A loop that did not end in time (`child` cancelled it) cannot be gone on from: its repository keeps
+                // the run before it, and the epic goes on without it.
+                if (ran.outcome !== "timeout") last[repo] = { runId: ran.runId };
                 last[repo] = { ...last[repo], result: stored, outcome: ran.outcome };
               }),
             ),
@@ -1045,6 +1074,8 @@ export default workflow(
         );
       }
       stand = { cwd: places.root.path, env, up, down };
+      // Kept for `onEnd`: a run cancelled while the stand may be up stops it.
+      yield* step("stand", { returns: S.Void }, Effect.asVoid(standOf(run.id).set(stand)));
 
       // `turn` names the steps, `cycle` counts the runs of QA: a start that fails goes to a triage and its fixes like a
       // failed run of QA, and takes none, STARTS times at most.

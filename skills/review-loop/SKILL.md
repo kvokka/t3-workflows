@@ -66,7 +66,8 @@ reviews, the owner's answers and base, and numbers its rounds after them. A `tas
 follow-up, added to the old task; leave it out for more rounds of the same task. A run of version 4 or older (`version`
 in `t3 workflow show --json`) kept its history only in its journal, which `t3 workflow show` cuts: rounds longer than
 that are lost, and a run with no whole `task` step needs the whole task. The run refuses to start while the run it
-continues has not ended. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
+continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow resume
+<run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not registered. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 
 ```sh
 t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
@@ -94,4 +95,4 @@ A run ends when a review passes, after its last round, or when the owner accepts
 question a stalled score asks (three reviews with no gain of 0.3 over the best before). At every end a summarizer
 writes one summary of the whole task: what is done, what stays open, what the owner
 decided, what comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A
-cancelled run sends nothing.
+cancelled run sends no summary, only that it was cancelled, and why.

@@ -19,11 +19,14 @@ flowchart TD
   epic -.->|"its end and result"| program
 ```
 
-A workflow of another file is started by its name through the CLI (`child` in `lib/shell.mjs`): the engine's `invoke`
-takes only a definition of the same file. The started run gets `parent` in its input, signals its end there from its
-`onEnd`, and leaves its result in T3's store under `run-results/<run id>`. T3 does not link a run started so to its
-parent, so the parent puts the started run's id in its own title while it waits: a program `m<n> · epic <run id> ·
-<milestone>`, an epic `loops <wave> · <repository> <run id>, … · <task>` (`t3 workflow show <run id>`).
+A workflow of another file is started by its name, in the server (`T3.start`; `startRun` in `lib/shell.mjs`, `child`
+in `lib/persist.mjs`), which takes its latest version: the engine's `invoke` takes the definition, and a file that
+imports another workflow's file defines that workflow twice, which T3 refuses. The started run gets `parent` in its
+input, signals its end there from its `onEnd`, and leaves its result in T3's store under `run-results/<run id>`. T3
+does not link a run started so to its parent, so the parent puts the started run's id in its own title while it
+waits: a program `m<n> · epic <run id> · <milestone>`, an epic `loops <wave> · <repository> <run id>, … · <task>`
+(`t3 workflow show <run id>`). A start that fails is told on the issue and to the watching thread, and the run waits
+for the owner to start it again or cancel the run.
 
 ## The idea
 
@@ -411,6 +414,23 @@ A program:
 
 Nothing is merged, and the issue a run was given stays open: both are the owner's.
 
+A run that is cancelled cleans up after itself (its `onEnd`), and says so where the owner reads:
+
+- **An epic** cancels its loops, stops the stand it may have up (`stands/<run id>` in T3's store), and puts on its
+  issue and to `thread` the reason and where it stood; it closes the sub-issues it made as not planned. Its work
+  stays on `epic/<id>`, not pushed.
+- **A program's run** cancels its milestone's epic, stops the stand it brought up for the owner, and puts on the
+  program's issue what happened and how to go on.
+- **A review loop of its own** puts the reason on its issue and to `thread`; one of an epic is told by the epic.
+
+A program that goes on (`"program": "<id>"`) after a milestone that was neither merged nor dropped plans that
+milestone again, under its number and on its issue: its epic is `<id>/m<n>.<attempt>`, the issue's title and body
+become the new plan's, and a comment there says how the attempt before ended; the issues the attempt before made
+are closed as not planned. A run of the program or of its epic that T3 has no version of any more (its server
+restarted after the workflow changed, `retired` in `t3 workflow list --json`) never goes on: the run that goes on
+cancels it, with the run that waits for it, does what their `onEnd` would (T3 runs none without the version: the
+epic's loops cancelled, a stand stopped), and says on the program's issue what it ended and why.
+
 GitHub is reached through `gh`, run in each repository's own checkout, which is how a call finds its repository
 (`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
@@ -442,9 +462,12 @@ final comment and holds nothing back.
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |
+| The stand of an epic, for a cancel to stop it | T3's store, `stands/<run id>` (a program's run: its own run id, while the owner decides) |
+| A milestone merged or dropped | T3's store, `program/<id>/m<n>` |
+| The epic a program's run started, for its cancel | T3's store, `program-epics/<run id>` |
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
 | QA's evidence | `$TMPDIR/epic-<id>/qa-<n>/` |
-| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`, `fix-<turn>-<wave>` (a turn is a start of the system for QA); a program's milestone epic: `<id>/m<n>`, its next run: `<id>/m<n+1>` |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`, `fix-<turn>-<wave>` (a turn is a start of the system for QA); a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
@@ -501,7 +524,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
-| `program` | | the id of a program to go on with, after it reached its limit of milestones or stopped: the run goes on after the last milestone whose epic ran, told how that one ended, and refuses to start while a run of the program is under way. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
+| `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, told how it ended ([GitHub](#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
 
 ## Limits
 
@@ -511,16 +534,19 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
   branch is pushed to the remote `origin`.
 - A program's `goal` is always in its input: its issue is where it reports, not where it reads the goal.
-- A milestone that is neither merged nor dropped (a stop) leaves its issues open.
+- A milestone that is neither merged nor dropped (a stop) leaves its issues open until the program goes on: the run
+  that goes on plans it again on its issue and closes the issues of the attempt before.
 - A session learns of a change at a neighbour at the start of its next round, not while it works.
 - Every repository of `epic.json` is scouted, also the ones a feature does not touch.
 - A request to a repository that has no task in the epic gets no answer; the summary names it.
-- A run waits seven days for a run it started; one that has not ended by then counts as not passed.
-- A run cancelled between `stack-up` and `stack-down` leaves the stack running: run the root's `stack-down` by hand.
+- A run waits seven days for a run it started; one that has not ended by then is cancelled and counts as not passed.
+- An epic that ends with a result after its program's run lost its version to a restart of T3 is planned again by
+  the run that goes on: its result is not taken over.
 - The agents run with their project's runtime mode: one that waits for approvals makes a session wait for the owner.
 - A session that dies is started again, told why; when that one dies too, the run says so on its issue and to the
-  watching thread and waits for the owner (`lib/persist.mjs`, "Rounds" of `review-loop/README.md`). A step that is
-  no agent and fails still pauses the run silently: T3 tells no one of a paused run.
+  watching thread and waits for the owner (`lib/persist.mjs`, "Rounds" of `review-loop/README.md`), and so does a
+  run of another workflow that cannot be started. Any other step that fails still pauses the run silently: T3 tells
+  no one of a paused run, and resumes it by itself after 5, 20 and 80 minutes; then `t3 workflow resume <run>`.
 
 ## Changing the workflows
 
@@ -528,11 +554,14 @@ T3 reloads a changed file by itself, a file of `lib/` too: it reloads every work
 `version`, so a change of `lib/` reaches the unfinished runs at once. One that renames, adds or reorders the steps a
 helper makes (`persist`, `child`) changes the body of every workflow that imports it: raise their `version`.
 Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
-beside it. T3 takes no change of a file while a run of a version it no longer defines is unfinished: it says so only
-in its log ("Some workflow definition changes were not taken") and starts every new run on the old version, the
-runs a program starts for itself included. So a change names, for the owner, the unfinished runs of the old version
-(`t3 workflow list`; `t3 workflow show --json <run>` gives `version`) and how to start each again once it is
-cancelled: a program goes on with `"program": "<id>"` after its last milestone that ran. The prompts are read in the first step of a run:
+beside it. While the server runs, T3 takes no change of a file while a run of a version it no longer defines is
+unfinished: it says so only in its log ("Some workflow definition changes were not taken") and starts every new run on
+the old version, the runs a program starts for itself included. A server that starts again (`pitchfork restart t3`,
+or its `watch` when mise installs another T3) takes the new files whole, and the unfinished runs of a version they no
+longer define are retired: they never go on, and a cancel runs no `onEnd` of theirs. So a change names, for the
+owner, the unfinished runs of the old version (`t3 workflow list`; `t3 workflow show --json <run>` gives `version`),
+and that the server is not restarted before they end. A program whose run was retired goes on with
+`"program": "<id>"`: the new run ends the retired ones and plans their milestone again ([GitHub](#github)). The prompts are read in the first step of a run:
 a change reaches the runs started after it, without a restart, those T3 still starts on an old version too. So a
 prompt names no `{{value}}` that an old version does not give (its `fill` would fail the run): what only the new code
 has, it adds to the brief itself, after the prompt. `program.mjs` keeps its own copy of the result of
