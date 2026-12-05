@@ -219,7 +219,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 8,
+    version: 9,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // The milestone's epic is a run of its own, started through the CLI: T3 cancels no such run with the program, so
@@ -535,7 +535,13 @@ export default workflow(
         const answer = yield* ask(`owner-merge-${n}`, {
           title: `Milestone ${n} ${passed ? "passed" : "did not pass"} · ${headline}`,
           kind: "owner",
-          data: { question: `${milestone.title}\n\n${outcome}\n\n${material}\n\n${stored.summary ?? ""}` },
+          // The decision comes first: the summary below it is a report, and read alone it asks nothing.
+          data: {
+            question:
+              `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
+              `merge it into ${branch}, drop it, or stop the program? The program waits for your answer.\n\n` +
+              `${milestone.title}\n\n${material}\n\n## The summary of its epic\n\n${stored.summary ?? "(none)"}`,
+          },
           choices: [
             { value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." },
             { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
