@@ -311,10 +311,13 @@ flowchart TD
   one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
   guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
   the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
-  owner (a comment on the program's issue, a message to `thread`) and goes on.
+  owner with its `note` (one comment on the program's issue, "Milestone N: the plan", and a message to `thread`)
+  and goes on.
 - **The owner speaks on the program's issue.** The architect of each milestone gets the comments there that no run
   wrote, of those who may write to the repository (its owner, a member, a collaborator), as the owner's decisions.
-  It is how the owner corrects a program that does not stop for them.
+  Each comment it got is marked with 👀, and its `note` answers them and asks what a later milestone needs. It is
+  how the owner corrects a program that does not stop for them. A question that stops the program (the
+  architect's, a milestone to merge) is a comment there too, for GitHub to tell the owner; it is answered in T3.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
@@ -426,7 +429,8 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 The run, its loops and their questions are on the Workflows page of T3 ("Needs you"); `t3 workflow show <run>`
-prints its steps. An agent step is an ordinary thread, open to read and to steer.
+prints its steps. A question that stops a run is also a comment on the run's issue, when it has one
+(`question` of `lib/github.mjs`), for GitHub to tell the owner; it is answered in T3. An agent step is an ordinary thread, open to read and to steer.
 
 ### The input of `epic`
 

@@ -43,7 +43,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, readIssue, subIssue } from "./lib/github.mjs";
+import { Issue, blockedBy, comment, marker, mergeOrder, pullRequest, push, question, readIssue, subIssue } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { Board, board, unanswered, unseen } from "./lib/requests.mjs";
 import { LoopResult, Parent, bullets, child, exec, fill, git, readPrompts, resultOf, scriptsOf, signalParent } from "./lib/shell.mjs";
@@ -280,7 +280,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 11,
+    version: 12,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // The loops are runs of their own, started through the CLI: T3 cancels no such run with the epic, so it does.
@@ -450,8 +450,14 @@ export default workflow(
           return { disposition, outcome, branch, repos, summary };
         });
       const end = (reason) => Effect.flatMap(finish("stopped", reason), () => stop(reason));
-      const owner = (what, question, choices) =>
-        ask(`owner-${++asked}`, { title: `${what} · ${headline}`, kind: "owner", data: { question }, choices });
+      // A question that stops the epic, put on its issue too: GitHub tells the owner of it.
+      const owner = (what, text, choices) =>
+        Effect.gen(function* () {
+          const name = `owner-${++asked}`;
+          const spec = { title: `${what} · ${headline}`, kind: "owner", data: { question: text }, choices };
+          if (issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(input.root, issue, run.id, name, spec));
+          return yield* ask(name, spec);
+        });
 
       const config = yield* step.try("config", { returns: Config }, configOf(input.root));
       if (config.outcome === "failed") return yield* end(config.reason);

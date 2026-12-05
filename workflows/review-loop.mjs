@@ -43,6 +43,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Pending, Sorted, Til, pending, saveTil, turn } from "./lib/faq.mjs";
 import { Answers, Board, Requests, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
+import { question } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LoopResult, Parent, Tree, bullets, exec, fill, git, resultOf, signalParent, tree } from "./lib/shell.mjs";
 
@@ -275,7 +276,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 14,
+    version: 15,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     onEnd: (input, end) => signalParent(input.parent, end),
@@ -506,11 +507,17 @@ export default workflow(
         thread: input.watcher ?? input.thread,
         where: `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`,
       });
-      const askOwner = (name, who, question) =>
-        ask(name, {
+      // A question that stops the loop, put on its issue too: GitHub tells the owner of it.
+      const asking = (name, spec) =>
+        Effect.gen(function* () {
+          if (input.issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(setup.worktree, input.issue, run.id, name, spec));
+          return yield* ask(name, spec);
+        });
+      const askOwner = (name, who, text) =>
+        asking(name, {
           title: `Question of ${who} · ${headline}`, // the question itself is the data, shown whole
           kind: "owner",
-          data: { question },
+          data: { question: text },
           choices: [
             { value: "answer", description: "Your answer is the reason; a new coder round follows it.", requireReason: true },
             { value: "stop", description: "End the run. The branch keeps the work." },
@@ -571,9 +578,9 @@ export default workflow(
         answers: answers.join("\n\n") || "(none)",
       });
       // An answer of the owner starts a new coder round; `false` when the owner ends the run.
-      const answered = (name, round, who, question) =>
+      const answered = (name, round, who, asked) =>
         Effect.gen(function* () {
-          const answer = yield* askOwner(name, who, question);
+          const answer = yield* askOwner(name, who, asked);
           if (Option.isSome(answer) && answer.value.choice === "stop") return false;
           const text = Option.isSome(answer)
             ? answer.value.reason
@@ -582,7 +589,7 @@ export default workflow(
           const entry = yield* step(
             `answer-${name}`,
             { returns: S.String },
-            Effect.succeed(`### Round ${round}, ${who} asked: ${question}\n${text}`),
+            Effect.succeed(`### Round ${round}, ${who} asked: ${asked}\n${text}`),
           );
           answers.push(entry);
           returned = `The owner answered a question of ${who} of round ${round}: it is the last of the owner's answers.`;
@@ -710,7 +717,7 @@ export default workflow(
           `The review of round ${round} sent the work back: ${short.join("; ")}. Its blocking items come first.`;
 
         if (round < last && stalled(scores, since)) {
-          const decision = yield* ask(`stall-${round}`, {
+          const decision = yield* asking(`stall-${round}`, {
             title: `The score stalls · ${headline}`,
             kind: "owner",
             data: {
