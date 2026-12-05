@@ -390,6 +390,27 @@ export default workflow(
             : `(the issue's comments could not be read: ${heard.reason})`) +
         `\n</said>`;
 
+      // A question that stops the program, put on its issue too: GitHub tells the owner of it. The answer is given in
+      // T3; a comment there does not answer it.
+      const asking = (name, spec) =>
+        Effect.gen(function* () {
+          if (issue)
+            yield* step.try(
+              `gh-${name}`,
+              { returns: S.String },
+              comment(
+                input.root,
+                issue,
+                marker("program", id, `m${n}`, name),
+                `## Milestone ${n}: the program waits for the owner\n\n${spec.data.question}\n\n` +
+                  `Answer it in T3, the question "${spec.title}", or \`t3 workflow signal --run ${run.id} --wait ${name} ` +
+                  `'{"choice":"<choice>","reason":"<text>"}'\` with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}. ` +
+                  `A comment here does not answer it.`,
+              ),
+            );
+          return yield* ask(name, spec);
+        });
+
       // The milestone: one thread of the architect, which goes on for each answer of the owner.
       let milestone = null;
       let planner = null;
@@ -429,7 +450,7 @@ export default workflow(
         if (planned === null) return yield* end(`the owner ended the program when the architect died. ${where}`);
         planner = planned.thread;
         if (planned.value.question) {
-          const answer = yield* ask(`owner-milestone-${k}`, {
+          const answer = yield* asking(`owner-milestone-${k}`, {
             title: `Question of the architect · ${headline}`,
             kind: "owner",
             data: { question: `${planned.value.question}\n\n${where}` },
@@ -471,18 +492,22 @@ export default workflow(
         ? `\n\n### Left to the owner\n\nThe architect left these obligations out of the plan, since the goal does not state them. ` +
           `Each is the owner's to take on; until then the program builds without it.\n\n${milestone.decisions.map((d) => `- ${d}`).join("\n")}`
         : "";
-      const plan =
-        `${milestone.note}${owed}\n\n` +
-        (issue
-          ? `An answer is a comment on ${issue}: the architect of the next milestone reads it there and marks it with 👀.`
-          : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`);
-      if (issue)
-        yield* step.try(
-          `gh-plan-${n}`,
-          { returns: S.String },
-          comment(input.root, issue, marker("program", id, `m${n}`, "plan"), `## Milestone ${n}: the plan\n\n"${milestone.title}"\n\n${plan}`),
-        );
-      yield* tell("plan", plan);
+      // An empty note with nothing left to the owner is no word: nothing is posted.
+      const plan = `${milestone.note.trim()}${owed}`.trim();
+      if (plan) {
+        const answered =
+          `${plan}\n\n` +
+          (issue
+            ? `An answer is a comment on ${issue}: the architect of the next milestone reads it there and marks it with 👀.`
+            : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`);
+        if (issue)
+          yield* step.try(
+            `gh-plan-${n}`,
+            { returns: S.String },
+            comment(input.root, issue, marker("program", id, `m${n}`, "plan"), `## Milestone ${n}: the plan\n\n"${milestone.title}"\n\n${answered}`),
+          );
+        yield* tell("plan", answered);
+      }
       const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/m${n}`, {
         ...(input.epic ?? {}),
         root: input.root,
@@ -540,7 +565,7 @@ export default workflow(
         ]
           .filter(Boolean)
           .join("\n\n");
-        const answer = yield* ask(`owner-merge-${n}`, {
+        const answer = yield* asking(`owner-merge-${n}`, {
           title: `Milestone ${n} ${passed ? "passed" : "did not pass"} · ${headline}`,
           kind: "owner",
           // The decision comes first: the summary below it is a report, and read alone it asks nothing.

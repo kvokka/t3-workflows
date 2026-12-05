@@ -316,7 +316,8 @@ flowchart TD
 - **The owner speaks on the program's issue.** The architect of each milestone gets the comments there that no run
   wrote, of those who may write to the repository (its owner, a member, a collaborator), as the owner's decisions.
   Each comment it got is marked with 👀, and its `note` answers them and asks what a later milestone needs. It is
-  how the owner corrects a program that does not stop for them.
+  how the owner corrects a program that does not stop for them. A question that stops the program (the
+  architect's, a milestone to merge) is a comment there too, for GitHub to tell the owner; it is answered in T3.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
