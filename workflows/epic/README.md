@@ -183,7 +183,11 @@ flowchart TD
    tasks, the seams, and that the plan takes on no obligation the request does not state. When one asks to revise, the architect's thread gets the findings and plans again, and
    `replies` says what it did not take and why; the next review sees both. Two reviews at most
    (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
-   reviewer that fails counts as no finding.
+   reviewer that fails counts as no finding. A review takes longer than the architect's prompt cache lives, so while
+   it runs a keeper, one turn of the architect's thread, holds a command that waits for the reviews to end: each
+   round of it is a request that keeps the cache, and the architect's next session reads its context from the cache
+   instead of writing it again. The keeper's turn stays in the architect's context, since a workflow cannot yet
+   continue a thread from an earlier turn.
 4. **Seams.** See below.
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
