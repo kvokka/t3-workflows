@@ -32,7 +32,7 @@ finds smaller things, so an item blocks only when it is worth that.
   the provider's safety filter ends a session that writes one, and the review is lost.
 - Red CI or an uncommitted tree is no reason to refuse the review: review the code and say what comes next.
 - Check that the coder's report is true, and that each blocking item of the last review is closed. Below are the
-  report of this round's coder and the last review; the reviews before it are not shown: what they asked is in it.
+  last review and the reports after it; the reviews before it are not shown: what they asked is in it.
 - When an earlier review exists, review what changed since it (the commits of the last report) and check its items.
   Code an earlier review already saw is reopened only for an item that blocks by the rules below, never for one
   more edge case of something that works.
@@ -134,7 +134,7 @@ nothing; the workflow waits through {{quiet}} of silence.
 {{ciResult}}
 </ci>
 
-## The last review and the report of this round's coder
+## The last review and the reports after it, oldest first
 
 <history>
 {{history}}

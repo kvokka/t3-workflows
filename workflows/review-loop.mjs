@@ -16,10 +16,9 @@
 //   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
 //   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
 // - A session gets the task, every answer of the owner and the FAQ of the repository: the traps that sessions of
-//   several runs reported, each on its own (lib/faq.mjs). Of the reports and reviews a coder gets the last review, a
-//   reviewer that review and the report of its round's coder: the work is in git, what is left of it in the last
-//   review. A coder reports its traps in `til`; a judge sorts them at the start of the next run on the repository,
-//   and no session is shown a report.
+//   several runs reported, each on its own (lib/faq.mjs). Of the reports and reviews a session gets the last review
+//   and the reports after it: the work is in git, what is left of it in the last review. A coder reports its traps in
+//   `til`; a judge sorts them at the start of the next run on the repository, and no session is shown a report.
 // - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
 //   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
 // - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
@@ -224,14 +223,11 @@ const coderEntry = (round, c) =>
   lacked(c.process);
 const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
 const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}` + lacked(r.process);
-// What a session is shown of the history: the last entry of each of `kinds` (`coder`, `review`), oldest first.
-export const lastOf = (history, kinds) =>
-  kinds
-    .map((kind) => history.findLastIndex((entry) => new RegExp(`^### Round \\d+, ${kind}:`).test(entry)))
-    .filter((i) => i >= 0)
-    .sort((a, b) => a - b)
-    .map((i) => history[i])
-    .join("\n\n") || "(none yet)";
+// What a session is shown of the history: the last review and the reports after it (of a red CI, or of this round's
+// coder); the work before it is in git, and what is left of it in that review.
+export const sinceReview = (history) =>
+  history.slice(Math.max(0, history.findLastIndex((entry) => /^### Round \d+, review:/.test(entry)))).join("\n\n") ||
+  "(none yet)";
 
 // `t3 workflow show` cuts a result longer than this to a string that ends in an ellipsis.
 const SHOWN = 8000;
@@ -589,7 +585,7 @@ export default workflow(
           rules: input.epic.rules ?? "(none: the root of the system keeps no shared rules)",
           ...boardText(rows, input.epic.repo),
         });
-      const told = (round, kinds) => ({
+      const told = (round) => ({
         epic: epicText,
         task,
         ci,
@@ -599,7 +595,7 @@ export default workflow(
         rounds: last,
         quiet: QUIET,
         ...setup,
-        history: lastOf(history, kinds),
+        history: sinceReview(history),
         answers: answers.join("\n\n") || "(none)",
       });
       // An answer of the owner starts a new coder round; `false` when the owner ends the run.
@@ -643,7 +639,7 @@ export default workflow(
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round, ["review"]), returned }) + limits + faqSection + ciSection + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + limits + faqSection + ciSection + more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -711,7 +707,7 @@ export default workflow(
         const asked = input.epic ? yield* step(`board-gate-${round}`, { returns: Board }, board(input.epic.id)) : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, told(round, ["review", "coder"])) + limits + faqSection;
+        const brief = fill(prompts.reviewer, told(round)) + limits + faqSection;
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>

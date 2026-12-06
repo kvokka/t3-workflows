@@ -22,9 +22,10 @@ flowchart TD
 
 ## A round
 
-1. **The coder** gets the task, the last review, every answer of the owner, [the FAQ of the
-   repository](#the-traps-of-a-repository) and why the work came back. No earlier report or review: the work is in
-   git, and what is left of it in the last review. It runs only the tests of what it changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
+1. **The coder** gets the task, the last review and the reports after it (of the coders a red CI sent back), every
+   answer of the owner, [the FAQ of the repository](#the-traps-of-a-repository) and why the work came back. No
+   earlier report or review: the work is in git, and what is left of it in the last review. It runs only the tests
+   of what it changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
    deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
@@ -50,8 +51,8 @@ flowchart TD
    too slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow
    suite split, a faster check).
-3. **The reviewer** reads the diff from `base`, the CI's result, the report of its round's coder and the last
-   review, changes nothing, and returns a score of 10, a verdict and the review. A test the round added that is slower than it has to be blocks, and so
+3. **The reviewer** reads the diff from `base`, the CI's result, the last review and the reports after it
+   (its round's coder's among them), changes nothing, and returns a score of 10, a verdict and the review. A test the round added that is slower than it has to be blocks, and so
    does a budget the coder raised; compatibility with what was built before a release does not.
 4. **The gate.** The round passes when the score is `passScore` or more, the verdict is `complete`, the CI is green,
    `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
