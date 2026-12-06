@@ -35,6 +35,15 @@ export const ownIssue = (cwd, mark, title, body) =>
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
+// The sub-issues of `issue` closed as completed, and theirs, in any repository: a program's merged milestones and
+// their repositories' issues. A pull request links an issue only by a closing keyword, and links a closed one too.
+const DONE =
+  "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url stateReason subIssues(first: 100) { nodes { url stateReason } } } } } } }";
+export const completed = (nodes) => nodes.filter((n) => n.stateReason === "COMPLETED").flatMap((n) => [n.url, ...completed(n.subIssues?.nodes ?? [])]);
+export const doneUnder = (cwd, issue) =>
+  Effect.map(json(cwd, "api", "graphql", "-f", `query=${DONE}`, "-f", `url=${issue}`), (r) => completed(r.data.resource.subIssues.nodes));
+// Those of `urls` that are issues of the repository of `cwd`.
+export const ofRepo = (cwd, urls) => Effect.map(gh(cwd, "repo", "view", "--json", "url", "--jq", ".url"), (repo) => urls.filter((u) => u.startsWith(`${repo}/issues/`)));
 
 // What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
 // "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository

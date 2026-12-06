@@ -31,9 +31,9 @@
 //   loop, on its repository's issue.
 // - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
 //   there, a sub-issue in each repository with a task (none when the root alone has one: the issue is its own), and
-//   at the end the branches pushed, a pull request per repository and the list of them on the issue. Only a
-//   repository's sub-issue is closed by its pull request: the epic's issue is the owner's to close. Without it
-//   nothing reaches GitHub.
+//   at the end the branches pushed, a pull request per repository and the list of them on the issue. A pull
+//   request closes its repository's sub-issue, or the epic's issue when the root alone has a task; with several
+//   repositories the epic's issue is the owner's to close. Without it nothing reaches GitHub.
 // - The rules of the system are the root's (`docs/system/`, as the skill house-rules lays it out) and reach every
 //   session that builds, in its prompt: those for every task always, a topic only to the tasks the architect gives it
 //   to, and the others as a list of when each applies.
@@ -305,7 +305,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 18,
+    version: 19,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // A cancelled run cleans up after itself: the loops are runs of their own, which T3 does not cancel with the epic;
@@ -441,8 +441,9 @@ export default workflow(
                         title: plan.title,
                         draft: disposition !== "passed",
                         body:
+                          // When the root alone has a task, the epic's issue is its ticket.
                           (part
-                            ? `${part.task}\n\nDone when: ${part.done}${tickets[name] ? `\n\nCloses ${tickets[name]}` : ""}`
+                            ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name] ?? issue}`
                             : `What the repositories share, as the epic changed it: ${plan.root}`) +
                           `\n\nPart of ${issue}, built by the epic \`${id}\`: ${outcome}.`,
                       }),
