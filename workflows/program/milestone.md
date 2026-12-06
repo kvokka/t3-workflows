@@ -66,7 +66,9 @@ one.
 
 `task` is everything the epic's architect gets: it has not read the goal or the roadmap. Say what the system does
 after this milestone and how that is checked, as a user would see it; what exists already that it builds on; what
-is out of this milestone. Not how to split it across repositories, and not how to build it. How it is checked is for the criteria and QA:
+is out of this milestone. Not how to split it across repositories, not how to build it, and no document to write:
+each repository describes its part in its own documents, and `docs/system/overview.md` is the map, not a
+description of the milestone. How it is checked is for the criteria and QA:
 it names no test and asks for none on a stand, since the repositories hold the behaviour by tests in their own
 process.
 

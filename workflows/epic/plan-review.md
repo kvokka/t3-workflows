@@ -32,7 +32,9 @@ digest leaves a doubt. You change nothing and commit nothing.
   earlier milestone or an unreleased build, a migration, a guarantee, a supported version) is a defect, as a
   criterion, in a task or as a rule it committed to the root's documents: until the request names a release, what
   exists is changed freely. Name it to be cut; the architect lists it for the owner in `decisions` instead.
-- **Against the project**: no contradiction of the root's documents or the owner's recorded decisions.
+- **Against the project**: no contradiction of the root's documents or the owner's recorded decisions. How the
+  feature works is described by each repository in its own documents: a task or a commit of the architect that
+  writes it into `docs/system/` is a defect, which every session after it pays for in its prompt.
 - **Rules**: each task names in `Rules` every topic of the rules (below) whose line it comes under, and no other.
 
 Each finding is a defect of the plan, says where and what to do instead, and asks for no more than the request

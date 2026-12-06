@@ -41,8 +41,12 @@ wrong comes back to you, with the system still running, to find the cause.
   to the system or changes how one is started or deployed, the root serves it and every repository it starts uses
   it: `need` says what a service has to provide to be started there. It is the first seam of the list, so the
   root's side stands before the others build on it.
-- **The root**: when the feature changes what all repositories share (a rule, the design, the glossary), change
-  it here, in `{{root}}` on the branch `{{branch}}`, and commit it. The repositories read this worktree. Push nothing.
+- **The root**: when the feature changes what all repositories share (a rule, the map of the repositories or of
+  their documents, the glossary), change it here, in `{{root}}` on the branch `{{branch}}`, and commit it. The
+  repositories read this worktree. Push nothing. How the feature works is not shared: each repository describes its
+  part in its own documents, in the change that builds it, the root's own `docs/` too when the root is that
+  repository. Ask for that in its task, and name `docs/system/overview.md` in no task: it goes whole into every
+  session of the epic, so it stays the map and the glossary.
   An answer of the owner that decides something for the whole system goes there too, where the root keeps the
   owner's decisions. The documents are yours to change; the root's code (the scripts that start the system, a
   shared check) is not. When the list below names `root`, the root is a repository of this epic for that code:
