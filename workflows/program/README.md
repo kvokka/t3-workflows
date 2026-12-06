@@ -19,8 +19,9 @@ flowchart TD
 ```
 
 - **Nothing is planned whole in advance.** The architect reads the goal, the roadmap and how the milestone before
-  ended, and details only the next milestone: a part that works end to end, sized to one epic. When in doubt, the
-  architect cuts a milestone smaller, and the one after a milestone that did not pass closes what it left open.
+  ended, and details only the next milestone: a part that works end to end, sized to one epic: at most about
+  5,000 changed lines per repository, tests included, and not far below it. The one after a milestone that did not
+  pass closes what it left open.
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
 - **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, links to

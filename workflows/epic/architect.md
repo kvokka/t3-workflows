@@ -76,14 +76,17 @@ not get done in one pass: its loops run out of rounds halfway, and nothing works
 
 - **A repository's loop** has {{rounds}} rounds. Each round is a new coder session of at most two hours, under the
   same context budget as your session, that knows the task, the commits and the last reviews, not what the coders
-  before it thought. A reviewer then scores the round, and a round that does not pass goes to the next coder. Count on about half the rounds for building and the rest for the reviews' findings and red CI. A loop out
+  before it thought. A reviewer then scores the round, and a round that does not pass goes to the next coder, which goes on from the commits. A loop out
   of rounds ends as failed, and its part does not land.
 - **The seams** are built before the loops, a session per side: each is a stub of an interface, not the feature.
 - **You** have one session of at most {{timeout}} for this plan, on the digests: you do not read the repositories'
   code. Each answer of the owner or the reviewers is one more turn of this session, in the same context.
 
-So size each task to what its loop can finish, with rounds to spare. When the request is larger, plan the first
-part that works end to end, and name in `rest` what of the request you left out: the rest is a later epic, and
+So size each repository's task to at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), and not far below it when the request holds that much: a loop costs
+the same scouts, plan and QA whether it builds five hundred lines or five thousand. List the task in the order to
+build it, each item a piece that builds and passes its tests by itself, so a coder whose session ends commits the
+items it finished and the next goes on with the rest. When the request is larger, plan the first part that works
+end to end, and name in `rest` what of the request you left out: the rest is a later epic, and
 whoever plans it reads `rest` and nothing else of this plan.
 
 ## Your result

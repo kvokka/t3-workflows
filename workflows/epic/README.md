@@ -180,8 +180,8 @@ flowchart TD
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
    answer. `approvePlan` puts every plan before the owner. The architect's prompt gives it the limits of the run
    (the loop's rounds, a coder session's time, its own session, and that the coders work under the same context
-   budget as it does, which the `context-budget` plugin of the profiles tells each session), so it sizes each task
-   to what a loop finishes, and plans a first part that works end to end when the request is larger. It adds no
+   budget as it does, which the `context-budget` plugin of the profiles tells each session), and sizes each task to
+   at most about 5,000 changed lines with its tests, ordered so the coders build it piece by piece, and plans a first part that works end to end when the request is larger. It adds no
    obligation the request does not state: one it holds to be needed it leaves out and lists in `decisions`, which
    the plan shows "For the owner, left out of the plan".
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
