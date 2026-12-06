@@ -368,7 +368,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 16,
+    version: 17,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the milestone's epic is a run of its own, which T3 does not cancel with
@@ -596,17 +596,17 @@ export default workflow(
         (issue ? ` The program on GitHub: ${issue}` : ` It is not on GitHub: ${read.reason}`);
 
       // What the owner wrote on the program's issue since an architect last read it (`unread` of lib/github.mjs). It is
-      // how the owner speaks to a program that does not stop for them. What an architect has read is in the roadmap,
-      // where it keeps the owner's decisions: no later one is given the comment again.
+      // how the owner speaks to a program that does not stop for them. What an architect has read is in the root's
+      // record of the owner's decisions: no later one is given the comment again.
       const heard = issue ? yield* step.try("heard", { returns: Said }, unread(input.root, issue)) : null;
       // Added here and not named in the prompt: a run of an older definition reads the same prompt file.
       const ownerSaid =
-        `\n\n## What the owner said on the program's issue\n\nEach is a decision of the owner: act on it, and commit it ` +
-        `with the roadmap where the root keeps the owner's decisions, unless it is there already.\n\n<said>\n` +
+        `\n\n## What the owner said on the program's issue\n\nEach is a decision of the owner: act on it, and record it ` +
+        `where the root keeps the owner's decisions, in the commit of the roadmap, unless it is there already.\n\n<said>\n` +
         (heard === null
           ? "(the program has no issue on GitHub)"
           : heard.outcome === "done"
-            ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the roadmap)"
+            ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the root's record of the owner's decisions)"
             : `(the issue's comments could not be read: ${heard.reason})`) +
         `\n</said>`;
 

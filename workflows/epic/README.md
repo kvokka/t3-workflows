@@ -309,8 +309,9 @@ flowchart TD
   architect cuts a milestone smaller, and the one after a milestone that did not pass closes what it left open.
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
-- **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, the
-  owner's decisions, the milestones done as one line each, what still holds for the work ahead, the milestones
+- **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, links to
+  the owner's decisions that bound the work ahead (their text is in the root's record of decisions, once), the
+  milestones done as one line each, what still holds for the work ahead, the milestones
   ahead as a short list. Every architect is a new session that reads all of it, so it grows with what is open, not
   with the milestones done: the architect removes a line once it is no longer true or the code says it, and what a
   milestone built is in its issue.
@@ -329,9 +330,9 @@ flowchart TD
   and goes on.
 - **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run
   wrote and none has read, of those who may write to the repository (its owner, a member, a collaborator), as the
-  owner's decisions. Its `note` answers them and asks what a later milestone needs, and it commits them with the
-  roadmap. Once its plan stands, each comment it got is marked with 👀, and no later architect is given it again:
-  the roadmap is where they read what the owner decided. It is how the owner corrects a program that does not stop
+  owner's decisions. Its `note` answers them and asks what a later milestone needs, and it records them where
+  the root keeps the owner's decisions, in the commit of the roadmap. Once its plan stands, each comment it got is
+  marked with 👀, and no later architect is given it again: that record is where they read what the owner decided. It is how the owner corrects a program that does not stop
   for them. A question that stops the program (the architect's, a milestone to merge) is a comment there too, for
   GitHub to tell the owner; it is answered in T3.
 - **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to
