@@ -20,7 +20,9 @@ digest leaves a doubt. You change nothing and commit nothing.
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the
   request holds more is a defect too: name what to take in.
 - **Criteria**: each one outcome, checkable from outside on the running system, with its number; together they
-  cover the owner's request, or the plan names what it leaves for a later epic.
+  cover the owner's request, or the plan names what it leaves for a later epic. A criterion that asks QA to walk
+  again what earlier work built, or to check the process instead of the running system (a CI that runs elsewhere,
+  a push), is a defect: name it to be cut.
 - **Tasks**: a state and how it is checked, by the repository's own acceptance tests; not files or steps. Every
   repository that has to change has one, and none that does not. A `done` that asks for a test on the system
   brought up, on a tool outside the repository (a container engine, an infrastructure tool, a cloud) or on real

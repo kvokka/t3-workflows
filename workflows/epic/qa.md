@@ -27,6 +27,8 @@ know):
   in what its start printed.
 - `pass` when you saw it hold. `fail` when you saw it not hold: what you did, what you expected from the criterion,
   what happened. `unverified` when you could not try it (say why): never a guess.
+- A criterion that asks for anything other than what this work shows on the running system (walking again what
+  earlier work built, a CI, a push) is not yours: `unverified`, saying so. It does not make the verdict `fail`.
 - Then try the feature once as a whole, as the owner's request describes it, and say what a user would stumble on
   even where every criterion holds.
 

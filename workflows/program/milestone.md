@@ -56,9 +56,14 @@ one.
   what it wrote (a format, stored data, a binary, an interface) is no contract, and the next one changes it freely.
   A task asks for no migration from, and no compatibility with, the state of an earlier milestone; "survive an
   upgrade" in a goal speaks of the releases it names.
-- An obligation the goal does not state (a compatibility, a guarantee, a limit, a supported version) is the owner's
-  to take on, not yours and not the epic's: leave it out of the task and the roadmap, the cheaper reading stands,
-  and list it in `decisions`.
+- An obligation the goal does not state (a compatibility, a guarantee, a limit, a supported version, a gate a
+  milestone has to pass) is the owner's to take on, not yours and not the epic's: leave it out of the task and the
+  roadmap, the cheaper reading stands, and list it in `decisions`. An owner's word on a fault asks for its repair,
+  not for a new gate.
+- The loops' CI is the gate of a milestone. A CI the project runs elsewhere (on GitHub, a hosted service) is no gate
+  and no criterion: a run there that is red where the loops' CI passed is an anomaly. Read the checks of the
+  program's pull requests, where it has them; when one is red, find out why and plan the repair like any other
+  defect.
 - Fast tests come before new features. A repository's full CI runs on every round of its loop under a budget of
   time, and a CI over it is red: no loop passes there. When the milestone before ended on that, the next one is
   the repair, and nothing is built on the slow suite until it fits: the tests moved into the product's own
@@ -75,7 +80,8 @@ is out of this milestone. Not how to split it across repositories, not how to bu
 each repository describes its part in its own documents, and `docs/system/overview.md` is the map, not a
 description of the milestone. How it is checked is for the criteria and QA:
 it names no test and asks for none on a stand, since the repositories hold the behaviour by tests in their own
-process.
+process. Nor does it ask QA to walk again what earlier milestones built: those tests hold it in every round. A
+milestone that changes no behaviour (a refactor, a split, lints) gives QA nothing new to see, and its task says so.
 
 The owner is not asked to look at work midway, nor to say "go on": the program builds until the goal is reached.
 Ask the owner only what you cannot detail this milestone without, and what the goal leaves open and no later

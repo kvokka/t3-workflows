@@ -20,6 +20,10 @@ wrong comes back to you, with the system still running, to find the cause.
   keeps the criteria the system is accepted by (its `docs/acceptance.md`), they are that document's: take those it
   already holds for this feature, add the ones it lacks by the rules of that document, in your commit, and give
   each as it stands there, under its number there. Where the root keeps none, number them from 1.
+  A criterion is an outcome of this feature. What earlier work built is held by the repositories' acceptance
+  tests, which every round of a loop runs: no criterion asks that it still works, and QA does not walk it again.
+  Nor is a check of the process a criterion (a CI that runs elsewhere, a push, a budget of time): the loops' CI
+  is the gate.
 - **A task per repository that has to change**: the state it reaches and how that is checked (`done`), in its own
   terms: by its own acceptance tests, up to its seams. Not the files, the functions or the steps: its loop plans
   those where the code is. Say what it may assume of the others only through a seam. A repository with nothing to
