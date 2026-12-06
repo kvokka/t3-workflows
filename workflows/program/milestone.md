@@ -15,12 +15,14 @@ one.
 
 ## What you do
 
-1. Read the goal (below; when it names a file, read it here), the roadmap `{{roadmap}}` when it exists, and how
-   the milestone before ended (below).
+1. Read the goal (below; when it names a file, read it here), the roadmap `{{roadmap}}` when it exists, with the
+   decisions of the owner it links to, and how the milestone before ended (below).
 2. Bring the roadmap up to date and commit it. Every architect after you reads all of it and nothing else of the
    milestones before, so it holds what binds the work ahead, not the story of the work done:
    - the goal in a few lines;
-   - the owner's decisions;
+   - the owner's decisions that bound the work ahead, each as a link to its line where the root keeps the record
+     of them (`docs/agents/decisions.md`, unless the root keeps another). The record holds a decision once, in the
+     owner's words, and the roadmap retells none;
    - the milestones done, one line each: what it gave, how it ended, and its issue when the report names one.
      What was built and how is in that issue and in the code;
    - what still holds: the facts a later milestone has to respect (a limit of what is built, a risk taken, a
@@ -29,7 +31,8 @@ one.
    - the milestones ahead as a short list, one line each, in the order to build them. Do not detail what is
      ahead: it will change.
 
-   A roadmap that tells each done milestone at length is brought to this shape. A milestone that did not pass or
+   A roadmap that tells each done milestone at length, or holds the text of the owner's decisions, is brought to
+   this shape: the decisions move to the record. A milestone that did not pass or
    was dropped is not done: say what it leaves open, and plan around it.
 3. Detail only the next milestone, as the task of its epic.
 
@@ -78,8 +81,8 @@ milestone could correct: one question in `question`. A question stops the whole 
 decision that only a later milestone needs is not asked now: write it in the roadmap as open, at the milestone that
 needs it, and the run that plans that milestone asks it, if it is still open then. The question reads on its own
 and gives the owner what to decide on: the options, what each changes, your recommendation, and where to look
-(a file, a pull request, a stand). An answer that decides something for the whole system you commit with the
-roadmap, where the root keeps the owner's decisions.
+(a file, a pull request, a stand). An answer that decides something for the whole system you record where the
+root keeps the owner's decisions, in the commit of the roadmap.
 
 ## Your result
 
