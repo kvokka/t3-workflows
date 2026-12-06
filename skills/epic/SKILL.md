@@ -54,7 +54,9 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
     '{$root, $thread, $goal}')"
 ```
 
-**From a GitHub issue.** When the user names an issue of the root repository, pass its address as `issue`: the run
+**From a GitHub issue.** When the user names an issue of the root repository, pass its URL
+(`https://github.com/<owner>/<repo>/issues/<n>`) as `issue`, never `<owner>/<repo>#<n>`: `gh` reads no such form and the run
+ends on it. The run
 then shows on GitHub (the plan, a sub-issue per repository unless the root alone has a task, at the end the pushed branches and a pull request per
 repository; for a program, a sub-issue per milestone, two short comments per milestone and draft pull requests
 that grow with each merged milestone). The issues carry a type and a status where the organization has them. A program given no issue opens its own in the root repository. An epic needs no `task`
@@ -64,7 +66,7 @@ must be logged in.
 
 ```sh
 t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
-  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg issue "<issue address>" \
+  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg issue "<issue URL>" \
     '{$root, $thread, $issue}')"
 ```
 
@@ -92,14 +94,21 @@ the message the run sends. Merging them and closing the issue are the user's; on
 program that opened its issue itself and reached its goal closes that issue when merged.
 
 A program that reached its limit of milestones, was stopped or cancelled, or lost a run to a restart of T3 goes on
-with a new run that names it: `"program": "<id>"`, with the same `root` and `goal` and its `issue`. A milestone that
+with a new run that names it: `"program": "<id>"`, with the same `root` and `goal` and its `issue`. The user names a
+program by its id or by its branch `program/<id>`; the id is not a run id, so `t3 workflow show` does not know it. A milestone that
 was neither merged nor dropped is planned again by it, on its issue. Given only the program's issue, take all of
 it from there: the id from the marker `<!-- t3 program <id> -->` (in the body of an issue the program opened, in
 every comment of its runs otherwise), the goal from the line "The goal:" of that body or from the user, and the root
 from the T3 project of the issue's repository.
 
 ```sh
-gh issue view <issue address> --json body,comments --jq '.body, .comments[].body' | grep -om1 't3 program [0-9a-f]*'
+gh issue view <issue URL> --json body,comments --jq '.body, .comments[].body' | grep -om1 't3 program [0-9a-f]*'
+```
+
+```sh
+t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
+  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg goal "<goal>" --arg issue "<issue URL>" \
+    --arg program "<id>" '{$root, $thread, $goal, $issue, $program}')"
 ```
 
 ## A run that does not go on
