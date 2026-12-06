@@ -22,9 +22,10 @@ flowchart TD
 
 ## A round
 
-1. **The coder** gets the task, the last four reports and reviews, every answer of the owner, [the FAQ of the
-   repository](#the-traps-of-a-repository) and why the work came back. It runs only the tests of what it
-   changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
+1. **The coder** gets the task, the last review and the reports after it (of the coders a red CI sent back), every
+   answer of the owner, [the FAQ of the repository](#the-traps-of-a-repository) and why the work came back. No
+   earlier report or review: the work is in git, and what is left of it in the last review. It runs only the tests
+   of what it changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
    deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
@@ -34,8 +35,9 @@ flowchart TD
    `style: apply the fixes of the full CI` and runs the CI once more on that commit, so no coder round goes to
    formatting. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
    of the run goes to a file, `$TMPDIR/review-loop-<id>/ci-<round>.log`, both streams in the order they came. The
-   next coder and the reviewer get its path, how long the run took, the lines of it that name a result or an error
-   (picked by their words: `test result`, `failed`, `error:` and the like) and its end.
+   next coder and the reviewer get its path, how long the run took against the budget, and the commit it ran on. Of
+   a red run they also get the lines of it that name a result or an error (picked by their words: `test result`,
+   `failed`, `error:` and the like) and its end; a green one is that one line.
    **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI
    already showed: it reads the log. A run that outlives its prompt cache and that the
    CI does not make (a build of an artifact, a soak, one slow scenario) it names in `checks` of its result, up to
@@ -49,8 +51,8 @@ flowchart TD
    too slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow
    suite split, a faster check).
-3. **The reviewer** reads the diff from `base`, the CI's result and the last reviews, changes nothing, and returns a
-   score of 10, a verdict and the review. A test the round added that is slower than it has to be blocks, and so
+3. **The reviewer** reads the diff from `base`, the CI's result, the last review and the reports after it
+   (its round's coder's among them), changes nothing, and returns a score of 10, a verdict and the review. A test the round added that is slower than it has to be blocks, and so
    does a budget the coder raised; compatibility with what was built before a release does not.
 4. **The gate.** The round passes when the score is `passScore` or more, the verdict is `complete`, the CI is green,
    `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
@@ -61,7 +63,9 @@ is followed by a new one in the same round, told why it died: the provider's err
 (`lib/persist.mjs`). A coder's finds the work of the dead one in the tree; a reviewer's runs on the coder's model,
 since a provider that refused the content refuses it again. When that one dies too, the run says so on `issue` (the
 repository's issue of an epic) and to `watcher` (the thread of the program or epic above it, else `thread`), and
-asks the owner: a new session or stop. T3 tells no one of a paused run or of a question, so nothing pauses silently.
+asks the owner: a new session or stop. A session that T3 refuses to start because its brief is over T3's limit of
+size is not started again, since the same brief is refused again: the run tells the owner at once, with T3's error,
+and waits for `stop`. T3 tells no one of a paused run or of a question, so nothing pauses silently.
 
 ## The traps of a repository
 
@@ -143,9 +147,9 @@ The budget counts the whole command, a cold build included. An agent never raise
 ## The end
 
 A run ends when a review passes, after its last round, or when the owner accepts the work or stops it. A summarizer
-then writes one summary of the whole task (what is done, what stays open, what the owner decided, what comes next),
-which the run sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the
-summary) is in T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread`
+then writes, from every report and review of the run, one summary of the whole task (what is done, what stays open,
+what the owner decided, what comes next), which the run sends to `thread` with `t3 thread send`. The result (how it
+ended, the branch, `HEAD`, the score, the summary) is in T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread`
 and its issue that it was cancelled, and why; one of an epic is told by the epic.
 
 ## `continue`

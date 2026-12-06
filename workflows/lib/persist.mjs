@@ -3,7 +3,8 @@
 // - An agent session that dies. The engine starts a dead session once more by itself with the same brief, and a plain
 //   `agent` that dies again pauses the run without a word to anyone. So a workflow starts its sessions through
 //   `persist`: the next session is told why the last one died, and when that one dies too, the owner is told on the
-//   issue and in the thread that watches the run, and asked.
+//   issue and in the thread that watches the run, and asked. A session that T3 refuses to start, its brief too large,
+//   is not started again with the same brief: the owner is told and asked at once.
 // - A run of another workflow that cannot be started (`child`): a failed step would pause the run, so the owner is told
 //   and asked as well.
 import { homedir } from "node:os";
@@ -13,6 +14,8 @@ import { RunEnd, exec, startRun } from "./shell.mjs";
 const S = Schema;
 const LAST = 3; // the last messages of a dead session the next one gets
 const SAID = 4000; // characters of them
+// T3's refusal to start a session whose brief is over its limit of size.
+export const tooLarge = (reason) => /Message exceeds [\d,]+ characters/.test(reason ?? "");
 
 // Why a session died: the engine's reason, the provider's error and the last messages of its thread.
 const deathOf = (failed) =>
@@ -49,8 +52,13 @@ export const persist = (name, start, tell) =>
     let result = yield* start(name, "");
     for (let n = 1; result.outcome === "failed"; n++) {
       const died = yield* T3.step(`${name}/died-${n}`, { returns: S.String }, deathOf(result));
-      const word =
-        n > 1
+      const word = tooLarge(result.reason)
+        ? yield* stuck(`${name}/too-large-${n}`, tell, {
+            title: `A brief is too large · ${tell.who}`,
+            why: `T3 refused to start ${tell.who}, as its brief is too large, and refuses the same brief again: ${result.reason}`,
+            choices: [{ value: "stop", description: "End the run. The branch keeps the work." }],
+          })
+        : n > 1
           ? yield* stuck(`${name}/stuck-${n - 1}`, tell, {
               title: `A session died twice · ${tell.who}`,
               why: `${tell.who} died twice in a row, the last time: ${died}`,
@@ -68,17 +76,18 @@ export const persist = (name, start, tell) =>
   });
 
 // The owner told on the issue and in the watching thread that the run cannot go on by itself (`why`), then asked with
-// `choices`, `again` among them (what it does, as a clause): null to end the run, else the owner's reason for going on
-// ("" for none).
+// `choices`, `again` among them unless they are only `stop` (`again`: what it does, as a clause): null to end the run,
+// else the owner's reason for going on ("" for none).
 const stuck = (name, { runId, cwd, issue, thread, where }, { title, why, again, choices }) =>
   Effect.gen(function* () {
     const ends = choices.some((c) => c.value === "stop")
       ? `, \`'{"choice":"stop"}'\` to end the run.`
       : `. To end the run, cancel it (\`t3 workflow cancel ${runId}\`): its cancel is told where this is.`;
+    const signal = (choice) => `\`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"${choice}"}'\``;
     const text =
       `The run ${runId} cannot go on by itself: ${why}\n\n${where}\n\n` +
       `The run waits for the owner's word, the question \`${name}\`: in T3, or ` +
-      `\`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"again"}'\` to ${again}${ends}`;
+      (again ? `${signal("again")} to ${again}${ends}` : `${signal("stop")} to end the run.`);
     // A run with neither an issue nor a watching thread still asks: T3 shows the question among those that need the owner.
     yield* T3.step.try(
       `${name}/tell`,

@@ -31,7 +31,8 @@ finds smaller things, so an item blocks only when it is worth that.
   no harness that hooks into or stops other processes (`LD_PRELOAD`, interposed libc calls, `ptrace`, `SIGSTOP`):
   the provider's safety filter ends a session that writes one, and the review is lost.
 - Red CI or an uncommitted tree is no reason to refuse the review: review the code and say what comes next.
-- Check that the coder's report is true, and that each blocking item of the last review is closed.
+- Check that the coder's report is true, and that each blocking item of the last review is closed. Below are the
+  last review and the reports after it; the reviews before it are not shown: what they asked is in it.
 - When an earlier review exists, review what changed since it (the commits of the last report) and check its items.
   Code an earlier review already saw is reopened only for an item that blocks by the rules below, never for one
   more edge case of something that works.
@@ -66,9 +67,9 @@ what was built before (an earlier round, an earlier milestone): that it is no lo
 breaks nothing and never blocks. An obligation of that kind you hold to be needed is one line under "For the
 owner".
 
-When the last reviews found new items of one class every round, the class is the finding: judge it once. Either it
-blocks, as one item with the systematic fix and the test that closes the class, or it does not, as one line under
-"Desirable".
+When the last review found new items of one class and you find more of it, the class is the finding: judge it once.
+Either it blocks, as one item with the systematic fix and the test that closes the class, or it does not, as one line
+under "Desirable".
 
 When the approach is wrong, send the work back to be done another way: name the commits to revert and the other
 approach. When the same failure repeats over rounds, do not repeat the same request: name what to stop, give a
@@ -133,7 +134,7 @@ nothing; the workflow waits through {{quiet}} of silence.
 {{ciResult}}
 </ci>
 
-## The last reports and reviews, oldest first
+## The last review and the reports after it, oldest first
 
 <history>
 {{history}}
