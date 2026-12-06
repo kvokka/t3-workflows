@@ -21,7 +21,9 @@ neighbour that does not come up there is a request to it.
 
 Done when: {{done}}
 
-How to build it is yours to plan: the architect of the epic saw this repository only from above.
+How to build it is yours to plan: the architect of the epic saw this repository only from above. What this part
+changes in how the product works is described in this repository's own documents, by its rules of documentation,
+never in the system's `docs/system/`: that holds the map, the shared rules and the glossary.
 
 ## The seams
 

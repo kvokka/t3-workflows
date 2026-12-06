@@ -31,7 +31,7 @@ for the owner to start it again or cancel the run.
 ## The idea
 
 The repositories of one system are separate, and one of them is the **root**: it holds what they share (the rules,
-the design, what the system is, the roadmap) and names them. A feature is given at the root and spreads to the
+the map of the system and its glossary, the roadmap) and names them. A feature is given at the root and spreads to the
 repositories that have to change.
 
 - **The root sees from above.** Its architect reads the root and a digest of each repository, written by a scout
@@ -117,7 +117,9 @@ The architect gets the list of topics and names those of each task; the plan's r
 names and the root lacks sends the plan back; a topic without its `When:` line stops the run. The run reads the files
 in the root's worktree before the seams and before each wave of loops, so what the architect commits there, at the
 plan or at a triage, reaches the next sessions. A root without `docs/system/` runs as before. What is the root's
-alone stays in its own `docs/agents/` and goes to no other repository.
+alone stays in its own `docs/agents/` and goes to no other repository. Since `rules.md` and `overview.md` go whole
+into every session, the prompts keep them small: the architect, the plan's reviewers, the milestone's architect and
+every loop are told that how a feature works goes into the documents of the repository that owns it.
 
 `stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
 background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
@@ -170,7 +172,7 @@ flowchart TD
    has to change, and the seams. Where the root keeps the criteria the system is accepted by
    (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under the
    numbers they have there: it gives a criterion no number of its own. What the feature changes for all
-   repositories (a rule, the design) it commits in the root's worktree, which the others read: the root goes
+   repositories (a rule, the map, the glossary) it commits in the root's worktree, which the others read: the root goes
    first without any queue. Each task names the topics of the [rules of the system](#the-rules-of-the-system) it
    comes under. A question that no
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
@@ -444,7 +446,8 @@ final comment and holds nothing back.
 |---|---|
 | What the milestone is; what the roadmap says | the program's architect |
 | The criteria, which repositories change, what each reaches, where the seams are | the epic's architect |
-| What all repositories share (rules, design, the criteria of the system) | the epic's architect, in the root's worktree |
+| What all repositories share (rules, the map, the glossary, the criteria of the system) | the epic's architect, in the root's worktree |
+| How a feature works | the repository that owns it, in its own documents |
 | The root's own code (the stack scripts, a shared check) | the root's loop, when `epic.json` names `root` |
 | The shape of an interface | the repository that serves it |
 | How a repository builds its part | its loop: its coder and reviewer |
