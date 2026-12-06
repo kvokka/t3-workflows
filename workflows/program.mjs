@@ -96,6 +96,11 @@ export const attemptOf = (key) => {
   const [, n, attempt] = MILESTONE_KEY.exec(key);
   return { n: Number(n), attempt: Number(attempt ?? 1) };
 };
+// The run of the latest milestone and attempt among `runs` (each with its `key`), null for none.
+export const latestOf = (runs) => {
+  const order = (r) => attemptOf(r.key).n * 1000 + attemptOf(r.key).attempt;
+  return runs.reduce((a, b) => (a && order(a) >= order(b) ? a : b), null);
+};
 // A milestone that is merged or dropped is settled: the program goes on with the next one.
 const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
 
@@ -277,8 +282,7 @@ const resumeOf = (id, branch, root, issue, ended) =>
   Effect.gen(function* () {
     const epics = yield* milestoneEpics(id);
     if (epics.length === 0) return { milestone: 1, attempt: 1, report: null, again: null };
-    const order = (r) => attemptOf(r.key).n * 1000 + attemptOf(r.key).attempt;
-    const last = epics.reduce((a, b) => (order(b) > order(a) ? b : a));
+    const last = latestOf(epics);
     const { n, attempt } = attemptOf(last.key);
     const found = yield* resultOf(last.id, EpicResult).get;
     const epic = Option.isSome(found) ? found.value : null;
@@ -308,7 +312,7 @@ const resumeOf = (id, branch, root, issue, ended) =>
       : `its epic ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`;
     const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
     // The milestone before this one, as its own attempt was told of it.
-    const prior = epics.filter((r) => attemptOf(r.key).n === n - 1).reduce((a, b) => (order(b) > order(a) ? b : a), null);
+    const prior = latestOf(epics.filter((r) => attemptOf(r.key).n === n - 1));
     const told = prior ? Option.getOrNull(yield* resultOf(prior.id, EpicResult).get) : null;
     return {
       milestone: n,
@@ -361,7 +365,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 14,
+    version: 15,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the milestone's epic is a run of its own, which T3 does not cancel with
