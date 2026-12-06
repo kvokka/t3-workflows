@@ -371,8 +371,9 @@ An epic with `issue`:
   that sets them fails in the journal and holds nothing back.
 - **At the end**, whatever it is, once the plan stood: `epic/<id>` is pushed in the root and in each repository
   where it has commits, with one pull request into the default branch, ready when the epic passed and a draft
-  otherwise. A repository's pull request closes its sub-issue, and none closes the epic's issue: with several
-  pull requests no single merge ends the epic, and with one the owner still says when it is done. One comment on
+  otherwise. A repository's pull request closes its sub-issue, and none closes the epic's issue: no single merge
+  of several ends the epic. When the root alone has a task, its pull request closes the epic's issue, which is
+  that task's: the owner's merge ends it. One comment on
   the epic's issue then holds the summary (what is done, what the owner owes, then the details), what the plan left
   for a later epic, the pull requests in the order to merge (the root, then a serving repository before those that
   use it), what QA found and what the architect found behind it. The run's result names each repository's issue
@@ -398,7 +399,9 @@ A program:
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A
-  pull request lists the program's milestones. Under the milestone's report, folded, are the tokens the milestone's sessions spent, by step and model with
+  pull request lists the program's milestones and says "Closes" for each issue of its repository that a merged
+  milestone closed (the milestone's issue in the root, a repository's issue in its own), so GitHub links them; the
+  issues are closed already, the word only links them. Under the milestone's report, folded, are the tokens the milestone's sessions spent, by step and model with
   its prompt cache lifetime, and the cache writes that wrote again a context the cache had lost (`rewrite`, an
   expired cache above all: what weighs a short cache against a long one). Under them, folded too, is the context of
   each session, one row a step with its subagents under it: its size at the first call (the system prompt, the brief

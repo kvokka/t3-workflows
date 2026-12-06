@@ -34,7 +34,8 @@
 //   repositories' issues under the milestone. That epic opens no pull request, since its work lands in the program's
 //   branches: a milestone that is merged or dropped is a comment on the program's issue, and a merged one pushes the
 //   branches, keeps a pull request per repository from `program/<id>` (a draft until the goal is reached) and closes
-//   its issues. A question to the owner names the issue, the pull requests and the milestone's diff on GitHub.
+//   its issues; each pull request names with "Closes" the issues of its repository that the merged milestones
+//   closed, so GitHub links them. A question to the owner names the issue, the pull requests and the milestone's diff on GitHub.
 // - The program's issue is the owner's page: per milestone it gets what the architect says and asks, then what was
 //   done and what the owner owes, each in a few lines; the plan, the summary and what QA found stay on the
 //   milestone's issue. It is "In progress" until the architect holds the goal reached, whatever its sub-issues
@@ -56,11 +57,13 @@ import {
   abandon,
   close,
   comment,
+  doneUnder,
   foundIssue,
   gh,
   madeBy,
   markRead,
   marker,
+  ofRepo,
   ownIssue,
   pullRequest,
   push,
@@ -365,7 +368,7 @@ const homeAll = (setup, branch) =>
 export default workflow(
   "program",
   {
-    version: 15,
+    version: 16,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the milestone's epic is a run of its own, which T3 does not cancel with
@@ -536,6 +539,8 @@ export default workflow(
           // reached, one pull request, and an issue that is the program's own. Until then no body holds a word
           // that closes it, so a merge midway, or of one repository of several, leaves it open.
           const closes = reached && own && live.length === 1;
+          // Each pull request closes, and so links, the issues of its own repository that the merged milestones closed.
+          const done = yield* step.try(`gh-done-${tag}`, { returns: S.Array(S.String) }, doneUnder(input.root, issue));
           for (const { name, path, outcome, reason } of live) {
             const opened =
               outcome === "failed"
@@ -543,14 +548,17 @@ export default workflow(
                 : yield* step.try(
                     `gh-pull-${tag}-${name}`,
                     { returns: S.String },
-                    pullRequest(path, branch, {
-                      title: named,
-                      draft: !reached,
-                      body:
-                        `What the program \`${id}\` built in this repository: its branch holds the milestones merged so far.\n\n` +
-                        (milestones ? `The milestones of the program:\n\n${milestones}\n\n` : "") +
-                        `${closes ? "Closes" : "Part of"} ${issue}.`,
-                    }),
+                    Effect.flatMap(ofRepo(path, done.outcome === "done" ? done.value : []), (mine) =>
+                      pullRequest(path, branch, {
+                        title: named,
+                        draft: !reached,
+                        body:
+                          `What the program \`${id}\` built in this repository: its branch holds the milestones merged so far.\n\n` +
+                          (milestones ? `The milestones of the program:\n\n${milestones}\n\n` : "") +
+                          mine.map((url) => `Closes ${url}\n`).join("") +
+                          `${mine.length ? "\n" : ""}${closes ? "Closes" : "Part of"} ${issue}.`,
+                      }),
+                    ),
                   );
             pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`}`);
           }
