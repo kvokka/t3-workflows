@@ -19,17 +19,22 @@ export const architect = (c) =>
   Effect.gen(function* () {
     const { input, run, n, headline, branch, issue, setup, prompts, where, previous, end, asking } = c;
     // What the owner wrote on the program's issue since an architect last read it (`unread` of lib/github.mjs). It is
-    // how the owner speaks to a program that does not stop for them. What an architect has read is in the root's
-    // record of the owner's decisions: no later one is given the comment again.
+    // how the owner speaks to a program that does not stop for them. No later architect is given the comment again:
+    // what of it binds the work ahead is in the roadmap, or in the record of the owner's decisions when it is one.
     const heard = issue ? yield* step.try("heard", { returns: Said }, unread(input.root, issue)) : null;
     // Added here and not named in the prompt: a run of an older definition reads the same prompt file.
     const ownerSaid =
-      `\n\n## What the owner said on the program's issue\n\nEach is a decision of the owner: act on it, and record it ` +
-      `where the root keeps the owner's decisions, in the commit of the roadmap, unless it is there already.\n\n<said>\n` +
+      `\n\n## What the owner said on the program's issue\n\nTake each for what it is. Not all the owner says is a ` +
+      `decision. A decision settles a choice or sets a rule, in so many words: record it where the root keeps the ` +
+      `owner's decisions, in the commit of the roadmap, unless it is there already. An observation (a fault they saw), ` +
+      `a hint or a wish is no decision and goes into no record of decisions: a fault is repaired, a hint weighs in your ` +
+      `choices, a wish is planned or put on the roadmap, and none of it becomes a rule or a gate. Where it is not clear ` +
+      `which one it is, take it as a wish and say in your \`note\` how you read it. No later architect reads these ` +
+      `comments: what of them binds the work ahead goes into the roadmap.\n\n<said>\n` +
       (heard === null
         ? "(the program has no issue on GitHub)"
         : heard.outcome === "done"
-          ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the root's record of the owner's decisions)"
+          ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the roadmap and the root's record of the owner's decisions)"
           : `(the issue's comments could not be read: ${heard.reason})`) +
       `\n</said>`;
 

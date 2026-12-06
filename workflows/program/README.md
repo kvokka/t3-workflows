@@ -44,10 +44,12 @@ flowchart TD
   owner with its `note` (one comment on the program's issue, named after the milestone, and a message to `thread`)
   and goes on.
 - **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run
-  wrote and none has read, of those who may write to the repository (its owner, a member, a collaborator), as the
-  owner's decisions. Its `note` answers them and asks what a later milestone needs, and it records them where
-  the root keeps the owner's decisions, in the commit of the roadmap. Once its plan stands, each comment it got is
-  marked with 👀, and no later architect is given it again: that record is where they read what the owner decided. It is how the owner corrects a program that does not stop
+  wrote and none has read, of those who may write to the repository (its owner, a member, a collaborator). It takes
+  each for what it is: a decision (a choice settled, a rule set) it records where the root keeps the owner's
+  decisions; an observation, a hint or a wish it acts on (a fault repaired, a wish planned) and records as no
+  decision. Its `note` answers them, says how it read what was unclear, and asks what a later milestone needs. Once
+  its plan stands, each comment it got is marked with 👀, and no later architect is given it again: what binds the
+  work ahead is in the roadmap and the record of decisions. It is how the owner corrects a program that does not stop
   for them. A question that stops the program (the architect's, a milestone to merge) is a comment there too, for
   GitHub to tell the owner; it is answered in T3.
 - **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to
