@@ -305,7 +305,7 @@ const seamLines = (seams) =>
 export default workflow(
   "epic",
   {
-    version: 17,
+    version: 18,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // A cancelled run cleans up after itself: the loops are runs of their own, which T3 does not cancel with the epic;

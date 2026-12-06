@@ -15,9 +15,11 @@
 // - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
 //   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
 //   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
-// - A session gets the task, the last reports and reviews, every answer of the owner and the FAQ of the repository:
-//   the traps that sessions of several runs reported, each on its own (lib/faq.mjs). A coder reports its traps in
-//   `til`; a judge sorts them at the start of the next run on the repository, and no session is shown a report.
+// - A session gets the task, every answer of the owner and the FAQ of the repository: the traps that sessions of
+//   several runs reported, each on its own (lib/faq.mjs). Of the reports and reviews a coder gets the last review, a
+//   reviewer that review and the report of its round's coder: the work is in git, what is left of it in the last
+//   review. A coder reports its traps in `til`; a judge sorts them at the start of the next run on the repository,
+//   and no session is shown a report.
 // - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
 //   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
 // - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
@@ -32,7 +34,8 @@
 //   pass while a neighbour's request has no answer. It signals its end to `parent` and leaves its result in the store.
 // - A session that dies is started again, told why (lib/persist.mjs); a reviewer's on the coder's model, since a
 //   provider that refused the content refuses it again. A second death is told on `issue` and to `watcher` (else
-//   `thread`), and the run waits for the owner's word.
+//   `thread`), and the run waits for the owner's word; so at once does a session that T3 refuses to start, its brief
+//   too large.
 //
 // The prompts are in review-loop/, read at the start of each run. The agents run with the project's runtime mode: one
 // that waits for approvals makes a session wait for the owner.
@@ -68,7 +71,6 @@ const CHECK_SECONDS = 60 * 60; // a run a session asked for
 const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 const QUIET = "30 minutes";
-const HISTORY = 4; // the reports and reviews a session gets
 const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
 const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
 // What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
@@ -222,6 +224,14 @@ const coderEntry = (round, c) =>
   lacked(c.process);
 const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
 const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}` + lacked(r.process);
+// What a session is shown of the history: the last entry of each of `kinds` (`coder`, `review`), oldest first.
+export const lastOf = (history, kinds) =>
+  kinds
+    .map((kind) => history.findLastIndex((entry) => new RegExp(`^### Round \\d+, ${kind}:`).test(entry)))
+    .filter((i) => i >= 0)
+    .sort((a, b) => a - b)
+    .map((i) => history[i])
+    .join("\n\n") || "(none yet)";
 
 // `t3 workflow show` cuts a result longer than this to a string that ends in an ellipsis.
 const SHOWN = 8000;
@@ -276,7 +286,7 @@ const inherit = (runId) =>
 export default workflow(
   "review-loop",
   {
-    version: 16,
+    version: 17,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
@@ -552,9 +562,12 @@ export default workflow(
           ? ` It was stopped at that budget (\`${BUDGETS.ci[0]}\`), so the tests it did not reach have no result. A CI over ` +
             `its budget is red: what is slow there is made fast before anything else, and the budget is the owner's to raise.`
           : "") +
-        ` Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.\n\n` +
-        `The lines of it that name a result or an error, picked by their words:\n${r.found || "(none)"}\n\n` +
-        `The end of it:\n${r.tail}`;
+        ` Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.` +
+        // A green CI within its budget is that one line; its log holds the rest.
+        (r.code === 0 && r.seconds < budgets.ci
+          ? ""
+          : `\n\nThe lines of it that name a result or an error, picked by their words:\n${r.found || "(none)"}\n\n` +
+            `The end of it:\n${r.tail}`);
       const checksText = (ran) =>
         ran
           .map(
@@ -576,7 +589,7 @@ export default workflow(
           rules: input.epic.rules ?? "(none: the root of the system keeps no shared rules)",
           ...boardText(rows, input.epic.repo),
         });
-      const told = (round) => ({
+      const told = (round, kinds) => ({
         epic: epicText,
         task,
         ci,
@@ -586,7 +599,7 @@ export default workflow(
         rounds: last,
         quiet: QUIET,
         ...setup,
-        history: history.slice(-HISTORY).join("\n\n") || "(none yet)",
+        history: lastOf(history, kinds),
         answers: answers.join("\n\n") || "(none)",
       });
       // An answer of the owner starts a new coder round; `false` when the owner ends the run.
@@ -630,7 +643,7 @@ export default workflow(
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + limits + faqSection + ciSection + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round, ["review"]), returned }) + limits + faqSection + ciSection + more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -698,7 +711,7 @@ export default workflow(
         const asked = input.epic ? yield* step(`board-gate-${round}`, { returns: Board }, board(input.epic.id)) : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, told(round)) + limits + faqSection;
+        const brief = fill(prompts.reviewer, told(round, ["review", "coder"])) + limits + faqSection;
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>
