@@ -1,0 +1,125 @@
+// What becomes of a milestone's work (program.mjs): the owner's look at it, on its stand, when they are to see it,
+// then its merge into the program's branches or its drop, and its issues closed with what became of it.
+import { close, gh, marker, push } from "./github.mjs";
+import { Ran, settledOf } from "./program-keys.mjs";
+import { home } from "./program-places.mjs";
+import { git, onStand, standOf } from "./shell.mjs";
+
+const { step } = T3;
+const S = Schema;
+
+// The changes of the commit `head` of `to` over `from` on GitHub, once `to` is pushed; null when it has none. The
+// commit and not the branch: it is what a merge takes.
+const compare = (path, from, to, head) =>
+  Effect.gen(function* () {
+    if (!(yield* push(path, to, from))) return null;
+    return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
+  });
+
+// A milestone joins the program's branch, which only ever moves forward: the epic started from it. What joins is the
+// commit the epic ended on, not its branch, which may have moved since the owner was shown it.
+const mergeOf = (setup, branch, epic) =>
+  Effect.gen(function* () {
+    for (const { repo, head } of epic.repos) {
+      yield* home(setup.places[repo], branch);
+      yield* git(setup.places[repo], "merge", "--ff-only", head);
+    }
+    return epic.repos.length;
+  });
+// A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
+const homeAll = (setup, branch) =>
+  Effect.gen(function* () {
+    for (const place of new Set(Object.values(setup.places))) yield* home(place, branch);
+    return Object.keys(setup.places).length;
+  });
+
+// `{ choice, reason, rest }` of a milestone's epic that ended with a result, from the run's context `c`: "merge" or
+// "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`).
+export const settle = (c) =>
+  Effect.gen(function* () {
+    const { input, run, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, outcome, publish, status, asking, end } = c;
+    // What happens to the milestone's work. The owner sees one that did not pass, and one that passed only when they
+    // asked to see the milestones and this one has something to show; any other is merged unasked.
+    const look = stored !== null && (!passed || (input.autoMerge === false && milestone.review !== false));
+    let choice = stored && !look ? "merge" : "stop";
+    let reason = "";
+    if (look) {
+      // The milestone's stand stays up while the owner decides: they try the work instead of reading its code.
+      const stand = stored.stand ?? null;
+      const standStep = (name, command) =>
+        step(name, { returns: Ran }, Effect.map(onStand(stand, command), (r) => ({ code: r.code, tail: r.out.slice(-3000) })));
+      // Kept for `onEnd`: a run cancelled while the owner decides stops the stand.
+      if (stand) yield* step(`stand-${n}`, { returns: S.Void }, Effect.asVoid(standOf(run.id).set(stand)));
+      const up = stand ? yield* standStep(`stand-up-${n}`, stand.up) : null;
+      // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
+      const diffs = [];
+      if (issue)
+        for (const r of stored.repos) {
+          const shown = yield* step.try(`gh-diff-${n}-${r.repo}`, { returns: S.NullOr(S.String) }, compare(r.path, branch, stored.branch, r.head));
+          if (shown.outcome === "failed" || shown.value) diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : shown.reason}`);
+        }
+      const drafts = yield* publish(`ask-${n}`, false);
+      yield* status(`gh-review-${n}`, ticket, "In review");
+      const material = [
+        up === null
+          ? "No stand: the root's t3.json has no script named stack-up."
+          : up.code === 0
+            ? `The stand is up until you answer:\n\n${up.tail}`
+            : `The stand did not start (\`${stand.up}\` exited ${up.code}):\n\n${up.tail}`,
+        stand ? `What QA saw, in pictures: ${stand.env.EPIC_EVIDENCE}` : "",
+        `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
+        diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
+        ticket ? `The milestone on GitHub: ${ticket}` : "",
+        issue ? `The program on GitHub: ${issue}${drafts}` : `The program is not on GitHub: ${read.reason}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const answer = yield* asking(`owner-merge-${n}`, {
+        title: `Milestone ${n} ${passed ? "passed" : "did not pass"} · ${headline}`,
+        kind: "owner",
+        // The decision comes first: the summary below it is a report, and read alone it asks nothing.
+        data: {
+          question:
+            `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
+            `merge it into ${branch}, drop it, or stop the program? The program waits for your answer.\n\n` +
+            `${milestone.title}\n\n${material}\n\n## The summary of its epic\n\n${stored.summary ?? "(none)"}`,
+        },
+        choices: [
+          { value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." },
+          { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
+          { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
+        ],
+      });
+      if (up !== null && stand.down) yield* standStep(`stand-down-${n}`, stand.down);
+      // A question withdrawn unanswered ends the program: merging is the owner's word.
+      choice = Option.isSome(answer) ? answer.value.choice : "stop";
+      reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
+    }
+    if (choice === "stop")
+      return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
+    // The milestone's issue and those of its repositories, closed with what became of the work.
+    const closeAll = (reason, note) =>
+      Effect.gen(function* () {
+        if (ticket === null) return;
+        const mark = marker("program", id, m, "closed");
+        for (const r of stored.repos.filter((r) => r.issue))
+          yield* step.try(`gh-close-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, note([r]), reason));
+        yield* step.try("gh-close", { returns: S.String }, close(input.root, ticket, mark, note(stored.repos), reason));
+      });
+    const rest = stored.rest ?? null;
+    if (choice === "merge") {
+      // Settled in the same step: a run that goes on after this one starts with the next milestone, also one that
+      // stopped before its epic ran.
+      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), () => settledOf(id, n).set("merged")));
+      yield* closeAll(
+        "completed",
+        (repos) =>
+          `Merged into \`${branch}\`:\n\n${repos.map((r) => `- \`${r.repo}\` at ${r.head}`).join("\n")}\n\n${outcome}` +
+          (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
+      );
+    } else {
+      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch), () => settledOf(id, n).set("dropped")));
+      yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
+    }
+    return { choice, reason, rest };
+  });

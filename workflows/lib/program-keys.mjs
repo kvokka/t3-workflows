@@ -1,0 +1,72 @@
+// The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
+// architect and the epic of a milestone return, and the keys its milestones are found and settled by.
+const S = Schema;
+
+export const EPIC = "epic"; // the workflow of a milestone
+export const PROGRAM = "program"; // this workflow, as the next run is started
+export const LOOP = "review-loop"; // the workflow of an epic's repository
+const Model = S.Struct({
+  instanceId: S.String,
+  model: S.String,
+  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
+});
+// The key of a milestone's epic, and of the program run that plans it: <id>/m<n>, and <id>/m<n>.<attempt> for the
+// epic of a milestone planned again.
+export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?$/;
+export const attemptOf = (key) => {
+  const [, n, attempt] = MILESTONE_KEY.exec(key);
+  return { n: Number(n), attempt: Number(attempt ?? 1) };
+};
+// The run of the latest milestone and attempt among `runs` (each with its `key`), null for none.
+export const latestOf = (runs) => {
+  const order = (r) => attemptOf(r.key).n * 1000 + attemptOf(r.key).attempt;
+  return runs.reduce((a, b) => (a && order(a) >= order(b) ? a : b), null);
+};
+// A milestone that is merged or dropped is settled: the program goes on with the next one.
+export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
+
+// A milestone whose epic built a part: its issue, and what it left for a later milestone.
+export const Before = S.Struct({ issue: S.String, rest: S.String });
+export const Payload = S.Struct({
+  root: S.String, // the root checkout of the root repository, a T3 project with epic.json
+  goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)
+  thread: S.optional(S.String), // the thread that starts the program: it hears of every milestone
+  issue: S.optional(S.String), // the address of the program's issue in the root repository: the program reports to it on GitHub
+  autoMerge: S.optional(S.Boolean), // false: the owner looks at each milestone that passed and gives them something to see; default true
+  milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
+  base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
+  architect: S.optional(Model),
+  epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, cycles, its models, ...
+  // What a run gives the run of the next milestone:
+  program: S.optional(S.String), // the program's id: its branches are program/<id>
+  milestone: S.optional(S.Number), // the number of this run's milestone
+  report: S.optional(S.String), // how the milestone before ended
+  before: S.optional(S.NullOr(Before)), // what its epic left out
+});
+
+// `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
+export const Setup = S.Struct({ worktree: S.String, roadmap: S.String, repos: S.Record(S.String, S.String), places: S.Record(S.String, S.String) });
+export const Milestone = S.Struct({
+  done: S.Boolean, // the goal is reached: no further milestone
+  title: S.String,
+  task: S.String, // the task of the milestone's epic, whole
+  note: S.String, // for the owner: where the program stands
+  review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
+  decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
+  question: S.optional(S.String),
+});
+export const Ran = S.Struct({ code: S.Number, tail: S.String });
+// The result of a run of epic (EpicResult of epic.mjs).
+export const EpicResult = S.Struct({
+  disposition: S.String,
+  outcome: S.String,
+  branch: S.String,
+  repos: S.Array(
+    S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
+  ),
+  summary: S.NullOr(S.String),
+  brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))),
+  rest: S.optional(S.NullOr(S.String)),
+  issue: S.optional(S.NullOr(S.String)),
+  stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
+});

@@ -1,7 +1,7 @@
 # `review-loop`
 
 One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-The code is `review-loop.mjs`, the prompts are in this folder. The skill `review-loop` starts a run
+The code is `review-loop.mjs` and its modules `lib/review-loop-*.mjs`, the prompts are in this folder. The skill `review-loop` starts a run
 from a chat and gives its input; [`epic`](../epic/README.md) runs one per repository.
 
 ```mermaid
