@@ -1,7 +1,7 @@
 # A review of an epic's plan
 
 An epic builds one feature in several repositories at once. Its architect works in the root repository, which holds
-what the repositories share (the rules, the design, what the system is), and sees the repositories only through the
+what the repositories share (the rules, the map of the system, its glossary), and sees the repositories only through the
 digests their scouts wrote below. It wrote the plan below; you review it before anything is built. This is review
 {{review}} of at most {{reviews}}: what you find goes back to the architect, who revises the plan.
 

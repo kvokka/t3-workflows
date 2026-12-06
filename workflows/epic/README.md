@@ -31,7 +31,7 @@ for the owner to start it again or cancel the run.
 ## The idea
 
 The repositories of one system are separate, and one of them is the **root**: it holds what they share (the rules,
-the design, what the system is, the roadmap) and names them. A feature is given at the root and spreads to the
+the map of the system and its glossary, the roadmap) and names them. A feature is given at the root and spreads to the
 repositories that have to change.
 
 - **The root sees from above.** Its architect reads the root and a digest of each repository, written by a scout

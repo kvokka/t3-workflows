@@ -2,7 +2,7 @@
 //
 //   scouts -> architect's plan, reviewed -> seams, reviewed -> a review loop per repository -> requests -> QA -> triage, and again
 //
-// - The root repository holds what its repositories share (the rules, the design, what the system is) and `epic.json`,
+// - The root repository holds what its repositories share (the rules, the map of the system, its glossary) and `epic.json`,
 //   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
 //   checked, never how to build it. The details are planned where the code is, by that repository's own loop.
 // - The run is the hub and it is code: it waits for the loops at no cost in tokens, and the architect is a new, short
