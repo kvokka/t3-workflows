@@ -400,8 +400,11 @@ A program:
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A
   pull request lists the program's milestones. Under the milestone's report, folded, are the tokens the milestone's sessions spent, by step and model with
   its prompt cache lifetime, and the cache writes that wrote again a context the cache had lost (`rewrite`, an
-  expired cache above all: what weighs a short cache against a long one):
-  `lib/usage.mjs` counts them from T3's own database for the milestone's run and every run under it, and
+  expired cache above all: what weighs a short cache against a long one). Under them, folded too, is the context of
+  each session, one row a step with its subagents under it: its size at the first call (the system prompt, the brief
+  and what the hooks added), at its largest of the model's window, and the compactions. T3 keeps the calls of a
+  session for a day or two, so a milestone that waited on the owner longer shows `—` for its early sessions.
+  `lib/usage.mjs` counts both from T3's own database for the milestone's run and every run under it, and
   `node ~/.t3/workflows/lib/usage.mjs <runId>` counts any run (an epic, a review loop) the same way by hand.
 - **A question to the owner** names the program's issue and its pull requests, the milestone's issue, and for a
   milestone to merge its diff over `program/<id>` (its branch `epic/<id>` is pushed for that), next to its stand.

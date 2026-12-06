@@ -1,12 +1,17 @@
 // The counting of lib/usage.mjs on a database of its own: `node lib/usage.test.mjs`.
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { markdown, usage } from "./usage.mjs";
+import { contextMarkdown, contexts, markdown, usage } from "./usage.mjs";
 
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
   CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT);
-  CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);`);
+  CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);
+  CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
+  CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
 const run = (id, workflow, key, parent) =>
   db.prepare("INSERT INTO workflow_runs VALUES (?, ?, ?, ?)").run(id, workflow, key, JSON.stringify(parent ? { parent: { runId: parent } } : {}));
 // A step starts turn `ordinal` of its thread; `context` is the size of the context at a turn's last call.
@@ -64,4 +69,54 @@ assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 
 assert.match(text, /\| review-loop build\/root · lessons \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
 assert.match(text, /2 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
 assert.throws(() => usage(db, "none"), /no run none/);
+
+// Each call leaves the size of the context; the first record of a turn, before its first call, has none.
+const call = (thread, ordinal, size, model) =>
+  db
+    .prepare("INSERT INTO orchestration_events (stream_id, application_event_version, aggregate_kind, event_type, payload_json) VALUES (?, 2, 'thread', 'provider-turn.updated', ?)")
+    .run(thread, JSON.stringify({ ordinal, ...(model && { model }), ...(size && { tokenUsage: { inputTokens: size, maxTokens: 1e6 } }) }));
+const item = (thread, ordinal, type, payload = {}) =>
+  db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, ?, ?)").run(thread, `run:thread:${thread}:ordinal:${ordinal}`, type, ordinal * 1e6, JSON.stringify(payload));
+call("t5", 1, null);
+call("t5", 1, 500, "opus");
+call("t5", 1, 1000, "opus");
+call("t5", 2, 1100, "opus");
+call("t5", 3, 1300, "opus");
+item("t5", 3, "compaction");
+// The coder's subagents: one T3 started, with a thread of its own, and one of Claude Code, in its transcript.
+call("c1", 1, 300, "sonnet");
+call("c1", 1, 700, "sonnet");
+item("c1", 1, "compaction");
+item("t2", 1, "subagent", { title: "tests | docs", childThreadId: "c1", driver: "claudeAgent" });
+item("t2", 1, "subagent", { title: "walk", childThreadId: "s1", driver: "claudeAgent", nativeItemRef: { nativeId: "a1" } });
+item("t2", 1, "subagent", { title: "codex", childThreadId: "s2", driver: "codex", nativeItemRef: { nativeId: "x" } });
+const projects = mkdtempSync(join(tmpdir(), "usage-"));
+mkdirSync(join(projects, "p/s/subagents"), { recursive: true });
+const usageLine = (input, read, write) => ({ message: { model: "haiku", usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write } } });
+writeFileSync(
+  join(projects, "p/s/subagents/agent-a1.jsonl"),
+  [usageLine(10, 0, 190), { type: "user" }, usageLine(5, 200, 395), { type: "system", subtype: "compact_boundary" }].map((l) => JSON.stringify(l)).join("\n"),
+);
+const sessions = contexts(db, "p", projects);
+rmSync(projects, { recursive: true });
+const row = (label) => sessions.find((r) => r.label === label);
+// A shared thread's calls go to the step whose turn they are in; a session T3 no longer keeps has no size.
+assert.deepEqual(row("review-loop build/root · code-1"), { label: "review-loop build/root · code-1", model: "opus", start: 500, peak: 1000, window: 1e6, compactions: 0 });
+assert.deepEqual(row("review-loop build/root · lessons-1"), { label: "review-loop build/root · lessons-1", model: "opus", start: 1100, peak: 1300, window: 1e6, compactions: 1 });
+assert.equal(row("review-loop build/root · coder-2-again").start, undefined);
+// Subagents follow their session.
+assert.deepEqual(
+  sessions.map((r) => r.label).slice(1, 5),
+  ["review-loop build/root · coder-1", "↳ tests | docs", "↳ walk", "↳ codex"],
+);
+assert.deepEqual(row("↳ tests | docs"), { label: "↳ tests | docs", model: "sonnet", start: 300, peak: 700, window: 1e6, compactions: 1 });
+assert.deepEqual(row("↳ walk"), { label: "↳ walk", model: "haiku", start: 200, peak: 600, window: undefined, compactions: 1 });
+assert.equal(row("↳ codex").start, undefined);
+// A run nobody started under the program has no rows.
+assert.equal(sessions.length, 8);
+const table = contextMarkdown(sessions);
+assert.match(table, /\| review-loop build\/root · lessons-1 \| opus \| 1k \| 1k \/ 1\.00M \| 1 \|/);
+assert.match(table, /\| ↳ tests \\\| docs \| sonnet \| 300 \| 700 \/ 1\.00M \| 1 \|/);
+assert.match(table, /\| ↳ walk \| haiku \| 200 \| 600 \| 1 \|/);
+assert.match(table, /\| review-loop build\/root · coder-2-again \| — \| — \| — \| 0 \|/);
 console.log("ok");
