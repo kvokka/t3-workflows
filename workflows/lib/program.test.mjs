@@ -1,10 +1,10 @@
-// The keys a program reads its milestones from (program.mjs), without T3: `node lib/program.test.mjs`.
+// The keys a program reads its milestones from (lib/program-keys.mjs), without T3: `node lib/program.test.mjs`.
 import assert from "node:assert/strict";
 
 // The module only builds its schemas and its workflow from T3's globals at import.
 const any = new Proxy(function () {}, { get: () => any, apply: () => any });
 Object.assign(globalThis, { Schema: any, Effect: any, T3: any, Option: any });
-const { attemptOf, latestOf } = await import("../program.mjs");
+const { attemptOf, latestOf } = await import("./program-keys.mjs");
 
 assert.deepEqual(attemptOf("3d52c6a8/m19"), { n: 19, attempt: 1 });
 assert.deepEqual(attemptOf("3d52c6a8/m19.2"), { n: 19, attempt: 2 });

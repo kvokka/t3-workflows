@@ -40,249 +40,30 @@
 // that waits for approvals makes a session wait for the owner.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { Pending, Sorted, Til, pending, saveTil, turn } from "./lib/faq.mjs";
-import { Answers, Board, Requests, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
+import { saveTil } from "./lib/faq.mjs";
+import { Board, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
 import { comment, marker, question } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { LoopResult, Parent, Tree, bullets, exec, fill, git, resultOf, signalParent, tree } from "./lib/shell.mjs";
+import { Tree, exec, fill, signalParent, tree } from "./lib/shell.mjs";
+import { CODER, CODER_TIMEOUT, CoderResult, Payload, Prompts, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
+import { BUDGETS, Budgets, CHECKS, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
+import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
+import { ending } from "./lib/review-loop-end.mjs";
+import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
 
-const { workflow, step, agent, ask, stop, title, subject } = T3;
+export { sinceReview }; // for lib/review-loop.test.mjs
+
+const { workflow, step, agent, ask, title, subject } = T3;
 const S = Schema;
-
-// A provider instance of T3's settings: its plugins, environment and launch arguments are the agent's.
-const Model = S.Struct({
-  instanceId: S.String,
-  model: S.String,
-  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
-});
-const CODER = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-const REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
-const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
-
-const CODER_TIMEOUT = "2 hours";
-const REVIEWER_TIMEOUT = "1 hour";
-const SUMMARY_TIMEOUT = "20 minutes";
-const CHECK_SECONDS = 60 * 60; // a run a session asked for
-// The budgets of time of a project: variables of its environment, each with the seconds a project that sets none gets.
-const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
-// How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
-const QUIET = "30 minutes";
-const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
-const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
-// What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
-const CI_FOUND = 40;
-const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\berror(\[\w+\])?:|\bError:/;
-// shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
-// project name the pattern once one does.
-const found = (text) =>
-  text
-    .split("\n")
-    .filter((line) => RESULT_LINE.test(line) && !/\bok$/.test(line.trim()))
-    .slice(-CI_FOUND)
-    .map((line) => line.slice(0, 300))
-    .join("\n");
-const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
-// A command in a folder, both streams to one file as they come, so a result stands next to what led to it. `timeout`
-// stops it after `seconds` with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, cwd, seconds) =>
-  Effect.gen(function* () {
-    const began = Date.now();
-    const args = ["--kill-after=10", String(seconds), "sh", "-c", `{ ${command}\n} > "$0" 2>&1`, log];
-    const { code } = yield* exec("timeout", args, cwd, (seconds + 30) * 1000);
-    return { code, seconds: Math.round((Date.now() - began) / 1000) };
-  });
-// The budgets of a project where the run works, as mise gives its environment there (`[env]` of its mise.toml).
-const Budgets = S.Struct({ ci: S.Number, test: S.Number });
-const budgetsOf = (cwd) =>
-  Effect.map(exec("mise", ["env", "--json"], cwd), ({ code, stdout }) => {
-    const env = code === 0 ? JSON.parse(stdout) : {};
-    return Object.fromEntries(Object.entries(BUDGETS).map(([key, [name, seconds]]) => [key, Number(env[name]) > 0 ? Number(env[name]) : seconds]));
-  });
-// What a session is shown of such a file. Its end is enough for that; the file may be of any size.
-const shown = (log, cwd, end) =>
-  Effect.map(exec("tail", ["-c", String(8 << 20), log], cwd), ({ stdout }) => ({ found: found(stdout), tail: stdout.slice(-end) }));
-// A run a session asks the workflow to make after it: one that outlives the session's prompt cache.
-const CHECKS = 3; // the runs of one round
-const Check = S.Struct({ command: S.String, why: S.String });
-const Checked = S.Struct({
-  command: S.String,
-  why: S.String,
-  by: S.String, // who asked for it
-  code: S.Number,
-  seconds: S.Number,
-  log: S.String,
-  found: S.String,
-  tail: S.String,
-});
-// The score stalls when the best of the last PATIENCE reviews of this run is under the best before them plus MIN_GAIN:
-// a score that wobbles at one level (8.7, 8.9, 8.8) is no progress.
-const PATIENCE = 3;
-const MIN_GAIN = 0.3;
-// `since`: the reviews up to it are only the measure; the last PATIENCE must all come after it.
-const stalled = (scores, since) =>
-  scores.length - since >= PATIENCE &&
-  scores.length > PATIENCE &&
-  Math.max(...scores.slice(-PATIENCE)) < Math.max(...scores.slice(0, -PATIENCE)) + MIN_GAIN;
-
-const Payload = S.Struct({
-  project: S.String, // the root checkout of a repository registered as a T3 project
-  thread: S.optional(S.String), // the thread that starts the run: the run works in its place and reports to it
-  worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
-  // the epic and the repository this run is its part for; `rules`: the rules of the system it works under, as the epic gives them
-  epic: S.optional(S.Struct({ id: S.String, repo: S.String, rules: S.optional(S.String) })),
-  parent: S.optional(Parent), // the run that waits for the end of this one
-  issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
-  watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
-  task: S.optional(S.String), // the task; with `continue`, the owner's follow-up to the task of that run
-  continue: S.optional(S.String), // an ended run of review-loop to go on from
-  ci: S.optional(S.String), // the full CI, `sh -c` where the run works; default: the script named `ci` of t3.json
-  base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
-  passScore: S.optional(S.Number), // default 9
-  rounds: S.optional(S.Number), // default 10
-  coder: S.optional(Model),
-  reviewer: S.optional(Model),
-  summarizer: S.optional(Model),
-});
-
-const CoderResult = S.Struct({
-  status: S.Literals(["done", "partial", "blocked"]),
-  report: S.String,
-  question: S.optional(S.String),
-  til: Til, // the traps it fell into
-  process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
-  checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
-  requests: S.optional(Requests), // in an epic: everything it still needs from the other repositories
-  answers: S.optional(Answers), // in an epic: its answers to their requests
-});
-const ReviewResult = S.Struct({
-  score: S.Number,
-  verdict: S.Literals(["complete", "continue"]),
-  review: S.String,
-  process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
-  checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
-});
-// `fixed`: the workflow committed what the first run of the CI changed, and this is the run after it. `log`: the file
-// with its whole output; `found`: the lines of it that name a result or an error.
-const Ci = S.Struct({
-  code: S.Number,
-  seconds: S.Number,
-  log: S.String,
-  found: S.String,
-  tail: S.String,
-  head: S.String,
-  dirty: S.Number,
-  fixed: S.optional(S.Boolean),
-});
-// `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
-const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
-const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String, epic: S.String, faq: S.String });
-// What a run keeps in the store for a run that continues it.
-const keptFields = {
-  task: S.String,
-  base: S.String,
-  history: S.Array(S.String),
-  answers: S.Array(S.String),
-  scores: S.Array(S.Number), // the scores of its reviews and of the runs it continued, oldest first
-  round: S.Number, // the last round it reached
-};
-const Kept = S.Struct(keptFields);
-const keptKey = (runId) => `review-loop/runs/${runId}`;
-// What a run takes over from the run it continues.
-const Inherited = S.Struct({
-  ...keptFields,
-  ended: S.String, // how that run ended
-  task: S.NullOr(S.String), // null when the run kept no whole task
-});
-
-// The project's own CI: the script named `ci` of its t3.json, which T3 also shows among the project's actions.
-// shortcut: t3.json is read as strict JSON, T3 itself accepts comments in it; parse it leniently once a project has them.
-const ciOfProject = (project) =>
-  Effect.tryPromise({
-    try: async () => {
-      const scripts = JSON.parse(await readFile(join(project, "t3.json"), "utf8")).scripts ?? [];
-      const ci = scripts.find((script) => script.name === "ci");
-      if (!ci) throw new Error("its t3.json has no script named ci");
-      return ci.command;
-    },
-    catch: (cause) =>
-      new Error(
-        `No CI command for ${project} (${cause.message}). Add {"scripts":[{"name":"ci","command":"<the full CI>"}]} ` +
-          `to t3.json at the root of the repository, or pass "ci" in the input.`,
-      ),
-  });
-
-// What a session says the workflow failed to give it stays in the history, for the summary.
-const lacked = (process) => (process?.length ? `\nThe process lacked:\n${bullets(process)}` : "");
-// A question the run did not stop for stays in the history, for the reviewer and the summary.
-const coderEntry = (round, c) =>
-  `### Round ${round}, coder: ${c.status}\n${c.report}` +
-  (c.question && c.status !== "blocked" ? `\nFor the owner: ${c.question}` : "") +
-  lacked(c.process);
-const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
-const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}` + lacked(r.process);
-// What a session is shown of the history: the last review and the reports after it (of a red CI, or of this round's
-// coder); the work before it is in git, and what is left of it in that review.
-export const sinceReview = (history) =>
-  history.slice(Math.max(0, history.findLastIndex((entry) => /^### Round \d+, review:/.test(entry)))).join("\n\n") ||
-  "(none yet)";
-
-// `t3 workflow show` cuts a result longer than this to a string that ends in an ellipsis.
-const SHOWN = 8000;
-const cut = (result) => typeof result === "string" && result.length > SHOWN && result.endsWith("…");
-
-// An ended run of review-loop: what a run that continues it takes over. A run of version 5 or later kept it in the
-// store; an older one is read back from what `t3 workflow show` gives of its steps, where a cut result is lost.
-const inherit = (runId) =>
-  Effect.gen(function* () {
-    const shown = yield* exec("t3", ["workflow", "show", runId, "--json"], homedir());
-    if (shown.code !== 0) return yield* Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`));
-    const { run, steps } = JSON.parse(shown.stdout);
-    if (run.workflow !== "review-loop") return yield* Effect.fail(new Error(`run ${runId} is a run of ${run.workflow}`));
-    // A run writes its result before its `onEnd` signals the parent, and shows as ended only after that.
-    const result = yield* resultOf(runId, LoopResult).get;
-    if (Option.isNone(result) && !["completed", "stopped", "cancelled", "skipped"].includes(run.status))
-      return yield* Effect.fail(new Error(`run ${runId} is ${run.status}: continue it once it has ended`));
-    const ended = Option.isSome(result) ? result.value.outcome : (run.detail ?? run.status);
-    const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
-    if (Option.isSome(kept)) return { ...kept.value, ended };
-
-    const done = Object.fromEntries(steps.filter((s) => s.status === "completed").map((s) => [s.name, s.result]));
-    // A step.try's journal holds `{ outcome, value }`; `setup` was a plain step before version 4.
-    const setup = done.setup?.outcome ? done.setup.value : done.setup;
-    if (!setup) return yield* Effect.fail(new Error(`run ${runId} ended before it started its rounds`));
-    const lost = cut(done.inherit);
-    const before = (lost ? null : done.inherit?.value) ?? { history: [], answers: [], scores: [], round: 0 };
-    const history = lost ? ["### The rounds of the runs it continued: lost, cut in the journal"] : [...before.history];
-    const answers = [...before.answers];
-    const scores = [...(before.scores ?? [])];
-    let round = before.round;
-    for (const s of steps) {
-      const coder = /^coder-(\d+)(-again(-\d+)?)?$/.exec(s.name);
-      const reviewer = /^reviewer-(\d+)(-again(-\d+)?)?$/.exec(s.name);
-      const gone = (who) => `### Round ${(coder ?? reviewer)[1]}, ${who}: lost, cut in the journal`;
-      if (coder) {
-        round = Math.max(round, Number(coder[1]));
-        if (s.status === "completed") history.push(cut(s.result) ? gone("coder") : coderEntry(coder[1], s.result));
-        else if (s.status === "failed") history.push(deadCoderEntry(coder[1], s.detail));
-      } else if (reviewer && s.status === "completed") {
-        if (cut(s.result)) history.push(gone("review"));
-        else {
-          history.push(reviewEntry(reviewer[1], s.result));
-          scores.push(s.result.score);
-        }
-      } else if (s.name.startsWith("answer-") && s.status === "completed" && !cut(s.result)) answers.push(s.result);
-    }
-    const task = typeof done.task === "string" && !cut(done.task) ? done.task : null;
-    return { ended, task, base: setup.base, history, answers, scores, round };
-  });
 
 export default workflow(
   "review-loop",
   {
-    version: 17,
+    version: 18,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
@@ -349,73 +130,17 @@ export default workflow(
             () => reached,
           ),
         );
-      // The end of every run: a summary of the whole task, for `thread` and the run's result.
-      const finish = (outcome, setup, disposition = "stopped", score = null) =>
-        Effect.gen(function* () {
-          let summary = null;
-          let where = "";
-          let head = null;
-          if (setup) {
-            yield* keep("end");
-            const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
-            head = at.head;
-            where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
-            const summed = yield* agent.try("summary", {
-              project: input.project,
-              workspace: workspaceOf(setup),
-              model: input.summarizer ?? SUMMARIZER,
-              title: `${headline} · summary`,
-              timeout: SUMMARY_TIMEOUT,
-              brief: fill(prompts.summary, {
-                outcome,
-                ...setup,
-                head: at.head,
-                task,
-                answers: answers.join("\n\n") || "(none)",
-                history: history.join("\n\n") || "(none)",
-                ci: lastCi,
-              }),
-            });
-            summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
-          }
-          // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
-          // step once T3 does.
-          if (input.thread)
-            yield* step(
-              "notify",
-              { returns: S.Number },
-              Effect.map(
-                exec("t3", [
-                  "thread",
-                  "send",
-                  input.thread,
-                  `The review-loop run ${run.id} (${headline}) has ended: ${outcome}.${where}\n\n` +
-                    `${summary ?? ""}\n\nGive the owner this summary, in the language you speak with them; do nothing else.`,
-                ]),
-                (r) => r.code,
-              ),
-            );
-          yield* step(
-            "result",
-            { returns: S.Void },
-            Effect.asVoid(
-              resultOf(run.id, LoopResult).set({
-                disposition,
-                outcome,
-                worktree: setup?.worktree ?? null,
-                branch: setup?.branch ?? null,
-                head,
-                score,
-                summary,
-              }),
-            ),
-          );
-          return summary;
-        });
-      const end = (reason, setup) =>
-        Effect.flatMap(finish(reason, setup), () =>
-          stop(setup ? `${reason}; the work is in ${setup.worktree}, on ${setup.branch}` : reason),
-        );
+      // The end of every run (lib/review-loop-end.mjs): a summary of the whole task, for `thread` and the run's result.
+      const { finish, end } = ending({
+        input,
+        run,
+        prompts,
+        keep,
+        workspaceOf,
+        history,
+        answers,
+        state: () => ({ task, headline, lastCi }),
+      });
 
       let inherited = null;
       // In an epic a follow-up comes from the epic: its triage, its board, or the owner through it.
@@ -444,30 +169,7 @@ export default workflow(
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
       const ci = ciCommand.value;
 
-      const placed = yield* step.try(
-        "setup",
-        { returns: Setup },
-        Effect.gen(function* () {
-          let worktree = input.worktree ?? input.project;
-          if (!input.worktree && input.thread) {
-            const shown = yield* exec("t3", ["thread", "show", input.thread, "--json"], homedir());
-            if (shown.code !== 0)
-              return yield* Effect.fail(new Error(`t3 thread show ${input.thread}: ${shown.out.trim()}`));
-            worktree = JSON.parse(shown.stdout).thread.worktreePath ?? input.project;
-          }
-          // The coders commit everything in the tree: the owner's uncommitted work stays out of their commits. An
-          // epic's worktree holds only the epic's own work, which the first coder takes over.
-          const { dirty } = yield* tree(worktree);
-          if (dirty > 0 && !input.epic)
-            return yield* Effect.fail(new Error(`${worktree} has ${dirty} uncommitted paths: commit or stash them first`));
-          const branch = yield* git(worktree, "rev-parse", "--abbrev-ref", "HEAD");
-          const base =
-            input.base || !inherited
-              ? yield* git(worktree, "rev-parse", "--verify", `${input.base ?? "HEAD"}^{commit}`)
-              : inherited.base;
-          return { base, branch, worktree };
-        }),
-      );
+      const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
       setupDone = setup;
@@ -477,34 +179,7 @@ export default workflow(
         `${minutes(budgets.ci)} (\`${BUDGETS.ci[0]}\`): the workflow stops it there, and it is then red.`;
 
       const workspace = workspaceOf(setup);
-      // The traps of the repository (lib/faq.mjs): a judge sorts what the sessions of earlier runs reported, and the
-      // clock turns once for this run. Reports the judge did not sort wait for the next run.
-      const taken = yield* step("til", { returns: Pending }, pending(input.project));
-      const sorted =
-        taken.reports.length === 0
-          ? null
-          : yield* agent.try("faq-judge", {
-              project: input.project,
-              workspace,
-              model: input.summarizer ?? SUMMARIZER,
-              title: `${headline} · traps`,
-              timeout: SUMMARY_TIMEOUT,
-              returns: Sorted,
-              brief: fill(prompts.faq, {
-                reports: taken.reports.map((r, i) => `${i + 1}. ${r.fact}`).join("\n"),
-                facts: taken.facts.map((f) => `${f.id}. ${f.text}`).join("\n") || "(none yet)",
-              }),
-            });
-      const faq = yield* step(
-        "faq",
-        { returns: S.Array(S.String) },
-        turn(input.project, taken, sorted?.outcome === "done" ? sorted.value : null),
-      );
-      // Added here and not named in the prompts: a run of an older definition reads the same prompt files.
-      const faqSection =
-        "\n\n## What trips sessions here\n\nTraps of this repository and its tools that sessions of several runs fell " +
-        "into, each on its own. A line leaves the list after a while and returns when a session falls into it again." +
-        `\n\n<faq>\n${bullets(faq) || "(none yet)"}\n</faq>`;
+      const faqSection = yield* trapsOf({ input, workspace, headline, prompts });
       const session = (name, role, model, timeout, returns, brief) =>
         agent.try(name, {
           project: input.project,
@@ -660,19 +335,7 @@ export default workflow(
         const ciRun = yield* step(
           `ci-${round}`,
           { returns: Ci },
-          Effect.gen(function* () {
-            const log = join(logs, `ci-${round}.log`);
-            yield* Effect.promise(() => mkdir(logs, { recursive: true }));
-            const once = logged(ci, log, setup.worktree, budgets.ci);
-            const clean = (yield* tree(setup.worktree)).dirty === 0;
-            let r = yield* once;
-            // What the CI fixed in tracked files (a formatter) is committed for it, and the CI runs once more on that
-            // commit: no coder round goes to formatting. Only from a clean tree: a coder's unfinished work is not the
-            // CI's. A commit with nothing to take, or one a hook refuses, changes nothing here.
-            const fixed = clean && (yield* exec("git", ["commit", "--all", "--message", CI_FIXES], setup.worktree)).code === 0;
-            if (fixed) r = yield* once;
-            return { ...r, log, ...(yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 6000)), fixed, ...(yield* tree(setup.worktree)) };
-          }),
+          ciOf(round, { ci, logs, setup, budgets }),
         );
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
         // shortcut: not beside the CI, which may commit a formatter's fixes and shares the folder's build and ports;
@@ -685,15 +348,7 @@ export default workflow(
             : yield* step(
                 `checks-${round}`,
                 { returns: S.Array(Checked) },
-                Effect.gen(function* () {
-                  const ran = [];
-                  for (const [i, k] of runs.entries()) {
-                    const log = join(logs, `check-${round}-${i + 1}.log`);
-                    const r = yield* logged(k.command, log, setup.worktree, CHECK_SECONDS);
-                    ran.push({ ...k, ...r, log, ...(yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 3000)) });
-                  }
-                  return ran;
-                }),
+                checksOf(round, runs, { logs, setup }),
               );
         lastCi = ciText(ciRun) + (checked.length > 0 ? `\n\n## The runs the sessions asked for, made after the CI${checksText(checked)}` : "");
         if (ciRun.code !== 0 && redCi < CI_RETURNS) {

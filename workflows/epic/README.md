@@ -28,6 +28,8 @@ waits: a program `m<n> · epic <run id> · <milestone>`, an epic `loops <wave> �
 (`t3 workflow show <run id>`). A start that fails is told on the issue and to the watching thread, and the run waits
 for the owner to start it again or cancel the run.
 
+How a program goes milestone by milestone, and its input: [program/README.md](../program/README.md).
+
 ## The idea
 
 The repositories of one system are separate, and one of them is the **root**: it holds what they share (the rules,
@@ -178,10 +180,10 @@ flowchart TD
    repository could settle either goes to the owner, and the same thread of the architect plans again with the
    answer. `approvePlan` puts every plan before the owner. The architect's prompt gives it the limits of the run
    (the loop's rounds, a coder session's time, its own session, and that the coders work under the same context
-   budget as it does, which the `context-budget` plugin of the profiles tells each session), so it sizes each task
-   to what a loop finishes, and plans a first part that works end to end when the request is larger. It adds no
-   obligation the request does not state: one it holds to be needed it leaves out and lists in `decisions`, which
-   the plan shows "For the owner, left out of the plan".
+   budget as it does, which the `context-budget` plugin of the profiles tells each session). It sizes each task to
+   at most about 5,000 changed lines with its tests, ordered so the coders build it piece by piece, and plans a
+   first part that works end to end when the request is larger. It adds no obligation the request does not state:
+   one it holds to be needed it leaves out and lists in `decisions`, shown "For the owner, left out of the plan".
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
    to `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.2 on `codex-coder`, both on high), in parallel, in
    the root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the
@@ -286,70 +288,6 @@ stateDiagram-v2
 
 The architect is not asked: an additive request between two repositories is theirs to settle. It comes in when the
 system put together shows a failure.
-
-## A program, milestone by milestone
-
-```mermaid
-flowchart TD
-  goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
-  ms -->|the goal is reached| fin([done])
-  ms --> epic["epic: the milestone, from the branch program/id"]
-  epic --> merge{"passed, and not one the owner asked to see?"}
-  merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
-  merge -->|no| askMerge{{"Owner, on the stand: merge, drop, stop"}}
-  askMerge -->|merge| ff
-  askMerge -->|drop| next
-  askMerge -->|stop| halt([stopped])
-  ff --> next["Start the run of the next milestone, with the report of this one"]
-  next --> ms
-```
-
-- **Nothing is planned whole in advance.** The architect reads the goal, the roadmap and how the milestone before
-  ended, and details only the next milestone: a part that works end to end, sized to one epic. When in doubt, the
-  architect cuts a milestone smaller, and the one after a milestone that did not pass closes what it left open.
-- **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
-  path through the system.
-- **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, links to
-  the owner's decisions that bound the work ahead (their text is in the root's record of decisions, once), the
-  milestones done as one line each, what still holds for the work ahead, the milestones
-  ahead as a short list. Every architect is a new session that reads all of it, so it grows with what is open, not
-  with the milestones done: the architect removes a line once it is no longer true or the code says it, and what a
-  milestone built is in its issue.
-- **The program's branches.** Every repository has `program/<id>`, and each milestone's epic starts from it. A
-  merged milestone moves those branches forward to the commit its epic ended on. `main` is never touched: the owner
-  merges the program's branches when they choose.
-- **One folder per repository.** Every repository has one worktree of the program, and each milestone's epic builds
-  in it, on its own branch `epic/<id>` (`worktrees` of the epic's input): the milestones follow one another, so one
-  folder holds their builds, and a milestone starts on the build cache of the one before. After a merge or a drop
-  the folder is back on `program/<id>`; what a milestone left uncommitted goes to a stash named after its branch.
-- **A milestone is no release.** What an earlier milestone wrote (a format, stored data, a binary) binds no later
-  one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
-  guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
-  the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
-  owner with its `note` (one comment on the program's issue, named after the milestone, and a message to `thread`)
-  and goes on.
-- **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run
-  wrote and none has read, of those who may write to the repository (its owner, a member, a collaborator), as the
-  owner's decisions. Its `note` answers them and asks what a later milestone needs, and it records them where
-  the root keeps the owner's decisions, in the commit of the roadmap. Once its plan stands, each comment it got is
-  marked with 👀, and no later architect is given it again: that record is where they read what the owner decided. It is how the owner corrects a program that does not stop
-  for them. A question that stops the program (the architect's, a milestone to merge) is a comment there too, for
-  GitHub to tell the owner; it is answered in T3.
-- **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to
-  end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
-  what was left out in its closing comment, in its report and before the architect of the next milestone, whose
-  issue names the milestone it follows; that one gets a comment with the address of the next.
-- **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
-  its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
-  (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
-  milestone only the agents need, such as groundwork or a refactor, is merged unasked). They decide on the work
-  itself, not its code: the milestone's stand is up until they answer, brought up again from the epic's worktrees
-  by `stack-up` (the epic leaves its environment in its result), with the pictures of QA and the worktrees. Merge
-  it as it is (the next milestone closes what it left open), drop it, or stop.
-- **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
-  roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
-  options, what each changes, a recommendation.
-- **One run per milestone.** A run starts the next one and ends, so each journal stays short.
 
 ## GitHub
 
@@ -493,9 +431,6 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
   --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" \
     --arg issue https://github.com/org/root/issues/12 '{$root, $thread, $issue}')"
-
-t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
-  --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" '{$root, $thread, goal: "PRD.md"}')"
 ```
 
 The run, its loops and their questions are on the Workflows page of T3 ("Needs you"); `t3 workflow show <run>`
@@ -520,21 +455,6 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 | `architect`, `scout`, `seam`, `qa`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
 | `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.2 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
 | `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |
-
-### The input of `program`
-
-| Field | Default | What |
-|---|---|---|
-| `root` | | the absolute path of the root repository's checkout |
-| `goal` | | what to build: the text, or the file of the root that holds it |
-| `issue` | one the program opens in the root repository | the address of the program's issue in the root repository: the program reports to it on [GitHub](#github) |
-| `thread` | | the thread that hears of every milestone |
-| `autoMerge` | `true` | `false`: show the owner each milestone that passed and has something to see, on its stand, before it is merged |
-| `milestones` | `10` | at most this many milestones from this run on |
-| `base` | each checkout's `HEAD` | where the program's branches start |
-| `architect` | Opus on `claude-coder` | the program's architect |
-| `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
-| `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, told how it ended ([GitHub](#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
 
 ## Limits
 
@@ -562,7 +482,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 
 T3 reloads a changed file by itself, a file of `lib/` too: it reloads every workflow that imports it, under the same
 `version`, so a change of `lib/` reaches the unfinished runs at once. One that renames, adds or reorders the steps a
-helper makes (`persist`, `child`) changes the body of every workflow that imports it: raise their `version`.
+helper makes (`persist`, `child`, a phase of a workflow in `lib/<workflow>-*.mjs`) changes the body of every workflow that imports it: raise their `version`.
 Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
 beside it. While the server runs, T3 takes no change of a file while a run of a version it no longer defines is
 unfinished: it says so only in its log ("Some workflow definition changes were not taken") and starts every new run on
@@ -574,7 +494,7 @@ and that the server is not restarted before they end. A program whose run was re
 `"program": "<id>"`: the new run ends the retired ones and plans their milestone again ([GitHub](#github)). The prompts are read in the first step of a run:
 a change reaches the runs started after it, without a restart, those T3 still starts on an old version too. So a
 prompt names no `{{value}}` that an old version does not give (its `fill` would fail the run): what only the new code
-has, it adds to the brief itself, after the prompt. `program.mjs` keeps its own copy of the result of
-`epic` (`EpicResult`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
+has, it adds to the brief itself, after the prompt. `lib/program-keys.mjs` keeps its own copy of the result
+of `epic` (`EpicResult` of `lib/epic-schema.mjs`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
 other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
 name) and run those.

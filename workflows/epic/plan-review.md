@@ -16,8 +16,9 @@ under the same context budget as your session; the architect has one session of 
 Read the root in `{{root}}` (the branch `{{branch}}`, with the architect's commit) and the repositories' code where a
 digest leaves a doubt. You change nothing and commit nothing.
 
-- **Size**: each task fits about half of its loop's rounds, the rest being for the reviews' findings. A plan that
-  asks for everything at once is the most costly defect: name what to cut, and which first part works end to end.
+- **Size**: each task is at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
+  most costly defect: name what to cut, and which first part works end to end. A task far below that while the
+  request holds more is a defect too: name what to take in.
 - **Criteria**: each one outcome, checkable from outside on the running system, with its number; together they
   cover the owner's request, or the plan names what it leaves for a later epic.
 - **Tasks**: a state and how it is checked, by the repository's own acceptance tests; not files or steps. Every

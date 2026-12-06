@@ -1,0 +1,55 @@
+// The rules of the system that reach the sessions of an epic: the root's `docs/system/`, as the skill house-rules
+// lays it out.
+import { readFile, readdir } from "node:fs/promises";
+import { join } from "node:path";
+
+const S = Schema;
+
+// The rules of the system, read in the root's worktree: the files that hold for every task, and the topics, each for the
+// tasks its line `When:` names. A root without them runs as before.
+const ALWAYS = ["docs/system/rules.md", "docs/system/overview.md"];
+export const TOPICS = "docs/system/rules";
+export const SystemRules = S.Struct({
+  always: S.Array(S.Struct({ file: S.String, text: S.String })),
+  topics: S.Array(S.Struct({ name: S.String, file: S.String, when: S.String, text: S.String })),
+});
+const absent = (cause) => cause?.code === "ENOENT";
+export const rulesOf = (root) =>
+  Effect.tryPromise({
+    try: async () => {
+      const always = [];
+      for (const file of ALWAYS)
+        try {
+          always.push({ file, text: await readFile(join(root, file), "utf8") });
+        } catch (cause) {
+          if (!absent(cause)) throw cause;
+        }
+      const listed = await readdir(join(root, TOPICS)).catch((cause) => (absent(cause) ? [] : Promise.reject(cause)));
+      const topics = [];
+      for (const name of listed.filter((n) => n.endsWith(".md")).sort()) {
+        const file = `${TOPICS}/${name}`;
+        const text = await readFile(join(root, file), "utf8");
+        const when = /^When: (.+)$/m.exec(text)?.[1];
+        if (!when) throw new Error(`${file} has no line "When: <the tasks it binds>": no task could be given it`);
+        topics.push({ name: name.slice(0, -3), file, when, text });
+      }
+      return { always, topics };
+    },
+    catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+  });
+export const topicLines = (topics) => topics.map((t) => `- \`${t.name}\` (\`${t.file}\`): ${t.when}`).join("\n");
+// What a session is told of the rules: the text of those it is given, and when each of the others applies.
+export const rulesText = (rules, given, root) => {
+  const rest = rules.topics.filter((t) => !given.includes(t.name));
+  return (
+    [
+      ...[...rules.always, ...rules.topics.filter((t) => given.includes(t.name))].map(
+        (r) => `<rules file="${r.file}">\n${r.text.trim()}\n</rules>`,
+      ),
+      rest.length > 0 &&
+        `Not given to this task, each binding the work that comes under its line: read the file in \`${root}\` before such work.\n${topicLines(rest)}`,
+    ]
+      .filter(Boolean)
+      .join("\n\n") || "(none: the root of the system keeps no shared rules)"
+  );
+};

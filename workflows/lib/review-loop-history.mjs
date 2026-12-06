@@ -1,0 +1,28 @@
+// The history of review-loop.mjs: its entries for the reports and reviews of the rounds, what a session is shown of it,
+// and when the scores of the reviews stall.
+import { bullets } from "./shell.mjs";
+
+// The score stalls when the best of the last PATIENCE reviews of this run is under the best before them plus MIN_GAIN:
+// a score that wobbles at one level (8.7, 8.9, 8.8) is no progress.
+export const PATIENCE = 3;
+export const MIN_GAIN = 0.3;
+// `since`: the reviews up to it are only the measure; the last PATIENCE must all come after it.
+export const stalled = (scores, since) =>
+  scores.length - since >= PATIENCE &&
+  scores.length > PATIENCE &&
+  Math.max(...scores.slice(-PATIENCE)) < Math.max(...scores.slice(0, -PATIENCE)) + MIN_GAIN;
+
+// What a session says the workflow failed to give it stays in the history, for the summary.
+const lacked = (process) => (process?.length ? `\nThe process lacked:\n${bullets(process)}` : "");
+// A question the run did not stop for stays in the history, for the reviewer and the summary.
+export const coderEntry = (round, c) =>
+  `### Round ${round}, coder: ${c.status}\n${c.report}` +
+  (c.question && c.status !== "blocked" ? `\nFor the owner: ${c.question}` : "") +
+  lacked(c.process);
+export const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
+export const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10, ${r.verdict}\n${r.review}` + lacked(r.process);
+// What a session is shown of the history: the last review and the reports after it (of a red CI, or of this round's
+// coder); the work before it is in git, and what is left of it in that review.
+export const sinceReview = (history) =>
+  history.slice(Math.max(0, history.findLastIndex((entry) => /^### Round \d+, review:/.test(entry)))).join("\n\n") ||
+  "(none yet)";
