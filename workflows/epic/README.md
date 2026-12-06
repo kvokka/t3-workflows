@@ -353,7 +353,7 @@ flowchart TD
 
 ## GitHub
 
-Both workflows take `issue`, the address of an issue in the root repository, and then show their work on GitHub.
+Both workflows take `issue`, the URL of an issue in the root repository (`gh` reads no `<owner>/<repo>#<n>`), and then show their work on GitHub.
 An epic without it reaches no GitHub; a program without it opens its own issue in the root repository (found again
 by its marker, so each run of the program reports to the same one) and goes on without GitHub only when the root is
 not there. The root and its repositories belong to one owner there: a sub-issue cannot hang
