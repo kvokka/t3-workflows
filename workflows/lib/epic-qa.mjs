@@ -9,6 +9,15 @@ const { agent, title } = T3;
 const fixLines = (waves) =>
   waves.map((tasks, w) => `## Wave ${w + 1}\n\n${tasks.map((t) => `### \`${t.repo}\`\n${t.task}`).join("\n\n")}`).join("\n\n");
 
+// QA's limit of time and what it never waits for, after its prompt and not in it: a run on an older version of this
+// file reads the newer prompt, and a value the prompt named that this file did not give would fail it.
+const qaTime =
+  `\n\n## Your time\n\nThis session ends ${SESSION_TIMEOUT} after its start, whatever it has done: a result not ` +
+  "submitted by then is lost, and the run goes on without it. Never wait in real time for a timer of the system (an " +
+  "expiry, a scheduled pass, an idle scale-down, a retry, a token running out): the acceptance tests hold what " +
+  "happens when one fires, on a clock they move. Read that the timer is set, start by hand the pass it would start " +
+  "where the system has a way to, or leave that part `unverified`, saying so.";
+
 // `findings` holds what QA and the architect found, for the summary: QA writes it.
 export const qaOf = (ctx) =>
   Effect.gen(function* () {
@@ -30,7 +39,7 @@ export const qaOf = (ctx) =>
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: Verdict,
-          brief: fill(prompts.qa, { task, criteria, stack: started.tail, evidence: join(evidence, `qa-${cycle}`), quiet: QUIET }),
+          brief: fill(prompts.qa, { task, criteria, stack: started.tail, evidence: join(evidence, `qa-${cycle}`), quiet: QUIET }) + qaTime,
         });
         if (judged.outcome === "done") {
           const v = judged.value;
