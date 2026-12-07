@@ -23,7 +23,8 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   in your report why you depart from it. The `helper`, on a cheaper model, takes what needs less judgement:
   gathering facts, a check in a browser, a run with a digest of its errors, a lot of data to go through, a
   mechanical edit. Its report is the evidence of a weaker model: check what you act on. You commit what subagents
-  change, after checking it.
+  change, after checking it. A subagent runs under your rules of runs: its brief asks for no full CI and no whole
+  suite, and gives no command a limit longer than your prompt cache lives.
 - Run only the tests of what you change, targeted. The full CI, `{{ci}}`, runs after your session: do not run it.
   What it fixes in the files by itself (formatting) the workflow commits: that is not your work either. It runs
   under a budget of time: a run that reaches it is stopped and is red, and the round after it makes the tests

@@ -102,6 +102,22 @@ writeFileSync(
   [usageLine(10, 0, 190), { type: "user" }, usageLine(5, 200, 395), { type: "system", subtype: "compact_boundary" }].map((l) => JSON.stringify(l)).join("\n"),
 );
 const sessions = contexts(db, "p", projects);
+// The subagents of Claude Code count with the step that started them, each call like a turn: the second of `lost`
+// wrote again the context its cache lost. A response of several blocks is a line per block, counted once.
+const call5m = (id, input, read, write, output) => ({
+  message: { id, model: "haiku", usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens: output, cache_creation: { ephemeral_5m_input_tokens: write } } },
+});
+writeFileSync(
+  join(projects, "p/s/subagents/agent-a2.jsonl"),
+  [call5m("m1", 10, 0, 1000, 7), call5m("m1", 10, 0, 1000, 7), call5m("m2", 10, 0, 1005, 3)].map((l) => JSON.stringify(l)).join("\n"),
+);
+item("t3", 1, "subagent", { title: "lost", driver: "claudeAgent", nativeItemRef: { nativeId: "a2" } });
+const withSubagents = usage(db, "p", projects);
+// `walk` (round 1) and `lost` (round 2) are both the coder's; `walk`'s transcript has no response ids and no cache
+// lifetimes: its calls are counted each, under the 5-minute one.
+assert.deepEqual(withSubagents.rows.get("review-loop build/root · coder ↳ subagents\thaiku (5m cache)"), [35, 200, 2590, 1000, 10, 0, 1]);
+assert.deepEqual(withSubagents.totals.get("haiku (5m cache)"), [35, 200, 2590, 1000, 10, 0, 1]);
+assert.match(markdown(withSubagents, "t3 v0"), /\| review-loop build\/root · coder ↳ subagents \| haiku \(5m cache\) \| 35 \| 200 \| 3k \| 1k \(1\) \| 10 \| 0 \|/);
 rmSync(projects, { recursive: true });
 const row = (label) => sessions.find((r) => r.label === label);
 // A shared thread's calls go to the step whose turn they are in; a session T3 no longer keeps has no size.
