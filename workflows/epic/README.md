@@ -107,7 +107,7 @@ They are read in the root's worktree of the epic, once the loops have ended: an 
 
 ### The rules of the system
 
-What binds every repository is the root's, in `docs/system/` (as the skill `house-rules` lays it out), and reaches
+What binds every repository is the root's, in `docs/system/` (as the skill `project-bootstrap` lays it out), and reaches
 the sessions that build in their prompts, not at their choice:
 
 | File | Who gets it |

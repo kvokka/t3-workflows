@@ -1,4 +1,4 @@
-// The rules of the system that reach the sessions of an epic: the root's `docs/system/`, as the skill house-rules
+// The rules of the system that reach the sessions of an epic: the root's `docs/system/`, as the skill project-bootstrap
 // lays it out.
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
