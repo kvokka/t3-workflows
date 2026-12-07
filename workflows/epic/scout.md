@@ -14,9 +14,8 @@ worktree of this epic, `{{root}}`: the root's checkout may show another state.
 
 ## Your result
 
-Submit it once. What you started in the background (a subagent, a command) you wait for with the short
-checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
-nothing; the workflow then waits through {{quiet}} of silence.
+Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
+{{quiet}} of silence.
 
 - `involved`: whether this repository has to change for the feature.
 - `digest`, at most 40 lines, in the language of the request, for an architect who will not open this repository:

@@ -37,10 +37,9 @@ Only the seam, as code this repository's loop builds on: not the feature behind 
 
 Keep the repository green: what you add builds and passes its targeted tests. You never run the repository's
 full CI, and you wait for no run whose output you would only read (a slow test, a suite, a build): the loop that
-follows makes those between its sessions, so name in your `summary` what it should check. What only you can drive
-(a subagent, a service you start and probe) runs in the background, and you wait for it with the
-checks your cache rule names. Decide what you may; the task of your repository in this epic, for the context of what
-the seam is for:
+follows makes those between its sessions, so name in your `summary` what it should check. Your cache rule is for what
+only you can drive: a subagent, a service you start and probe. Decide what you may; the task of your
+repository in this epic, for the context of what the seam is for:
 
 <own>
 {{own}}
@@ -48,9 +47,8 @@ the seam is for:
 
 ## Your result
 
-Submit it once. What you started in the background (a subagent, a command) you wait for with the short
-checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
-nothing; the workflow then waits through {{quiet}} of silence.
+Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
+{{quiet}} of silence.
 
 - `summary`, for the sessions of the other side and the loops: what the seam is now, exactly enough to build
   against (the operations, their inputs, answers and errors, the authentication), and the commit.

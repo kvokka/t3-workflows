@@ -95,9 +95,8 @@ whoever plans it reads `rest` and nothing else of this plan.
 
 ## Your result
 
-Submit it once. What you started in the background (a subagent, a command) you wait for with the short
-checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
-nothing; the workflow then waits through {{quiet}} of silence.
+Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
+{{quiet}} of silence.
 
 - `title`: what the epic builds, in at most 70 characters: the title of an issue and of a pull request. No number of
   a milestone or a part, no list of what is in it.

@@ -45,9 +45,8 @@ flowchart TD
    file of its own beside the CI's log, an hour each at most, and the reviewer and the next coder get them with
    the CI's result. A
    reviewer's are made after the next coder. They gate nothing: the reviewer judges what they show, and says when
-   one was not worth its time. A round with none has no such step. What only a session can drive (a subagent, a
-   service it starts and probes) runs in the background, and it waits for that with the checks its
-   cache rule names.
+   one was not worth its time. A round with none has no such step. A session still waits, as its cache rule says,
+   on what only it can drive: a subagent, a service it starts and probes.
    What the workflow failed to give a session (a result the log does not hold, a test every round needs that is
    too slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow

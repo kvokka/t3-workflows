@@ -46,9 +46,8 @@ when the reason does not hold, and then with why.
 
 ## Your result
 
-Submit it once. What you started in the background (a subagent, a command) you wait for with the short
-checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
-nothing; the workflow then waits through {{quiet}} of silence.
+Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
+{{quiet}} of silence.
 
 - `verdict`: `pass` when the plan can run as it is, else `revise`.
 - `findings`: the findings, most costly first; empty with `pass`.
