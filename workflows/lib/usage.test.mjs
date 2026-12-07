@@ -50,6 +50,8 @@ turn("t1", 1, u("opus", 100, 60, 30, 5));
 turn("t2", 1, u("opus", 2000, 1500, 400, 50));
 turn("t3", 1, u("opus", 1000, 900, 0, 10, "partial"));
 turn("t3", 2, null);
+turn("t3", 3, { usageStatus: "unavailable" });
+turn("t3", 4, { ...u("opus", 10, 0, 0, 1), models: undefined });
 turn("t4", 1, u("opus", 9e9, 0, 0, 0));
 turn("t5", 1, u("opus", 1000, 0, 900, 10), 1000);
 turn("t5", 2, u("opus", 1200, 0, 1150, 5), 1200);
@@ -63,11 +65,13 @@ assert.deepEqual(got.totals.get("opus"), [210, 2460, 430, 0, 65, 3, 0]);
 // Each turn of a shared thread is counted once, for its own step; `rewrite` is what a turn wrote beyond its growth.
 assert.deepEqual(got.rows.get("review-loop build/root · code\topus (5m cache)"), [100, 0, 900, 0, 10, 1, 0]);
 assert.deepEqual(got.rows.get("review-loop build/root · lessons\topus (5m cache)"), [50, 1200, 1250, 950, 10, 2, 1]);
-assert.equal(got.missing, 2);
+assert.equal(got.missing, 3);
+// A turn whose count names no model is a row of its own.
+assert.deepEqual(got.rows.get("review-loop build/root · coder\t—"), [10, 0, 0, 0, 1, 1, 0]);
 const text = markdown(got, "t3 v0");
 assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 400 \| 0 \| 60 \| 2 \|/);
 assert.match(text, /\| review-loop build\/root · lessons \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
-assert.match(text, /2 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
+assert.match(text, /3 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
 assert.throws(() => usage(db, "none"), /no run none/);
 
 // Each call leaves the size of the context; the first record of a turn, before its first call, has none.

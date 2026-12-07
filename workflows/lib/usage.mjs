@@ -67,7 +67,8 @@ export const usage = (db, runId) => {
       for (const turn of turns.all(thread)) {
         const { turnTokenUsage: u, tokenUsage: last } = JSON.parse(turn.payload_json);
         if (!u || u.usageStatus !== "complete") missing++;
-        if (!u) continue;
+        // A turn T3 has no count for (`unavailable`) is only counted as missing.
+        if (u?.inputTokens === undefined) continue;
         // What the turn wrote to the cache beyond what its context grew by: a context the cache held and lost, an
         // expired cache above all. A provider that reports no cache writes has none.
         const rewrite = last ? Math.max(0, (u.cacheCreationTokens ?? 0) - Math.max(0, last.inputTokens - context)) : 0;
@@ -75,7 +76,7 @@ export const usage = (db, runId) => {
         const s = owners.findLast((o) => ordinal(o.turn_id) <= turn.ordinal) ?? owners[0];
         // `coder-3` and `reviewer-2-again` are the coder and the reviewer: one row for every round.
         const step = `${run.label} · ${s.name.replace(/-again(-\d+)?$/, "").replace(/-\d+/g, "")}`;
-        const model = u.models.join(", ") + (last?.promptCacheTtlMs ? ` (${ttl(last.promptCacheTtlMs)} cache)` : "");
+        const model = (u.models?.join(", ") || "—") + (last?.promptCacheTtlMs ? ` (${ttl(last.promptCacheTtlMs)} cache)` : "");
         add(rows, `${step}\t${model}`, u, rewrite);
         add(totals, model, u, rewrite);
       }
