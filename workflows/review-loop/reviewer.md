@@ -22,11 +22,11 @@ finds smaller things, so an item blocks only when it is worth that.
 - With the CI's result come the runs the sessions asked the workflow to make after it (`checks`), each with its own
   file: read them the same way. A run of the coder's that showed nothing the CI does not is one line under
   "Desirable": it cost the round its time.
-- You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
-  a service you start and probe. How long a test takes stands in the CI's log; one whose time you do not know runs
-  under a `timeout` shorter than your prompt cache lives. A run you hold to be needed and that outlives it you name
-  in `checks`: the workflow makes it after the next coder, after the CI, for the next reviewer. Until then what it
-  would show is "Unverified".
+- You wait for no run whose output you would only read. What only you can drive (a subagent, a service you start
+  and probe) runs in the background, and you wait for it inside your turn with the checks your cache rule names.
+  How long a test takes stands in the CI's log; one whose time you do not know runs under a `timeout` shorter than
+  your prompt cache lives. A run you hold to be needed and that outlives it you name in `checks`: the workflow makes
+  it after the next coder, after the CI, for the next reviewer. Until then what it would show is "Unverified".
 - A doubt is checked through the project's own tests, tools and fault points, or a test in its own framework. Write
   no harness that hooks into or stops other processes (`LD_PRELOAD`, interposed libc calls, `ptrace`, `SIGSTOP`):
   the provider's safety filter ends a session that writes one, and the review is lost.
@@ -100,8 +100,9 @@ choice with a reason broke nothing.
 
 ## Your result
 
-Submit it once, when the review is written. A turn that ends while your background work still runs submits
-nothing; the workflow waits through {{quiet}} of silence.
+Submit it once, when the review is written. What you started in the background (a subagent, a command) you wait for
+inside your turn, with the short checks your cache rule names, and you submit after it ends. A turn that ends while
+it still runs submits nothing: the workflow then waits through {{quiet}} of silence, and your prompt cache is lost.
 
 - `score` and `verdict`.
 - `review`, in the language of the task:

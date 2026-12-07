@@ -28,12 +28,14 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   What it fixes in the files by itself (formatting) the workflow commits: that is not your work either. It runs
   under a budget of time: a run that reaches it is stopped and is red, and the round after it makes the tests
   faster before anything else.
-- You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
-  a service you start and probe. A suite, a build, a long run is not that: the full CI runs between the sessions, and a run
-  that outlives your prompt cache and that the CI does not make you name in `checks`. The workflow makes it after your session, after the CI, and the reviewer and the next
-  coder get its output with the CI's. What a test did in the last full CI, and how long it took, you read in the
-  CI's log (the end of this prompt names the file, once the CI ran), not by running it. A test whose time you do
-  not know runs under a `timeout` shorter than your prompt cache lives.
+- You wait for no run whose output you would only read. A suite, a build, a long run is not yours to wait for: the
+  full CI runs between the sessions, and a run that outlives your prompt cache and that the CI does not make, you
+  name in `checks`. The workflow makes it after your session, after the CI, and the reviewer and the next coder get
+  its output with the CI's. What only you can drive (a subagent, a service you start and probe) runs in the
+  background, and you wait for it inside your turn with the checks your cache rule names. What a test did in the
+  last full CI, and how long it took, you read in the CI's log (the end of this prompt names the file, once the CI
+  ran), not by running it. A test whose time you do not know runs under a `timeout` shorter than your prompt cache
+  lives.
 - A test is fast, or it is a defect: the CI runs on every round, so a slow test is paid for again each round, and
   one too slow to run here is no help to you. One test and the whole CI each have a limit of time (the end of
   this prompt names them); they are the owner's, and you never raise them. A behaviour is held by the cheapest
@@ -70,8 +72,9 @@ to the next coder only when the CI sends the work back before a review. Nothing 
 
 ## Your result
 
-Submit it once, when you hand the work over. A turn that ends while your background work still runs submits
-nothing; the workflow waits through {{quiet}} of silence.
+Submit it once, when you hand the work over. What you started in the background (a subagent, a command) you wait for
+inside your turn, with the short checks your cache rule names, and you submit after it ends. A turn that ends while
+it still runs submits nothing: the workflow then waits through {{quiet}} of silence, and your prompt cache is lost.
 
 - `status`: `done` (the whole task, as far as you can tell), `partial` (the report says what is left) or `blocked`
   (nothing is left to do without the owner; `question` says what you need).

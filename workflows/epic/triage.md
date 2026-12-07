@@ -39,8 +39,9 @@ the worktrees, and leave the system running: the workflow stops it after you.
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+Submit it once. What you started in the background (a subagent, a command) you wait for inside your turn, with the
+short checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
+nothing: the workflow then waits through {{quiet}} of silence, and your prompt cache is lost.
 
 - `waves`: lists of `repo` and `task`, as above; the names of repositories exactly as listed.
 - `note`, in the language of the request: what you found, failure by failure, each with its cause and what showed

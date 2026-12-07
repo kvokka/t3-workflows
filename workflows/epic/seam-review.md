@@ -24,8 +24,9 @@ matter of taste is no fix: the loops still change their own code behind the seam
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+Submit it once. What you started in the background (a subagent, a command) you wait for inside your turn, with the
+short checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
+nothing: the workflow then waits through {{quiet}} of silence, and your prompt cache is lost.
 
 - `fixes`: one per defect: `repo`, the side that makes it (a name above, exactly), and `fix`. Empty when the seam holds.
 - `note`: the review in a few lines, for the log of the epic.
