@@ -22,9 +22,14 @@ const marked = (body, mark) => `${body.slice(0, LIMIT)}\n\n${mark}`;
 
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String });
 export const readIssue = (cwd, url) => json(cwd, "issue", "view", url, "--json", "url,title,body");
-// The issue of the repository of `cwd` that carries `mark` in its body, among the 100 newest; undefined when none.
+// The issue of the repository of `cwd` that carries `mark` in its body; undefined when none. It is among the 100 newest,
+// which GitHub's search may not hold yet, or among those the search finds by the words of the marker, of any age.
 export const foundIssue = (cwd, mark) =>
-  Effect.map(json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body"), (issues) => issues.find((i) => i.body.includes(mark)));
+  Effect.gen(function* () {
+    const list = (...search) => json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body", ...search);
+    const of = (issues) => issues.find((i) => i.body.includes(mark));
+    return of(yield* list()) ?? of(yield* list("--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`));
+  });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker.
 export const ownIssue = (cwd, mark, title, body) =>
   Effect.gen(function* () {
@@ -123,8 +128,6 @@ export const question = (cwd, issue, runId, name, spec) =>
 // its title and body brought up to date (a milestone planned again keeps its issue); its address.
 export const subIssue = (cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
-    // shortcut: a repeat finds the issue among the 100 newest of the repository; search for the marker once a step
-    // may repeat later than that.
     const found = yield* foundIssue(cwd, mark);
     const text = [title.slice(0, 200), marked(body, mark)];
     if (found && (found.title !== text[0] || found.body.trim() !== text[1].trim())) yield* gh(cwd, "issue", "edit", found.url, "--title", text[0], "--body", text[1]);

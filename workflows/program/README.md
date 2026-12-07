@@ -86,7 +86,7 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `issue` | one the program opens in the root repository | the address of the program's issue in the root repository: the program reports to it on [GitHub](../epic/README.md#github) |
 | `thread` | | the thread that hears of every milestone |
 | `autoMerge` | `true` | `false`: show the owner each milestone that passed and has something to see, on its stand, before it is merged |
-| `milestones` | `10` | at most this many milestones from this run on |
+| `milestones` | `10` | at most this many milestones from this run on. A program holds at most 100 milestones over all its runs: each is a sub-issue of the program's issue, and GitHub refuses a 101st, which ends the run. A goal that needs more is several programs |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
