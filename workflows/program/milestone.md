@@ -60,6 +60,12 @@ one.
   milestone has to pass) is the owner's to take on, not yours and not the epic's: leave it out of the task and the
   roadmap, the cheaper reading stands, and list it in `decisions`. An owner's word on a fault asks for its repair,
   not for a new gate.
+- The owner pays for every paid service. A milestone uses a free tool of acceptable quality wherever one exists,
+  until the owner says otherwise. For a public project that means the forge's CI and registry: an image is built
+  there by its SHA and a stand pulls it. Other free tools are a service's free tier and the machine the work
+  already runs on. Plan a paid service where the roadmap uses one for what a free tool does. How you carry out a
+  wish of the owner (a tool, a service, a size) is your pick, recorded as yours, never as the owner's wish or
+  decision.
 - The loops' CI is the gate of a milestone. A CI the project runs elsewhere (on GitHub, a hosted service) is no gate
   and no criterion: a run there that is red where the loops' CI passed is an anomaly. Read the checks of the
   program's pull requests, where it has them; when one is red, find out why and plan the repair like any other
