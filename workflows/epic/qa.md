@@ -34,9 +34,9 @@ know):
 
 ## Your result
 
-Submit it once. What you started in the background (a subagent, a command) you wait for inside your turn, with the
-short checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
-nothing: the workflow then waits through {{quiet}} of silence, and your prompt cache is lost.
+Submit it once. What you started in the background (a subagent, a command) you wait for with the short
+checks your cache rule names, and you submit after it ends. A turn that ends while it still runs submits
+nothing; the workflow then waits through {{quiet}} of silence.
 
 - `criteria`: one entry per criterion below, in their order: `criterion` (its text), `state`, `evidence`.
 - `verdict`: `pass` when no criterion fails and none that matters is unverified; else `fail`.

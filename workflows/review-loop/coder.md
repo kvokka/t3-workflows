@@ -32,7 +32,7 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   full CI runs between the sessions, and a run that outlives your prompt cache and that the CI does not make, you
   name in `checks`. The workflow makes it after your session, after the CI, and the reviewer and the next coder get
   its output with the CI's. What only you can drive (a subagent, a service you start and probe) runs in the
-  background, and you wait for it inside your turn with the checks your cache rule names. What a test did in the
+  background, and you wait for it with the checks your cache rule names. What a test did in the
   last full CI, and how long it took, you read in the CI's log (the end of this prompt names the file, once the CI
   ran), not by running it. A test whose time you do not know runs under a `timeout` shorter than your prompt cache
   lives.
@@ -73,8 +73,8 @@ to the next coder only when the CI sends the work back before a review. Nothing 
 ## Your result
 
 Submit it once, when you hand the work over. What you started in the background (a subagent, a command) you wait for
-inside your turn, with the short checks your cache rule names, and you submit after it ends. A turn that ends while
-it still runs submits nothing: the workflow then waits through {{quiet}} of silence, and your prompt cache is lost.
+with the short checks your cache rule names, and you submit after it ends. A turn that ends while
+it still runs submits nothing; the workflow then waits through {{quiet}} of silence.
 
 - `status`: `done` (the whole task, as far as you can tell), `partial` (the report says what is left) or `blocked`
   (nothing is left to do without the owner; `question` says what you need).

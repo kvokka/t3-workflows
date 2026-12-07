@@ -46,7 +46,7 @@ flowchart TD
    the CI's result. A
    reviewer's are made after the next coder. They gate nothing: the reviewer judges what they show, and says when
    one was not worth its time. A round with none has no such step. What only a session can drive (a subagent, a
-   service it starts and probes) runs in the background, and it waits for that inside its turn with the checks its
+   service it starts and probes) runs in the background, and it waits for that with the checks its
    cache rule names.
    What the workflow failed to give a session (a result the log does not hold, a test every round needs that is
    too slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
