@@ -7,8 +7,8 @@
 // T3's own database, not an API: the footer names the T3 version it ran on, for when an update moves the tables.
 // A run's children are those with its id as `parent.runId` of their input (`child` in lib/shell.mjs); a session's
 // tokens are T3's count of each of its turns, with the size of its context at the turn's last call. Its context is
-// T3's record of each call, kept for a day or two; a subagent of Claude Code has no thread in T3, so its calls are
-// read from Claude's own transcript.
+// T3's record of each call, kept for a day or two; a subagent of Claude Code has no count in T3, so its tokens and
+// its calls are read from Claude's own transcript.
 import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -21,6 +21,18 @@ const ttl = (ms) => (ms >= 36e5 ? `${ms / 36e5}h` : `${ms / 6e4}m`);
 // The number at the end of a step's turn_id or of an item's run_id is the turn of its thread.
 const ordinal = (id) => Number(id.match(/:ordinal:(\d+)$/)[1]);
 const STEPS = "SELECT name, thread_id, turn_id FROM workflow_steps WHERE run_id = ? AND kind = 'agent' AND thread_id IS NOT NULL ORDER BY rowid";
+
+// The calls of the subagent `id` of Claude Code, from its transcript under `projects`: each response once, with its
+// usage; and the transcript's compactions. None when the transcript is gone.
+const transcript = (projects, id) => {
+  const [file] = globSync(`*/*/subagents/agent-${id}.jsonl`, { cwd: projects });
+  if (!file) return { calls: [], compactions: 0 };
+  const lines = readFileSync(join(projects, file), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  // A response of several blocks is a line per block, each with the response's usage.
+  const calls = new Map(lines.flatMap(({ message: m }, i) => (m?.usage ? [[m.id ?? i, { model: m.model, ...m.usage }]] : [])));
+  return { calls: [...calls.values()], compactions: lines.filter((l) => l.subtype === "compact_boundary").length };
+};
+const size = (c) => c.input_tokens + (c.cache_read_input_tokens ?? 0) + (c.cache_creation_input_tokens ?? 0);
 
 // The run `runId` and every run under it, each with its label.
 const tree = (db, runId) => {
@@ -38,7 +50,7 @@ const tree = (db, runId) => {
 };
 
 // The rows of the run `runId` and of every run under it, by step and model, and the total of each model.
-export const usage = (db, runId) => {
+export const usage = (db, runId, projects = join(homedir(), ".claude/projects")) => {
   const rows = new Map();
   const totals = new Map();
   let missing = 0;
@@ -58,11 +70,16 @@ export const usage = (db, runId) => {
   };
   const steps = db.prepare(STEPS);
   const turns = db.prepare("SELECT ordinal, payload_json FROM orchestration_v2_projection_provider_turns WHERE thread_id = ? ORDER BY ordinal, started_at");
+  const subagents = db.prepare(`SELECT run_id, payload_json FROM orchestration_v2_projection_turn_items
+    WHERE thread_id = ? AND run_id IS NOT NULL AND type = 'subagent' ORDER BY ordinal`);
   for (const run of tree(db, runId)) {
     // Steps may share a thread (the planner's rounds), and an agent may take more than one turn: a turn is the last
     // step's that started at or before it.
     for (const [thread, owners] of Map.groupBy(steps.all(run.id), (s) => s.thread_id)) {
       owners.sort((a, b) => ordinal(a.turn_id) - ordinal(b.turn_id));
+      // `coder-3` and `reviewer-2-again` are the coder and the reviewer: one row for every round.
+      const stepOf = (turn) =>
+        `${run.label} · ${(owners.findLast((o) => ordinal(o.turn_id) <= turn) ?? owners[0]).name.replace(/-again(-\d+)?$/, "").replace(/-\d+/g, "")}`;
       let context = 0;
       for (const turn of turns.all(thread)) {
         const { turnTokenUsage: u, tokenUsage: last } = JSON.parse(turn.payload_json);
@@ -73,12 +90,31 @@ export const usage = (db, runId) => {
         // expired cache above all. A provider that reports no cache writes has none.
         const rewrite = last ? Math.max(0, (u.cacheCreationTokens ?? 0) - Math.max(0, last.inputTokens - context)) : 0;
         if (last) context = last.inputTokens;
-        const s = owners.findLast((o) => ordinal(o.turn_id) <= turn.ordinal) ?? owners[0];
-        // `coder-3` and `reviewer-2-again` are the coder and the reviewer: one row for every round.
-        const step = `${run.label} · ${s.name.replace(/-again(-\d+)?$/, "").replace(/-\d+/g, "")}`;
         const model = (u.models?.join(", ") || "—") + (last?.promptCacheTtlMs ? ` (${ttl(last.promptCacheTtlMs)} cache)` : "");
-        add(rows, `${step}\t${model}`, u, rewrite);
+        add(rows, `${stepOf(turn.ordinal)}\t${model}`, u, rewrite);
         add(totals, model, u, rewrite);
+      }
+      // A subagent of Claude Code, under the step whose turn started it: each of its calls is counted like a turn.
+      for (const i of subagents.all(thread)) {
+        const p = JSON.parse(i.payload_json);
+        if (p.driver !== "claudeAgent" || !p.nativeItemRef?.nativeId) continue;
+        const { calls } = transcript(projects, p.nativeItemRef.nativeId);
+        const long = calls.some((c) => c.cache_creation?.ephemeral_1h_input_tokens > 0);
+        let context = 0;
+        for (const c of calls) {
+          const rewrite = Math.max(0, (c.cache_creation_input_tokens ?? 0) - Math.max(0, size(c) - context));
+          context = size(c);
+          const model = `${c.model} (${long ? "1h" : "5m"} cache)`;
+          const cu = {
+            inputTokens: size(c),
+            cachedInputTokens: c.cache_read_input_tokens ?? 0,
+            cacheCreationTokens: c.cache_creation_input_tokens ?? 0,
+            outputTokens: c.output_tokens ?? 0,
+            reasoningTokens: c.output_tokens_details?.thinking_tokens ?? 0,
+          };
+          add(rows, `${stepOf(ordinal(i.run_id))} ↳ subagents\t${model}`, cu, rewrite);
+          add(totals, model, cu, rewrite);
+        }
       }
     }
   }
@@ -99,7 +135,8 @@ export const markdown = ({ rows, totals, missing }, version) => {
     ...sorted(totals).map(([model, sum]) => line(["**total**", model, ...cells(sum)])),
     "",
     `\`input\` is what no cache held. \`rewrite\` is the part of \`cache write\` that wrote again what the cache had held` +
-      ` (an expired cache above all), with the number of turns that did. ${missing ? `${missing} turns have no full count. ` : ""}${version}, \`statev2.sqlite\`.`,
+      ` (an expired cache above all), with the number of turns that did; \`↳ subagents\` are the subagents of Claude Code` +
+      ` a step started, counted by their calls. ${missing ? `${missing} turns have no full count. ` : ""}${version}, \`statev2.sqlite\`.`,
     "",
     "</details>",
   ].join("\n");
@@ -128,23 +165,16 @@ export const contexts = (db, runId, projects = join(homedir(), ".claude/projects
     window: list[0]?.window,
     compactions,
   });
-  const transcript = (id) => {
-    const [file] = globSync(`*/*/subagents/agent-${id}.jsonl`, { cwd: projects });
-    if (!file) return [[], 0];
-    const lines = readFileSync(join(projects, file), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    const list = lines.flatMap(({ message: m }) => {
-      const u = m?.usage;
-      const size = u ? u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : 0;
-      return size ? [{ model: m.model, size }] : [];
-    });
-    return [list, lines.filter((l) => l.subtype === "compact_boundary").length];
+  const claude = (id) => {
+    const { calls, compactions } = transcript(projects, id);
+    return [calls.filter((c) => size(c)).map((c) => ({ model: c.model, size: size(c) })), compactions];
   };
   // A subagent T3 started has a thread of its own; Claude Code's own subagents have their transcript, Codex's nothing.
   const subagent = (p) => {
     const label = `↳ ${p.title}`;
     const own = p.childThreadId ? calls.all(p.childThreadId) : [];
     if (own.length) return session(label, own, items.all(p.childThreadId).filter((i) => i.type === "compaction").length);
-    if (p.driver === "claudeAgent" && p.nativeItemRef?.nativeId) return session(label, ...transcript(p.nativeItemRef.nativeId));
+    if (p.driver === "claudeAgent" && p.nativeItemRef?.nativeId) return session(label, ...claude(p.nativeItemRef.nativeId));
     return session(label, [], 0);
   };
   const rows = [];
