@@ -28,6 +28,10 @@ digest leaves a doubt. You change nothing and commit nothing.
   brought up, on a tool outside the repository (a container engine, an infrastructure tool, a cloud) or on real
   time passing is a defect: every round of the loop pays for such a test, out of the budget of time of the
   repository's CI. Name the check in the repository's own process that holds the same.
+- **Spend**: the owner pays for every paid service. A plan is defective when it pays for what a free tool of
+  acceptable quality does: the forge's CI and registry for a public project (an image built and published there
+  by its SHA), a service's free tier, the machine the work already runs on. So is a plan whose paid resource is
+  sized above its measured need. Name the free tool, or the size.
 - **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
   it builds on; how the system is started is the first seam when the feature changes it.
