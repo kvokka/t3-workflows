@@ -90,7 +90,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 22,
+    version: 23,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's epic, the loop of its end-to-end
@@ -325,16 +325,20 @@ export default workflow(
       const shows = [];
       const heads = [];
       let checked = { ...first, next: undefined };
-      let passed, outcome, settled;
+      // `verdict` leads the owner's report, the whole milestone in a word: loops that passed are no "passed" of a
+      // milestone its stand failed or could not check.
+      let passed, outcome, said, verdict, settled;
       for (let round = 0; ; round++) {
         checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
         const { built, stored, failed, blocked } = checked;
         if (checked.seen) shows.push(checked.seen);
         heads.push(...checked.heads);
         passed = stored?.disposition === "passed" && !failed && !blocked;
-        outcome = stored
-          ? `${stored.disposition}: ${stored.outcome}${failed ? "; its stand showed the task not done" : blocked ? `; ${blocked}` : ""}`
+        verdict = passed ? "✅ **Done**" : stored?.disposition === "passed" && !failed ? "⛔ **Not checked**" : "❌ **Not done**";
+        said = stored
+          ? `${stored.outcome}${failed ? "; its stand showed the task not done" : blocked ? `; ${blocked}` : ""}`
           : `its run ${built.runId} ${built.outcome} with no result`;
+        outcome = stored ? `${stored.disposition}: ${said}` : said;
         settled = yield* settle({
           input,
           run,
@@ -381,7 +385,7 @@ export default workflow(
       const pulls = choice === "merge" ? yield* publish(`m${n}`, false) : "";
       const short =
         [
-          `${passed ? "✅" : "⚠️"} ${outcome}; ${choice === "merge" ? `merged into \`${branch}\`` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
+          `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
           heads.length ? `🔎 **On its stand**\n\n${heads.map((h) => `- ${h}`).join("\n")}` : "",
           stored.brief?.owner.length ? `🙋 **Needs you**\n\n${stored.brief.owner.map((o) => `- ${o}`).join("\n")}` : "",

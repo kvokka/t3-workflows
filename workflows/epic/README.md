@@ -305,8 +305,9 @@ A program:
   branch for a milestone alone: its work lands in `program/<id>`.
 - **Two comments per milestone** on the program's issue, each a few lines in groups led by one sign: when it is
   planned, the architect's `note` (💬) and what it left to the owner (🙋), with the addresses of the milestone's
-  issue and of the roadmap; when it ends, what was done (✅, or ⚠️ when it did not pass), what the owner owes
-  (🙋), what was left for a later milestone (🧩) and the pull requests (🔀). The plan, the whole summary and what
+  issue and of the roadmap; when it ends, the milestone in a word (✅ done, ❌ not done, ⛔ not checked: its stand
+  could not be looked at) and what was done, what the owner owes (🙋), what was left for a later milestone (🧩)
+  and the pull requests (🔀). The plan, the whole summary and what
   the stand showed (comments of the program) are on the milestone's issue.
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
