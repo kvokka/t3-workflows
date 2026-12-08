@@ -48,7 +48,8 @@ repositories that have to change.
   a **request** on the epic's board, which the workflow carries from round to round and from loop to loop.
 - **Tests hold the behaviour.** What the feature must keep doing is held by the acceptance tests each repository
   writes for its part, in its own process, and every round of its loop runs them: no task asks for a test on the
-  system brought up, and nobody walks the criteria by hand. The epic passes when its loops pass. It starts no
+  system brought up, and nobody walks the criteria by hand. An end-to-end test is written and run only when the owner's request names it
+  (its text or the owner's comment on its issue). The epic passes when its loops pass. It starts no
   system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
 - **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
   milestone up after its epic, from the worktrees the epic built in: QA checks on it that what a user sees is what
@@ -161,8 +162,8 @@ flowchart TD
    worktree of the epic, since a checkout may show another state than the one the epic starts from. Each returns whether
    the repository is involved and a digest: what it is, what of the feature lands there, what it needs from the
    others and serves to them, what is unclear.
-2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
-   from outside when the feature is done, held by the repositories' acceptance tests), a task and a "done when" per repository that
+2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what the owner can check
+   when the feature is done, each naming the acceptance scenario that holds it), a task and a "done when" per repository that
    has to change, and the seams. Where the root keeps the criteria the system is accepted by
    (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under the
    numbers they have there: it gives a criterion no number of its own. What the feature changes for all

@@ -86,9 +86,11 @@ after this milestone and how that is checked, as a user would see it; what exist
 is out of this milestone. Not how to split it across repositories, not how to build it, and no document to write:
 each repository describes its part in its own documents, and `docs/system/overview.md` is the map, not a
 description of the milestone. How it is checked is for the epic's criteria: the task names no test and asks for
-none on a stand, since the repositories hold the behaviour by tests in their own process. It asks for nothing to be
-walked by hand: no demo script, no walk of the criteria on the stand. QA reads the task itself: say what a user
-sees in plain words, and the task needs no word for QA.
+none on a stand, since the repositories hold the behaviour by tests in their own process. An end-to-end test is the
+exception the owner makes: the task names one only when the owner asked for it on the program's issue or in the
+goal, the ones asked or all of them. It asks for nothing to be walked by hand: no demo script, no walk of the
+criteria on the stand. QA reads the task itself: say what a user sees in plain words, and the task needs no word
+for QA.
 
 The owner is not asked to look at work midway, nor to say "go on": the program builds until the goal is reached.
 Ask the owner only what you cannot detail this milestone without, and what the goal leaves open and no later
