@@ -20,8 +20,9 @@ digest leaves a doubt. You change nothing and commit nothing.
 - **Size**: each task is at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the
   request holds more is a defect too: name what to take in.
-- **Criteria**: each one outcome, checkable from outside on the running system, with its number; together they
-  cover the owner's request, or the plan names what it leaves for a later epic. A criterion that asks QA to walk
+- **Criteria**: each one outcome, as a user checks it, with its number and the acceptance scenario that holds it
+  (one without an automatic check is a defect); together they cover the owner's request, or the plan names what it
+  leaves for a later epic. A criterion that asks QA to walk
   again what earlier work built, or to check the process instead of the running system (a CI that runs elsewhere,
   a push, the stop of the system after QA), is a defect: name it to be cut. So is one QA could check only by
   waiting for a timer of the system (an expiry, a scheduled pass, an idle scale-down), or criteria QA could not
@@ -31,7 +32,8 @@ digest leaves a doubt. You change nothing and commit nothing.
   repository that has to change has one, and none that does not. A `done` that asks for a test on the system
   brought up, on a tool outside the repository (a container engine, an infrastructure tool, a cloud) or on real
   time passing is a defect: every round of the loop pays for such a test, out of the budget of time of the
-  repository's CI. Name the check in the repository's own process that holds the same.
+  repository's CI. Name the check in the repository's own process that holds the same. So is a task that writes or
+  runs an end-to-end test the owner's request does not name.
 - **Spend**: the owner pays for every paid service. A plan is defective when it pays for what a free tool of
   acceptable quality does: the forge's CI and registry for a public project (an image built and published there
   by its SHA), a service's free tier, the machine the work already runs on. So is a plan whose paid resource is

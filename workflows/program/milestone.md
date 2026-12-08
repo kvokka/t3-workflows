@@ -86,7 +86,8 @@ is out of this milestone. Not how to split it across repositories, not how to bu
 each repository describes its part in its own documents, and `docs/system/overview.md` is the map, not a
 description of the milestone. How it is checked is for the criteria and QA:
 it names no test and asks for none on a stand, since the repositories hold the behaviour by tests in their own
-process. QA is a quick live smoke of what the milestone built, in one session of limited time: the task asks it to
+process. An end-to-end test is the exception the owner makes: the task names one only when the owner asked for it
+on the program's issue or in the goal, the ones asked or all of them. QA is a quick live smoke of what the milestone built, in one session of limited time: the task asks it to
 wait for no timer of the system (an expiry, a scheduled pass, an idle scale-down), whose firing those tests hold on
 a clock they move, and to check no step of the workflow (the stop of the system that follows QA). Nor does it ask
 QA to walk again what earlier milestones built: those tests hold it in every round. A

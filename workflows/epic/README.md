@@ -50,8 +50,8 @@ repositories that have to change.
   try its part against it. The whole runs once every loop has ended, as a step of the run, and what that step
   finds comes back as tasks.
 - **Tests hold the behaviour, QA reports.** What the feature must keep doing is held by the acceptance tests each
-  repository writes for its part, in its own process: no task asks for a test on the system brought up. QA is no manual testing: it is a quick live smoke of the work, what
-  the running system shows of the criteria, in pictures and recordings, for the architect and the owner.
+  repository writes for its part, in its own process: no task asks for a test on the system brought up, and an end-to-end test only when the owner's request names it
+  (its text or the owner's comment on its issue). QA is no manual testing: it is a quick live smoke of the work, what the running system shows of the criteria, in pictures and recordings, for the architect and the owner.
 - **A failure is looked into where it happened.** When the report shows something wrong, the running system is
   kept and handed to the architect, who finds the cause on it. Nothing is started again for a guess, and no fix
   goes to a repository blind.
@@ -169,8 +169,8 @@ flowchart TD
    worktree of the epic, since a checkout may show another state than the one the epic starts from. Each returns whether
    the repository is involved and a digest: what it is, what of the feature lands there, what it needs from the
    others and serves to them, what is unclear.
-2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
-   from outside when the feature is done: they are what QA walks), a task and a "done when" per repository that
+2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what the owner can check
+   when the feature is done, each naming the acceptance scenario that holds it; QA's smoke tries them live and accepts none), a task and a "done when" per repository that
    has to change, and the seams. Where the root keeps the criteria the system is accepted by
    (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under the
    numbers they have there: it gives a criterion no number of its own. What the feature changes for all

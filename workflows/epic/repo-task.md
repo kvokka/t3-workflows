@@ -9,11 +9,11 @@ shows for those criteria. That step is not this loop's. Do not start the other r
 them: build to the seams as committed, hold what this part must do with its own acceptance tests, and let the run
 reach that step. What it finds comes back as a task.
 
-The one exception is the repository that holds the scripts that start the system: a start of the whole is its own
-end-to-end test. It may run them on the worktrees as they are, with an `EPIC_ID` of its own for what they create
-(never the epic's, which the run's own starts use), and it stops what it started. A start may take long and cost
-money: it is for a change of how the system starts, once that change is written, not a check of every round. A
-neighbour that does not come up there is a request to it.
+An end-to-end test, a start of the whole included, is written and run only when your task names it: the owner
+asked for it. You may say in your report that a change deserves one, and why nothing cheaper shows it; you start
+none on your own. When the task names one, the repository that holds the scripts that start the system runs them
+on the worktrees as they are, with an `EPIC_ID` of its own for what they create (never the epic's, which the run's
+own starts use), and stops what it started. A neighbour that does not come up there is a request to it.
 
 ## The task of `{{repo}}`
 
