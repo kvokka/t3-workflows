@@ -172,11 +172,20 @@ flowchart TD
    tasks, a spend that a free tool would spare, the seams, and that the plan takes on no obligation the request does not state. When one asks to revise, the architect's thread gets the findings and plans again, and
    `replies` says what it did not take and why; the next review sees both. Two reviews at most
    (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
-   reviewer that fails counts as no finding. A review takes longer than the architect's prompt cache lives, so while
-   it runs a keeper, one turn of the architect's thread, holds a command that waits for the reviews to end: each
-   round of it is a request that keeps the cache, and the architect's next session reads its context from the cache
-   instead of writing it again. The keeper's turn stays in the architect's context, since a workflow cannot yet
-   continue a thread from an earlier turn.
+   reviewer that fails counts as no finding. A review may take longer than the architect's prompt cache lives (5
+   minutes), so a review still running after `WARM_AFTER` (4 minutes) starts a keeper, one turn of the architect's
+   thread that holds a command waiting for the reviews to end: each round of it is a request that keeps the cache,
+   and the architect's next session reads its context from the cache instead of writing it again. Reviews that end
+   sooner start no keeper. The keeper's turn stays in the architect's context, since a workflow cannot yet continue
+   a thread from an earlier turn.
+
+   The same holds for any thread a workflow continues after a wait on other work: the delay is a `T3.wait` with a
+   `timeout`, which the end of the work signals (`T3.signal` to the run's own wait, from a step: the body has no
+   `Signals`), never a sleep of the run. An `Effect.sleep` starts again on every wake of the run, and the timer of a
+   `T3.sleep` beside a running agent step can be lost and set again later; the deadline of a wait is in the run's
+   journal. The delay leaves the keeper's first
+   request inside the cache's lifetime counted from the thread's last request: the thread's final reply (about 10
+   s), the server's check of wait deadlines (every 15 s) and the keeper's start come on top of it.
 4. **Seams.** See below.
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
