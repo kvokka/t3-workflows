@@ -107,7 +107,7 @@ They are read in the root's worktree of the epic, once the loops have ended: an 
 
 ### The rules of the system
 
-What binds every repository is the root's, in `docs/system/` (as the skill `house-rules` lays it out), and reaches
+What binds every repository is the root's, in `docs/system/` (as the skill `project-bootstrap` lays it out), and reaches
 the sessions that build in their prompts, not at their choice:
 
 | File | Who gets it |
@@ -187,7 +187,7 @@ flowchart TD
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
    to `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.2 on `codex-coder`, both on high), in parallel, in
    the root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the
-   tasks, the seams, and that the plan takes on no obligation the request does not state. When one asks to revise, the architect's thread gets the findings and plans again, and
+   tasks, a spend that a free tool would spare, the seams, and that the plan takes on no obligation the request does not state. When one asks to revise, the architect's thread gets the findings and plans again, and
    `replies` says what it did not take and why; the next review sees both. Two reviews at most
    (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
    reviewer that fails counts as no finding. A review takes longer than the architect's prompt cache lives, so while

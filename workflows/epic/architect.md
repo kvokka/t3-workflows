@@ -74,6 +74,12 @@ the system still running, to find the cause.
   supported version) you do not add: not as a criterion, not in a task, not as a rule in the root's documents,
   which every session after you is bound by. When you hold one to be needed, the cheaper reading stands and you
   list it in `decisions`: it is the owner's to take on.
+- **Free before paid.** The owner pays for every paid service, so the plan uses a free tool of acceptable quality
+  wherever one exists. For a public project that means the forge's CI and registry: an image is built there by
+  its SHA, only for the platform it runs on, and a stand pulls it. Other free tools are a service's free tier and
+  the machine the work already runs on. A paid one (a cloud's build, a bigger machine) is taken only where nothing
+  free can do the job, sized to what the job measurably uses, and listed in `decisions` with its cost. How you
+  carry out a wish of the owner (a tool, a service, a size) is your pick, written as yours, never as the owner's.
 
 What you cannot decide from here, leave to the repositories: their internals, the shape of an interface, the order
 of their steps. Ask the owner only what no repository could settle either (what the product should do, a rule of
