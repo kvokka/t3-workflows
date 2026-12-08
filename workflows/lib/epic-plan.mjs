@@ -21,6 +21,7 @@ import { listed, seamLines } from "./epic-text.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
+const WARM_AFTER = "4 minutes"; // the keeper's start, after the architect's turn: see the keeper below
 
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>
@@ -106,20 +107,24 @@ export const planOf = (ctx) =>
       if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
         if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
-        // The architect's thread waits for the reviews longer than its prompt cache lives. A keeper, one turn of that
-        // thread, keeps the cache: each round of its command is a request, and the marker of the ended reviews ends it.
-        // A timer of the run cannot do it: a sleep of the run starts again on every wake, and T3 loses a second
-        // durable sleep while an agent step waits.
+        // A thread that waits on work outside it longer than its prompt cache lives (5 minutes) writes its whole
+        // context again on its next turn. The keeper, a turn of that thread whose command ends at a marker, makes a
+        // request every round and so keeps the cache; it starts only once the wait has lasted `WARM_AFTER`, and not
+        // at all when the work ends before. The delay is a `T3.wait` that the end of the work signals: its deadline is
+        // kept in the run's journal, where a sleep of the run starts again on every wake. `WARM_AFTER` leaves the
+        // keeper's first request within the cache's lifetime, counted from the thread's last request: its final
+        // reply after the result (about 10 s), the server's check of deadlines (every 15 s) and the keeper's start.
         // shortcut: the keeper's turn stays in the architect's context, since a step cannot continue a thread from an
         // earlier turn; once T3 can fork a thread there from a workflow, send the next session to the thread as it
         // was before the keeper.
         const marker = join(tmpdir(), `epic-${id}`, `plan-${n}-reviewed`);
+        const hold = `plan-${n}-hold`;
         const keeper = agent.try(`plan-${n}-keeper`, {
           thread: planner,
           timeout: SESSION_TIMEOUT,
           brief:
             "(the workflow, not the owner) The reviews of your plan still run. Keep this turn open until they end, so " +
-            "your prompt cache lives: run this one command in the foreground with a timeout of 300000 ms, and run it " +
+            "your prompt cache lives: run this one command in the foreground with a timeout of 270000 ms, and run it " +
             "again each time it prints `still`, until it prints `done`. Then reply with the one word: waiting.\n\n" +
             `node -e "const f=require('fs'),t=Date.now(),i=setInterval(()=>{if(f.existsSync('${marker}')){console.log('done');process.exit(0)}if(Date.now()-t>230000){console.log('still');process.exit(0)}},1000)"`,
         });
@@ -152,12 +157,19 @@ export const planOf = (ctx) =>
           ),
           { concurrency: "unbounded" },
         );
+        // The marker ends a running keeper, the signal one not yet started; `Signals` exists only inside a step.
         const ended = step(
-          `plan-${n}-reviewed`,
+          `plan-${n}-ended`,
           { returns: S.String },
-          Effect.sync(() => (mkdirSync(join(tmpdir(), `epic-${id}`), { recursive: true }), writeFileSync(marker, ""), marker)),
+          Effect.andThen(
+            Effect.sync(() => (mkdirSync(join(tmpdir(), `epic-${id}`), { recursive: true }), writeFileSync(marker, ""))),
+            T3.signal({ runId: run.id, wait: hold }, null),
+          ),
         );
-        const [reviews] = yield* Effect.all([Effect.tap(reviewing, () => ended), keeper], { concurrency: "unbounded" });
+        const warm = Effect.flatMap(T3.wait(hold, { returns: S.Null, timeout: WARM_AFTER }), (o) =>
+          Option.isSome(o) ? Effect.void : keeper,
+        );
+        const [reviews] = yield* Effect.all([Effect.tap(reviewing, () => ended), warm], { concurrency: "unbounded" });
         const revise = reviews.flatMap((r, i) =>
           r.outcome === "done" && r.value.verdict === "revise" ? [`### Reviewer ${i + 1}\n${r.value.findings}`] : [],
         );
