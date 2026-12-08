@@ -22,6 +22,10 @@ const REWORKS = 2; // epics that build a milestone again after its stand showed 
 const FIX_ROUNDS = 4; // the rounds of the loop that wrote the end-to-end tests, given a test that failed on the stand
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
+// What `stack-build` keeps besides: the GitHub token its push asks for the builds with. It pushes and ends, so nothing
+// that lives on the stand carries the token.
+const BUILD_ENV = ["GITHUB_TOKEN", "GH_TOKEN"];
+const kept = (names) => Object.fromEntries(names.filter((name) => name in process.env).map((name) => [name, process.env[name]]));
 export const Checked = S.Struct({
   verdict: S.Literals(["pass", "fail"]),
   checks: S.Array(S.Struct({ expected: S.String, state: S.Literals(["pass", "fail"]), seen: S.String, shot: S.String })),
@@ -45,7 +49,7 @@ const standOfEpic = (setup, epic) =>
     if (command("stack-up") === null) return null;
     const id = epic.replace(/^epic\//, "");
     const env = {
-      ...Object.fromEntries(STACK_ENV.filter((name) => name in process.env).map((name) => [name, process.env[name]])),
+      ...kept(STACK_ENV),
       EPIC_ID: id,
       EPIC_ROOT: setup.places.root,
       EPIC_EVIDENCE: join(tmpdir(), `epic-${id}`),
@@ -168,7 +172,7 @@ export const checkOf = (c, built, stored, build) =>
         return done({ stand: null, up: null }, true);
       }
       // The builds start now and are not waited for: the stand's start finds them done, or waits for the rest.
-      const asked = yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, scriptOn(stand, "stack-build"));
+      const asked = yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, scriptOn({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build"));
       if (asked && asked.code !== 0) yield* told("Builds", "⚠️ not asked for ahead", `\`stack-build\` exited ${asked.code}, so the stand's start asks for them itself:\n\n${asked.tail}`);
       if (write && writer === null) {
         const wrote = yield* loopOf(c, stored, `e2e-write-${n}`, {

@@ -142,7 +142,9 @@ the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
 them: a secret the system needs is the script's own to load.
 
-`stack-build`, `stack-e2e` and `stack-down` run in that folder with that environment.
+`stack-build`, `stack-e2e` and `stack-down` run in that folder with that environment; `stack-build` gets the
+server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
+starts outlives it.
 
 - `stack-build` asks for the builds `stack-up` will deploy (it pushes each repository's commit to where its CI
   builds the image) and **returns at once**, without waiting for them. The program runs it as soon as a milestone
