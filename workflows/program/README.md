@@ -8,9 +8,12 @@ flowchart TD
   goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
   ms -->|the goal is reached| fin([done])
   ms --> epic["epic: the milestone, from the branch program/id"]
-  epic --> merge{"passed, and not one the owner asked to see?"}
+  epic --> stand["With qa: QA on the stand checks what a user sees against the task"]
+  stand -->|"falls short, twice at most"| again["epic again, from the branch of the one before"]
+  again --> stand
+  stand --> merge{"passed, and not one the owner asked to see?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
-  merge -->|no| askMerge{{"Owner, on the stand: merge, drop, stop"}}
+  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop"}}
   askMerge -->|merge| ff
   askMerge -->|drop| next
   askMerge -->|stop| halt([stopped])
@@ -56,12 +59,24 @@ flowchart TD
   end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
   issue names the milestone it follows; that one gets a comment with the address of the next.
+- **QA checks what a user sees, and the milestone is built again until it holds.** When the architect gave the
+  milestone something new to see in a user interface (`qa: true` of its plan) and its epic passed, the milestone's
+  stand comes up from the program's worktrees by the root's `stack-up`. On it QA, a cheap session with a browser,
+  checks each page, screen or flow the milestone's task asks for, as a user would, takes its picture and says
+  `pass` or `fail`, without looking for why. It makes no request to an API, runs no CLI, walks no earlier work and
+  waits for no timer: the loops' acceptance tests stay the gate. Its checks go on the milestone's issue with the
+  pictures, which the run pushes to the root's branch `qa/<id>/m<n>-<k>`. When a check fails (or the stand does not
+  start), the issues of that epic are closed and a new epic builds the milestone again from the branch it ended
+  on (key `<id>/m<n>/qa<k>`), its architect told the task, what was built and what QA found; then QA checks again.
+  After two such epics a milestone QA still fails did not pass, and goes to the owner. Not every milestone has
+  something to show: an API, a CLI, a refactor, lints, groundwork or a project with no user interface gets no QA.
+  The stand QA left goes down once the owner answered, or at once when they are not asked.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
   milestone only the agents need, such as groundwork or a refactor, is merged unasked). They decide on the work
-  itself, not its code: the milestone's stand is up until they answer, brought up again from the epic's worktrees
-  by `stack-up` (the epic leaves its environment in its result), with the pictures of QA and the worktrees. Merge
+  itself, not its code: the stand stays up until they answer (the one QA left, else brought up for them), with
+  what QA saw and the worktrees. Merge
   it as it is (the next milestone closes what it left open), drop it, or stop.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
@@ -89,5 +104,6 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `milestones` | `10` | at most this many milestones from this run on. A program holds at most 100 milestones over all its runs: each is a sub-issue of the program's issue, and GitHub refuses a 101st, which ends the run. A goal that needs more is several programs |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
-| `epic` | | fields of each milestone's `epic` input: `rounds`, `cycles`, its models |
+| `epic` | | fields of each milestone's `epic` input: `rounds`, its models |
+| `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that checks on its stand what a user sees against the milestone's task |
 | `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, told how it ended ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |

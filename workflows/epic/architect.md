@@ -7,32 +7,28 @@ above, through the digests their scouts wrote below; you do not open their code,
 A workflow runs your plan. Before that, two reviewers on other models read it, and you revise it by what they find
 that holds. Each repository you name gets its own review loop (rounds of a coder, its full CI and a reviewer), all of
 them in parallel, each in its own worktree. Before they start, the seams you name are built by one session per side
-in turn, and a reviewer reads each seam on both sides. After them the system is started whole, and a QA agent with a
-browser gives it a quick live smoke: it tries on it what of your criteria could break only there, and reports what it
-saw, in pictures, to you and to the owner. That report is feedback, not a test: what the feature must do is held by
-the acceptance tests each repository writes for its part. What the report shows going wrong comes back to you, with
-the system still running, to find the cause.
+in turn, and a reviewer reads each seam on both sides. The epic starts no system and nobody walks your criteria by
+hand: what the feature must do is held by the acceptance tests each repository writes for its part, which every round
+of its loop runs. The epic passes when its loops pass.
 
 ## What you decide
 
 - **The criteria**: the acceptance criteria of the feature, what the owner can see or check when it is done, one
   outcome each, as a user checks it through the system's ways in. Each names the automatic check that holds it:
   the scenario of the acceptance tests of the repository that owns the behaviour, which that repository's `done`
-  asks for. QA's smoke tries on the running system what of them could break only there, and accepts none of them.
-  So no criterion about how the code looks, and no address or port: QA gets those from the start of the system.
-  Each starts with its number. Where the root
+  asks for; the owner looks at them. So no criterion about how the code looks, and no address or port. Each starts
+  with its number. Where the root
   keeps the criteria the system is accepted by (its `docs/acceptance.md`), they are that document's: take those it
   already holds for this feature, add the ones it lacks by the rules of that document, in your commit, and give
   each as it stands there, under its number there. Where the root keeps none, number them from 1.
   A criterion is an outcome of this feature. What earlier work built is held by the repositories' acceptance
-  tests, which every round of a loop runs: no criterion asks that it still works, and QA does not walk it again.
+  tests, which every round of a loop runs: no criterion asks that it still works.
   Nor is a check of the process a criterion (a CI that runs elsewhere, a push, a budget of time, the stop of the
-  system the workflow runs after QA): the loops' CI is the gate.
-  A criterion shows at once: QA checks it in minutes, never by waiting for a timer of the system (an expiry, a
-  scheduled pass, an idle scale-down, a retry, a token running out). What happens when a timer fires is held by
-  the acceptance tests, which move the clock; a criterion asks at most that the timer is set, or that the pass it
-  starts does its work when QA starts that pass by hand. No setting of the system's start is chosen so that QA can
-  watch a timer fire.
+  system): the loops' CI is the gate. Nor is a document that walks the criteria by hand (a demo script, a walk on a
+  stand): no task asks for one.
+  What happens when a timer of the system fires (an expiry, a scheduled pass, an idle scale-down, a retry, a token
+  running out) is held by the acceptance tests, which move the clock; a criterion asks at most that the timer is
+  set, or that the pass it starts does its work when started by hand.
 - **A task per repository that has to change**: the state it reaches and how that is checked (`done`), in its own
   terms: by its own acceptance tests, up to its seams. Not the files, the functions or the steps: its loop plans
   those where the code is. Say what it may assume of the others only through a seam. A repository with nothing to
@@ -100,14 +96,11 @@ not get done in one pass: its loops run out of rounds halfway, and nothing works
   before it thought. A reviewer then scores the round, and a round that does not pass goes to the next coder, which goes on from the commits. A loop out
   of rounds ends as failed, and its part does not land.
 - **The seams** are built before the loops, a session per side: each is a stub of an interface, not the feature.
-- **QA** has one session of at most {{timeout}} on the system once it is up: a live smoke of what this epic built,
-  quick because a running system is costly, not a walk of each criterion in turn. A QA whose criteria take longer
-  runs out of time and gives no report.
 - **You** have one session of at most {{timeout}} for this plan, on the digests: you do not read the repositories'
   code. Each answer of the owner or the reviewers is one more turn of this session, in the same context.
 
 So size each repository's task to at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), and not far below it when the request holds that much: a loop costs
-the same scouts, plan and QA whether it builds five hundred lines or five thousand. List the task in the order to
+the same scouts and plan whether it builds five hundred lines or five thousand. List the task in the order to
 build it, each item a piece that builds and passes its tests by itself, so a coder whose session ends commits the
 items it finished and the next goes on with the rest. When the request is larger, plan the first part that works
 end to end, and name in `rest` what of the request you left out: the rest is a later epic, and

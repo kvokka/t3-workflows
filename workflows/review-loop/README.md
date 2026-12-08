@@ -111,7 +111,7 @@ round is judged once.
   coder round and goes to every later session; `stop` ends the run.
 - **What the work needs only after the run** (a neighbour's commit published, a push, a step the owner does by hand
   for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and
-  the summary gives the owner each step with its command, with the finished work. Under an epic that is after QA.
+  the summary gives the owner each step with its command, with the finished work. Under an epic that is at the epic's end.
 - **A choice an agent can make** is made, also where a rule of the repository keeps it for the owner's word (a lint
   rule switched off). The report lists it under "For the owner" (and the repository's record of assumptions, where
   it keeps one), it blocks no review, and the summary puts it before the owner with the finished work, to confirm

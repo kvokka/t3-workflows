@@ -7,10 +7,10 @@ description: Use when the user asks to build a feature across several repositori
 
 Two T3 workflows work across the repositories of one system, from its root repository. `epic`
 (`~/.t3/workflows/epic.mjs`) builds one feature: an architect plans it from the root, the interfaces between the
-repositories are built first, each repository builds its part in its own run of `review-loop`, and a QA agent with a
-browser reports what the running system then shows: a report of the work, not a test. `program`
+repositories are built first, and each repository builds its part in its own run of `review-loop`. `program`
 (`~/.t3/workflows/program.mjs`) builds a goal too large for one epic, milestone by milestone, each milestone as an
-epic. `~/.t3/workflows/epic/README.md` and `~/.t3/workflows/program/README.md` describe them: read them before you
+epic. When a milestone has something new to see in a user interface, a QA agent with a browser checks on its stand
+that what a user sees is what the task asks, and the milestone is built again while it is not. `~/.t3/workflows/epic/README.md` and `~/.t3/workflows/program/README.md` describe them: read them before you
 answer a question about how they work. You start the run; you do not do the work.
 
 ## Which one
@@ -29,10 +29,11 @@ answer a question about how they work. You start the run; you do not do the work
    confirm. Every repository is a T3 project, and its `t3.json` has a script named `ci` (the full CI). A root
    that holds code an epic has to change (the stack scripts, a shared check) names itself there, as `root` with
    the path `.`: it then gets a task and a loop like the others.
-3. **QA** needs the scripts `stack-up` and `stack-down` in the root's `t3.json`: the README says what they get
-   and must print. They are read after the loops, so an epic whose task asks for them may write them, in the
-   root named as above. Without `stack-up` by then the epic has no QA: tell the user so before you start, do
-   not write the scripts unasked.
+3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
+   `t3.json`: the README says what they get and must print. They are read after the loops, so an epic whose task
+   asks for them may write them, in the root named as above. Without `stack-up` by then a program has no stand and
+   no QA: tell the user so before you start a program, do not write the scripts unasked. An epic alone starts no
+   system.
 4. **Clean trees.** The work starts from the commit checked out in each repository (or from `base`, the same
    branch name in every repository): what is not committed stays out. Say where it starts.
 5. **The task** (an epic) is the feature and the state the user wants, as they would check it, with what is out of
@@ -74,7 +75,7 @@ A program builds to the goal without stopping for the user: every milestone that
 branches unasked, and only a milestone that did not pass, or a question no agent can settle, waits for them. Pass
 `autoMerge: false` only when the user asks to see the milestones: they are then shown each one that passed and
 gives them something to see or try, with its stand up and what QA saw. The other fields of both inputs
-(`approvePlan`, `rounds`, `cycles`, `base`, the models) are in the README: pass what the user asks for.
+(`approvePlan`, `rounds`, `base`, the models) are in the README: pass what the user asks for.
 
 Give the user the run id. The run, the loops it starts and their questions are on the Workflows page of T3 ("Needs
 you"); `t3 workflow show <run>` prints its steps. Do not wait for the run: it writes to this thread when it ends, a
