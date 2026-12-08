@@ -12,7 +12,7 @@ const S = Schema;
 export const loopsOf = (ctx) =>
   Effect.gen(function* () {
     const { input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log } = ctx;
-    // The rules as the plan left the root; each wave reads them again, after what a triage committed there.
+    // The rules as the plan left the root; each wave reads them again, with what was committed there since.
     let rules = yield* step("rules", { returns: SystemRules }, rulesOf(places.root.path));
     const givenTo = (...names) => [...new Set(plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules))];
     const rulesFor = (...names) => rulesText(rules, givenTo(...names), places.root.path);

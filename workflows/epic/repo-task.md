@@ -4,14 +4,13 @@ An epic builds one feature in several repositories at once, each by its own revi
 loop of `{{repo}}`. Its task is this repository's part; the owner's request and the criteria of the whole epic are
 below for context.
 
-The system is put together once, after every loop has ended: it is started whole, and a QA agent reports what it
-shows for those criteria. That step is not this loop's. Do not start the other repositories to try this one against
-them: build to the seams as committed, hold what this part must do with its own acceptance tests, and let the run
-reach that step. What it finds comes back as a task.
+The epic does not start the system: this part is held by its own acceptance tests. Do not start the other
+repositories to try this one against them: build to the seams as committed, and hold what this part must do with
+its own acceptance tests.
 
 The one exception is the repository that holds the scripts that start the system: a start of the whole is its own
 end-to-end test. It may run them on the worktrees as they are, with an `EPIC_ID` of its own for what they create
-(never the epic's, which the run's own starts use), and it stops what it started. A start may take long and cost
+(never the epic's, which its stand uses), and it stops what it started. A start may take long and cost
 money: it is for a change of how the system starts, once that change is written, not a check of every round. A
 neighbour that does not come up there is a request to it.
 

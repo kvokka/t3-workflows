@@ -63,7 +63,7 @@ const S = Schema;
 export default workflow(
   "review-loop",
   {
-    version: 18,
+    version: 19,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
@@ -143,7 +143,7 @@ export default workflow(
       });
 
       let inherited = null;
-      // In an epic a follow-up comes from the epic: its triage, its board, or the owner through it.
+      // In an epic a follow-up comes from the epic: its board, or the owner through it.
       const whose = input.epic ? "epic's" : "owner's";
       if (input.continue) {
         const read = yield* step.try("inherit", { returns: Inherited }, inherit(input.continue));

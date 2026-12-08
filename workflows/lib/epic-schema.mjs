@@ -13,7 +13,6 @@ const Model = S.Struct({
 export const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 export const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
 export const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-export const QA = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
 export const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
 // Each draft of a plan is read by every one of them, in parallel, on two harnesses.
 export const PLAN_REVIEWERS = [
@@ -33,8 +32,7 @@ export const PLANS = 4; // sessions of the architect on one plan: the first, and
 export const PLAN_REVIEWS = 2; // rounds of review a plan gets at most, each but a passing one followed by a session of the architect
 export const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the architect is told of
 export const RECONCILES = 3; // times the board of requests is settled in a row
-export const STARTS = 2; // starts of the stack that may fail without taking a run of QA
-export const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request, an answer or a defect
+export const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request or an answer
 
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project with epic.json
@@ -50,11 +48,9 @@ export const Payload = S.Struct({
   approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
   rounds: S.optional(S.Number), // the rounds of a repository's loop; default: the loop's own
   passScore: S.optional(S.Number), // the pass score of a repository's loop; default: the loop's own
-  cycles: S.optional(S.Number), // runs of QA; one that did not pass goes to a triage, and each but the last to its fixes; default 2
   architect: S.optional(Model),
   scout: S.optional(Model),
   seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
-  qa: S.optional(Model),
   summarizer: S.optional(Model),
   planReviewers: S.optional(S.Array(Model)), // an empty list: the plan gets no review
   seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
@@ -92,22 +88,9 @@ export const PlanReview = S.Struct({ verdict: S.Literals(["pass", "revise"]), fi
 export const SeamReview = S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String });
 export const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps: S.Array(S.String) });
 export const Place = S.Struct({ path: S.String, base: S.String });
-export const Ran = S.Struct({ code: S.Number, tail: S.String });
-export const Verdict = S.Struct({
-  verdict: S.Literals(["pass", "fail"]),
-  criteria: S.Array(
-    S.Struct({ criterion: S.String, state: S.Literals(["pass", "fail", "unverified"]), evidence: S.String }),
-  ),
-  report: S.String,
-});
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
-export const Triage = S.Struct({
-  waves: S.Array(S.Array(S.Struct({ repo: S.String, task: S.String }))),
-  note: S.String,
-});
-// What a run leaves for the run that waits for it (program.mjs). `passed`: QA passed, or the loops passed and the root
-// has no stack to run QA on.
+// What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed.
 export const EpicResult = S.Struct({
   disposition: S.Literals(["passed", "failed", "stopped"]),
   outcome: S.String,
@@ -121,6 +104,6 @@ export const EpicResult = S.Struct({
   brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))), // the summary's head, for a short report
   rest: S.optional(S.NullOr(S.String)), // what of the request the plan left for a later epic
   issue: S.optional(S.NullOr(S.String)), // the epic's own issue
-  // How to bring up the epic's stand again, from its worktrees: the owner tries the work on it (program.mjs).
+  // How to bring up the epic's stand from its worktrees; null when the root has no `stack-up` (program.mjs).
   stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });

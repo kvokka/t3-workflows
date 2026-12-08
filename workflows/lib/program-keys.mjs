@@ -36,7 +36,8 @@ export const Payload = S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
-  epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, cycles, its models, ...
+  epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, its models, ...
+  qa: S.optional(Model), // the session that takes pictures of a milestone on its stand
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>
   milestone: S.optional(S.Number), // the number of this run's milestone
@@ -52,6 +53,7 @@ export const Milestone = S.Struct({
   task: S.String, // the task of the milestone's epic, whole
   note: S.String, // for the owner: where the program stands
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
+  qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, it does
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
 });

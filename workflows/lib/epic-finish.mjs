@@ -11,7 +11,7 @@ const S = Schema;
 // `ctx` holds the run's values as they are when it ends.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, verdict, cause, stand } = ctx;
+    const { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, stand } = ctx;
     const repos = [];
     for (const [repo, place] of Object.entries(places))
       repos.push({
@@ -93,9 +93,7 @@ export const finishOf = (ctx, disposition, outcome) =>
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
               : `🔀 **Pull requests${disposition === "passed" ? "" : " (drafts)"}, in the order to merge**\n\n` +
-                (numbered(pulls) || "(none: no repository has commits)")) +
-            (verdict ? `\n\n<details><summary>What QA found</summary>\n\n${verdict}\n\n</details>` : "") +
-            (cause ? `\n\n<details><summary>What the architect found behind it</summary>\n\n${cause}\n\n</details>` : ""),
+                (numbered(pulls) || "(none: no repository has commits)")),
         ),
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,

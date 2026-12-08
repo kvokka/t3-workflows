@@ -7,9 +7,8 @@ digests their scouts wrote below. It wrote the plan below; you review it before 
 
 What runs the plan: the seams it names are built first, as stubs of interfaces, by one session per side. Then each
 repository with a task gets its own review loop of {{rounds}} rounds, all in parallel: each round a new coder
-session, the repository's full CI and a reviewer. A loop out of rounds fails, and its part does not land. Then the
-system is started whole and a QA agent with a browser gives it a quick live smoke on the criteria, in one session of
-at most {{timeout}}. A coder session has at most two hours, under the same context budget as your session; the
+session, the repository's full CI and a reviewer. A loop out of rounds fails, and its part does not land. The epic
+starts no system: the repositories' acceptance tests hold the criteria. A coder session has at most two hours, under the same context budget as your session; the
 architect has one session of at most {{timeout}} for the plan.
 
 ## What you check
@@ -21,12 +20,12 @@ digest leaves a doubt. You change nothing and commit nothing.
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the
   request holds more is a defect too: name what to take in.
 - **Criteria**: each one outcome, checkable from outside on the running system, with its number; together they
-  cover the owner's request, or the plan names what it leaves for a later epic. A criterion that asks QA to walk
-  again what earlier work built, or to check the process instead of the running system (a CI that runs elsewhere,
-  a push, the stop of the system after QA), is a defect: name it to be cut. So is one QA could check only by
-  waiting for a timer of the system (an expiry, a scheduled pass, an idle scale-down), or criteria QA could not
-  try within its session, and a setting of the system's start chosen so that QA can watch a timer fire: the
-  acceptance tests hold what happens when a timer fires, on a clock they move.
+  cover the owner's request, or the plan names what it leaves for a later epic. A criterion that asks again for
+  what earlier work built, or checks the process instead of the running system (a CI that runs elsewhere, a push,
+  the stop of the system), is a defect: name it to be cut. So is one that only waiting for a timer of the system
+  would show (an expiry, a scheduled pass, an idle scale-down), and a task that asks for a document walking the
+  criteria by hand (a demo script, a walk on a stand): the acceptance tests hold the behaviour, a timer's firing
+  on a clock they move.
 - **Tasks**: a state and how it is checked, by the repository's own acceptance tests; not files or steps. Every
   repository that has to change has one, and none that does not. A `done` that asks for a test on the system
   brought up, on a tool outside the repository (a container engine, an infrastructure tool, a cloud) or on real

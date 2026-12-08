@@ -17,7 +17,7 @@ each by its own review loop. The task below names the other repositories, their 
   reason and what the neighbour can do instead. An answer stays; a request with no answer keeps the loop from
   passing.
 - The reviewer checks that each request this repository keeps is needed by its code, and that each answer is true.
-- No loop pushes: the epic publishes every branch at its end, after QA. What holds only once a neighbour's commit is
+- No loop pushes: the epic publishes every branch at its end. What holds only once a neighbour's commit is
   on the remote cannot be shown in any round. The coder builds it against the neighbour's worktree and names the
   commit it leans on; the reviewer checks it there and does not send it back.
 - The rules of the system below bind this repository beside its own: where they disagree, the system's hold, and the

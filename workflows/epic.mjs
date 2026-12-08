@@ -1,12 +1,12 @@
 // epic: one feature built in several repositories at once, from the root repository that describes them.
 //
-//   scouts -> architect's plan, reviewed -> seams, reviewed -> a review loop per repository -> requests -> QA -> triage, and again
+//   scouts -> architect's plan, reviewed -> seams, reviewed -> a review loop per repository -> requests
 //
 // - The root repository holds what its repositories share (the rules, the map of the system, its glossary) and `epic.json`,
 //   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
 //   checked, never how to build it. The details are planned where the code is, by that repository's own loop.
 // - The run is the hub and it is code: it waits for the loops at no cost in tokens, and the architect is a new, short
-//   session at each point of decision (the plan, a QA report to take apart), fed from what the run gathered.
+//   session at each point of decision (the plan), fed from what the run gathered.
 // - A seam is an interface between repositories. It is built before the loops start, by one session per side in turn:
 //   the repository that serves it first, then each one that uses it against what the first committed, then the first
 //   once more for what they lacked, and a reviewer reads all sides once. The loops then run in parallel on agreed,
@@ -20,12 +20,9 @@
 // - What a repository needs from another while it works is a request on the epic's board (lib/requests.mjs): its loop
 //   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
 //   to act on, until the board is settled.
-// - QA is a cheap agent with a browser that reports what the running system shows for the criteria of the plan: the
-//   script `stack-up` of the root's t3.json starts it from the worktrees, `stack-down` stops it. It tests nothing: the
-//   acceptance tests of the repositories hold the behaviour, and the report is feedback for the architect and the
-//   owner. When it shows a failure, or the stack or QA itself broke, the stack stays up and goes to the architect, who
-//   finds the cause on it and sends each defect to the repository that owes it, in waves (the serving side first).
-// - A start of the stack that fails is no run of QA.
+// - The acceptance tests of the repositories, in every round of their loops, hold the behaviour: the epic passes when
+//   its loops pass. It starts no system: its result says how the scripts `stack-up` and `stack-down` of the root's
+//   t3.json bring its stand up from the worktrees, and a program does that once for its QA and the owner.
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
 // - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
 //   loop, on its repository's issue.
@@ -46,15 +43,14 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Issue, abandon, blockedBy, comment, madeBy, marker, question, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board } from "./lib/requests.mjs";
-import { exec, fill, onStand, readPrompts, scriptsOf, signalParent, standOf } from "./lib/shell.mjs";
-import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, Ran, SCOUT, SCOUT_TIMEOUT, STACK_ENV, Stack } from "./lib/epic-schema.mjs";
+import { exec, fill, readPrompts, scriptsOf, signalParent } from "./lib/shell.mjs";
+import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, SCOUT, SCOUT_TIMEOUT, STACK_ENV, Stack } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { listed, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
-import { qaOf } from "./lib/epic-qa.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
@@ -64,27 +60,21 @@ export { EpicResult } from "./lib/epic-schema.mjs";
 export default workflow(
   "epic",
   {
-    version: 21,
+    version: 22,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // A cancelled run cleans up after itself: the loops are runs of their own, which T3 does not cancel with the epic;
-    // the stand goes down; and the issue says how the run ended and closes the issues it made, the thread hears of it.
+    // and the issue says how the run ended and closes the issues it made, the thread hears of it.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome === "cancelled") {
           for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${end.id}/` }))
             if (loop.endedAt === null) yield* T3.cancel(loop.id, `the epic run ${end.id} was cancelled`);
-          // The stand once: an `onEnd` that runs again finds it gone, and leaves alone the stand of a later epic in the
-          // same folders (a program's).
-          const stand = Option.getOrNull(yield* standOf(end.id).get);
-          const down = stand?.down ? yield* onStand(stand, stand.down) : null;
-          if (stand) yield* standOf(end.id).delete;
           const stood = (yield* T3.runs({ workflow: "epic" })).find((r) => r.id === end.id)?.title;
           const text =
             `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
             (stood ? ` It stood at: ${stood}.` : "") +
             `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
-            (down ? (down.code === 0 ? "Its stand is stopped. " : `Its stand did not stop (\`${stand.down}\` exited ${down.code}):\n\n${down.out.slice(-2000)}\n\n`) : "") +
             "The issues it made for its repositories are closed.";
           yield* signalParent(input.parent, end);
           if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "ended"), madeBy("epic", end.id), text);
@@ -102,7 +92,6 @@ export default workflow(
     Effect.gen(function* () {
       const id = run.id.slice(0, 8);
       const branch = `epic/${id}`;
-      const cycles = input.cycles ?? 2;
       const read = input.issue ? yield* step.try("issue", { returns: Issue }, readIssue(input.root, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
       const task = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
@@ -118,8 +107,6 @@ export default workflow(
           "seam",
           "seam-review",
           "repo-task",
-          "qa",
-          "triage",
           "summary",
         ]),
       );
@@ -134,16 +121,12 @@ export default workflow(
       const tickets = {}; // repository -> its sub-issue of `issue`; none when the root alone has a task
       let plan = null;
       let outline = ""; // the plan as the owner reads it
-      const findings = {
-        verdict: "", // what the last run of QA found
-        cause: "", // what the architect found behind it
-      };
-      let stand = null; // the stack scripts and their environment, once QA can run
+      let stand = null; // how the stand is brought up from the worktrees, once the root has the scripts
       let asked = 0; // the questions the run asked, to name them
 
       const finish = (disposition, outcome) =>
         finishOf(
-          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, stand, ...findings },
+          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, stand },
           disposition,
           outcome,
         );
@@ -252,7 +235,7 @@ export default workflow(
 
       const evidence = join(tmpdir(), `epic-${id}`);
       // The stack gets a bare environment, not the server's: what it starts would carry the server's secrets, where a
-      // QA session that looks at a process finds them. A secret the system needs is the script's own to load.
+      // session that looks at a process finds them. A secret the system needs is the script's own to load.
       const env = {
         ...Object.fromEntries(STACK_ENV.filter((name) => name in process.env).map((name) => [name, process.env[name]])),
         EPIC_ID: id,
@@ -262,12 +245,6 @@ export default workflow(
           names.map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, places[name]?.path ?? repos[name].path]),
         ),
       };
-      const stack = (name, command) =>
-        step(
-          name,
-          { returns: Ran },
-          Effect.map(onStand({ cwd: places.root.path, env }, command), (r) => ({ code: r.code, tail: r.out.slice(-6000) })),
-        );
       // Read in the root's worktree: the epic's branch may hold stack scripts that the root's checkout does not.
       const stackOf = (name) =>
         step(
@@ -321,19 +298,8 @@ export default workflow(
         log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
 
       const { up, down } = yield* stackOf("stack");
-      if (up === null) {
-        const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
-        return yield* finish(
-          open.length === 0 ? "passed" : "failed",
-          open.length === 0
-            ? "the loops passed; no QA: the root's t3.json has no script named stack-up"
-            : `the loops of ${open.join(", ")} did not pass; no QA: the root's t3.json has no script named stack-up`,
-        );
-      }
-      stand = { cwd: places.root.path, env, up, down };
-      // Kept for `onEnd`: a run cancelled while the stand may be up stops it.
-      yield* step("stand", { returns: S.Void }, Effect.asVoid(standOf(run.id).set(stand)));
-
-      return yield* qaOf({ input, task, headline, architect, prompts, cycles, criteria, evidence, inRoot, repos, places, last, working, up, down, stack, wave, reconcile, finish, findings, log });
+      if (up !== null) stand = { cwd: places.root.path, env, up, down };
+      const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
+      return yield* finish(open.length === 0 ? "passed" : "failed", open.length === 0 ? "the loops passed" : `the loops of ${open.join(", ")} did not pass`);
     }),
 );
