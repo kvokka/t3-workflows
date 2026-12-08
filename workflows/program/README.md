@@ -29,6 +29,7 @@ flowchart TD
   path through the system.
 - **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, links to
   the owner's decisions that bound the work ahead (their text is in the root's record of decisions, once), the
+  owner's directions to the program still in force, each with what ends it, the
   milestones done as one line each, what still holds for the work ahead, the milestones
   ahead as a short list. Every architect is a new session that reads all of it, so it grows with what is open, not
   with the milestones done: the architect removes a line once it is no longer true or the code says it, and what a
@@ -48,9 +49,14 @@ flowchart TD
   and goes on.
 - **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run
   wrote and none has read, of those who may write to the repository (its owner, a member, a collaborator). It takes
-  each for what it is: a decision (a choice settled, a rule set) it records where the root keeps the owner's
-  decisions; an observation, a hint or a wish it acts on (a fault repaired, a wish planned) and records as no
-  decision. Its `note` answers them, says how it read what was unclear, and asks what a later milestone needs. Once
+  each for what it is. A decision says what holds when the program is over (a choice of the product settled, a
+  rule set, an access or a budget given): the architect records it where the root keeps the owner's decisions. A
+  direction says what this program is to do ("this first", "QA once more", "milestones of up to 13,000 lines",
+  "ten hours without questions", "stop"): the architect carries it out and records it as no decision; one that
+  holds beyond the milestone stays in the roadmap until it ends, and one to stop ends the program (`stop` of the
+  architect's result; `"program": "<id>"` goes on). An "ok" to the agents' choices is an acceptance, which makes
+  none of them the owner's decision. An observation, a hint or a wish it acts on (a fault repaired, a wish
+  planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once
   its plan stands, each comment it got is marked with 👀, and no later architect is given it again: what binds the
   work ahead is in the roadmap and the record of decisions. It is how the owner corrects a program that does not stop
   for them. A question that stops the program (the architect's, a milestone to merge) is a comment there too, for

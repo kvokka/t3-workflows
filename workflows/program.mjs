@@ -18,7 +18,9 @@
 // - A milestone is no release: what an earlier one wrote binds no later one. An obligation the goal does not state is
 //   the owner's to take on: the architect leaves it out and names it (`decisions`), the run puts it before the owner
 //   with the architect's `note` and goes on, and what the owner writes on the program's issue reaches the architect
-//   of the next milestone, which marks it with 👀 and answers in its `note`.
+//   of the next milestone, which marks it with 👀 and answers in its `note`. It takes each word for what it is: a
+//   decision goes to the root's record of them, a direction to the program is carried out and at most kept in the
+//   roadmap until it ends, and one to stop ends the program (`stop` of the architect).
 // - When the architect gave the milestone something new to see in a user interface (`qa`) and its epic passed, the
 //   milestone's stand comes up from the program's worktrees by the root's `stack-up`, and QA, a session with a
 //   browser, checks in pictures that what a user sees is what the milestone's task asks. Its checks and pictures go
@@ -82,7 +84,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 19,
+    version: 20,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the milestone's epic is a run of its own, which T3 does not cancel with

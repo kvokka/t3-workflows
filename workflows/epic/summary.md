@@ -30,7 +30,8 @@ done or was left for a later epic. No lists, no names of commits or branches.
 - what of the request is done, per repository, and the state of each criterion;
 - what is not done or stays open: failed criteria with the cause the architect found, loops that did not pass,
   requests between repositories left without an answer, what the plan left for a later epic;
-- what the owner decided along the way;
+- what the owner said along the way, each for what it was: a decision that holds after this epic, or a direction
+  to this run, now ended;
 - what the process lacked, as the summaries of the loops list it "For the architect", under that same heading: each
   once, with its repository. It is for whoever plans the next work, not for the owner to act on; leave the heading
   out when there is none;
