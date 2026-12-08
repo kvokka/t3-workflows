@@ -24,8 +24,9 @@ After your loop the workflow runs on the stand: {{run}}.
 - It waits for an event, under a limit, never for a fixed time. It makes the data it needs and removes it. When it
   fails it prints what it did, what it expected and what it got: its output is all the next reader has.
 - The script `stack-e2e` of this repository's `t3.json` runs them: the names of tests as its arguments run those,
-  no argument runs all, and it exits non-zero when one fails. Where the root has no such script, write it, and
-  the project's task for end-to-end tests behind it where its rules name one.
+  no argument runs all, and it exits non-zero when one fails: 75 when it could not run them for lack of what no
+  code of the repository gives (an access, a tool of the host), saying what is missing. Where the root has no such
+  script, write it, and the project's task for end-to-end tests behind it where its rules name one.
 - `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
   worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
   `EPIC_REPO_<NAME>` and `EPIC_EVIDENCE`), and it finds the stand's addresses and logins where `stack-up` left

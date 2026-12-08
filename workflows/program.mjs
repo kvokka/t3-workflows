@@ -21,15 +21,18 @@
 //   of the next milestone, which marks it with 👀 and answers in its `note`. It takes each word for what it is: a
 //   decision goes to the root's record of them, a direction to the program is carried out and at most kept in the
 //   roadmap until it ends, and one to stop ends the program (`stop` of the architect).
-// - When the architect gave the milestone something new to see in a user interface (`qa`) or named end-to-end tests
+// - When the architect gave the milestone something new for a user to see or do on the running system (`qa`) or named end-to-end tests
 //   the owner asked for (`e2e`), and its epic passed, the milestone's stand comes up from the program's worktrees by
 //   the root's `stack-up`. Before that its builds are asked for (`stack-build`), and a loop of the root writes the
-//   tests the architect gave to write. On the stand the tests named run (`stack-e2e`), and QA, a session with a
-//   browser, checks in pictures that what a user sees is what the milestone's task asks. What the stand showed goes
-//   on the milestone's issue. Where it fails, a new epic builds the milestone again from the branch the one before
+//   tests the architect gave to write. On the stand the tests named run (`stack-e2e`), and QA uses what the
+//   milestone built, once, through the door its user goes through (a page, a command, a call), and says whether it
+//   is what the task asks. What the stand showed goes on the milestone's issue; all its scripts printed stays in
+//   files on the server, which the sessions and the owner are pointed to. Where it fails, a new epic builds the milestone again from the branch the one before
 //   ended on, told the task, what was built and what the stand showed, and the stand is checked again: twice at most
-//   (lib/program-stand.mjs). A milestone its stand still fails did not pass. The acceptance tests stay the gate of
-//   the loops: no epic writes or runs an end-to-end test.
+//   (lib/program-stand.mjs). A milestone its stand still fails did not pass. A stand that could not be checked (a
+//   stack script exited 75, for what no code of the repositories gives; QA could not look) builds nothing again: the
+//   owner is asked at once, and may have the same work checked again. The acceptance tests stay the gate of the
+//   loops: no epic writes or runs an end-to-end test.
 // - The owner is not asked to look at work midway. A milestone that passed is merged unasked, unless the owner asked
 //   to see the milestones (`autoMerge: false`) and this one gives them something to see or try (`review` of the
 //   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
@@ -87,7 +90,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 21,
+    version: 22,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's epic, the loop of its end-to-end
@@ -318,36 +321,51 @@ export default workflow(
         });
       const first = yield* build("", milestone.task, branch);
       const qa = { input, run, id, n, m, headline, issue, setup, milestone, ticket, prompts };
-      const { built, stored, shown, seen, failed } = yield* checkOf(qa, first.built, first.stored, build);
-      const passed = stored?.disposition === "passed" && !failed;
-      const outcome = stored
-        ? `${stored.disposition}: ${stored.outcome}${failed ? "; its stand showed the task not done" : ""}`
-        : `its run ${built.runId} ${built.outcome} with no result`;
-
-      const { choice, reason, rest } = yield* settle({
-        input,
-        run,
-        id,
-        n,
-        m,
-        branch,
-        headline,
-        issue,
-        read,
-        setup,
-        where,
-        milestone,
-        ticket,
-        stored,
-        passed,
-        shown,
-        seen,
-        outcome,
-        publish,
-        status,
-        asking,
-        end,
-      });
+      // Checked on its stand, then settled; a stand that could not be checked is checked again when the owner says so.
+      const shows = [];
+      const heads = [];
+      let checked = { ...first, next: undefined };
+      let passed, outcome, settled;
+      for (let round = 0; ; round++) {
+        checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
+        const { built, stored, failed, blocked } = checked;
+        if (checked.seen) shows.push(checked.seen);
+        heads.push(...checked.heads);
+        passed = stored?.disposition === "passed" && !failed && !blocked;
+        outcome = stored
+          ? `${stored.disposition}: ${stored.outcome}${failed ? "; its stand showed the task not done" : blocked ? `; ${blocked}` : ""}`
+          : `its run ${built.runId} ${built.outcome} with no result`;
+        settled = yield* settle({
+          input,
+          run,
+          id,
+          n,
+          m,
+          branch,
+          headline,
+          issue,
+          read,
+          setup,
+          where,
+          milestone,
+          ticket,
+          stored,
+          passed,
+          blocked,
+          round,
+          shown: checked.shown,
+          seen: shows.join("\n\n"),
+          outcome,
+          publish,
+          status,
+          asking,
+          end,
+        });
+        if (settled.choice !== "again") break;
+      }
+      const { built, stored } = checked;
+      const seen = shows.join("\n\n");
+      const { choice, reason, rest } = settled;
 
       // For the architect of the next milestone: the whole summary of the epic.
       const report =
@@ -365,6 +383,7 @@ export default workflow(
         [
           `${passed ? "✅" : "⚠️"} ${outcome}; ${choice === "merge" ? `merged into \`${branch}\`` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
+          heads.length ? `🔎 **On its stand**\n\n${heads.map((h) => `- ${h}`).join("\n")}` : "",
           stored.brief?.owner.length ? `🙋 **Needs you**\n\n${stored.brief.owner.map((o) => `- ${o}`).join("\n")}` : "",
           choice === "merge" && rest ? `🧩 **Left for a later milestone**\n\n${rest}` : "",
         ]

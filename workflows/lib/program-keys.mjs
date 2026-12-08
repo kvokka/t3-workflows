@@ -40,7 +40,7 @@ export const Payload = S.Struct({
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
   epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, its models, ...
-  qa: S.optional(Model), // the session that checks on its stand what a user sees against the milestone's task
+  qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>
   milestone: S.optional(S.Number), // the number of this run's milestone
@@ -56,7 +56,7 @@ export const Milestone = S.Struct({
   task: S.String, // the task of the milestone's epic, whole
   note: S.String, // for the owner: where the program stands
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
-  qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, no QA runs
+  qa: S.optional(S.Boolean), // QA uses what it built on its stand, as a user would; without it, no QA runs
   // The end-to-end tests the owner asked for, on its stand: what the root's loop writes first (empty: nothing), and
   // the names the root's `stack-e2e` runs, those written included (empty: none). Without it, none is written or run.
   e2e: S.optional(S.Struct({ write: S.String, run: S.Array(S.String) })),

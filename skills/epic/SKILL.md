@@ -9,8 +9,9 @@ Two T3 workflows work across the repositories of one system, from its root repos
 (`~/.t3/workflows/epic.mjs`) builds one feature: an architect plans it from the root, the interfaces between the
 repositories are built first, and each repository builds its part in its own run of `review-loop`. `program`
 (`~/.t3/workflows/program.mjs`) builds a goal too large for one epic, milestone by milestone, each milestone as an
-epic. When a milestone has something new to see in a user interface, a QA agent with a browser checks on its stand
-that what a user sees is what the task asks, and the milestone is built again while it is not. `~/.t3/workflows/epic/README.md` and `~/.t3/workflows/program/README.md` describe them: read them before you
+epic. When a milestone has something new for a user to see or do on the running system, a QA agent uses it once on
+its stand, through the door a user goes through (a page, a command, a call), and the milestone is built again while
+it is not what the task asks. `~/.t3/workflows/epic/README.md` and `~/.t3/workflows/program/README.md` describe them: read them before you
 answer a question about how they work. You start the run; you do not do the work.
 
 ## Which one

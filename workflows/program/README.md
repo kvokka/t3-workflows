@@ -9,14 +9,15 @@ flowchart TD
   ms -->|the goal is reached| fin([done])
   ms --> epic["epic: the milestone, from the branch program/id"]
   epic -->|"with qa or e2e"| build["Ask for the stand's builds;<br/>with e2e to write: a loop of the root writes the tests"]
-  build --> stand["The stand comes up: the end-to-end tests named run on it,<br/>QA checks what a user sees against the task"]
+  build --> stand["The stand comes up: the end-to-end tests named run on it,<br/>QA uses what was built, as its user would"]
   epic -->|neither| merge
   stand -->|"a test fails: back to the loop that wrote it"| stand
   stand -->|"falls short, twice at most"| again["epic again, from the branch of the one before"]
   again --> build
   stand --> merge{"passed, and not one the owner asked to see?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
-  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop"}}
+  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop;<br/>again, when the stand could not be checked"}}
+  askMerge -->|again| build
   askMerge -->|merge| ff
   askMerge -->|drop| next
   askMerge -->|stop| halt([stopped])
@@ -84,18 +85,30 @@ flowchart TD
   again as after QA. What the tests printed goes on the milestone's issue. A loop that does not pass, a root
   without `stack-up` or without `stack-e2e`: the milestone did not pass, and goes to the owner. A project of one
   repository is the same case: its root is the whole product.
-- **QA checks what a user sees, and the milestone is built again until it holds.** When the architect gave the
-  milestone something new to see in a user interface (`qa: true` of its plan), its epic passed and the end-to-end
-  tests named ran green, QA looks at the same stand. QA, a cheap session with a browser,
-  checks each page, screen or flow the milestone's task asks for, as a user would, takes its picture and says
-  `pass` or `fail`, without looking for why. It makes no request to an API, runs no CLI, walks no earlier work and
-  waits for no timer: the loops' acceptance tests stay the gate. Its checks go on the milestone's issue with the
-  pictures, which the run pushes to the root's branch `qa/<id>/m<n>-<k>`. When a check fails (or the stand does not
+- **QA uses what was built as its user would, and the milestone is built again until it holds.** When the
+  architect gave the milestone something new for a user to see or do on the running system (`qa: true` of its
+  plan), its epic passed and the end-to-end tests named ran green, QA looks at the same stand. QA, a cheap session,
+  goes once through each door the milestone's task opens, the one a user goes through: a page in the browser, a
+  command of the product's CLI, a call of its API or MCP server, a script the stand named. Its doors are what
+  `stack-up` printed, which it reads from the stand's file; it uses no other login, goes behind the product nowhere
+  (no console of a cloud, no tool of a provider), walks no earlier work, provokes no fault and waits for no timer:
+  the loops' acceptance tests stay the gate. It says `pass` or `fail` of each check, without looking for why, and
+  keeps a file of evidence for it: a picture, or what it sent and what came back, logins masked. Its checks go on
+  the milestone's issue; the files they name, and no other, the run pushes to the root's branch
+  `qa/<id>/m<n>-<k>`, and each check names its file in the folder too, for the session that reads it next. A QA
+  that gave no result checked nothing: the owner is asked, as for a stand that could not be checked.
+  Every result of the stand is a line of the milestone's report on the program's issue ("On its stand"). When a check fails (or the stand does not
   start), the issues of that epic are closed and a new epic builds the milestone again from the branch it ended
   on (key `<id>/m<n>/qa<k>`), its architect told the task, what was built and what the stand showed; then the
   stand is checked again, end-to-end tests first.
-  After two such epics a milestone its stand still fails did not pass, and goes to the owner. Not every milestone has
-  something to show: an API, a CLI, a refactor, lints, groundwork or a project with no user interface gets no QA.
+  After two such epics a milestone its stand still fails did not pass, and goes to the owner.
+- **A stand that could not be checked builds nothing again.** A stack script that exits 75 lacks what no code of
+  the repositories gives (an access, a budget, a tool of the host), and QA says `blocked` when it could not look
+  and the system is not what stopped it (its browser does not start, a page that is not the system's asks for a
+  login). Either is no fault of the milestone: the owner is asked at once, what was missing first, and besides
+  merge, drop and stop may answer `again`: the stand goes down, comes up and the same work is checked once more,
+  from its builds on (the question of that round is `owner-merge-<n>-again<round>`). Not every milestone has
+  something to show: a refactor, lints, groundwork, a timer, a recovery get no QA.
   The stand the checks left goes down once the owner answered, or at once when they are not asked.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
@@ -108,6 +121,49 @@ flowchart TD
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
   options, what each changes, a recommendation.
 - **One run per milestone.** A run starts the next one and ends, so each journal stays short.
+
+## The stand
+
+`stack-up` starts the system from the milestone's worktrees and **returns** (it leaves the services running in the
+background). What it prints on stdout is what QA and the owner get: the addresses to open, the logins, what to
+know, and each handle QA may use (a CLI, a script). Its log goes to stderr, and holds no login. It runs in
+the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, the locale, `TZ`, `TMPDIR`,
+`DOCKER_HOST`, `XDG_RUNTIME_DIR`, and:
+
+| Variable | Value |
+|---|---|
+| `EPIC_ID` | the id of the milestone's epic. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
+| `EPIC_ROOT` | the program's worktree of the root, on the milestone's branch |
+| `EPIC_REPO_<NAME>` | the program's worktree of each repository (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_EVIDENCE` | the folder where the program's QA saves its evidence of the milestone: of it, the files its checks name go to GitHub |
+
+The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
+them: a secret the system needs is the script's own to load.
+
+The program keeps all a stack script printed in `$TMPDIR/stand-<EPIC_ID>/`, apart from the evidence: `<script>.out`
+(stdout) and `<script>.log` (stderr), read by the owner alone. The milestone's issue, the owner's question and
+every session get the script's exit code and those paths, and of a script that failed the end of what it printed;
+of `stack-up` the end of its log only, since its output holds the logins and never leaves the server. QA reads
+`stack-up.out` there for its doors.
+
+`stack-build`, `stack-e2e` and `stack-down` run in that folder with that environment; `stack-build` gets the
+server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
+starts outlives it.
+
+- `stack-build` asks for the builds `stack-up` will deploy (it pushes each repository's commit to where its CI
+  builds the image) and **returns at once**, without waiting for them. The program runs it as soon as a milestone
+  that gets a stand has passed its epic, so the builds run while the end-to-end tests are written. `stack-up` does
+  not rely on it: started alone, it asks for what is not built and waits.
+- `stack-e2e` runs the end-to-end tests against the stand that is up under `EPIC_ID`: the tests its arguments
+  name, all of them with none. It starts and stops no stand, and exits non-zero when a test fails; the end of what
+  it prints goes on the milestone's issue and to whoever repairs the failure.
+- `stack-up` and `stack-e2e` exit 75 when they lack what no code of the repositories gives: an access or a
+  credential, a budget, a tool of the host. Any other failure is taken as the work's, and the milestone is built
+  again; this one goes to the owner at once, with the end of what the script printed, which names what is missing
+  and where the owner gets it.
+
+A root that has no `stack-up` by then leaves no stand: its program runs no QA, shows the owner none, and a
+milestone with end-to-end tests to run does not pass.
 
 ## Start a program
 
@@ -131,5 +187,5 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, its models |
-| `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that checks on its stand what a user sees against the milestone's task |
+| `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
 | `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, told how it ended ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
