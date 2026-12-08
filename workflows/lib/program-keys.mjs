@@ -40,7 +40,7 @@ export const Payload = S.Struct({
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
   epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, its models, ...
-  qa: S.optional(Model), // the session that takes pictures of a milestone on its stand
+  qa: S.optional(Model), // the session that checks on its stand what a user sees against the milestone's task
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>
   milestone: S.optional(S.Number), // the number of this run's milestone

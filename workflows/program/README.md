@@ -105,5 +105,5 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, its models |
-| `qa` | Sonnet on `claude-coder` | the model of the session that takes pictures of a milestone on its stand |
+| `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that checks on its stand what a user sees against the milestone's task |
 | `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, told how it ended ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |

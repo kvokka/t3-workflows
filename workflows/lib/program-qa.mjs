@@ -10,7 +10,7 @@ import { Stand, fill, git, onStand, scriptsOf, standOf } from "./shell.mjs";
 const { step, agent } = T3;
 const S = Schema;
 
-const QA = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
+const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
 const REWORKS = 2; // epics that build a milestone again after QA found what a user sees short of its task
