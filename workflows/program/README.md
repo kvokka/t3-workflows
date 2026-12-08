@@ -143,7 +143,8 @@ them: a secret the system needs is the script's own to load.
 The program keeps all a stack script printed in `$TMPDIR/stand-<EPIC_ID>/`, apart from the evidence: `<script>.out`
 (stdout) and `<script>.log` (stderr), read by the owner alone. The milestone's issue, the owner's question and
 every session get the script's exit code and those paths, and of a script that failed the end of what it printed;
-of `stack-up` the end of its log only, since its output holds the logins and never leaves the server. QA reads
+of `stack-up` the end of its log only, since its output holds the logins and never leaves the server: the owner's
+question shows it in T3, and on GitHub only where its file is. QA reads
 `stack-up.out` there for its doors.
 
 `stack-build`, `stack-e2e` and `stack-down` run in that folder with that environment; `stack-build` gets the

@@ -2,7 +2,7 @@
 // that stand when they are to see it, then its merge into the program's branches or its drop, and its issues closed
 // with what became of it.
 import { settledOf } from "./program-keys.mjs";
-import { printed, standDown, standUp } from "./program-stand.mjs";
+import { doorsOf, printed, standDown, standUp } from "./program-stand.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
 import { git } from "./shell.mjs";
@@ -75,6 +75,8 @@ export const settle = (c) =>
       ]
         .filter(Boolean)
         .join("\n\n");
+      // The addresses and the logins of the stand, for the owner to try it: in T3 only, never on GitHub.
+      const doors = up?.code === 0 ? (yield* step(`doors-${at}`, { returns: S.String }, doorsOf(stand))).trim() : "";
       const answer = yield* asking(`owner-merge-${at}`, {
         title: `Milestone ${n} ${passed ? "passed" : blocked ? "could not be checked" : "did not pass"} · ${headline}`,
         kind: "owner",
@@ -95,7 +97,7 @@ export const settle = (c) =>
           { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
           { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
         ],
-      });
+      }, doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
       // A question withdrawn unanswered ends the program: merging is the owner's word.
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";

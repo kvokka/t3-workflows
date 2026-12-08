@@ -98,11 +98,11 @@ export const reporting = (c) => {
     Effect.flatMap(land(false, reason), (pulls) => Effect.flatMap(tell("notify", `${reason}${pulls}`), () => stop(reason)));
 
   // A question that stops the program, put on its issue too: GitHub tells the owner of it. The answer is given in
-  // T3; a comment there does not answer it.
-  const asking = (name, spec) =>
+  // T3; a comment there does not answer it. `private_` is added to the question in T3 alone.
+  const asking = (name, spec, private_ = "") =>
     Effect.gen(function* () {
       if (issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(input.root, issue, run.id, name, spec));
-      return yield* ask(name, spec);
+      return yield* ask(name, private_ ? { ...spec, data: { ...spec.data, question: `${spec.data.question}\n\n${private_}` } } : spec);
     });
   return { tell, status, publish, land, end, asking };
 };

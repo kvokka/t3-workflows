@@ -5,7 +5,7 @@
 // it is what the task asks. Where the stand shows the task not done, the milestone is built again by a new epic from where the one before
 // ended. Where the stand could not be checked (a stack script lacked what no code gives, QA could not look), nothing is
 // built again: the owner is asked.
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
@@ -88,6 +88,8 @@ const ran = (stand, name, command) =>
       () => ({ code: r.code, tail: (name === "stack-up" ? log : r.out).slice(-3000) }),
     );
   });
+// What `stack-up` printed, the addresses and the logins: for the owner's question in T3, which no one else reads.
+export const doorsOf = (stand) => Effect.promise(() => readFile(join(printedIn(stand), "stack-up.out"), "utf8").catch(() => ""));
 // What a session is told of a stand that is up, in place of what its start printed.
 const doors = (stand) =>
   `The stand is up: \`${stand.up}\` exited 0. What it printed, the addresses and the logins, is the file ` +
