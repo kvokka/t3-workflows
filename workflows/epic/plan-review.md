@@ -32,7 +32,7 @@ digest leaves a doubt. You change nothing and commit nothing.
   brought up, on a tool outside the repository (a container engine, an infrastructure tool, a cloud) or on real
   time passing is a defect: every round of the loop pays for such a test, out of the budget of time of the
   repository's CI. Name the check in the repository's own process that holds the same. So is a task that writes or
-  runs an end-to-end test the owner's request does not name.
+  runs an end-to-end test: none is the work of an epic.
 - **Spend**: the owner pays for every paid service. A plan is defective when it pays for what a free tool of
   acceptable quality does: the forge's CI and registry for a public project (an image built and published there
   by its SHA), a service's free tier, the machine the work already runs on. So is a plan whose paid resource is

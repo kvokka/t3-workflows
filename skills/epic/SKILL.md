@@ -31,9 +31,11 @@ answer a question about how they work. You start the run; you do not do the work
    the path `.`: it then gets a task and a loop like the others.
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
    `t3.json`: the README says what they get and must print. They are read after the loops, so an epic whose task
-   asks for them may write them, in the root named as above. Without `stack-up` by then a program has no stand and
-   no QA: tell the user so before you start a program, do not write the scripts unasked. An epic alone starts no
-   system.
+   asks for them may write them, in the root named as above. Without `stack-up` by then a program has no stand, no
+   QA and no end-to-end tests: tell the user so before you start a program, do not write the scripts unasked. An
+   epic alone starts no system and writes no end-to-end test: a task that needs one on a live stand is a program,
+   whose goal or issue asks for it. Its root needs a `ci` script too, for the loop that writes those tests; the
+   optional `stack-build` and `stack-e2e` are in the README.
 4. **Clean trees.** The work starts from the commit checked out in each repository (or from `base`, the same
    branch name in every repository): what is not committed stays out. Say where it starts.
 5. **The task** (an epic) is the feature and the state the user wants, as they would check it, with what is out of
@@ -74,7 +76,7 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 A program builds to the goal without stopping for the user: every milestone that passed goes into the program's
 branches unasked, and only a milestone that did not pass, or a question no agent can settle, waits for them. Pass
 `autoMerge: false` only when the user asks to see the milestones: they are then shown each one that passed and
-gives them something to see or try, with its stand up and what QA saw. The other fields of both inputs
+gives them something to see or try, with its stand up and what it showed. The other fields of both inputs
 (`approvePlan`, `rounds`, `base`, the models) are in the README: pass what the user asks for.
 
 Give the user the run id. The run, the loops it starts and their questions are on the Workflows page of T3 ("Needs

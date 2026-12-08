@@ -27,7 +27,8 @@ const programRuns = (id) =>
     );
     return [...tagged, ...older];
   });
-// The epic a run of the program started, for its `onEnd`: a cancel ends that one and no other.
+// The run a run of the program started last and waits for (its milestone's epic, the loop of its end-to-end tests),
+// for its `onEnd`: a cancel ends that one and no other.
 export const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.String);
 
 // What a run that goes on with a program ends first: a run of the program or of its epic that T3 has no version of
@@ -66,9 +67,8 @@ export const endStuck = (id, self) =>
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
       if (of(r).retired) {
-        if (r.workflow === EPIC)
-          for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
-            if (loop.endedAt === null) yield* T3.cancel(loop.id, `its epic ${r.id} cannot go on: ${reason}`);
+        for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
+          if (loop.endedAt === null) yield* T3.cancel(loop.id, `the run ${r.id} that started it cannot go on: ${reason}`);
         const stand = Option.getOrNull(yield* standOf(r.id).get);
         if (stand?.down) {
           const down = yield* onStand(stand, stand.down);

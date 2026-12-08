@@ -4,7 +4,7 @@ const S = Schema;
 
 export const EPIC = "epic"; // the workflow of a milestone
 export const PROGRAM = "program"; // this workflow, as the next run is started
-export const LOOP = "review-loop"; // the workflow of an epic's repository
+export const LOOP = "review-loop"; // the workflow of an epic's repository, and of the root's end-to-end tests
 const Model = S.Struct({
   instanceId: S.String,
   model: S.String,
@@ -57,6 +57,9 @@ export const Milestone = S.Struct({
   note: S.String, // for the owner: where the program stands
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
   qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, no QA runs
+  // The end-to-end tests the owner asked for, on its stand: what the root's loop writes first (empty: nothing), and
+  // the names the root's `stack-e2e` runs, those written included (empty: none). Without it, none is written or run.
+  e2e: S.optional(S.Struct({ write: S.String, run: S.Array(S.String) })),
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built

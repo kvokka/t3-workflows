@@ -8,11 +8,9 @@ The epic does not start the system: this part is held by its own acceptance test
 repositories to try this one against them: build to the seams as committed, and hold what this part must do with
 its own acceptance tests.
 
-An end-to-end test, a start of the whole included, is written and run only when your task names it: the owner
-asked for it. You may say in your report that a change deserves one, and why nothing cheaper shows it; you start
-none on your own. When the task names one, the repository that holds the scripts that start the system runs them
-on the worktrees as they are, with an `EPIC_ID` of its own for what they create (never the epic's, which its stand
-uses), and stops what it started. A neighbour that does not come up there is a request to it.
+No end-to-end test is written or run here, and the whole is not started: where the owner asked for such tests,
+they are written in the root and run on the system's stand once the epic has ended. You may say in your report
+that a change deserves one, and why nothing cheaper shows it.
 
 ## The task of `{{repo}}`
 

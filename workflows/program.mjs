@@ -1,7 +1,7 @@
 // program: a goal too large for one epic (an MVP, a PRD), built milestone by milestone.
 //
-//   architect picks the next milestone -> epic -> QA on its stand, and a new epic while it fails -> merge into the
-//   program's branches -> the next run, and again
+//   architect picks the next milestone -> epic -> its stand: end-to-end tests, QA, and a new epic while it fails
+//   -> merge into the program's branches -> the next run, and again
 //
 // - Nothing is planned whole in advance. A run is one milestone: the architect reads the goal, the roadmap and how the
 //   milestone before ended, brings the roadmap up to date and details only the next milestone, sized to one epic: a
@@ -21,23 +21,26 @@
 //   of the next milestone, which marks it with 👀 and answers in its `note`. It takes each word for what it is: a
 //   decision goes to the root's record of them, a direction to the program is carried out and at most kept in the
 //   roadmap until it ends, and one to stop ends the program (`stop` of the architect).
-// - When the architect gave the milestone something new to see in a user interface (`qa`) and its epic passed, the
-//   milestone's stand comes up from the program's worktrees by the root's `stack-up`, and QA, a session with a
-//   browser, checks in pictures that what a user sees is what the milestone's task asks. Its checks and pictures go
+// - When the architect gave the milestone something new to see in a user interface (`qa`) or named end-to-end tests
+//   the owner asked for (`e2e`), and its epic passed, the milestone's stand comes up from the program's worktrees by
+//   the root's `stack-up`. Before that its builds are asked for (`stack-build`), and a loop of the root writes the
+//   tests the architect gave to write. On the stand the tests named run (`stack-e2e`), and QA, a session with a
+//   browser, checks in pictures that what a user sees is what the milestone's task asks. What the stand showed goes
 //   on the milestone's issue. Where it fails, a new epic builds the milestone again from the branch the one before
-//   ended on, told the task, what was built and what QA found, and QA checks again: twice at most
-//   (lib/program-qa.mjs). A milestone QA still fails did not pass. The acceptance tests stay the gate of the loops.
+//   ended on, told the task, what was built and what the stand showed, and the stand is checked again: twice at most
+//   (lib/program-stand.mjs). A milestone its stand still fails did not pass. The acceptance tests stay the gate of
+//   the loops: no epic writes or runs an end-to-end test.
 // - The owner is not asked to look at work midway. A milestone that passed is merged unasked, unless the owner asked
 //   to see the milestones (`autoMerge: false`) and this one gives them something to see or try (`review` of the
 //   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
-//   they decide, the same stand stays up for them to try, with what QA saw and where the work is.
+//   they decide, the same stand stays up for them to try, with what it showed and where the work is.
 // - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
 // - A run given `program` without `milestone` (the owner going on after the limit of milestones, a stop, a cancel or a
 //   restart of the T3 server) goes on where the program stands (`resumeOf`): after the last milestone that was merged
 //   or dropped, or with the one that was not, planned again under its number and on its issue. A run that cannot go
 //   on (T3 restarted without its version) is ended there, and what its end leaves undone is done and told.
-// - A cancelled run leaves no work behind it: its epic is cancelled, a stand it brought up is stopped, and its issue
-//   says so (`onEnd`).
+// - A cancelled run leaves no work behind it: the run it waits for (its epic, the loop of its end-to-end tests) is
+//   cancelled, a stand it brought up is stopped, and its issue says so (`onEnd`).
 // - The program shows on GitHub (lib/github.mjs), on `issue`, the program's issue in the root repository, or on one it
 //   opens there itself when given none (`ownIssue`). A milestone is a sub-issue of it, and its epic hangs the
 //   repositories' issues under the milestone. That epic opens no pull request, since its work lands in the program's
@@ -46,7 +49,7 @@
 //   its issues; each pull request names with "Closes" the issues of its repository that the merged milestones
 //   closed, so GitHub links them. A question to the owner names the issue, the pull requests and the milestone's diff on GitHub.
 // - The program's issue is the owner's page: per milestone it gets what the architect says and asks, then what was
-//   done and what the owner owes, each in a few lines; the plan, the summary and what QA saw stay on the
+//   done and what the owner owes, each in a few lines; the plan, the summary and what the stand showed stay on the
 //   milestone's issue. It is "In progress" until the architect holds the goal reached, whatever its sub-issues
 //   show: a milestone may be cut (`rest` of its epic), and the next one is opened only when it is planned. Nothing
 //   closes it but the owner, or their merge of the one pull request of a program that opened the issue itself.
@@ -66,7 +69,7 @@ import { architect } from "./lib/program-architect.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { EPIC, EpicResult, PROGRAM, Payload, Setup } from "./lib/program-keys.mjs";
 import { settle } from "./lib/program-merge.mjs";
-import { checkOf } from "./lib/program-qa.mjs";
+import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { Resume, endStuck, epicOf, leftOut, resumeOf, tagOf } from "./lib/program-resume.mjs";
 import { exec, onStand, readPrompts, resultOf, standOf, startRun } from "./lib/shell.mjs";
@@ -84,17 +87,17 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 20,
+    version: 21,
     payload: Payload,
     asks: { owner: "Question of a program" },
-    // A cancelled run cleans up after itself: the milestone's epic is a run of its own, which T3 does not cancel with
-    // the program; the stand it brought up for the owner goes down; and the program's issue says what happened and how
-    // to go on. The epic tells its own issue.
+    // A cancelled run cleans up after itself: the run it waits for (the milestone's epic, the loop of its end-to-end
+    // tests) is a run of its own, which T3 does not cancel with the program; the stand it brought up goes down; and
+    // the program's issue says what happened and how to go on. The epic tells its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome !== "cancelled") return;
         const id = input.program ?? end.id.slice(0, 8);
-        // Only the epic this run started: an `onEnd` that runs again later must not end the epic of a run that went on.
+        // Only the run this one started: an `onEnd` that runs again later must not end the epic of a run that went on.
         const epic = Option.getOrNull(yield* epicOf(end.id).get);
         if (epic) yield* T3.cancel(epic, `the program run ${end.id} was cancelled`);
         // The stand once: an `onEnd` that runs again finds it gone, and leaves the stand of a later run alone.
@@ -108,7 +111,7 @@ export default workflow(
             issue,
             marker("program", id, "cancelled", end.id),
             `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
-              (epic ? `Its milestone's epic ${epic} is cancelled with it; its issue says what it leaves. ` : "") +
+              (epic ? `The run ${epic} it waited for is cancelled with it; its issue says what it leaves. ` : "") +
               (down ? (down.code === 0 ? "The stand it brought up is stopped. " : `The stand it brought up did not stop (\`${stand.down}\` exited ${down.code}):\n\n${down.out.slice(-2000)}\n\n`) : "") +
               `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again, on its issue.`,
           );
@@ -210,7 +213,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "qa"]),
+        readPrompts(new URL("./program/", import.meta.url), ["milestone", "qa", "e2e", "e2e-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);
@@ -291,7 +294,7 @@ export default workflow(
         );
       }
       // An epic of the milestone, from `base`, under the key `<id>/<m><suffix>`: the first from the program's branch,
-      // one QA sends back (lib/program-qa.mjs) from the branch of the epic before. `{ built, stored }`: its run, its result.
+      // one its stand sends back (lib/program-stand.mjs) from the branch of the epic before. `{ built, stored }`: its run, its result.
       const build = (suffix, task, base) =>
         Effect.gen(function* () {
           const name = `epic-${n}${suffix.replace("/", "-")}`;
@@ -318,7 +321,7 @@ export default workflow(
       const { built, stored, shown, seen, failed } = yield* checkOf(qa, first.built, first.stored, build);
       const passed = stored?.disposition === "passed" && !failed;
       const outcome = stored
-        ? `${stored.disposition}: ${stored.outcome}${failed ? "; QA found what a user sees short of the task" : ""}`
+        ? `${stored.disposition}: ${stored.outcome}${failed ? "; its stand showed the task not done" : ""}`
         : `its run ${built.runId} ${built.outcome} with no result`;
 
       const { choice, reason, rest } = yield* settle({
@@ -354,7 +357,7 @@ export default workflow(
         (reason ? `\nThe owner said: ${reason}` : "") +
         (choice === "merge" ? leftOut(rest) : "") +
         `\n\n${stored.summary ?? ""}` +
-        (seen ? `\n\nWhat QA saw on its stand:\n${seen}` : "");
+        (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
       // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
       // is on the milestone's issue. An epic that left no such head (its summary failed) is shown by its summary.
       const pulls = choice === "merge" ? yield* publish(`m${n}`, false) : "";
@@ -367,7 +370,7 @@ export default workflow(
         ]
           .filter(Boolean)
           .join("\n\n");
-      const more = ticket ? `\n\n📎 The plan, the whole summary and what QA saw: ${ticket}` : "";
+      const more = ticket ? `\n\n📎 The plan, the whole summary and what its stand showed: ${ticket}` : "";
       // With the tokens its sessions spent (lib/usage.mjs); a count that fails leaves the report without them.
       if (issue) {
         const tokens = yield* step.try(

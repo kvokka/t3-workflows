@@ -38,9 +38,10 @@ of its loop runs. The epic passes when its loops pass.
   neighbour, a cloud, a tool that builds or deploys, each relied on to work as documented). A `done` asks for no
   test that brings up the system, a stand or such a tool, and for none that waits for real time: every round of
   a loop runs its repository's full CI, which has a budget of time and is red when it runs over. What only the
-  whole system can show is held by no test of a task unless the owner asked for it: an end-to-end test is written
-  and run only when the owner's request names it (its text, or the owner's comment on its issue), the ones it
-  names or all of them. One you hold needed and not asked for goes in `decisions`, as a question to the owner.
+  whole system can show is held by no test of a task: an end-to-end test is no work of an epic, whose loops each
+  know one repository and have no system running. A program writes and runs the ones the owner asked for on the
+  stand of its milestone, once the epic has ended. One you hold needed goes in `decisions`, as a question to the
+  owner.
 - **One owner for what several repositories need**: what two of them would each write for themselves (the same
   code, the same setup) is served by one, the repository or the part of the system that owns that subject, and the
   others use it through a seam.

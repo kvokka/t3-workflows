@@ -1,5 +1,6 @@
-// That program.mjs and its modules load and build the workflow, and the keys a program reads its milestones from
-// (lib/program-keys.mjs), without T3: `node lib/program.test.mjs`.
+// That program.mjs and its modules load and build the workflow, the keys a program reads its milestones from
+// (lib/program-keys.mjs) and the quoting of a test's name for the shell (lib/program-stand.mjs), without T3:
+// `node lib/program.test.mjs`.
 import assert from "node:assert/strict";
 
 // The module only builds its schemas and its workflow from T3's globals at import.
@@ -20,4 +21,7 @@ const reworked = [{ key: "3d52c6a8/m23" }, { key: "3d52c6a8/m23/qa2" }, { key: "
 assert.equal(latestOf(reworked), reworked[1]);
 assert.equal(latestOf([...reworked, { key: "3d52c6a8/m23.2" }]).key, "3d52c6a8/m23.2");
 assert.equal(latestOf([]), null);
+const { quoted } = await import("./program-stand.mjs");
+assert.equal(quoted("deploy_gcp"), "'deploy_gcp'");
+assert.equal(quoted("a'; rm -rf ~ #"), `'a'\\''; rm -rf ~ #'`);
 console.log("ok");

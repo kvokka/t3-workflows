@@ -21,7 +21,7 @@
 //   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
 //   to act on, until the board is settled.
 // - The acceptance tests of the repositories, in every round of their loops, hold the behaviour: the epic passes when
-//   its loops pass. It starts no system: a program brings the stand of its milestone up (lib/program-qa.mjs).
+//   its loops pass. It starts no system: a program brings the stand of its milestone up (lib/program-stand.mjs).
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
 // - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
 //   loop, on its repository's issue.

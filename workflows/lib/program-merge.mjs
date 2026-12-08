@@ -1,8 +1,8 @@
-// What becomes of a milestone's work (program.mjs): its stand and QA (lib/program-qa.mjs), the owner's look at it on
+// What becomes of a milestone's work (program.mjs): its stand, with the end-to-end tests and QA on it (lib/program-stand.mjs), the owner's look at it on
 // that stand when they are to see it, then its merge into the program's branches or its drop, and its issues closed
 // with what became of it.
 import { settledOf } from "./program-keys.mjs";
-import { standDown, standUp } from "./program-qa.mjs";
+import { standDown, standUp } from "./program-stand.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
 import { git } from "./shell.mjs";
@@ -36,8 +36,8 @@ const homeAll = (setup, branch) =>
   });
 
 // `{ choice, reason, rest }` of a milestone's epic that ended with a result, from the run's context `c`: "merge" or
-// "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand QA
-// left up (lib/program-qa.mjs), `seen` what QA saw.
+// "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand the
+// checks left up (lib/program-stand.mjs), `seen` what it showed.
 export const settle = (c) =>
   Effect.gen(function* () {
     const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, shown, seen, outcome, publish, status, asking, end } = c;
@@ -46,7 +46,7 @@ export const settle = (c) =>
     const look = stored !== null && (!passed || (input.autoMerge === false && milestone.review !== false));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
-    // The owner tries the work on its stand instead of reading its code: the one QA left up, else one brought up now.
+    // The owner tries the work on its stand instead of reading its code: the one the checks left up, else one brought up now.
     const { stand, up } = shown ?? (look ? yield* standUp(c, stored, `${n}`) : { stand: null, up: null });
     if (look) {
       // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
@@ -64,7 +64,7 @@ export const settle = (c) =>
           : up.code === 0
             ? `The stand is up until you answer:\n\n${up.tail}`
             : `The stand did not start (\`${stand.up}\` exited ${up.code}):\n\n${up.tail}`,
-        seen ? `## What QA saw\n\n${seen}` : "",
+        seen ? `## What its stand showed\n\n${seen}` : "",
         `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
         diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
         ticket ? `The milestone on GitHub: ${ticket}` : "",

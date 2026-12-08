@@ -1,0 +1,53 @@
+# The end-to-end tests of a milestone
+
+A program builds a goal milestone by milestone, and one milestone was just built, each repository its part, held by
+acceptance tests in its own process. The owner asked for end-to-end tests of it: tests that run the whole system as
+it is deployed, on its stand. You write them here, in the root repository, which holds the scripts that bring the
+system up from the work of every repository. This worktree is on the milestone's branch; `EPIC_REPO_<NAME>` of the
+stack scripts' environment names the worktree of each other repository, which you read and never change.
+
+## What to write
+
+<write>
+{{write}}
+</write>
+
+After your loop the workflow runs on the stand: {{run}}.
+
+## How an end-to-end test is made
+
+- It is code: deterministic, kept in this repository, run again on a later request. Never a walk by hand, and no
+  document of one.
+- It drives the running system through its ways in, as a user or a caller of the whole system does, and asserts what
+  they get. What an acceptance test of a repository holds it does not test again: one scenario for each thing asked,
+  on the shortest path that shows it.
+- It waits for an event, under a limit, never for a fixed time. It makes the data it needs and removes it. When it
+  fails it prints what it did, what it expected and what it got: its output is all the next reader has.
+- The script `stack-e2e` of this repository's `t3.json` runs them: the names of tests as its arguments run those,
+  no argument runs all, and it exits non-zero when one fails. Where the root has no such script, write it, and
+  the project's task for end-to-end tests behind it where its rules name one.
+- `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
+  worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
+  `EPIC_REPO_<NAME>` and `EPIC_EVIDENCE`), and it finds the stand's addresses and logins where `stack-up` left
+  them under that name.
+- No end-to-end test is part of the full CI.
+
+## What you change, and what you cannot do now
+
+- Only the tests, what runs them and their documents. No code of the product and none of the stand: a fault of
+  either that you come upon is for your report.
+- The stand is not up: its builds run while you write. Start no stand and run no end-to-end test. Check what needs
+  none: that the tests build, and that `stack-e2e` selects them by name. When the workflow has run them, a test that
+  failed comes back to this loop with what it printed and the stand running.
+
+## The milestone's task
+
+<task>
+{{task}}
+</task>
+
+## The summary of its epic
+
+<summary>
+{{summary}}
+</summary>
