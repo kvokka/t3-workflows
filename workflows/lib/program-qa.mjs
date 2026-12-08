@@ -48,7 +48,7 @@ const standOfEpic = (setup, epic) =>
 export const showOf = (c, look) =>
   Effect.gen(function* () {
     const { input, run, n, headline, setup, milestone, stored, prompts } = c;
-    const qa = milestone.qa !== false;
+    const qa = milestone.qa === true;
     if (!qa && !look) return { stand: null, up: null, seen: "" };
     const stand = yield* step(`stack-${n}`, { returns: S.NullOr(Stand) }, standOfEpic(setup, stored.branch));
     if (stand === null) return { stand: null, up: null, seen: "" };

@@ -118,10 +118,10 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `review`: `true` when after this milestone the owner can see or try something new, on the stand or in the
   application; `false` for one only the agents need (groundwork, a refactor, an update of a dependency). An owner
   who asked to see the milestones is shown only those with `true`.
-- `qa`: `true` when the milestone built something a user can see on the running system (a page, a screen, a flow,
-  what an interface answers), for QA to take pictures of; `false` when there is nothing to show (a refactor, a
-  split, lints, groundwork, a project with nothing to look at): the stand then comes up only when the owner is to
-  decide on the milestone, and no QA runs.
+- `qa`: `true` only when the milestone built something new that a picture shows: a page, a screen, a flow of a
+  user interface. Not every milestone needs one: an API, a CLI, what a service answers, a refactor, lints,
+  groundwork or a project with no user interface gives `false`, as does a milestone whose screens do not change.
+  Without `true` no QA runs, and the stand comes up only when the owner is to decide on the milestone.
 - `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a
   line: what it is, what taking it on would cost, what you assumed instead. Empty when none. The workflow puts them
   before the owner and goes on without waiting; what the owner says comes to the architect of a later milestone.

@@ -53,7 +53,7 @@ export const Milestone = S.Struct({
   task: S.String, // the task of the milestone's epic, whole
   note: S.String, // for the owner: where the program stands
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
-  qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, it does
+  qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, no QA runs
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
 });

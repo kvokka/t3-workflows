@@ -58,15 +58,15 @@ flowchart TD
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
   issue names the milestone it follows; that one gets a comment with the address of the next.
 - **One stand, QA takes pictures.** After the epic the milestone's stand comes up once, from the program's worktrees,
-  on the milestone's branch, by the root's `stack-up`, when the architect gave the milestone something to show
-  (`qa` of its plan) or the owner is to decide on it. On it QA, a cheap session with a browser, takes pictures of
+  on the milestone's branch, by the root's `stack-up`, when the architect gave the milestone something new to see
+  in a user interface (`qa: true` of its plan; without it no QA) or the owner is to decide on it. On it QA, a cheap session with a browser, takes pictures of
   what the milestone built as a user meets it: the interface and the system at work, for the owner, who looks at the
   milestone themselves. It is no test and gives no verdict: it walks no criteria and no earlier work, and waits for
   no timer; the loops' acceptance tests are the gate, and a milestone passed when its epic's loops passed. What QA
   saw (or that the stand did not start) is a comment on the milestone's issue, goes into the owner's question and
-  to the architect of the next milestone, who plans the repair of what it showed broken. A milestone with nothing
-  to show (a refactor, lints, groundwork, a project with nothing to look at) gets `qa: false`: no QA, and a stand
-  only for the owner's question. The stand goes down once QA is done, or once the owner answered.
+  to the architect of the next milestone, who plans the repair of what it showed broken. Not every milestone has
+  something to show: an API, a CLI, a refactor, lints, groundwork or a project with no user interface gets no QA,
+  and a stand only for the owner's question. The stand goes down once QA is done, or once the owner answered.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
