@@ -1,12 +1,11 @@
 # QA
 
 A program builds a goal milestone by milestone, and one milestone was just built. Its system runs now on its stand,
-put together from the work of every repository. You show the owner how the milestone went: you take pictures of
-what it built as a user meets it on the running system (its pages, its screens, a flow it adds) so
-that the owner, who looks at the milestone themselves, sees at a glance what is there now. You do not test it: the
-acceptance tests of the repositories hold the behaviour and are the gate, and you neither repeat them nor go
-through a list of checks. A running system is costly, so be quick. You read no code. Change nothing: no file, no
-commit.
+put together from the work of every repository. You check, as a user would, that what the milestone's task asks to
+see is there: its pages, its screens, the flows it adds. You do not test the code: the acceptance tests of the
+repositories hold the behaviour and are the gate. You look at what a user sees, take a picture of it, and say
+whether it is what the task asks. A running system is costly, so be quick. You read no code. Change nothing: no
+file, no commit.
 
 What the start of the system printed (the addresses, the logins, what to know):
 
@@ -14,30 +13,32 @@ What the start of the system printed (the addresses, the logins, what to know):
 {{stack}}
 </stack>
 
-## What you show
+## What you check
 
-- What the milestone built that a user can see, from the milestone's task and its summary below: each new page,
-  screen or flow once, the shortest way, in the browser. A screenshot of what a page shows, a recording of a flow
-  that matters. No request to an API and no command of a CLI: what they answer is held by the tests.
-- Not what earlier milestones built, not each line of the task in turn, not a walk a document of the repositories
-  describes, not what only a timer of the system firing would show (an expiry, a scheduled pass, an idle
-  scale-down): none of it is yours.
-- Where something you open is broken (an error page, a blank screen, a page that makes no sense), take its
-  picture and say so in a line; do not look for why.
-- Save the pictures under `{{evidence}}` (make the folder).
+- From the task below, what it asks a user to see or do in a user interface: each page, screen or flow once, the
+  shortest way, in the browser. Each is one check: a screenshot of what you saw, a recording where a flow matters.
+- No request to an API and no command of a CLI: what they answer is held by the tests. Not what earlier milestones
+  built, not a walk a document of the repositories describes, not what only a timer of the system firing would
+  show (an expiry, a scheduled pass, an idle scale-down).
+- A check fails when what you see is not what the task asks: it is missing, wrong, broken (an error page, a blank
+  screen) or cannot be reached. Say what you did and what you saw. Do not look for why: who builds the milestone
+  again finds the cause.
+- Save the pictures under `{{evidence}}` (make the folder), each named for its check.
 - Never print an environment: not yours, not a process's, not a file of secrets. What you need of the system is in
   what its start printed.
-- Leave the system running: the owner may try it after you, and the workflow stops it.
+- Leave the system running: the workflow stops it.
 
 ## Your result
 
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `shots`: one entry per picture, in the order to look at them: `file` (its path) and `shows` (what it shows, in a
-  line).
-- `report`, in the language of the task, a few lines: what the owner sees now on the stand, and anything broken you
-  met on the way.
+- `checks`: one entry per check, in the order of the task: `expected` (what the task asks to see, in a line),
+  `state` (`pass` or `fail`), `seen` (what you did and saw, in a line), `shot` (the picture's path under the folder
+  above, empty when none).
+- `verdict`: `fail` when any check fails, else `pass`.
+- `report`, in the language of the task, a few lines for the owner: what a user sees now, and what falls short of
+  the task.
 
 ## The milestone's task
 

@@ -1,6 +1,7 @@
 // program: a goal too large for one epic (an MVP, a PRD), built milestone by milestone.
 //
-//   architect picks the next milestone -> epic -> its stand and QA -> merge into the program's branches -> the next run, and again
+//   architect picks the next milestone -> epic -> QA on its stand, and a new epic while it fails -> merge into the
+//   program's branches -> the next run, and again
 //
 // - Nothing is planned whole in advance. A run is one milestone: the architect reads the goal, the roadmap and how the
 //   milestone before ended, brings the roadmap up to date and details only the next milestone, sized to one epic: a
@@ -18,11 +19,12 @@
 //   the owner's to take on: the architect leaves it out and names it (`decisions`), the run puts it before the owner
 //   with the architect's `note` and goes on, and what the owner writes on the program's issue reaches the architect
 //   of the next milestone, which marks it with 👀 and answers in its `note`.
-// - The milestone's stand comes up once after its epic, from the epic's worktrees by the root's `stack-up`, when the
-//   architect gave the milestone something to show (`qa`) or the owner is to decide on it. On it QA takes pictures of
-//   what the milestone built, for the owner: what the interface and the system now show. It checks nothing and gives
-//   no verdict: the loops' acceptance tests are the gate, and what QA saw goes on the milestone's issue, to the owner
-//   and to the architect of the next milestone.
+// - When the architect gave the milestone something new to see in a user interface (`qa`) and its epic passed, the
+//   milestone's stand comes up from the program's worktrees by the root's `stack-up`, and QA, a session with a
+//   browser, checks in pictures that what a user sees is what the milestone's task asks. Its checks and pictures go
+//   on the milestone's issue. Where it fails, a new epic builds the milestone again from the branch the one before
+//   ended on, told the task, what was built and what QA found, and QA checks again: twice at most
+//   (lib/program-qa.mjs). A milestone QA still fails did not pass. The acceptance tests stay the gate of the loops.
 // - The owner is not asked to look at work midway. A milestone that passed is merged unasked, unless the owner asked
 //   to see the milestones (`autoMerge: false`) and this one gives them something to see or try (`review` of the
 //   architect). A milestone that did not pass always goes to the owner: merge it as it is, drop it, or stop. While
@@ -62,6 +64,7 @@ import { architect } from "./lib/program-architect.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { EPIC, EpicResult, PROGRAM, Payload, Setup } from "./lib/program-keys.mjs";
 import { settle } from "./lib/program-merge.mjs";
+import { checkOf } from "./lib/program-qa.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { Resume, endStuck, epicOf, leftOut, resumeOf, tagOf } from "./lib/program-resume.mjs";
 import { exec, onStand, readPrompts, resultOf, standOf, startRun } from "./lib/shell.mjs";
@@ -285,26 +288,38 @@ export default workflow(
               : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`),
         );
       }
-      const built = yield* child(`epic-${n}`, run.id, EPIC, `${id}/${m}`, {
-        ...(input.epic ?? {}),
-        root: input.root,
-        task: milestone.task,
-        base: branch,
-        worktrees: setup.places,
-        ...(ticket ? { issue: ticket, push: false } : {}),
-        ...(input.thread ? { watcher: input.thread } : {}),
-      }, { runId: run.id, cwd: input.root, issue, thread: input.thread, where }, (runId) =>
-        Effect.flatMap(step(`epic-${n}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => title(`${m} · epic ${runId} · ${milestone.title}`)),
-      );
-      const stored = yield* step(
-        `epic-${n}/result`,
-        { returns: S.NullOr(EpicResult) },
-        Effect.map(resultOf(built.runId, EpicResult).get, (result) => (Option.isSome(result) ? result.value : null)),
-      );
-      const passed = stored?.disposition === "passed";
-      const outcome = stored ? `${stored.disposition}: ${stored.outcome}` : `its run ${built.runId} ${built.outcome} with no result`;
+      // An epic of the milestone, from `base`, under the key `<id>/<m><suffix>`: the first from the program's branch,
+      // one QA sends back (lib/program-qa.mjs) from the branch of the epic before. `{ built, stored }`: its run, its result.
+      const build = (suffix, task, base) =>
+        Effect.gen(function* () {
+          const name = `epic-${n}${suffix.replace("/", "-")}`;
+          const built = yield* child(name, run.id, EPIC, `${id}/${m}${suffix}`, {
+            ...(input.epic ?? {}),
+            root: input.root,
+            task,
+            base,
+            worktrees: setup.places,
+            ...(ticket ? { issue: ticket, push: false } : {}),
+            ...(input.thread ? { watcher: input.thread } : {}),
+          }, { runId: run.id, cwd: input.root, issue, thread: input.thread, where }, (runId) =>
+            Effect.flatMap(step(`${name}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => title(`${m} · epic ${runId} · ${milestone.title}`)),
+          );
+          const stored = yield* step(
+            `${name}/result`,
+            { returns: S.NullOr(EpicResult) },
+            Effect.map(resultOf(built.runId, EpicResult).get, (result) => (Option.isSome(result) ? result.value : null)),
+          );
+          return { built, stored };
+        });
+      const first = yield* build("", milestone.task, branch);
+      const qa = { input, run, id, n, m, headline, issue, setup, milestone, ticket, prompts };
+      const { built, stored, shown, seen, failed } = yield* checkOf(qa, first.built, first.stored, build);
+      const passed = stored?.disposition === "passed" && !failed;
+      const outcome = stored
+        ? `${stored.disposition}: ${stored.outcome}${failed ? "; QA found what a user sees short of the task" : ""}`
+        : `its run ${built.runId} ${built.outcome} with no result`;
 
-      const { choice, reason, rest, seen } = yield* settle({
+      const { choice, reason, rest } = yield* settle({
         input,
         run,
         id,
@@ -317,10 +332,11 @@ export default workflow(
         setup,
         where,
         milestone,
-        prompts,
         ticket,
         stored,
         passed,
+        shown,
+        seen,
         outcome,
         publish,
         status,

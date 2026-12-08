@@ -8,7 +8,9 @@ flowchart TD
   goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
   ms -->|the goal is reached| fin([done])
   ms --> epic["epic: the milestone, from the branch program/id"]
-  epic --> stand["The stand, up once: QA takes pictures of what the milestone built<br/>when the architect gave it qa"]
+  epic --> stand["With qa: QA on the stand checks what a user sees against the task"]
+  stand -->|"falls short, twice at most"| again["epic again, from the branch of the one before"]
+  again --> stand
   stand --> merge{"passed, and not one the owner asked to see?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
   merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop"}}
@@ -57,21 +59,24 @@ flowchart TD
   end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
   issue names the milestone it follows; that one gets a comment with the address of the next.
-- **One stand, QA takes pictures.** After the epic the milestone's stand comes up once, from the program's worktrees,
-  on the milestone's branch, by the root's `stack-up`, when the architect gave the milestone something new to see
-  in a user interface (`qa: true` of its plan; without it no QA) or the owner is to decide on it. On it QA, a cheap session with a browser, takes pictures of
-  what the milestone built as a user meets it: the interface and the system at work, for the owner, who looks at the
-  milestone themselves. It is no test and gives no verdict: it walks no criteria and no earlier work, and waits for
-  no timer; the loops' acceptance tests are the gate, and a milestone passed when its epic's loops passed. What QA
-  saw (or that the stand did not start) is a comment on the milestone's issue, goes into the owner's question and
-  to the architect of the next milestone, who plans the repair of what it showed broken. Not every milestone has
-  something to show: an API, a CLI, a refactor, lints, groundwork or a project with no user interface gets no QA,
-  and a stand only for the owner's question. The stand goes down once QA is done, or once the owner answered.
+- **QA checks what a user sees, and the milestone is built again until it holds.** When the architect gave the
+  milestone something new to see in a user interface (`qa: true` of its plan) and its epic passed, the milestone's
+  stand comes up from the program's worktrees by the root's `stack-up`. On it QA, a cheap session with a browser,
+  checks each page, screen or flow the milestone's task asks for, as a user would, takes its picture and says
+  `pass` or `fail`, without looking for why. It makes no request to an API, runs no CLI, walks no earlier work and
+  waits for no timer: the loops' acceptance tests stay the gate. Its checks go on the milestone's issue with the
+  pictures, which the run pushes to the root's branch `qa/<id>/m<n>-<k>`. When a check fails (or the stand does not
+  start), the issues of that epic are closed and a new epic builds the milestone again from the branch it ended
+  on (key `<id>/m<n>/qa<k>`), its architect told the task, what was built and what QA found; then QA checks again.
+  After two such epics a milestone QA still fails did not pass, and goes to the owner. Not every milestone has
+  something to show: an API, a CLI, a refactor, lints, groundwork or a project with no user interface gets no QA.
+  The stand QA left goes down once the owner answered, or at once when they are not asked.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
   milestone only the agents need, such as groundwork or a refactor, is merged unasked). They decide on the work
-  itself, not its code: the stand QA used stays up until they answer, with what QA saw and the worktrees. Merge
+  itself, not its code: the stand stays up until they answer (the one QA left, else brought up for them), with
+  what QA saw and the worktrees. Merge
   it as it is (the next milestone closes what it left open), drop it, or stop.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the

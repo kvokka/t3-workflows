@@ -51,8 +51,9 @@ repositories that have to change.
   system brought up, and nobody walks the criteria by hand. The epic passes when its loops pass. It starts no
   system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
 - **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
-  milestone up once after its epic, from the worktrees the epic built in: QA takes pictures on it of what the milestone
-  built, for the owner, who tries the same stand ([program/README.md](../program/README.md)).
+  milestone up after its epic, from the worktrees the epic built in: QA checks on it that what a user sees is what
+  the milestone's task asks, and while it is not, a new epic builds the milestone again
+  ([program/README.md](../program/README.md)).
 - **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
   board of requests, the results of runs, the traps of a repository.
 
@@ -372,7 +373,7 @@ final comment and holds nothing back.
 | Whether a neighbour's request is built or refused | the repository asked |
 | What the feature must keep doing | the acceptance tests of the repository that owns it |
 | Whether a milestone has something to show on its stand | the program's architect (`qa`) |
-| What the stand of a milestone shows, in pictures | the program's QA, for the owner |
+| Whether what a user sees is what the milestone's task asks | the program's QA, in pictures |
 | What the product should do; merging; going on when loops or the score stall | the owner |
 
 ## Where things are
@@ -387,8 +388,8 @@ final comment and holds nothing back.
 | A milestone merged or dropped | T3's store, `program/<id>/m<n>` |
 | The epic a program's run started, for its cancel | T3's store, `program-epics/<run id>` |
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
-| QA's pictures of a milestone | `$TMPDIR/epic-<id>/` of its epic (`EPIC_EVIDENCE`) |
-| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+| QA's pictures of a milestone | `$TMPDIR/epic-<id>/` of its epic (`EPIC_EVIDENCE`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one QA sends back, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
