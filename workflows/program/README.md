@@ -107,7 +107,7 @@ flowchart TD
   and the system is not what stopped it (its browser does not start, a page that is not the system's asks for a
   login). Either is no fault of the milestone: the owner is asked at once, what was missing first, and besides
   merge, drop and stop may answer `again`: the stand goes down, comes up and the same work is checked once more,
-  from its builds on (the question of that round is `owner-merge-<n>-again<round>`). Not every milestone has
+  from its builds on, the two epics that may build it again counted over every round (the question of that round is `owner-merge-<n>-again<round>`). Not every milestone has
   something to show: a refactor, lints, groundwork, a timer, a recovery get no QA.
   The stand the checks left goes down once the owner answered, or at once when they are not asked.
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
@@ -141,8 +141,9 @@ The server's own environment stays out, since it holds the server's secrets and 
 them: a secret the system needs is the script's own to load.
 
 The program keeps all a stack script printed in `$TMPDIR/stand-<EPIC_ID>/`, apart from the evidence: `<script>.out`
-(stdout) and `<script>.log` (stderr), read by the owner alone. The milestone's issue, the owner's question and
-every session get the script's exit code and those paths, and of a script that failed the end of what it printed;
+(stdout) and `<script>.log` (stderr), files only the server's user reads. The milestone's issue, the owner's question
+and every session get the script's exit code and those paths, with the end of what `stack-e2e` printed and of what
+a script that failed did;
 of `stack-up` the end of its log only, since its output holds the logins and never leaves the server: the owner's
 question shows it in T3, and on GitHub only where its file is. QA reads
 `stack-up.out` there for its doors.

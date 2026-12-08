@@ -5,7 +5,7 @@
 // it is what the task asks. Where the stand shows the task not done, the milestone is built again by a new epic from where the one before
 // ended. Where the stand could not be checked (a stack script lacked what no code gives, QA could not look), nothing is
 // built again: the owner is asked.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
@@ -75,17 +75,19 @@ const printedIn = (stand) => join(tmpdir(), `stand-${stand.env.EPIC_ID}`);
 export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
 // A stack script run on the stand: its exit code and the end of what it printed. Of `stack-up` only the end of the
-// log: its output holds the logins, and stays in its file.
+// log: its output holds the logins, and stays in its file. Files that could not be written are said there, and fail
+// nothing: the script has run, and its stand may be up.
 const ran = (stand, name, command) =>
   Effect.flatMap(onStand(stand, command), (r) => {
     const log = r.out.slice(r.stdout.length);
     return Effect.map(
-      Effect.promise(async () => {
-        await mkdir(printedIn(stand), { recursive: true, mode: 0o700 });
-        await writeFile(join(printedIn(stand), `${name}.out`), r.stdout, { mode: 0o600 });
-        await writeFile(join(printedIn(stand), `${name}.log`), log, { mode: 0o600 });
-      }),
-      () => ({ code: r.code, tail: (name === "stack-up" ? log : r.out).slice(-3000) }),
+      Effect.promise(() =>
+        mkdir(printedIn(stand), { recursive: true, mode: 0o700 })
+          .then(() => writeFile(join(printedIn(stand), `${name}.out`), r.stdout, { mode: 0o600 }))
+          .then(() => writeFile(join(printedIn(stand), `${name}.log`), log, { mode: 0o600 }))
+          .then(() => "", (cause) => `\n\nWhat it printed could not be kept in ${printedIn(stand)}: ${cause.message}`),
+      ),
+      (lost) => ({ code: r.code, tail: (name === "stack-up" ? log : r.out).slice(-3000) + lost }),
     );
   });
 // What `stack-up` printed, the addresses and the logins: for the owner's question in T3, which no one else reads.
@@ -156,25 +158,30 @@ const loopOf = (c, stored, name, input) =>
   });
 
 // The evidence of a run of QA on GitHub: the `files` its checks name, of its folder and no other file of it, a commit
-// of its own on the branch `branch` of the root's remote, apart from the work. The address the files are under.
+// of its own on the branch `branch` of the root's remote, apart from the work. `{ at, files }`: the address the files
+// are under, and those of them that are files of the folder, which alone went there.
 const publish = (root, folder, files, branch) =>
   Effect.gen(function* () {
+    const there = yield* Effect.promise(() => Promise.all(files.map((file) => stat(join(folder, file)).then((s) => s.isFile(), () => false))));
+    files = files.filter((_, i) => there[i]);
     yield* git(folder, "init", "-q");
-    yield* git(folder, "add", "--", ...files);
+    if (files.length > 0) yield* git(folder, "add", "--", ...files);
     yield* git(folder, "commit", "-q", "--allow-empty", "-m", `QA evidence: ${branch}`);
     yield* git(folder, "push", "-q", yield* git(root, "remote", "get-url", "origin"), `HEAD:refs/heads/${branch}`);
-    return `${yield* gh(root, "repo", "view", "--json", "url", "--jq", ".url")}/blob/${branch}/`;
+    return { at: `${yield* gh(root, "repo", "view", "--json", "url", "--jq", ".url")}/blob/${branch}/`, files };
   });
-// The evidence file a check names, as its path under `folder`; null when it names none, or one outside the folder.
+// The evidence file a check names, as its path under `folder`; null when it names none, or one outside the folder
+// or of the folder's own git.
 const shotOf = (c, folder) => {
   const file = c.shot ? relative(folder, resolve(folder, c.shot)) : "";
-  return file && !file.startsWith("..") && !isAbsolute(file) ? file : null;
+  return file && file !== ".." && !file.startsWith("../") && !file.startsWith(".git") && !isAbsolute(file) ? file : null;
 };
 // A check as the owner and the next session read it: its evidence named in `folder`, for a session to open, and
-// shown or linked where GitHub has it.
-const checkLine = (c, at, folder) => {
+// shown or linked where GitHub has it (`published`: the address and the files there).
+const checkLine = (c, published, folder) => {
   const file = shotOf(c, folder);
-  const shot = !file ? "" : ` (\`${join(folder, file)}\`)` + (!at ? "" : /\.(png|jpe?g|gif|webp)$/i.test(file) ? `\n\n  ![${file}](${at}${file}?raw=true)` : ` ([${file}](${at}${file}))`);
+  const at = published?.files.includes(file) ? published.at + encodeURI(file) : null;
+  const shot = !file ? "" : ` (\`${join(folder, file)}\`)` + (!at ? "" : /\.(png|jpe?g|gif|webp)$/i.test(file) ? `\n\n  ![${file}](${at}?raw=true)` : ` ([${file}](${at}))`);
   return `- ${{ pass: "✅", fail: "❌", blocked: "⛔" }[c.state]} ${c.expected}: ${c.seen}${shot}`;
 };
 
@@ -184,11 +191,11 @@ const checkLine = (c, at, folder) => {
 // up: a fault of the test is repaired there and the tests run again. While the stand shows the task not done, a new
 // epic builds the milestone again from the branch the one before ended on (`build`), REWORKS times at most. A stand
 // that could not be checked builds nothing again: `blocked` says what stood in the way, and `next` is where a check
-// of the same work goes on (`from`) once the owner has removed it.
+// of the same work goes on (`from`) once the owner has removed it, its count of epics that built it again kept.
 // `{ built, stored, shown, seen, heads, failed, blocked, next }`: the last epic and its result, its stand as it was
 // left (up for the owner; null when none came up), what every stand showed and each of its results in a line, and
 // whether the last one showed the task not done.
-export const checkOf = (c, built, stored, build, from = { k: 0, writer: null }) =>
+export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
   Effect.gen(function* () {
     const { input, id, n, m, milestone, ticket, prompts } = c;
     const write = milestone.e2e?.write.trim() ?? ""; // the end-to-end tests to write
@@ -196,8 +203,9 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null }) 
     const seen = [];
     const heads = [];
     let writer = from.writer; // the loop that wrote the end-to-end tests
+    let reworks = from.reworks; // the epics that built the milestone again
     for (let k = from.k; ; k++) {
-      const done = (shown, failed, blocked = null) => ({ built, stored, shown, seen: seen.join("\n\n"), heads, failed, blocked, next: { k: k + 1, writer } });
+      const done = (shown, failed, blocked = null) => ({ built, stored, shown, seen: seen.join("\n\n"), heads, failed, blocked, next: { k: k + 1, writer, reworks } });
       if ((milestone.qa !== true && names.length === 0 && !write) || stored?.disposition !== "passed") return done(null, false);
       const tag = `${n}-${k + 1}`;
       const found = []; // what this stand showed, for the epic that builds the milestone again
@@ -253,12 +261,8 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null }) 
           yield* told("E2E", "❌ nothing runs them", "The root's t3.json has no script named stack-e2e: the end-to-end tests the owner asked for did not run.");
           return done(shown, true);
         }
-        if (tests.code === BLOCKED) {
-          yield* told("E2E", "⛔ the end-to-end tests could not run", `\`stack-e2e\` exited ${BLOCKED}, for what no code of the repositories gives:\n\n${tests.tail}\n\n${printed(stand, "stack-e2e")}`);
-          return done(shown, false, "its end-to-end tests could not run");
-        }
         let fix = "";
-        if (tests.code !== 0 && writer !== null) {
+        if (tests.code !== 0 && tests.code !== BLOCKED && writer !== null) {
           const head = stored.repos.find((r) => r.repo === "root")?.head;
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, {
             continue: writer,
@@ -274,6 +278,10 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null }) 
           fix = `\n\nThe loop that wrote the tests, given the failure: ${fixed.said}`;
           // Only a test that changed runs again: the system on the stand is the one that failed it.
           if (stored.repos.find((r) => r.repo === "root")?.head !== head) tests = yield* step(`e2e-${tag}-again`, { returns: Ran }, scriptOn(stand, "stack-e2e", names));
+        }
+        if (tests.code === BLOCKED) {
+          yield* told("E2E", "⛔ the end-to-end tests could not run", `\`stack-e2e\` exited ${BLOCKED}, for what no code of the repositories gives:\n\n${tests.tail}\n\n${printed(stand, "stack-e2e")}${fix}`);
+          return done(shown, false, "its end-to-end tests could not run");
         }
         failed = tests.code !== 0;
         yield* told(
@@ -300,7 +308,10 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null }) 
         let text = `QA gave no result: ${checked.reason}`;
         if (checked.outcome === "done") {
           const files = [...new Set(checked.value.checks.map((x) => shotOf(x, folder)).filter(Boolean))];
-          const at = c.issue && files.length > 0 ? yield* step.try(`gh-shots-${tag}`, { returns: S.String }, publish(input.root, folder, files, `qa/${id}/${m}-${k + 1}`)) : null;
+          const at =
+            c.issue && files.length > 0
+              ? yield* step.try(`gh-shots-${tag}`, { returns: S.Struct({ at: S.String, files: S.Array(S.String) }) }, publish(input.root, folder, files, `qa/${id}/${m}-${k + 1}`))
+              : null;
           text =
             `${checked.value.report}\n\n${checked.value.checks.map((x) => checkLine(x, at?.outcome === "done" ? at.value : null, folder)).join("\n")}` +
             (at?.outcome === "failed" ? `\n\nThe evidence did not reach GitHub: ${at.reason}` : "");
@@ -308,7 +319,8 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null }) 
         yield* told("QA", failed ? "❌ what a user gets falls short of the task" : verdict === "blocked" ? "⛔ it could not look" : "✅ what a user gets is what the task asks", text);
         if (verdict === "blocked") return done(shown, false, checked.outcome === "done" ? "QA could not look at its stand" : "QA gave no result");
       }
-      if (!failed || k - from.k === REWORKS) return done(shown, failed);
+      if (!failed || reworks === REWORKS) return done(shown, failed);
+      reworks++;
       // Built again: the stand goes, and so do the issues of the epic before, whose work the next one carries on.
       yield* standDown(shown, tag);
       if (ticket)
