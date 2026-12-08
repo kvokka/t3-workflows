@@ -478,7 +478,8 @@ T3 reloads a changed file by itself, a file of `lib/` too: it reloads every work
 `version`, so a change of `lib/` reaches the unfinished runs at once. One that renames, adds or reorders the steps a
 helper makes (`persist`, `child`, a phase of a workflow in `lib/<workflow>-*.mjs`) changes the body of every workflow that imports it: raise their `version`.
 Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
-beside it. While the server runs, T3 takes no change of a file while a run of a version it no longer defines is
+beside it. While a run of the workflow is unfinished, no change raises its `version`, since a raised one
+holds the whole change back until that run ends: the `version` goes up in a change after those runs ended. While the server runs, T3 takes no change of a file while a run of a version it no longer defines is
 unfinished: it says so only in its log ("Some workflow definition changes were not taken") and starts every new run on
 the old version, the runs a program starts for itself included. A server that starts again (`pitchfork restart t3`,
 or its `watch` when mise installs another T3) takes the new files whole, and the unfinished runs of a version they no
