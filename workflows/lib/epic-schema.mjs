@@ -26,8 +26,6 @@ export const SCOUT_TIMEOUT = "30 minutes";
 export const REVIEW_TIMEOUT = "30 minutes"; // a review of a plan or a seam reads and writes nothing
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 export const QUIET = "10 minutes";
-// What the stack scripts keep of the server's environment.
-export const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
 export const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
 export const PLAN_REVIEWS = 2; // rounds of review a plan gets at most, each but a passing one followed by a session of the architect
 export const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the architect is told of
@@ -70,8 +68,6 @@ export const Config = S.Struct({
     }),
   ),
 });
-// The scripts `stack-up` and `stack-down` of the root's t3.json.
-export const Stack = S.Struct({ up: S.NullOr(S.String), down: S.NullOr(S.String) });
 export const Digest = S.Struct({ involved: S.Boolean, digest: S.String });
 export const Plan = S.Struct({
   title: S.String,
@@ -104,6 +100,4 @@ export const EpicResult = S.Struct({
   brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))), // the summary's head, for a short report
   rest: S.optional(S.NullOr(S.String)), // what of the request the plan left for a later epic
   issue: S.optional(S.NullOr(S.String)), // the epic's own issue
-  // How to bring up the epic's stand from its worktrees; null when the root has no `stack-up` (program.mjs).
-  stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });

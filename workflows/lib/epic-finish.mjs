@@ -11,7 +11,7 @@ const S = Schema;
 // `ctx` holds the run's values as they are when it ends.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, stand } = ctx;
+    const { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan } = ctx;
     const repos = [];
     for (const [repo, place] of Object.entries(places))
       repos.push({
@@ -104,7 +104,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     yield* step(
       "result",
       { returns: S.Void },
-      Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, brief, rest, issue, stand })),
+      Effect.asVoid(resultOf(run.id, EpicResult).set({ disposition, outcome, branch, repos, summary, brief, rest, issue })),
     );
     // The worktrees the run made itself go once the work passed and is whole on GitHub: a build folder in each is
     // what fills a disk. git refuses one with changes it does not hold, and that one stays.

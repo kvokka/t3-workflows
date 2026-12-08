@@ -50,8 +50,8 @@ repositories that have to change.
   writes for its part, in its own process, and every round of its loop runs them: no task asks for a test on the
   system brought up, and nobody walks the criteria by hand. The epic passes when its loops pass. It starts no
   system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
-- **The system is put together by the program.** An epic's result says how to bring its stand up from its
-  worktrees. A program brings it up once after a milestone's epic: QA takes pictures on it of what the milestone
+- **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
+  milestone up once after its epic, from the worktrees the epic built in: QA takes pictures on it of what the milestone
   built, for the owner, who tries the same stand ([program/README.md](../program/README.md)).
 - **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
   board of requests, the results of runs, the traps of a repository.
@@ -100,8 +100,8 @@ The stand of a program's milestone is the system running. Two scripts of the roo
 }
 ```
 
-They are read in the root's worktree of the epic, once the loops have ended: an epic may write them. The epic only
-names them, with their environment, in its result (`stand`); it runs neither.
+A program reads them in its worktree of the root, on the milestone's branch, once its epic has ended: an epic may
+write them.
 
 ### The rules of the system
 
@@ -121,16 +121,16 @@ alone stays in its own `docs/agents/` and goes to no other repository. Since `ru
 into every session, the prompts keep them small: the architect, the plan's reviewers, the milestone's architect and
 every loop are told that how a feature works goes into the documents of the repository that owns it.
 
-`stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
+`stack-up` starts the system from the milestone's worktrees and **returns** (it leaves the services running in the
 background). What it prints is what QA and the owner get: the addresses to open, the logins, what to know. It runs in
 the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, the locale, `TZ`, `TMPDIR`,
 `DOCKER_HOST`, `XDG_RUNTIME_DIR`, and:
 
 | Variable | Value |
 |---|---|
-| `EPIC_ID` | the epic's id. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
-| `EPIC_ROOT` | the root's worktree of the epic |
-| `EPIC_REPO_<NAME>` | each repository's worktree of the epic; without `base`, the checkout of a repository that has no task in it (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_ID` | the id of the milestone's epic. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
+| `EPIC_ROOT` | the program's worktree of the root, on the milestone's branch |
+| `EPIC_REPO_<NAME>` | the program's worktree of each repository (`web-app` becomes `EPIC_REPO_WEB_APP`) |
 | `EPIC_EVIDENCE` | the folder where the program's QA saves its pictures of the milestone |
 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry

@@ -21,8 +21,7 @@
 //   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
 //   to act on, until the board is settled.
 // - The acceptance tests of the repositories, in every round of their loops, hold the behaviour: the epic passes when
-//   its loops pass. It starts no system: its result says how the scripts `stack-up` and `stack-down` of the root's
-//   t3.json bring its stand up from the worktrees, and a program does that once for its QA and the owner.
+//   its loops pass. It starts no system: a program brings the stand of its milestone up (lib/program-qa.mjs).
 // - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
 // - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
 //   loop, on its repository's issue.
@@ -39,12 +38,11 @@
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir } from "node:os";
 import { Issue, abandon, blockedBy, comment, madeBy, marker, question, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board } from "./lib/requests.mjs";
-import { exec, fill, readPrompts, scriptsOf, signalParent } from "./lib/shell.mjs";
-import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, SCOUT, SCOUT_TIMEOUT, STACK_ENV, Stack } from "./lib/epic-schema.mjs";
+import { exec, fill, readPrompts, signalParent } from "./lib/shell.mjs";
+import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { listed, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
@@ -121,12 +119,11 @@ export default workflow(
       const tickets = {}; // repository -> its sub-issue of `issue`; none when the root alone has a task
       let plan = null;
       let outline = ""; // the plan as the owner reads it
-      let stand = null; // how the stand is brought up from the worktrees, once the root has the scripts
       let asked = 0; // the questions the run asked, to name them
 
       const finish = (disposition, outcome) =>
         finishOf(
-          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, stand },
+          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan },
           disposition,
           outcome,
         );
@@ -233,29 +230,6 @@ export default workflow(
           )
           .join("\n");
 
-      const evidence = join(tmpdir(), `epic-${id}`);
-      // The stack gets a bare environment, not the server's: what it starts would carry the server's secrets, where a
-      // session that looks at a process finds them. A secret the system needs is the script's own to load.
-      const env = {
-        ...Object.fromEntries(STACK_ENV.filter((name) => name in process.env).map((name) => [name, process.env[name]])),
-        EPIC_ID: id,
-        EPIC_ROOT: places.root.path,
-        EPIC_EVIDENCE: evidence,
-        ...Object.fromEntries(
-          names.map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, places[name]?.path ?? repos[name].path]),
-        ),
-      };
-      // Read in the root's worktree: the epic's branch may hold stack scripts that the root's checkout does not.
-      const stackOf = (name) =>
-        step(
-          name,
-          { returns: Stack },
-          Effect.map(scriptsOf(places.root.path), (scripts) => {
-            const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
-            return { up: command("stack-up"), down: command("stack-down") };
-          }),
-        );
-
       const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log });
 
       const seams = yield* seamsOf({ input, task, headline, branch, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log });
@@ -297,8 +271,6 @@ export default workflow(
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
 
-      const { up, down } = yield* stackOf("stack");
-      if (up !== null) stand = { cwd: places.root.path, env, up, down };
       const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
       return yield* finish(open.length === 0 ? "passed" : "failed", open.length === 0 ? "the loops passed" : `the loops of ${open.join(", ")} did not pass`);
     }),

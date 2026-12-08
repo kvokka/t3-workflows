@@ -70,5 +70,4 @@ export const EpicResult = S.Struct({
   brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))),
   rest: S.optional(S.NullOr(S.String)),
   issue: S.optional(S.NullOr(S.String)),
-  stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });

@@ -57,8 +57,8 @@ flowchart TD
   end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
   issue names the milestone it follows; that one gets a comment with the address of the next.
-- **One stand, QA takes pictures.** After the epic the milestone's stand comes up once, from the epic's worktrees by
-  the root's `stack-up` (the epic leaves how in its result), when the architect gave the milestone something to show
+- **One stand, QA takes pictures.** After the epic the milestone's stand comes up once, from the program's worktrees,
+  on the milestone's branch, by the root's `stack-up`, when the architect gave the milestone something to show
   (`qa` of its plan) or the owner is to decide on it. On it QA, a cheap session with a browser, takes pictures of
   what the milestone built as a user meets it: the interface and the system at work, for the owner, who looks at the
   milestone themselves. It is no test and gives no verdict: it walks no criteria and no earlier work, and waits for
