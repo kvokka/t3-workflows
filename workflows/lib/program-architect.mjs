@@ -13,8 +13,8 @@ const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
 
-// The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it or no
-// session gives one.
+// The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
+// an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
     const { input, run, n, headline, branch, issue, setup, prompts, where, previous, end, asking } = c;
@@ -24,13 +24,23 @@ export const architect = (c) =>
     const heard = issue ? yield* step.try("heard", { returns: Said }, unread(input.root, issue)) : null;
     // Added here and not named in the prompt: a run of an older definition reads the same prompt file.
     const ownerSaid =
-      `\n\n## What the owner said on the program's issue\n\nTake each for what it is. Not all the owner says is a ` +
-      `decision. A decision settles a choice or sets a rule, in so many words: record it where the root keeps the ` +
-      `owner's decisions, in the commit of the roadmap, unless it is there already. An observation (a fault they saw), ` +
-      `a hint or a wish is no decision and goes into no record of decisions: a fault is repaired, a hint weighs in your ` +
-      `choices, a wish is planned or put on the roadmap, and none of it becomes a rule or a gate. Where it is not clear ` +
-      `which one it is, take it as a wish and say in your \`note\` how you read it. No later architect reads these ` +
-      `comments: what of them binds the work ahead goes into the roadmap.\n\n<said>\n` +
+      `\n\n## What the owner said on the program's issue\n\nTake each for what it is, and say in your \`note\` what ` +
+      `you took it for. Not all the owner says is a decision. A decision says what holds when this program is over: it ` +
+      `settles a choice of the product, sets a rule of the project or gives what only the owner can give (an access, a ` +
+      `budget), in so many words. Record it where the root keeps the owner's decisions, in the commit of the roadmap, ` +
+      `unless it is there already. A direction says what this program is to do: build this, this first, QA once more, ` +
+      `the size of a milestone, how to report, go on without asking until a time, stop. Carry it out, and write it ` +
+      `into no record of decisions: one this plan carries out whole is only answered in your \`note\`, and one that ` +
+      `holds beyond this milestone goes to the roadmap's directions, with what ends it. A direction to stop the ` +
+      `program you carry out by \`stop\` in your result: the owner's words that ask for it, with \`done\` false and ` +
+      `\`title\` and \`task\` empty; the program ends there, and the owner starts it again when they choose. An "ok" ` +
+      `to choices the agents listed is an acceptance: they stand as agents' choices, they wait for the owner no ` +
+      `longer, and none becomes a decision. An observation (a fault they saw), a hint or a wish is none of these: a ` +
+      `fault is repaired, a hint weighs in your choices, a wish is planned or put on the roadmap. None but a decision ` +
+      `becomes a rule or a gate. Where it is not clear which one it is, take the lighter: a wish before a direction, ` +
+      `a direction before a decision. What the report above gives as "The owner said" is the owner's word too, taken ` +
+      `the same way. No later architect reads these comments: what of them binds the work ahead goes into the ` +
+      `roadmap.\n\n<said>\n` +
       (heard === null
         ? "(the program has no issue on GitHub)"
         : heard.outcome === "done"
@@ -96,5 +106,6 @@ export const architect = (c) =>
     // Marked only now: a comment read by a session that gave no result is read again by the next run.
     if (heard?.outcome === "done" && heard.value.length > 0)
       yield* step("seen", { returns: S.Number }, markRead(input.root, heard.value.map((c) => c.id)));
+    if (milestone.stop) return yield* end(`the owner directed the program to stop: ${milestone.stop}\n\n${milestone.note}\n\n${where}`);
     return milestone;
   });

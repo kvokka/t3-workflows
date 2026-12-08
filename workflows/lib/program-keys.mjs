@@ -59,6 +59,7 @@ export const Milestone = S.Struct({
   qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, no QA runs
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
+  stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
 });
 export const Ran = S.Struct({ code: S.Number, tail: S.String });
 // The result of a run of epic (EpicResult of epic.mjs).

@@ -12,7 +12,8 @@ The summary covers the task, not the last round:
 - what of the task is done, and where: the main changes, files or commits;
 - what is not done or stays open: the blocking items of the last review, the owner's unanswered questions, known
   limits;
-- what the owner decided along the way, and what the agents chose where the owner had not decided (the choices
+- what the owner said along the way, each for what it was (a decision that holds after this task, or a direction
+  to this run, now ended), and what the agents chose where the owner had not decided (the choices
   their reports name, first those listed "For the owner": choices a rule keeps for the owner's word): the owner
   confirms or corrects each;
 - what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each

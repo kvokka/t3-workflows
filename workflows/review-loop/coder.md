@@ -14,8 +14,11 @@ to the next coder only when the CI sends the work back before a review. Nothing 
 - An uncommitted tree at the start is the unfinished work of the coder before you, and it is yours: finish and
   commit it, or take it back and say so in your report.
 - First what the workflow returned the work for (below): the review's blocking items in their order, or the red CI.
-  An answer of the owner is a decision: where the repository keeps a record of the owner's decisions, the change
-  that acts on the answer records it there. Then the rest of the task.
+  An answer of the owner is the owner's word, and you follow it. It is a decision only where it says what holds when
+  this task is over (a choice of the product settled, a rule set): where the repository keeps a record of the
+  owner's decisions, the change that acts on it records it there. An answer that says what this run is to do (go
+  on, this first, once more, leave that out) is a direction: you carry it out and record it nowhere, and it ends
+  with the run. Then the rest of the task.
 - An item you hold to be out of the task's scope, or uncheckable within its limits, you do not fake or force: say
   so in your report, with the reason, and the next reviewer judges it. Desirable items are yours to take or leave.
 - Hand work to subagents as you judge fit. The `expert`, on a stronger model, writes the plan or the design of a

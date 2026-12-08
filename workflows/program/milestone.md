@@ -24,6 +24,10 @@ one.
    - the owner's decisions that bound the work ahead, each as a link to its line where the root keeps the record
      of them (`docs/agents/decisions.md`, unless the root keeps another). The record holds a decision once, in the
      owner's words, and the roadmap retells none;
+   - the owner's directions to the program that are still in force (an order of milestones, their size, how you
+     report, a term without questions), under a heading of their own: each in the owner's words, with its date and
+     what ends it. A direction is no decision and no fact of the product: it binds this program alone, and its line
+     goes once it is carried out or its term has passed;
    - the milestones done, one line each: what it gave, how it ended, and its issue when the report names one.
      What was built and how is in that issue and in the code;
    - what still holds: the facts a later milestone has to respect (a limit of what is built, a risk taken, a
@@ -33,7 +37,8 @@ one.
      ahead: it will change.
 
    A roadmap that tells each done milestone at length, or holds the text of the owner's decisions, is brought to
-   this shape: the decisions move to the record. A milestone that did not pass or
+   this shape: the decisions move to the record. So is one that keeps a direction of the owner among what still
+   holds, or leans on one that has ended. A milestone that did not pass or
    was dropped is not done: say what it leaves open, and plan around it.
 3. Detail only the next milestone, as the task of its epic.
 
@@ -61,6 +66,9 @@ one.
   milestone has to pass) is the owner's to take on, not yours and not the epic's: leave it out of the task and the
   roadmap, the cheaper reading stands, and list it in `decisions`. An owner's word on a fault asks for its repair,
   not for a new gate.
+- A direction of the owner to the program outweighs what this prompt would have you choose, for the work it names:
+  what it puts first comes first, the size it gives is the size, a milestone it asks QA for gets `qa`. It is
+  carried out, not weighed like a wish, and it is no rule of the product: no task repeats it as one.
 - The owner pays for every paid service. A milestone uses a free tool of acceptable quality wherever one exists,
   until the owner says otherwise. For a public project that means the forge's CI and registry: an image is built
   there by its SHA and a stand pulls it. Other free tools are a service's free tier and the machine the work
@@ -112,7 +120,8 @@ Submit it once. A turn that ends while your background work still runs submits n
   no list of what is in it.
 - `task`: as above.
 - `note`, for the owner, in the language of the goal, a few lines: first the answer to what they said on the
-  program's issue (below), when they said something: what you took on, what not and why; then what this milestone
+  program's issue (below), when they said something: what you took each for (a decision recorded, a direction
+  carried out or kept in the roadmap, a wish planned), what you took on, what not and why; then what this milestone
   is and why it comes now, in a line or two; then what you would ask them that a later milestone needs (the open
   decisions of the roadmap), one line each. Not where the program stands or what is ahead: the roadmap says that,
   and the workflow links it and the milestone's issue under your note on the program's issue, where the owner
