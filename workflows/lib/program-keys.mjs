@@ -10,16 +10,19 @@ const Model = S.Struct({
   model: S.String,
   options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
 });
-// The key of a milestone's epic, and of the program run that plans it: <id>/m<n>, and <id>/m<n>.<attempt> for the
-// epic of a milestone planned again.
-export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?$/;
+// The key of a milestone's epic, and of the program run that plans it: <id>/m<n>, <id>/m<n>.<attempt> for the epic of
+// a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for an epic that builds it again after QA.
+export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?(?:\/qa(\d+))?$/;
 export const attemptOf = (key) => {
-  const [, n, attempt] = MILESTONE_KEY.exec(key);
-  return { n: Number(n), attempt: Number(attempt ?? 1) };
+  const [, n, attempt, qa] = MILESTONE_KEY.exec(key);
+  return { n: Number(n), attempt: Number(attempt ?? 1), qa: Number(qa ?? 0) };
 };
-// The run of the latest milestone and attempt among `runs` (each with its `key`), null for none.
+// The run of the latest milestone, attempt and build after QA among `runs` (each with its `key`), null for none.
 export const latestOf = (runs) => {
-  const order = (r) => attemptOf(r.key).n * 1000 + attemptOf(r.key).attempt;
+  const order = (r) => {
+    const { n, attempt, qa } = attemptOf(r.key);
+    return (n * 1000 + attempt) * 100 + qa;
+  };
   return runs.reduce((a, b) => (a && order(a) >= order(b) ? a : b), null);
 };
 // A milestone that is merged or dropped is settled: the program goes on with the next one.
@@ -36,7 +39,8 @@ export const Payload = S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
-  epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, cycles, its models, ...
+  epic: S.optional(S.Record(S.String, S.Unknown)), // input of each milestone's epic: rounds, its models, ...
+  qa: S.optional(Model), // the session that checks on its stand what a user sees against the milestone's task
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>
   milestone: S.optional(S.Number), // the number of this run's milestone
@@ -52,6 +56,7 @@ export const Milestone = S.Struct({
   task: S.String, // the task of the milestone's epic, whole
   note: S.String, // for the owner: where the program stands
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
+  qa: S.optional(S.Boolean), // QA takes pictures of what it built on its stand; without it, no QA runs
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
 });
@@ -68,5 +73,4 @@ export const EpicResult = S.Struct({
   brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))),
   rest: S.optional(S.NullOr(S.String)),
   issue: S.optional(S.NullOr(S.String)),
-  stand: S.optional(S.NullOr(S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) }))),
 });

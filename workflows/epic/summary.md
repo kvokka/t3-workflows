@@ -1,7 +1,7 @@
 # The summary of an epic
 
 An epic has ended: {{outcome}}. It built one feature in several repositories, each by its own review loop, from a
-plan of an architect, with a report of QA on the running system. Write the summary for the owner, who reads it in the
+plan of an architect. Write the summary for the owner, who reads it in the
 thread the run started from. Change nothing: no file, no commit, no push.
 
 The work is on the branch `{{branch}}` of each repository, in these worktrees:
@@ -13,7 +13,7 @@ The work is on the branch `{{branch}}` of each repository, in these worktrees:
 The summary covers the epic, not its last step. It has three parts, since the owner reads the first two on a
 page that holds many epics and opens the third only when they want to know more.
 
-`done`, two to four lines: what of the request works now and what QA showed, and in one line what of it is not
+`done`, two to four lines: what of the request works now, and in one line what of it is not
 done or was left for a later epic. No lists, no names of commits or branches.
 
 `owner`, what the owner has to give or say, one line each, readable on its own; empty when nothing:

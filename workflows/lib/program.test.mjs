@@ -1,17 +1,23 @@
-// The keys a program reads its milestones from (lib/program-keys.mjs), without T3: `node lib/program.test.mjs`.
+// That program.mjs and its modules load and build the workflow, and the keys a program reads its milestones from
+// (lib/program-keys.mjs), without T3: `node lib/program.test.mjs`.
 import assert from "node:assert/strict";
 
 // The module only builds its schemas and its workflow from T3's globals at import.
 const any = new Proxy(function () {}, { get: () => any, apply: () => any });
 Object.assign(globalThis, { Schema: any, Effect: any, T3: any, Option: any });
 const { attemptOf, latestOf } = await import("./program-keys.mjs");
+assert.ok((await import("../program.mjs")).default);
 
-assert.deepEqual(attemptOf("3d52c6a8/m19"), { n: 19, attempt: 1 });
-assert.deepEqual(attemptOf("3d52c6a8/m19.2"), { n: 19, attempt: 2 });
-assert.deepEqual(attemptOf("3d52c6a8/m7.12"), { n: 7, attempt: 12 });
+assert.deepEqual(attemptOf("3d52c6a8/m19"), { n: 19, attempt: 1, qa: 0 });
+assert.deepEqual(attemptOf("3d52c6a8/m19.2"), { n: 19, attempt: 2, qa: 0 });
+assert.deepEqual(attemptOf("3d52c6a8/m19.2/qa1"), { n: 19, attempt: 2, qa: 1 });
+assert.deepEqual(attemptOf("3d52c6a8/m7.12"), { n: 7, attempt: 12, qa: 0 });
 assert.throws(() => attemptOf("3d52c6a8/loop/root"));
 const runs = [{ key: "3d52c6a8/m22" }, { key: "3d52c6a8/m23.2" }, { key: "3d52c6a8/m23" }];
 assert.equal(latestOf(runs), runs[1]);
 assert.equal(latestOf(runs.slice(0, 1)), runs[0]);
+const reworked = [{ key: "3d52c6a8/m23" }, { key: "3d52c6a8/m23/qa2" }, { key: "3d52c6a8/m23/qa1" }];
+assert.equal(latestOf(reworked), reworked[1]);
+assert.equal(latestOf([...reworked, { key: "3d52c6a8/m23.2" }]).key, "3d52c6a8/m23.2");
 assert.equal(latestOf([]), null);
 console.log("ok");

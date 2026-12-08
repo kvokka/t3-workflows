@@ -1,9 +1,11 @@
-// What becomes of a milestone's work (program.mjs): the owner's look at it, on its stand, when they are to see it,
-// then its merge into the program's branches or its drop, and its issues closed with what became of it.
-import { close, gh, marker, push } from "./github.mjs";
-import { Ran, settledOf } from "./program-keys.mjs";
+// What becomes of a milestone's work (program.mjs): its stand and QA (lib/program-qa.mjs), the owner's look at it on
+// that stand when they are to see it, then its merge into the program's branches or its drop, and its issues closed
+// with what became of it.
+import { settledOf } from "./program-keys.mjs";
+import { standDown, standUp } from "./program-qa.mjs";
 import { home } from "./program-places.mjs";
-import { git, onStand, standOf } from "./shell.mjs";
+import { close, gh, marker, push } from "./github.mjs";
+import { git } from "./shell.mjs";
 
 const { step } = T3;
 const S = Schema;
@@ -34,23 +36,19 @@ const homeAll = (setup, branch) =>
   });
 
 // `{ choice, reason, rest }` of a milestone's epic that ended with a result, from the run's context `c`: "merge" or
-// "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`).
+// "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand QA
+// left up (lib/program-qa.mjs), `seen` what QA saw.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, run, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, outcome, publish, status, asking, end } = c;
+    const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, shown, seen, outcome, publish, status, asking, end } = c;
     // What happens to the milestone's work. The owner sees one that did not pass, and one that passed only when they
     // asked to see the milestones and this one has something to show; any other is merged unasked.
     const look = stored !== null && (!passed || (input.autoMerge === false && milestone.review !== false));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
+    // The owner tries the work on its stand instead of reading its code: the one QA left up, else one brought up now.
+    const { stand, up } = shown ?? (look ? yield* standUp(c, stored, `${n}`) : { stand: null, up: null });
     if (look) {
-      // The milestone's stand stays up while the owner decides: they try the work instead of reading its code.
-      const stand = stored.stand ?? null;
-      const standStep = (name, command) =>
-        step(name, { returns: Ran }, Effect.map(onStand(stand, command), (r) => ({ code: r.code, tail: r.out.slice(-3000) })));
-      // Kept for `onEnd`: a run cancelled while the owner decides stops the stand.
-      if (stand) yield* step(`stand-${n}`, { returns: S.Void }, Effect.asVoid(standOf(run.id).set(stand)));
-      const up = stand ? yield* standStep(`stand-up-${n}`, stand.up) : null;
       // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
       const diffs = [];
       if (issue)
@@ -66,7 +64,7 @@ export const settle = (c) =>
           : up.code === 0
             ? `The stand is up until you answer:\n\n${up.tail}`
             : `The stand did not start (\`${stand.up}\` exited ${up.code}):\n\n${up.tail}`,
-        stand ? `What QA saw, in pictures: ${stand.env.EPIC_EVIDENCE}` : "",
+        seen ? `## What QA saw\n\n${seen}` : "",
         `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
         diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
         ticket ? `The milestone on GitHub: ${ticket}` : "",
@@ -90,11 +88,11 @@ export const settle = (c) =>
           { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
         ],
       });
-      if (up !== null && stand.down) yield* standStep(`stand-down-${n}`, stand.down);
       // A question withdrawn unanswered ends the program: merging is the owner's word.
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
     }
+    yield* standDown({ stand, up }, `${n}`);
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     // The milestone's issue and those of its repositories, closed with what became of the work.

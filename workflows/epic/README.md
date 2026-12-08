@@ -13,8 +13,8 @@ flowchart TD
   owner([Owner]) -->|"a goal, a PRD"| program
   owner -->|a feature| epic
   owner -->|a task in one repository| loop
-  program["program<br/>one run per milestone"] -->|the milestone's task| epic
-  epic["epic<br/>plan, seams, QA"] -->|"a repository's part"| loop["review-loop<br/>coder, CI, reviewer"]
+  program["program<br/>one run per milestone, its stand and QA"] -->|the milestone's task| epic
+  epic["epic<br/>plan, seams, loops"] -->|"a repository's part"| loop["review-loop<br/>coder, CI, reviewer"]
   loop -.->|"its end and result"| epic
   epic -.->|"its end and result"| program
 ```
@@ -40,21 +40,20 @@ repositories that have to change.
   there. It gives a repository a state to reach and how that is checked, never how to build it: the details are
   planned where the code is, by that repository's own loop.
 - **The hub is code.** The run waits for the loops at no cost in tokens. The architect is a new, short session at
-  each point of decision (the plan, a QA report to take apart), fed from what the run gathered. No agent sits
+  each point of decision (the plan), fed from what the run gathered. No agent sits
   through the work of the others.
 - **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
   before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
 - **No chat between agents.** A session reads its neighbours' worktrees itself. What it needs a neighbour to do is
   a **request** on the epic's board, which the workflow carries from round to round and from loop to loop.
-- **The system is put together last.** A loop builds its repository up to its seams and starts no neighbour to
-  try its part against it. The whole runs once every loop has ended, as a step of the run, and what that step
-  finds comes back as tasks.
-- **Tests hold the behaviour, QA reports.** What the feature must keep doing is held by the acceptance tests each
-  repository writes for its part, in its own process: no task asks for a test on the system brought up. QA is no manual testing: it is a quick live smoke of the work, what
-  the running system shows of the criteria, in pictures and recordings, for the architect and the owner.
-- **A failure is looked into where it happened.** When the report shows something wrong, the running system is
-  kept and handed to the architect, who finds the cause on it. Nothing is started again for a guess, and no fix
-  goes to a repository blind.
+- **Tests hold the behaviour.** What the feature must keep doing is held by the acceptance tests each repository
+  writes for its part, in its own process, and every round of its loop runs them: no task asks for a test on the
+  system brought up, and nobody walks the criteria by hand. The epic passes when its loops pass. It starts no
+  system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
+- **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
+  milestone up after its epic, from the worktrees the epic built in: QA checks on it that what a user sees is what
+  the milestone's task asks, and while it is not, a new epic builds the milestone again
+  ([program/README.md](../program/README.md)).
 - **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
   board of requests, the results of runs, the traps of a repository.
 
@@ -91,8 +90,7 @@ The root may name itself, as `root` with the path `.`: it is then a repository o
 code it holds (the stack scripts, a shared check), with a scout, a task and a loop of its own, in the root's
 worktree. Without that only the architect changes the root, its documents, and no loop reviews what it commits.
 
-The report of QA and the search for a cause both need the system running. Two scripts of the root's `t3.json` do
-that:
+The stand of a program's milestone is the system running. Two scripts of the root's `t3.json` bring it up and down:
 
 ```json
 {
@@ -103,7 +101,8 @@ that:
 }
 ```
 
-They are read in the root's worktree of the epic, once the loops have ended: an epic may write them.
+A program reads them in its worktree of the root, on the milestone's branch, once its epic has ended: an epic may
+write them.
 
 ### The rules of the system
 
@@ -118,27 +117,27 @@ the sessions that build in their prompts, not at their choice:
 The architect gets the list of topics and names those of each task; the plan's reviewers check that. A topic the plan
 names and the root lacks sends the plan back; a topic without its `When:` line stops the run. The run reads the files
 in the root's worktree before the seams and before each wave of loops, so what the architect commits there, at the
-plan or at a triage, reaches the next sessions. A root without `docs/system/` runs as before. What is the root's
+plan, reaches the next sessions. A root without `docs/system/` runs as before. What is the root's
 alone stays in its own `docs/agents/` and goes to no other repository. Since `rules.md` and `overview.md` go whole
 into every session, the prompts keep them small: the architect, the plan's reviewers, the milestone's architect and
 every loop are told that how a feature works goes into the documents of the repository that owns it.
 
-`stack-up` starts the system from the epic's worktrees and **returns** (it leaves the services running in the
-background). What it prints is what the QA agent gets: the addresses to open, the logins, what to know. It runs in
+`stack-up` starts the system from the milestone's worktrees and **returns** (it leaves the services running in the
+background). What it prints is what QA and the owner get: the addresses to open, the logins, what to know. It runs in
 the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, the locale, `TZ`, `TMPDIR`,
 `DOCKER_HOST`, `XDG_RUNTIME_DIR`, and:
 
 | Variable | Value |
 |---|---|
-| `EPIC_ID` | the epic's id. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
-| `EPIC_ROOT` | the root's worktree of the epic |
-| `EPIC_REPO_<NAME>` | each repository's worktree of the epic; without `base`, the checkout of a repository that has no task in it (`web-app` becomes `EPIC_REPO_WEB_APP`) |
-| `EPIC_EVIDENCE` | the folder of QA's evidence: each run of QA saves its screenshots and recordings in `qa-<n>/` under it |
+| `EPIC_ID` | the id of the milestone's epic. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
+| `EPIC_ROOT` | the program's worktree of the root, on the milestone's branch |
+| `EPIC_REPO_<NAME>` | the program's worktree of each repository (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_EVIDENCE` | the folder where the program's QA saves its pictures of the milestone |
 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
 them: a secret the system needs is the script's own to load.
 
-A root that has no `stack-up` by then gets no QA: the epic ends when the loops and the requests are settled, and says so.
+A root that has no `stack-up` by then leaves no stand: its program runs no QA and shows the owner none.
 
 ## An epic, phase by phase
 
@@ -155,14 +154,7 @@ flowchart TD
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| up["stack-up"]
-  up --> qa["QA: a cheap agent with a browser<br/>a quick live smoke of the criteria"]
-  qa -->|pass| down1["stack-down"] --> done([summary, result])
-  qa -->|"a failure, no report, or no start"| triage["Architect: triage, the stack still running<br/>the cause of each failure, the repository that owes it"]
-  triage --> down2["stack-down"]
-  down2 -->|a run of QA is left| waves["Fix waves<br/>the serving side before its users"]
-  waves --> board
-  down2 -->|no run left| failed([summary with the causes and the fixes named, result: failed])
+  board -->|no| done(["summary, result: passed when every loop passed"])
 ```
 
 1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
@@ -170,7 +162,7 @@ flowchart TD
    the repository is involved and a digest: what it is, what of the feature lands there, what it needs from the
    others and serves to them, what is unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (what the owner can check
-   from outside when the feature is done: they are what QA walks), a task and a "done when" per repository that
+   from outside when the feature is done, held by the repositories' acceptance tests), a task and a "done when" per repository that
    has to change, and the seams. Where the root keeps the criteria the system is accepted by
    (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under the
    numbers they have there: it gives a criterion no number of its own. What the feature changes for all
@@ -199,27 +191,9 @@ flowchart TD
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
    When loops of this first wave end without passing, the owner decides: more rounds (the loop's own default), go
-   on without them, or stop; unanswered, the run goes on. The later waves (requests, fixes) give a loop 4 rounds
+   on without them, or stop; unanswered, the run goes on. The later waves (requests) give a loop 4 rounds
    and ask no one.
 6. **Requests.** See below.
-7. **QA.** `stack-up`, then one cheap session with a browser, in a limit of time it and the architect are told: a
-   quick live smoke of the criteria on the running system, in screenshots and recordings. It reads no code, looks
-   for no causes, stands in for no test and waits for no timer of the system. When every criterion holds, the epic has passed.
-8. **Triage.** Whatever else happens (a criterion fails, QA gives no report, the stack does not start), the stack
-   is not stopped: the architect, in a new session, gets it as QA left it, with QA's report and evidence, finds
-   where each failure comes from, and writes the fixes as tasks in waves, each naming the acceptance test that
-   holds the fix. It may send its subagents to read logs and try requests. Only then does `stack-down` run.
-   - **A run of QA is left** (`cycles`, default 2): the repositories of a wave work in parallel, as loops that go
-     on from their last run; a wave starts when the one before it has ended. Then the requests are settled again,
-     and QA runs again on a new start of the system. A triage that names no fix for a repository (the criterion
-     asks for what the plan left out, the stack is broken and its scripts belong to no repository of the epic)
-     ends the epic as failed.
-   - **The system did not start**: no QA ran, so the start takes no run of QA, twice at most. Its triage and its
-     fixes go as above, to the repository whose service does not come up or to the root for its scripts, and the
-     system is started again. A criterion QA could not check because of how the system was started (a setting, data
-     it lacks) goes the same way, to the repository of the scripts; a timer QA would have waited for does not.
-   - **None is left**: the epic ends as failed, and the causes and the fixes the architect named go into the
-     summary and the result, for the owner and for the run that goes on (a program's next milestone).
 
 At every end a summarizer writes the summary of the whole epic, which the thread that started the run gets, and the
 run leaves its result in the store. Nothing is merged, and nothing is pushed unless the run has an issue: see
@@ -315,7 +289,7 @@ An epic with `issue`:
   that task's: the owner's merge ends it. One comment on
   the epic's issue then holds the summary (what is done, what the owner owes, then the details), what the plan left
   for a later epic, the pull requests in the order to merge (the root, then a serving repository before those that
-  use it), what QA found and what the architect found behind it. The run's result names each repository's issue
+  use it). The run's result names each repository's issue
   and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
@@ -334,7 +308,7 @@ A program:
   planned, the architect's `note` (💬) and what it left to the owner (🙋), with the addresses of the milestone's
   issue and of the roadmap; when it ends, what was done (✅, or ⚠️ when it did not pass), what the owner owes
   (🙋), what was left for a later milestone (🧩) and the pull requests (🔀). The plan, the whole summary and what
-  QA found are on the milestone's issue.
+  QA saw (a comment of the program) are on the milestone's issue.
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A
@@ -398,8 +372,8 @@ final comment and holds nothing back.
 | How a repository builds its part | its loop: its coder and reviewer |
 | Whether a neighbour's request is built or refused | the repository asked |
 | What the feature must keep doing | the acceptance tests of the repository that owns it |
-| What the running system shows for a criterion | QA, in its report |
-| The cause of a failure, and which repository owes the fix | the epic's architect, at triage, on the running system |
+| Whether a milestone has something to show on its stand | the program's architect (`qa`) |
+| Whether what a user sees is what the milestone's task asks | the program's QA, in pictures |
 | What the product should do; merging; going on when loops or the score stall | the owner |
 
 ## Where things are
@@ -410,12 +384,12 @@ final comment and holds nothing back.
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |
-| The stand of an epic, for a cancel to stop it | T3's store, `stands/<run id>` (a program's run: its own run id, while the owner decides) |
+| The stand of a milestone, for a cancel to stop it | T3's store, `stands/<run id>` of the program's run, while it is up |
 | A milestone merged or dropped | T3's store, `program/<id>/m<n>` |
 | The epic a program's run started, for its cancel | T3's store, `program-epics/<run id>` |
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
-| QA's evidence | `$TMPDIR/epic-<id>/qa-<n>/` |
-| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`, `fix-<turn>-<wave>` (a turn is a start of the system for QA); a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+| QA's pictures of a milestone | `$TMPDIR/epic-<id>/` of its epic (`EPIC_EVIDENCE`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one QA sends back, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
@@ -451,8 +425,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 | `worktrees` | worktrees of its own | the folder the run works in, per repository (`root` for the root): the epic's branch is checked out in it; a program passes its own |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `rounds`, `passScore` | the loop's own | of each repository's loop |
-| `cycles` | `2` | runs of QA; one that did not pass goes to a triage, and each but the last to its fixes. A start of the system that fails is no run of QA |
-| `architect`, `scout`, `seam`, `qa`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
+| `architect`, `scout`, `seam`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
 | `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.2 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
 | `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |
 
