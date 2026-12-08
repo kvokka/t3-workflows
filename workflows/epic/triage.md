@@ -32,8 +32,11 @@ the worktrees, and leave the system running: the workflow stops it after you.
   its repository that fails on the defect and passes on the fix.
 - A system that does not start is a defect like any other: of the repository whose service does not come up, or of
   the one that holds the scripts that start it (`root`, when it is listed above).
-- So is a criterion QA could not check because of how the system was started (a setting, a timer, data it lacks):
-  the repository that holds the scripts that start it gets the task to start it so that QA can check it.
+- So is a criterion QA could not check because of how the system was started (a setting, data it lacks): the
+  repository that holds the scripts that start it gets the task to start it so that QA can check it. Not a timer
+  of the system that QA would have had to wait for (an expiry, a scheduled pass, an idle scale-down): the
+  acceptance tests hold what happens when it fires, on a clock they move, and no setting of the start is changed so
+  that QA can watch it fire.
 - A failure that no repository's fix closes (the criterion asks for what the plan left out, the scripts that start
   the system belong to no repository listed above) goes in `note`, not in a wave.
 

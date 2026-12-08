@@ -50,8 +50,8 @@ repositories that have to change.
   try its part against it. The whole runs once every loop has ended, as a step of the run, and what that step
   finds comes back as tasks.
 - **Tests hold the behaviour, QA reports.** What the feature must keep doing is held by the acceptance tests each
-  repository writes for its part, in its own process: no task asks for a test on the system brought up. QA is no manual testing: it gathers the report of the work, what the running
-  system shows for each criterion, in pictures and recordings, for the architect and the owner.
+  repository writes for its part, in its own process: no task asks for a test on the system brought up. QA is no manual testing: it is a quick live smoke of the work, what
+  the running system shows of the criteria, in pictures and recordings, for the architect and the owner.
 - **A failure is looked into where it happened.** When the report shows something wrong, the running system is
   kept and handed to the architect, who finds the cause on it. Nothing is started again for a guess, and no fix
   goes to a repository blind.
@@ -156,7 +156,7 @@ flowchart TD
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
   board -->|no| up["stack-up"]
-  up --> qa["QA: a cheap agent with a browser<br/>reports what each criterion shows"]
+  up --> qa["QA: a cheap agent with a browser<br/>a quick live smoke of the criteria"]
   qa -->|pass| down1["stack-down"] --> done([summary, result])
   qa -->|"a failure, no report, or no start"| triage["Architect: triage, the stack still running<br/>the cause of each failure, the repository that owes it"]
   triage --> down2["stack-down"]
@@ -202,9 +202,9 @@ flowchart TD
    on without them, or stop; unanswered, the run goes on. The later waves (requests, fixes) give a loop 4 rounds
    and ask no one.
 6. **Requests.** See below.
-7. **QA.** `stack-up`, then one cheap session with a browser: it tries each criterion as a user would, saves
-   screenshots and recordings, and says what it saw. It reads no code, looks for no causes and stands in for no
-   test. When every criterion holds, the stack goes down and the epic has passed.
+7. **QA.** `stack-up`, then one cheap session with a browser, in a limit of time it and the architect are told: a
+   quick live smoke of the criteria on the running system, in screenshots and recordings. It reads no code, looks
+   for no causes, stands in for no test and waits for no timer of the system. When every criterion holds, the epic has passed.
 8. **Triage.** Whatever else happens (a criterion fails, QA gives no report, the stack does not start), the stack
    is not stopped: the architect, in a new session, gets it as QA left it, with QA's report and evidence, finds
    where each failure comes from, and writes the fixes as tasks in waves, each naming the acceptance test that
@@ -216,8 +216,8 @@ flowchart TD
      ends the epic as failed.
    - **The system did not start**: no QA ran, so the start takes no run of QA, twice at most. Its triage and its
      fixes go as above, to the repository whose service does not come up or to the root for its scripts, and the
-     system is started again. A criterion QA could not check because of how the system was started (a setting, a
-     timer) goes the same way, to the repository of the scripts.
+     system is started again. A criterion QA could not check because of how the system was started (a setting, data
+     it lacks) goes the same way, to the repository of the scripts; a timer QA would have waited for does not.
    - **None is left**: the epic ends as failed, and the causes and the fixes the architect named go into the
      summary and the result, for the owner and for the run that goes on (a program's next milestone).
 
