@@ -344,7 +344,7 @@ export default workflow(
           ciOf(round, { ci, logs, setup, budgets }),
         );
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
-        // shortcut: not beside the CI, which may commit a formatter's fixes and shares the folder's build and ports;
+        // shortcut: not beside the CI, which may commit a linter's fixes and shares the folder's build and ports;
         // run them beside it once a project shows that its checks and its CI can share the folder.
         const runs = [...wanted.map((k) => ({ ...k, by: "the last reviewer" })), ...(c.checks ?? []).map((k) => ({ ...k, by: "the coder" }))].slice(0, CHECKS);
         wanted = [];

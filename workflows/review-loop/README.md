@@ -32,8 +32,9 @@ flowchart TD
    under [the project's budget of time](#the-budgets-of-time). A run that reaches the budget is stopped with every
    process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
    at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes; formatting is the commit
-   hook's) the run commits as `style: apply the fixes of the full CI` and runs the CI once more on that commit, so
-   no coder round goes to them. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
+   hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and a plain commit, so the
+   commit hook stages its own fixes too) and runs the CI once more on that commit, again while a run fixes something,
+   twice at most, so no coder round goes to them. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
    of the run goes to a file, `$TMPDIR/review-loop-<id>/ci-<round>.log`, both streams in the order they came. The
    next coder and the reviewer get its path, how long the run took against the budget, and the commit it ran on. Of
    a red run they also get the lines of it that name a result or an error (picked by their words: `test result`,

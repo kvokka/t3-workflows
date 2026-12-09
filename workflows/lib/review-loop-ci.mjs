@@ -11,9 +11,10 @@ const CHECK_SECONDS = 60 * 60; // a run a session asked for
 export const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
 export const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
 export const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
+const CI_FIX_RUNS = 2;
 // What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
 const CI_FOUND = 40;
-const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\berror(\[\w+\])?:|\bError:/;
+const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
 const found = (text) =>
@@ -95,10 +96,17 @@ export const ciOf = (round, { ci, logs, setup, budgets }) =>
     const clean = (yield* tree(setup.worktree)).dirty === 0;
     let r = yield* once;
     // What the CI fixed in tracked files (a linter's own fixes) is committed for it, and the CI runs once more on
-    // that commit: no coder round goes to them. Only from a clean tree: a coder's unfinished work is not the
-    // CI's. A commit with nothing to take, or one a hook refuses, changes nothing here.
-    const fixed = clean && (yield* exec("git", ["commit", "--all", "--message", CI_FIXES], setup.worktree)).code === 0;
-    if (fixed) r = yield* once;
+    // that commit: no coder round goes to them. A second run may fix what the first stopped short of, so it goes on
+    // while a run fixes something, CI_FIX_RUNS times at most. Only from a clean tree: a coder's unfinished work is
+    // not the CI's. Staged and committed plainly, not by `commit --all`: the commit hook stages its own fixes only
+    // then. A commit with nothing to take, or one a hook refuses, changes nothing here.
+    let fixed = false;
+    for (let i = 0; clean && i < CI_FIX_RUNS; i++) {
+      yield* exec("git", ["add", "--update"], setup.worktree);
+      if ((yield* exec("git", ["commit", "--message", CI_FIXES], setup.worktree)).code !== 0) break;
+      fixed = true;
+      r = yield* once;
+    }
     return { ...r, log, ...(yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 6000)), fixed, ...(yield* tree(setup.worktree)) };
   });
 

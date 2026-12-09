@@ -39,8 +39,8 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 2. **The place.** The run commits on the branch checked out in this thread's worktree, or in the project's checkout
    when this thread has none: `t3_worktree_status` shows which. Say so to the user before you start. The tree must be
    clean: commit or stash first, with the user's consent. Change nothing in that tree while the run works.
-3. **The CI.** The workflow runs the script named `ci` of `t3.json` at the project's root. When it has none, ask
-   the user for the command of the full CI and offer to add it:
+3. **The CI.** The workflow runs the script named `ci` of `t3.json` at the top of the worktree the run works in, as
+   committed on its branch. When it has none, ask the user for the command of the full CI and offer to add it there:
    `{"scripts": [{"name": "ci", "command": "<command>"}]}`. A command given for this run only goes in the input
    as `"ci"`. The workflow stops the CI at the project's budget, `CI_BUDGET_SECONDS` of its environment (`[env]` of
    `mise.toml`), 300 seconds when it sets none, and a stopped CI is red: when the project's CI takes longer, say so
