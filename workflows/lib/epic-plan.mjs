@@ -21,7 +21,7 @@ import { listed, seamLines } from "./epic-text.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
-const WARM_AFTER = "4 minutes"; // the keeper's start, after the architect's turn: see the keeper below
+const WARM_AFTER = "270 seconds"; // the keeper's start, after the architect's turn: see the keeper below
 
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>

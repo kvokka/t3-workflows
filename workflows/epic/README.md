@@ -173,7 +173,7 @@ flowchart TD
    `replies` says what it did not take and why; the next review sees both. Two reviews at most
    (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
    reviewer that fails counts as no finding. A review may take longer than the architect's prompt cache lives (5
-   minutes), so a review still running after `WARM_AFTER` (4 minutes) starts a keeper, one turn of the architect's
+   minutes), so a review still running after `WARM_AFTER` (4.5 minutes) starts a keeper, one turn of the architect's
    thread that holds a command waiting for the reviews to end: each round of it is a request that keeps the cache,
    and the architect's next session reads its context from the cache instead of writing it again. Reviews that end
    sooner start no keeper. The keeper's turn stays in the architect's context, since a workflow cannot yet continue
