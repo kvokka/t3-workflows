@@ -100,8 +100,10 @@ not get done in one pass: its loops run out of rounds halfway, and nothing works
 - **You** have one session of at most {{timeout}} for this plan, on the digests: you do not read the repositories'
   code. Each answer of the owner or the reviewers is one more turn of this session, in the same context.
 
-So size each repository's task to at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), and not far below it when the request holds that much: a loop costs
-the same scouts and plan whether it builds five hundred lines or five thousand. List the task in the order to
+So size each repository's task to at most about 12,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), and not far below it when the request holds that much: a loop costs
+the same scouts and plan whether it builds five hundred lines or twelve thousand, and a task is filled when its loop
+needs a few rounds of its coders for it. An epic cut thinner pays that cost again for each slice, and its plan and
+its tests go back and forth over pieces too small to stand on their own. List the task in the order to
 build it, each item a piece that builds and passes its tests by itself, so a coder whose session ends commits the
 items it finished and the next goes on with the rest. When the request is larger, plan the first part that works
 end to end, and name in `rest` what of the request you left out: the rest is a later epic, and

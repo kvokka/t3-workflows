@@ -68,6 +68,7 @@ export const settle = (c) =>
             ? `The stand is up until you answer. ${printed(stand, "stack-up")} Its output holds the addresses and the logins.`
             : // What a stand of the checks printed is below, in what it showed.
               `The stand did not start (\`${stand.up}\` exited ${up.code})` + (shown ? "." : `:\n\n${up.tail}\n\n${printed(stand, "stack-up")}`),
+        stored.rest ? `## What its epic left out of the milestone\n\n${stored.rest}` : "",
         seen ? `## What its stand showed\n\n${seen}` : "",
         `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
         diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",

@@ -2,9 +2,11 @@
 // the root's `stack-up`, once its epic passed and the architect asked for QA or for end-to-end tests. Before it comes
 // up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests the architect named;
 // on it those tests run (`stack-e2e`) and QA uses what the milestone built, once, the way a user does, and says whether
-// it is what the task asks. Where the stand shows the task not done, the milestone is built again by a new epic from where the one before
-// ended. Where the stand could not be checked (a stack script lacked what no code gives, QA could not look), nothing is
-// built again: the owner is asked.
+// it is what the task asks. A start of the stand that fails goes first to a loop of the root that repairs its cause.
+// Where the stand shows the task not done, the milestone is built again by a new epic from where the one before
+// ended, unless that epic built only part of it (`rest`): then the milestone did not fit one epic, and the owner is
+// asked. Where the stand could not be checked (a stack script lacked what no code gives, QA could not look), nothing
+// is built again: the owner is asked.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -21,7 +23,7 @@ const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: 
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
 const REWORKS = 2; // epics that build a milestone again after its stand showed its task not done
-const FIX_ROUNDS = 4; // the rounds of the loop that wrote the end-to-end tests, given a test that failed on the stand
+const FIX_ROUNDS = 4; // the rounds of a loop that repairs what failed on the stand: a test, its start
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
 // What `stack-build` keeps besides: the GitHub token its push asks for the builds with. It pushes and ends, so nothing
@@ -99,6 +101,9 @@ const doors = (stand) =>
   `\`${join(printedIn(stand), "stack-up.log")}\`.`;
 // A word of a `sh -c` line: a name the architect gave reaches the shell as one argument, whatever it holds.
 export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
+// The stand's own variables, as words of a shell line: for a loop that runs a stack script by hand.
+const epicEnv = (stand) =>
+  Object.entries(stand.env).filter(([name]) => name.startsWith("EPIC_")).map(([name, value]) => `${name}=${quoted(value)}`).join(" ");
 // The root's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
 // that writes the end-to-end tests may write the script that runs them.
 const scriptOn = (stand, name, args = []) =>
@@ -125,10 +130,11 @@ export const standUp = (c, stored, tag) =>
 export const standDown = ({ stand, up }, tag) =>
   up && stand.down ? Effect.asVoid(step(`stand-down-${tag}`, { returns: Ran }, ran(stand, "stack-down", stand.down))) : Effect.void;
 
-// A run of the loop that writes the milestone's end-to-end tests, in the root's worktree on the milestone's branch,
-// reviewed from where that branch stands: `{ runId, passed, said }`, and the epic's result with the root at the commit
-// the loop left. Kept as the run a cancel of the program ends (`epicOf`).
-const loopOf = (c, stored, name, input) =>
+// A run of a loop of the root, in its worktree on the milestone's branch, reviewed from where that branch stands: the
+// loop that writes the milestone's end-to-end tests (`e2e`), or the one that repairs the start of its stand (`stand`).
+// `{ runId, passed, said }`, and the epic's result with the root at the commit the loop left. Kept as the run a cancel
+// of the program ends (`epicOf`).
+const loopOf = (c, stored, name, input, about = "e2e") =>
   Effect.gen(function* () {
     const { run, id, n, m, issue, ticket, setup } = c;
     const root = setup.places.root;
@@ -139,9 +145,9 @@ const loopOf = (c, stored, name, input) =>
       LOOP,
       `${run.id}/${name}`,
       { project: c.input.root, worktree: root, base, ...input, ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}) },
-      { runId: run.id, cwd: c.input.root, issue, thread: c.input.thread, where: `The end-to-end tests of milestone ${n} of the program ${id} are written in ${root}, on ${stored.branch}.` },
+      { runId: run.id, cwd: c.input.root, issue, thread: c.input.thread, where: `${about === "e2e" ? "The end-to-end tests" : "The start of the stand"} of milestone ${n} of the program ${id} ${about === "e2e" ? "are written" : "is repaired"} in ${root}, on ${stored.branch}.` },
       (runId) =>
-        Effect.flatMap(step(`${name}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => T3.title(`${m} · e2e ${runId} · ${c.milestone.title}`)),
+        Effect.flatMap(step(`${name}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => T3.title(`${m} · ${about} ${runId} · ${c.milestone.title}`)),
     );
     const result = yield* step(
       `${name}/result`,
@@ -187,9 +193,12 @@ const checkLine = (c, published, folder) => {
 
 // What becomes of a milestone whose epic passed and whose plan has `qa` or `e2e`, from the run's context `c`. The
 // builds of its stand are asked for, the root's loop writes the end-to-end tests the plan names, the stand comes up,
-// the tests named run on it and QA looks at it. A test that fails goes back to the loop that wrote it, with the stand
-// up: a fault of the test is repaired there and the tests run again. While the stand shows the task not done, a new
-// epic builds the milestone again from the branch the one before ended on (`build`), REWORKS times at most. A stand
+// the tests named run on it and QA looks at it. A start that fails goes to a new loop of the root, which repairs its
+// cause with a test that fails first; when it passed and moved the root, the stand comes up once more from its
+// commit. A test that fails goes back to the loop that wrote it, with the stand up: a fault of the test is repaired
+// there and the tests run again. While the stand shows the task not done, a new epic builds the milestone again from
+// the branch the one before ended on (`build`), REWORKS times at most; none when that epic left a `rest`: the
+// milestone did not fit one epic, and the owner is asked at once. A stand
 // that could not be checked builds nothing again: `blocked` says what stood in the way, and `next` is where a check
 // of the same work goes on (`from`) once the owner has removed it, its count of epics that built it again kept.
 // `{ built, stored, shown, seen, heads, failed, blocked, next }`: the last epic and its result, its stand as it was
@@ -244,17 +253,49 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       }
       // Tests written and none named to run: no stand comes up for them.
       if (milestone.qa !== true && names.length === 0) return done(null, false);
-      const shown = { stand, up: yield* upOf(stand, tag) };
-      if (shown.up.code === BLOCKED) {
-        yield* told("Stand", "⛔ it could not start", `\`${stand.up}\` exited ${BLOCKED}, for what no code of the repositories gives:\n\n${shown.up.tail}\n\n${printed(stand, "stack-up")}`);
+      const start = (up) => `\`${stand.up}\` exited ${up.code}` + (up.code === 0 ? "." : `:\n\n${up.tail}`);
+      let up = yield* upOf(stand, tag);
+      let text = start(up);
+      // A start that failed is a defect of the root's code: a new loop repairs its cause, and the stand starts again.
+      if (up.code !== 0 && up.code !== BLOCKED) {
+        const head = stored.repos.find((r) => r.repo === "root")?.head;
+        const fixed = yield* loopOf(
+          c,
+          stored,
+          `stand-fix-${tag}`,
+          {
+            rounds: FIX_ROUNDS,
+            task: fill(prompts["stand-red"], {
+              up: stand.up,
+              down: stand.down ?? "(none: t3.json has no stack-down)",
+              code: up.code,
+              env: epicEnv(stand),
+              files: printed(stand, "stack-up"),
+              out: up.tail,
+            }),
+          },
+          "stand",
+        );
+        stored = fixed.stored;
+        text += `\n\nThe loop that repairs the start, given that failure: ${fixed.said}`;
+        const moved = stored.repos.find((r) => r.repo === "root")?.head !== head;
+        if (fixed.passed && moved) {
+          yield* standDown({ stand, up }, `${tag}-red`);
+          up = yield* upOf(stand, `${tag}-again`);
+          text += `\n\nStarted again from its commit: ${start(up)}`;
+        } else if (fixed.passed) {
+          // A loop that passed changing nothing found no cause in the code: no epic repairs what is not there.
+          yield* told("Stand", "⛔ it could not start", `${text}\n\n${printed(stand, "stack-up")}`);
+          return done({ stand, up }, false, "its stand did not start, and the loop that repairs it found no cause in the code");
+        }
+      }
+      const shown = { stand, up };
+      if (up.code === BLOCKED) {
+        yield* told("Stand", "⛔ it could not start", `${text}\n\nExit ${BLOCKED} is for what no code of the repositories gives.\n\n${printed(stand, "stack-up")}`);
         return done(shown, false, "its stand could not start");
       }
-      let failed = shown.up.code !== 0;
-      yield* told(
-        "Stand",
-        failed ? "❌ it did not start" : "✅ it is up",
-        (failed ? `\`${stand.up}\` exited ${shown.up.code}:\n\n${shown.up.tail}` : `\`${stand.up}\` exited 0.`) + `\n\n${printed(stand, "stack-up")}`,
-      );
+      let failed = up.code !== 0;
+      yield* told("Stand", failed ? "❌ it did not start" : "✅ it is up", `${text}\n\n${printed(stand, "stack-up")}`);
       if (!failed && names.length > 0) {
         let tests = yield* step(`e2e-${tag}`, { returns: S.NullOr(Ran) }, scriptOn(stand, "stack-e2e", names));
         if (tests === null) {
@@ -269,7 +310,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
             rounds: FIX_ROUNDS,
             task: fill(prompts["e2e-red"], {
               run: names.map(quoted).join(" "),
-              env: Object.entries(stand.env).filter(([name]) => name.startsWith("EPIC_")).map(([name, value]) => `${name}=${quoted(value)}`).join(" "),
+              env: epicEnv(stand),
               stack: doors(stand),
               out: tests.tail,
             }),
@@ -319,7 +360,8 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         yield* told("QA", failed ? "❌ what a user gets falls short of the task" : verdict === "blocked" ? "⛔ it could not look" : "✅ what a user gets is what the task asks", text);
         if (verdict === "blocked") return done(shown, false, checked.outcome === "done" ? "QA could not look at its stand" : "QA gave no result");
       }
-      if (!failed || reworks === REWORKS) return done(shown, failed);
+      // An epic that built only part of the milestone is not built again: its stand judged the whole task.
+      if (!failed || reworks === REWORKS || stored.rest) return done(shown, failed);
       reworks++;
       // Built again: the stand goes, and so do the issues of the epic before, whose work the next one carries on.
       yield* standDown(shown, tag);

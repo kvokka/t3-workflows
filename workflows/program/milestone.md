@@ -49,7 +49,7 @@ one.
 
 - A part that works end to end: after it, a user (or the owner with a browser) can see something that was not
   there before. Never a layer on its own ("the database schema", "all the endpoints").
-- One epic's worth, and filled: each repository's part is at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), and it adds or changes at most two or three
+- One epic's worth, and filled: each repository's part is at most about 12,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), and it adds or changes at most two or three
   interfaces between repositories. A milestone far below that pays the epic's fixed cost (the scouts, the plan and
   its reviews) for little: take the next step of the roadmap into it as well, while the part still works end to
   end.

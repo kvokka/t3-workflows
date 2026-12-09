@@ -16,7 +16,7 @@ architect has one session of at most {{timeout}} for the plan.
 Read the root in `{{root}}` (the branch `{{branch}}`, with the architect's commit) and the repositories' code where a
 digest leaves a doubt. You change nothing and commit nothing.
 
-- **Size**: each task is at most about 5,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
+- **Size**: each task is at most about 12,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the
   request holds more is a defect too: name what to take in.
 - **Criteria**: each one outcome, as a user checks it, with its number and the acceptance scenario that holds it

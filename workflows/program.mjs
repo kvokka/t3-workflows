@@ -27,9 +27,11 @@
 //   tests the architect gave to write. On the stand the tests named run (`stack-e2e`), and QA uses what the
 //   milestone built, once, through the door its user goes through (a page, a command, a call), and says whether it
 //   is what the task asks. What the stand showed goes on the milestone's issue; all its scripts printed stays in
-//   files on the server, which the sessions and the owner are pointed to. Where it fails, a new epic builds the milestone again from the branch the one before
+//   files on the server, which the sessions and the owner are pointed to. A start of the stand that fails goes to a
+//   loop of the root that repairs its cause, test first, and the stand starts again. Where it fails, a new epic builds the milestone again from the branch the one before
 //   ended on, told the task, what was built and what the stand showed, and the stand is checked again: twice at most
-//   (lib/program-stand.mjs). A milestone its stand still fails did not pass. A stand that could not be checked (a
+//   (lib/program-stand.mjs). A milestone its stand still fails did not pass. Neither does one whose epic built only
+//   part of it (`rest`) and whose stand fails: it did not fit one epic, and the owner is asked at once. A stand that could not be checked (a
 //   stack script exited 75, for what no code of the repositories gives; QA could not look) builds nothing again: the
 //   owner is asked at once, and may have the same work checked again. The acceptance tests stay the gate of the
 //   loops: no epic writes or runs an end-to-end test.
@@ -90,7 +92,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 23,
+    version: 24,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's epic, the loop of its end-to-end
@@ -216,7 +218,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "qa", "e2e", "e2e-red"]),
+        readPrompts(new URL("./program/", import.meta.url), ["milestone", "qa", "e2e", "e2e-red", "stand-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);
@@ -328,6 +330,10 @@ export default workflow(
       // `verdict` leads the owner's report, the whole milestone in a word: loops that passed are no "passed" of a
       // milestone its stand failed or could not check.
       let passed, outcome, said, verdict, settled;
+      // A stand that judged the whole task of a milestone its epic built only in part: no epic built it again.
+      const cut =
+        ", while its epic built only part of the milestone and left the rest out: the milestone did not fit one epic, " +
+        "so no epic built it again, and the workflow's plan of it, not the code, needs a look";
       for (let round = 0; ; round++) {
         checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
         const { built, stored, failed, blocked } = checked;
@@ -336,7 +342,7 @@ export default workflow(
         passed = stored?.disposition === "passed" && !failed && !blocked;
         verdict = passed ? "✅ **Done**" : stored?.disposition === "passed" && !failed ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
-          ? `${stored.outcome}${failed ? "; its stand showed the task not done" : blocked ? `; ${blocked}` : ""}`
+          ? `${stored.outcome}${failed ? "; its stand showed the task not done" + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
           : `its run ${built.runId} ${built.outcome} with no result`;
         outcome = stored ? `${stored.disposition}: ${said}` : said;
         settled = yield* settle({

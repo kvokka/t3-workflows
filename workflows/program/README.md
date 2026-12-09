@@ -11,8 +11,9 @@ flowchart TD
   epic -->|"with qa or e2e"| build["Ask for the stand's builds;<br/>with e2e to write: a loop of the root writes the tests"]
   build --> stand["The stand comes up: the end-to-end tests named run on it,<br/>QA uses what was built, as its user would"]
   epic -->|neither| merge
+  stand -->|"it does not start: a loop of the root repairs the cause, test first"| stand
   stand -->|"a test fails: back to the loop that wrote it"| stand
-  stand -->|"falls short, twice at most"| again["epic again, from the branch of the one before"]
+  stand -->|"falls short, twice at most, and the epic left no rest"| again["epic again, from the branch of the one before"]
   again --> build
   stand --> merge{"passed, and not one the owner asked to see?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
@@ -27,7 +28,7 @@ flowchart TD
 
 - **Nothing is planned whole in advance.** The architect reads the goal, the roadmap and how the milestone before
   ended, and details only the next milestone: a part that works end to end, sized to one epic: at most about
-  5,000 changed lines per repository, tests included, and not far below it. The one after a milestone that did not
+  12,000 changed lines per repository, tests included, and not far below it. The one after a milestone that did not
   pass closes what it left open.
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
@@ -68,7 +69,10 @@ flowchart TD
 - **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to
   end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
-  issue names the milestone it follows; that one gets a comment with the address of the next.
+  issue names the milestone it follows; that one gets a comment with the address of the next. Its stand still
+  judges the whole task of the milestone: when it fails, the milestone did not fit one epic, so no epic builds it
+  again. It goes to the owner at once, their question saying so and naming what the epic left out: the workflow's
+  plan of the milestone, not its code, needs a look.
 - **A stand only when the milestone needs one, and its builds asked for ahead.** The stand comes up when the
   milestone's epic passed and its plan has `qa` or `e2e` (or the owner is to look at it). As soon as that epic has
   passed, the run asks for the stand's builds by the root's `stack-build`, which returns at once: the images build
@@ -98,7 +102,7 @@ flowchart TD
   `qa/<id>/m<n>-<k>`, and each check names its file in the folder too, for the session that reads it next. A QA
   that gave no result checked nothing: the owner is asked, as for a stand that could not be checked.
   Every result of the stand is a line of the milestone's report on the program's issue ("On its stand"). When a check fails (or the stand does not
-  start), the issues of that epic are closed and a new epic builds the milestone again from the branch it ended
+  start, after the loop that repairs its start), and the epic left no `rest`, the issues of that epic are closed and a new epic builds the milestone again from the branch it ended
   on (key `<id>/m<n>/qa<k>`), its architect told the task, what was built and what the stand showed; then the
   stand is checked again, end-to-end tests first.
   After two such epics a milestone its stand still fails did not pass, and goes to the owner.
@@ -163,6 +167,15 @@ starts outlives it.
   credential, a budget, a tool of the host. Any other failure is taken as the work's, and the milestone is built
   again; this one goes to the owner at once, with the end of what the script printed, which names what is missing
   and where the owner gets it.
+- A `stack-up` that fails otherwise is a defect of the root's code that its gate missed. A new review loop in the
+  root's worktree (key `<run id>/stand-fix-<n>-<k>`, a few rounds, [stand-red.md](stand-red.md)) gets the end of its
+  log, the paths of its files and the stand's `EPIC_*`. It finds the cause, writes first a test in the gate that
+  runs the stack script as the stand does (its real entry and shell options) and fails on the commit the start failed
+  on, then the fix that turns it green; a test harness that runs the scripts unlike the stand is repaired with it. A
+  longer wait, a retry, a step skipped, `|| true` or a looser check is no repair, and the task the reviewer reads
+  says so. A cause no code gives it leaves unchanged and reports. When the loop passed and moved the root, what the
+  failed start left is stopped and `stack-up` runs once more; a start that still fails counts as above. The loop is
+  no epic that builds the milestone again.
 
 A root that has no `stack-up` by then leaves no stand: its program runs no QA, shows the owner none, and a
 milestone with end-to-end tests to run does not pass.

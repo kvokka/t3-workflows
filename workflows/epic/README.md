@@ -163,7 +163,7 @@ flowchart TD
    answer. `approvePlan` puts every plan before the owner. The architect's prompt gives it the limits of the run
    (the loop's rounds, a coder session's time, its own session, and that the coders work under the same context
    budget as it does, which the `context-budget` plugin of the profiles tells each session). It sizes each task to
-   at most about 5,000 changed lines with its tests, ordered so the coders build it piece by piece, and plans a
+   at most about 12,000 changed lines with its tests, a task its loop builds in a few rounds, ordered so the coders build it piece by piece, and plans a
    first part that works end to end when the request is larger. It adds no obligation the request does not state:
    one it holds to be needed it leaves out and lists in `decisions`, shown "For the owner, left out of the plan".
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
@@ -393,7 +393,7 @@ final comment and holds nothing back.
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
 | QA's evidence of a milestone | `$TMPDIR/epic-<id>/` of its epic (`EPIC_EVIDENCE`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
 | All a stand's scripts printed | `$TMPDIR/stand-<id>/<script>.out` and `.log` of its epic, on the server only |
-| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
