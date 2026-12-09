@@ -94,8 +94,8 @@ export const ciOf = (round, { ci, logs, setup, budgets }) =>
     const once = logged(ci, log, setup.worktree, budgets.ci);
     const clean = (yield* tree(setup.worktree)).dirty === 0;
     let r = yield* once;
-    // What the CI fixed in tracked files (a formatter) is committed for it, and the CI runs once more on that
-    // commit: no coder round goes to formatting. Only from a clean tree: a coder's unfinished work is not the
+    // What the CI fixed in tracked files (a linter's own fixes) is committed for it, and the CI runs once more on
+    // that commit: no coder round goes to them. Only from a clean tree: a coder's unfinished work is not the
     // CI's. A commit with nothing to take, or one a hook refuses, changes nothing here.
     const fixed = clean && (yield* exec("git", ["commit", "--all", "--message", CI_FIXES], setup.worktree)).code === 0;
     if (fixed) r = yield* once;

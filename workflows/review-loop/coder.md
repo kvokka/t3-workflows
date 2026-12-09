@@ -28,10 +28,12 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   mechanical edit. Its report is the evidence of a weaker model: check what you act on. You commit what subagents
   change, after checking it. A subagent runs under your rules of runs: its brief asks for no full CI and no whole
   suite, and gives no command a limit longer than your prompt cache lives.
-- Run only the tests of what you change, targeted. The full CI, `{{ci}}`, runs after your session: do not run it.
-  What it fixes in the files by itself (formatting) the workflow commits: that is not your work either. It runs
-  under a budget of time: a run that reaches it is stopped and is red, and the round after it makes the tests
-  faster before anything else.
+- Run only the tests of what you change, targeted: through the project's test tasks, with a filter. The full CI,
+  `{{ci}}`, runs after your session: do not run it, nor a whole suite, nor the linter. What the linter finds and
+  cannot fix by itself comes back to you as a list, in the CI's result; what it fixes by itself the workflow
+  commits. Formatting is the commit hook's: commit with `git add` and `git commit`, never `git commit -a` or with
+  paths, and the hook adds its fixes to your commit. The CI runs under a budget of time: a run that reaches it is
+  stopped and is red, and the round after it makes the tests faster before anything else.
 - You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
   a service you start and probe. A suite, a build, a long run is not that: the full CI runs between the sessions, and
   a run that outlives your prompt cache and that the CI does not make, you name in `checks`. The workflow makes it
