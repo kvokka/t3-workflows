@@ -37,6 +37,9 @@ export const rulesOf = (root) =>
     },
     catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
   });
+// The topics alone, for the plan, which names them and reads none of the text.
+export const Topics = S.Array(S.Struct({ name: S.String, file: S.String, when: S.String }));
+export const topicsOf = (root) => Effect.map(rulesOf(root), (r) => r.topics.map(({ name, file, when }) => ({ name, file, when })));
 export const topicLines = (topics) => topics.map((t) => `- \`${t.name}\` (\`${t.file}\`): ${t.when}`).join("\n");
 // What a session is told of the rules: the text of those it is given, and when each of the others applies.
 export const rulesText = (rules, given, root) => {

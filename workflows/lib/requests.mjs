@@ -40,6 +40,18 @@ export const board = (epic) =>
     );
   });
 
+// Inside a step of `repo`'s loop: the board, and in a line what it holds for `repo`, for whoever follows the run.
+export const Seen = S.Struct({ said: S.String, rows: Board });
+export const seenBy = (epic, repo) =>
+  Effect.map(board(epic), (rows) => ({
+    said:
+      rows.length === 0
+        ? "the board of the epic is empty"
+        : `${rows.length} on the board; to \`${repo}\`, unanswered: ${unanswered(rows, repo).length}; ` +
+          `of \`${repo}\`, answered and not yet shown: ${unseen(rows, repo).length}`,
+    rows,
+  }));
+
 // Inside a step: a repository's coder was shown `rows` of the board (its own answered requests).
 export const markSeen = (epic, repo, rows) =>
   T3.store.entry(key(epic, "seen", repo), S.Array(S.String)).update((current) => [
@@ -67,6 +79,12 @@ export const unseen = (rows, repo) => rows.filter((q) => q.from === repo && q.an
 const line = (q) => `\`${q.id}\`: ${q.need} (why: ${q.why})`;
 const answered = (q) => (q.answer ? `${q.answer.status}: ${q.answer.note}` : "no answer yet");
 // What a session of `repo` is told of the board.
+// What a repository's coder declared, for whoever follows the run.
+export const declaredText = (requests, answers) =>
+  [
+    ...requests.map((q) => `- asks \`${q.to}\` ${line(q)}`),
+    ...answers.map((a) => `- answers \`${a.from}\`'s \`${a.id}\`, ${a.status}: ${a.note}`),
+  ].join("\n") || "no request and no answer";
 export const boardText = (rows, repo) => ({
   incoming:
     rows
