@@ -44,7 +44,7 @@ import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveTil } from "./lib/faq.mjs";
-import { Board, board, boardText, declare, markSeen, unanswered } from "./lib/requests.mjs";
+import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { comment, marker, question } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { Tree, exec, fill, signalParent, tree } from "./lib/shell.mjs";
@@ -63,7 +63,7 @@ const S = Schema;
 export default workflow(
   "review-loop",
   {
-    version: 19,
+    version: 20,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
@@ -299,13 +299,11 @@ export default workflow(
         reached = round;
         if (input.epic)
           epicText = epicOf(
-            yield* step(
+            (yield* step(
               `board-${round}`,
-              { returns: Board },
-              Effect.flatMap(board(input.epic.id), (rows) =>
-                Effect.map(markSeen(input.epic.id, input.epic.repo, rows), () => rows),
-              ),
-            ),
+              { returns: Seen },
+              Effect.flatMap(seenBy(input.epic.id, input.epic.repo), (seen) => Effect.as(markSeen(input.epic.id, input.epic.repo, seen.rows), seen)),
+            )).rows,
           );
 
         // Added here and not named in the prompt: a run of an older definition reads the same prompt files.
@@ -323,10 +321,17 @@ export default workflow(
         if (input.epic)
           yield* step(
             `board-save-${round}`,
-            { returns: S.Void },
-            Effect.asVoid(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? [])),
+            { returns: S.String },
+            Effect.as(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? []), declaredText(c.requests ?? [], c.answers ?? [])),
           );
-        yield* step(`til-${round}`, { returns: S.Void }, Effect.asVoid(saveTil(input.project, `${run.id}/coder-${round}`, c.til)));
+        yield* step(
+          `til-${round}`,
+          { returns: S.String },
+          Effect.as(
+            saveTil(input.project, `${run.id}/coder-${round}`, c.til),
+            c.til.map((t) => `- (${t.cost}) ${t.fact}`).join("\n") || "the coder learned nothing to save",
+          ),
+        );
         if (c.status === "blocked" && c.question) {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -359,7 +364,7 @@ export default workflow(
         redCi = 0;
 
         // The board after the coder: the reviewer sees its answers, and a neighbour's request without one stops the pass.
-        const asked = input.epic ? yield* step(`board-gate-${round}`, { returns: Board }, board(input.epic.id)) : [];
+        const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
         const brief = fill(prompts.reviewer, told(round)) + limits + faqSection;

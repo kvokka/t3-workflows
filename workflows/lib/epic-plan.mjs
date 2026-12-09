@@ -16,7 +16,7 @@ import {
   REVIEW_TIMEOUT,
   SESSION_TIMEOUT,
 } from "./epic-schema.mjs";
-import { SystemRules, TOPICS, rulesOf, topicLines } from "./epic-rules.mjs";
+import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { listed, seamLines } from "./epic-text.mjs";
 
 const { step, agent } = T3;
@@ -30,8 +30,8 @@ export const planOf = (ctx) =>
     let plan = null;
     let outline = "";
     // The plan: one thread of the architect, which goes on for each answer of the owner.
-    const known = yield* step("rules-plan", { returns: SystemRules }, rulesOf(places.root.path));
-    const topics = topicLines(known.topics) || "(none: the root keeps no topics of rules)";
+    const known = yield* step("rules-plan", { returns: Topics }, topicsOf(places.root.path));
+    const topics = topicLines(known) || "(none: the root keeps no topics of rules)";
     let said = "(nothing yet)";
     let planner = null;
     const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
@@ -78,8 +78,8 @@ export const planOf = (ctx) =>
         (name) => !names.includes(name),
       );
       // The architect may add a topic in its commit: the names are checked against the root as it left it.
-      const drafted = yield* step(`rules-plan-${n}`, { returns: SystemRules }, rulesOf(places.root.path));
-      const unlisted = [...new Set(draft.repos.flatMap((r) => r.rules))].filter((name) => !drafted.topics.some((t) => t.name === name));
+      const drafted = yield* step(`rules-plan-${n}`, { returns: Topics }, topicsOf(places.root.path));
+      const unlisted = [...new Set(draft.repos.flatMap((r) => r.rules))].filter((name) => !drafted.some((t) => t.name === name));
       const outside = draft.seams.flatMap((s) => [s.provider, ...s.consumers]).filter((name) => !draft.repos.some((r) => r.repo === name));
       if (unknown.length > 0 || outside.length > 0 || unlisted.length > 0 || draft.repos.length === 0) {
         said =
