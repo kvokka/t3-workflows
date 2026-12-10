@@ -409,8 +409,8 @@ final comment and holds nothing back.
 | A milestone merged or dropped | T3's store, `program/<id>/m<n>` |
 | The run a program's run started last (its milestone's build, the loop of its end-to-end tests), for its cancel | T3's store, `program-epics/<run id>` |
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
-| QA's evidence of a milestone | `$TMPDIR/epic-<id>/` of its build (`EPIC_EVIDENCE`; `<id>` is the stand's `EPIC_ID`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
-| All a stand's scripts printed | `$TMPDIR/stand-<id>/<script>.out` and `.log` of its build, on the server only |
+| QA's evidence of a milestone | `$TMPDIR/epic-<id>/<stand>/` of its build (`EPIC_EVIDENCE`; `<id>` is the stand's `EPIC_ID`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
+| All a stand's scripts printed | `$TMPDIR/stand-<id>/<stand>/<script>.out` and `.log` of its build, a folder per stand, on the server only |
 | The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone build (an epic, or a review loop): `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub

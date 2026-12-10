@@ -44,7 +44,12 @@ flowchart TD
     milestone.
   - A milestone its stand sends back goes on in the same loop (`continue`), on the same branch and with its
     history, told what the stand showed.
-  - `epic.json` may still give the root's loop its `ci`, `coder` and `reviewer`, and name the `roadmap`.
+  - `epic.json` may still give the root's loop its `ci`, `coder` and `reviewer`, and name the `roadmap`. Of
+    `epic` of the program's input the loop takes `rounds` and `passScore`, and `approvePlan` puts the milestone's
+    task before the owner, who approves it, answers (the architect plans again) or stops.
+  - A loop that did not pass in its rounds goes to the owner like any milestone that did not pass: merge, drop or
+    stop. It gets no more rounds from that question: a stop and `"program": "<id>"` plan it again and go on with
+    its work. The loop itself asks the owner when its score stalls.
   - The rules of the system (`docs/system/`) reach the loop's sessions by the repository's own pointer, not in
     their prompt: only an epic puts them there.
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
@@ -169,12 +174,13 @@ the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, 
 | `EPIC_ID` | the name of the milestone's build: the id of its epic, or `<id>-m<n>` of a loop's branch. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
 | `EPIC_ROOT` | the program's worktree of the root, on the milestone's branch |
 | `EPIC_REPO_<NAME>` | the program's worktree of each repository (`web-app` becomes `EPIC_REPO_WEB_APP`) |
-| `EPIC_EVIDENCE` | the folder where the program's QA saves its evidence of the milestone: of it, the files its checks name go to GitHub |
+| `EPIC_EVIDENCE` | the folder where the program's QA saves its evidence, one per stand of the milestone: of it, the files its checks name go to GitHub |
 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
 them: a secret the system needs is the script's own to load.
 
-The program keeps all a stack script printed in `$TMPDIR/stand-<EPIC_ID>/`, apart from the evidence: `<script>.out`
+The program keeps all a stack script printed in `$TMPDIR/stand-<EPIC_ID>/<stand>/`, a folder per stand of the
+milestone (`<n>-<k>` of its checks, `<n>` of one brought up for the owner), apart from the evidence: `<script>.out`
 (stdout) and `<script>.log` (stderr), files only the server's user reads. The milestone's issue, the owner's question
 and every session get the script's exit code and those paths, with the end of what `stack-e2e` printed and of what
 a script that failed did;
@@ -231,6 +237,6 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `milestones` | `10` | at most this many milestones from this run on. A program holds at most 100 milestones over all its runs: each is a sub-issue of the program's issue, and GitHub refuses a 101st, which ends the run. A goal that needs more is several programs |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
-| `epic` | | fields of each milestone's `epic` input: `rounds`, its models; a review loop that builds a milestone takes `rounds` and `passScore` of them |
+| `epic` | | fields of each milestone's `epic` input: `rounds`, its models; a review loop that builds a milestone takes `rounds`, `passScore` and `approvePlan` of them |
 | `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
 | `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, and goes on with the work begun ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |

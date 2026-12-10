@@ -21,14 +21,14 @@ export const attemptOf = (key) => {
   const [, n, attempt, qa] = MILESTONE_KEY.exec(key);
   return { n: Number(n), attempt: Number(attempt ?? 1), qa: Number(qa ?? 0) };
 };
-// The run of the latest milestone, attempt and build after QA among `runs` (each with its `key`), null for none.
-export const latestOf = (runs) => {
-  const order = (r) => {
-    const { n, attempt, qa } = attemptOf(r.key);
-    return (n * 1000 + attempt) * 100 + qa;
-  };
-  return runs.reduce((a, b) => (a && order(a) >= order(b) ? a : b), null);
+// Where a run stands among those of a program, by its key: its milestone, then its attempt, then its build after QA.
+const order = (r) => {
+  const { n, attempt, qa } = attemptOf(r.key);
+  return (n * 1000 + attempt) * 100 + qa;
 };
+// The run of the latest milestone, attempt and build after QA among `runs` (each with its `key`), null for none.
+export const latestOf = (runs) => runs.reduce((a, b) => (a && order(a) >= order(b) ? a : b), null);
+export const newestFirst = (runs) => [...runs].sort((a, b) => order(b) - order(a));
 // A milestone that is merged or dropped is settled: the program goes on with the next one.
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
 
@@ -49,7 +49,8 @@ export const Payload = S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
-  // Input of each milestone's epic: rounds, its models, ...; of a review loop that builds one, `rounds` and `passScore`.
+  // Input of each milestone's epic: rounds, its models, ...; of a review loop that builds one, `rounds`, `passScore`
+  // and `approvePlan`.
   epic: S.optional(S.Record(S.String, S.Unknown)),
   qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
@@ -98,19 +99,19 @@ export const EpicResult = S.Struct({
   rest: S.optional(S.NullOr(S.String)),
   issue: S.optional(S.NullOr(S.String)),
 });
-// What the run that built a milestone left (`run`: its `id` and `workflow`), as the result of an epic; null when it
-// left none. A review loop built the whole milestone in the root, and one the owner accepted when its score stalled
-// passed.
+// What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
+// when it left none. A review loop built the whole milestone in the root, and one the owner accepted when its score
+// stalled passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its
+// outcome says why.
 export const builtOf = (run, root) =>
   Effect.map(resultOf(run.id, run.workflow === LOOP ? LoopResult : EpicResult).get, (found) => {
     const left = Option.getOrNull(found);
     if (left === null || run.workflow !== LOOP) return left;
-    if (left.head === null) return null; // it ended before it had a place to work in
     return {
       disposition: left.disposition === "accepted" ? "passed" : left.disposition,
       outcome: left.outcome,
-      branch: left.branch,
-      repos: [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null }],
+      branch: left.branch ?? branchOf(run),
+      repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null }],
       summary: left.summary,
     };
   });

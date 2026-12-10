@@ -103,6 +103,27 @@ export const architect = (c) =>
         said = Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)";
         continue;
       }
+      // `approvePlan` of the epics' input, in a root that is the only repository: no epic puts a plan before the
+      // owner there, and the milestone's task is the plan its loop builds.
+      if (setup.loop && input.epic?.approvePlan && !planned.value.done && !planned.value.stop) {
+        const answer = yield* asking(`owner-plan-${k}`, {
+          title: `The plan of milestone ${n} · ${headline}`,
+          kind: "owner",
+          data: { question: `${planned.value.title}\n\n${planned.value.task}\n\n${where}` },
+          choices: [
+            { value: "approve", description: "Build the milestone as planned." },
+            { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
+            { value: "stop", description: "End the program here. Its branches keep the work." },
+          ],
+        });
+        // A question withdrawn unanswered: the plan stands approved, as an epic's does.
+        const choice = Option.isSome(answer) ? answer.value.choice : "approve";
+        if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
+        if (choice === "answer") {
+          said = answer.value.reason;
+          continue;
+        }
+      }
       milestone = planned.value;
     }
     if (milestone === null) return yield* end(`no milestone after ${PLANS} sessions of the architect. ${where}`);

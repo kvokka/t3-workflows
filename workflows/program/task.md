@@ -12,7 +12,8 @@ not read, and saw the code only from above: how to build it is yours to plan.
   shows it.
 - What the milestone changes in how the product works is described in this repository's own documents, by its
   rules of documentation.
-- The branch is the milestone's. The program merges it once the milestone passed: nothing is pushed or merged here.
+- The branch is the milestone's: commit there, and push nothing. The program takes it into its own branch once the
+  milestone passed.
 
 ## The task
 

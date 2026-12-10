@@ -4,10 +4,28 @@
 import { child } from "./persist.mjs";
 import { EPIC, EpicResult, LOOP, builtOf, loopBranch } from "./program-keys.mjs";
 import { epicOf } from "./program-resume.mjs";
-import { fill, git } from "./shell.mjs";
+import { exec, fill, git } from "./shell.mjs";
 
 const { step, title } = T3;
 const S = Schema;
+
+// The branch `name` of a milestone checked out in the root's worktree `path`: made from the program's `base`, or found
+// again as it was left. A run whose loop could not be started leaves it behind, and the owner may have worked on it
+// since: what it holds over `base`, for the loop's task; empty for a branch just made.
+const branchFor = (path, name, base) =>
+  Effect.gen(function* () {
+    const exists = (yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], path)).code === 0;
+    yield* git(path, "switch", ...(exists ? [name] : ["-c", name, base]));
+    const commits = yield* git(path, "rev-list", "--count", `${base}..${name}`);
+    // What was not committed on it went to a stash named after it (`home` of lib/program-places.mjs).
+    const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n").filter((s) => s.endsWith(`: left on ${name}`));
+    if (commits === "0" && stashes.length === 0) return "";
+    return (
+      `## This branch was begun before\n\n\`${name}\` holds ${commits} commits over \`${base}\` from before this loop` +
+      (stashes.length ? `, and what was not committed on it is in the stash ${stashes.map((s) => `\`${s.split(" ")[0]}\``).join(", ")}: \`git stash apply\` it first, unless its changes are there already` : "") +
+      `. A commit of the owner there is their word, and is kept. Keep what holds, build what is missing or wrong.`
+    );
+  });
 
 // `build(suffix, more, before)` of a run's context `c`: the run of the key `<id>/<m><suffix>`. `more` goes under the
 // milestone's task: the work begun before, or what the stand showed. `before` is the build this one builds again
@@ -19,9 +37,8 @@ export const buildOf = (c) => (suffix, more, before) =>
     const key = `${id}/${m}${suffix}`;
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
-    const task = [milestone.task, more].filter(Boolean).join("\n\n");
-    // `-C`: a step that runs twice finds the branch it made, with nothing on it yet.
-    if (setup.loop && !before) yield* step(`${name}/branch`, { returns: S.String }, git(setup.worktree, "switch", "-C", loopBranch(key), branch));
+    const here = setup.loop && !before ? yield* step(`${name}/branch`, { returns: S.String }, branchFor(setup.worktree, loopBranch(key), branch)) : "";
+    const task = [milestone.task, more, here].filter(Boolean).join("\n\n");
     const built = yield* child(
       name,
       run.id,
@@ -46,6 +63,6 @@ export const buildOf = (c) => (suffix, more, before) =>
       (runId) =>
         Effect.flatMap(step(`${name}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => title(`${m} · ${setup.loop ? "loop" : "epic"} ${runId} · ${milestone.title}`)),
     );
-    const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult) }, builtOf({ id: built.runId, workflow }, input.root));
+    const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult) }, builtOf({ id: built.runId, workflow, key }, input.root));
     return { built, stored };
   });

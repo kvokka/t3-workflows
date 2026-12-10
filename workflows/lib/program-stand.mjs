@@ -9,7 +9,7 @@
 // is built again: the owner is asked.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
 import { child } from "./persist.mjs";
 import { LOOP, Ran } from "./program-keys.mjs";
@@ -57,7 +57,7 @@ const qaMore =
 // scripts the root's checkout does not. The stack gets a bare environment, not the server's: what it starts would
 // carry the server's secrets, where a session that looks at a process finds them. A secret the system needs is the
 // script's own to load.
-const standOfEpic = (setup, epic) =>
+const standOfEpic = (setup, epic, tag) =>
   Effect.map(scriptsOf(setup.places.root), (scripts) => {
     const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
     if (command("stack-up") === null) return null;
@@ -66,7 +66,8 @@ const standOfEpic = (setup, epic) =>
       ...kept(STACK_ENV),
       EPIC_ID: id,
       EPIC_ROOT: setup.places.root,
-      EPIC_EVIDENCE: join(tmpdir(), `epic-${id}`),
+      // Per stand of the milestone (`tag`): one built again on the same branch keeps what the stand before showed.
+      EPIC_EVIDENCE: join(tmpdir(), `epic-${id}`, tag),
       ...Object.fromEntries(Object.keys(setup.repos).map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, setup.places[name]])),
     };
     return { cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down") };
@@ -74,7 +75,7 @@ const standOfEpic = (setup, epic) =>
 // Where all a stack script printed is kept, apart from the evidence, which goes to GitHub: `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
 // owner get a script's status and these paths, and read the files when the status is not enough.
-const printedIn = (stand) => join(tmpdir(), `stand-${stand.env.EPIC_ID}`);
+const printedIn = (stand) => join(tmpdir(), `stand-${stand.env.EPIC_ID}`, basename(stand.env.EPIC_EVIDENCE));
 export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
 // A stack script run on the stand: its exit code and the end of what it printed. Of `stack-up` only the end of the
@@ -117,7 +118,7 @@ const scriptOn = (stand, name, args = []) =>
 // root has no `stack-up`.
 const standFor = (c, stored, tag) =>
   Effect.gen(function* () {
-    const stand = yield* step(`stack-${tag}`, { returns: S.NullOr(Stand) }, standOfEpic(c.setup, stored.branch));
+    const stand = yield* step(`stack-${tag}`, { returns: S.NullOr(Stand) }, standOfEpic(c.setup, stored.branch, tag));
     if (stand !== null) yield* step(`stand-${tag}`, { returns: S.Void }, Effect.asVoid(standOf(c.run.id).set(stand)));
     return stand;
   });

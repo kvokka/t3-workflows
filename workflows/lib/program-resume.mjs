@@ -2,7 +2,7 @@
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, latestOf, settledOf } from "./program-keys.mjs";
+import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, latestOf, newestFirst, settledOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { setupOf } from "./program-places.mjs";
 import { exec, onStand, standOf } from "./shell.mjs";
@@ -15,11 +15,11 @@ const listed = Effect.flatMap(exec("t3", ["workflow", "list", "--json"], homedir
   r.code === 0 ? Effect.succeed(JSON.parse(r.stdout)) : Effect.fail(new Error(`t3 workflow list: ${r.out.trim()}`)),
 );
 // The runs that built the program's milestones: epics, and the review loops of a root that is the only repository. A
-// program may hold both, when its root gained or lost a repository on the way.
+// program may hold both, when its root gained or lost a repository on the way: newest first by their keys.
 const milestoneEpics = (id) =>
   Effect.gen(function* () {
     const runs = [...(yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* T3.runs({ workflow: LOOP, keyPrefix: `${id}/m` }))];
-    return runs.filter((r) => MILESTONE_KEY.test(r.key));
+    return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
   });
 // Every run of a program carries its tag. A run of an older version is found by its id or key, or, when it went on
 // under the owner's key, by the epic of the program its title names while it waits.
