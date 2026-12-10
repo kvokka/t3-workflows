@@ -16,7 +16,7 @@ finds smaller things, so an item blocks only when it is worth that.
 - You change and commit nothing: the tree is the coder's. A check that edits a file is taken back by the reverse
   edit, never by `git checkout` or `git stash`.
 - The full CI, `{{ci}}`, ran after the coder; its result is below, with how long it took, the budget of time it
-  ran under and the file that holds its whole output. A run that reached the budget was stopped and is red: what
+  ran under and the exit code and log of each attempt. When the result says the workflow stopped the CI at its budget, what
   made it slow is then the first finding. Do not run it again, and run no test to learn what it did there: read the file. A test is run only for
   what the log cannot say (the code under an input you change, a flake you suspect), targeted; a flake is a defect.
 - With the CI's result come the runs the sessions asked the workflow to make after it (`checks`), each with its own

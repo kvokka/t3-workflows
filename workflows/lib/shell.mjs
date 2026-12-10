@@ -40,9 +40,16 @@ export const tree = (cwd) =>
 // The scripts of a project's t3.json; none when it has no t3.json.
 // shortcut: t3.json is read as strict JSON, T3 itself accepts comments in it; parse it leniently once a project has them.
 export const scriptsOf = (project) =>
-  Effect.promise(async () => {
-    const text = await readFile(join(project, "t3.json"), "utf8").catch(() => null);
-    return text === null ? [] : (JSON.parse(text).scripts ?? []);
+  Effect.tryPromise({
+    try: async () => {
+      try {
+        return JSON.parse(await readFile(join(project, "t3.json"), "utf8")).scripts ?? [];
+      } catch (error) {
+        if (error.code === "ENOENT") return [];
+        throw error;
+      }
+    },
+    catch: (cause) => cause,
   });
 
 // `{{name}}` of a prompt becomes its value. A value is not read again, so a task may hold braces of its own.
