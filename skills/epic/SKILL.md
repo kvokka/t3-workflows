@@ -36,10 +36,11 @@ with its input: read them before you answer a question about how they work. You 
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
    `t3.json`: the README of `program` says what they get and must print. They are read after the loops, so a build
    whose task asks for them may write them, an epic's in the root named as above. Without `stack-up` by then a program
-   has no stand, and a milestone that asks for QA or end-to-end tests counts as not checked: tell the user so before
-   you start a program, do not write the scripts unasked. An epic alone starts no system and writes no end-to-end
-   test: a task that needs one on a live stand is a program, whose goal or issue asks for it. Its root needs a `ci`
-   script too, for the loop that writes those tests; the optional `stack-build` and `stack-e2e` are in the README.
+   has no stand, and a milestone that asks for QA or for end-to-end tests to run counts as not checked: tell the user
+   so before you start a program, do not write the scripts unasked. An epic alone starts no system and writes no
+   end-to-end test: a task that needs one on a live stand is a program, whose goal or issue asks for it. Its root needs
+   a `ci` script too, for the loop that writes those tests; the optional `stack-build` and `stack-e2e` are in the
+   README.
 4. **Clean trees.** The work starts from the commit checked out in each repository (or from `base`, the same
    branch name in every repository): what is not committed stays out. Say where it starts.
 5. **The task** (an epic) is the feature and the state the user wants, as they would check it, with what is out of
@@ -62,14 +63,14 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 **From a GitHub issue.** When the user names an issue of the root repository, pass its URL
-(`https://github.com/<owner>/<repo>/issues/<n>`) as `issue`, never `<owner>/<repo>#<n>`: `gh` reads no such form and the run
-ends on it. The run
-then shows on GitHub (the plan, a sub-issue per repository unless the root alone has a task, at the end the pushed branches and a pull request per
-repository; for a program, a sub-issue per milestone, two short comments per milestone and draft pull requests
-that grow with each merged milestone). The issues carry a type and a status where the organization has them. A program given no issue opens its own in the root repository. An epic needs no `task`
-then: it takes the issue's title and body, so read the issue first and tell the user when it does not say the state
-they want. A program still needs its `goal`. The root and its repositories must have one owner on GitHub, and `gh`
-must be logged in.
+(`https://github.com/<owner>/<repo>/issues/<n>`) as `issue`, never `<owner>/<repo>#<n>`: `gh` reads no such form and
+the run ends on it. The run then shows on GitHub (the plan, a sub-issue per repository unless the root alone has a
+task, at the end the pushed branches and a pull request per repository; for a program, a sub-issue and short comments
+per milestone and draft pull requests that grow with each merged milestone). The issues carry a type and a status where
+the organization has them. A program given no issue opens its own in the root repository. An epic needs no `task` then:
+it takes the issue's title and body, so read the issue first and tell the user when it does not say the state they
+want. A program still needs its `goal`. The root and its repositories must have one owner on GitHub, and `gh` must be
+logged in.
 
 ```sh
 t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
@@ -125,21 +126,19 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 
 ## A run that does not go on
 
-`t3 workflow questions` lists what waits for the user: give them the question, and answer it (the command is in the
-message the run sent) or withdraw it only with their word. "What you see, and what to do" in
-`~/.t3/workflows/README.md` says what each other state of a run is and what follows it (paused, stuck, retired, "not
-checked", "not done"), and what a question withdrawn unanswered does.
+"What you see, and what to do" in `~/.t3/workflows/README.md` says what each state of a run is and what follows it
+(paused, stuck, retired, a milestone not checked or not done, an end before the goal), and "Questions to the owner"
+there what a question withdrawn unanswered leaves to the run. Read them, tell the user what you see, and then:
 
-- A `paused` run is resumed once its cause is fixed (`t3 workflow resume <run>`), never cancelled to make it go on: a
-  cancelled run is never resumed.
-- To stop a program midway (the user wants a pause, the machine, a change of the workflows), cancel the run of `program`
-  itself, `t3 workflow cancel <run> --reason "<why>"`, never the epic's or a loop's and never the T3 process. Once the
-  user says so, go on with the program as above: it plans the milestone again and keeps its work.
-- A milestone whose build passed and whose stand showed it not done, or could not be checked, is merged, and the next one
-  repairs it. The second in a row waits with a question: when the user repaired the cause, on the machine or in commits
-  on the milestone's branch, the answer is `again`.
-- When a program or its milestone's build is retired, or T3 answers that the run's workflow version is not registered, go
-  on with the program as above: the new run ends what cannot go on, and refuses while a build that still works has to be
-  waited for or, when the user says so, cancelled (`t3 workflow cancel <run>`, the run the refusal names).
-- An epic of its own has no such way: "Going on after an epic" in `~/.t3/workflows/epic/README.md` says what starts in
-  its place. Show the user what you would start, and wait for their word.
+- **Without asking**: list what waits for the user (`t3 workflow questions`) and give it to them; resume a `paused` run
+  once its cause is fixed (`t3 workflow resume <run>`). Never cancel a run to make it go on.
+- **Only on the user's word**: answer a question, with the command in the message the run sent, or withdraw it; `again`
+  about a milestone means that the user repaired the cause.
+- **Only on the user's word**: stop a program midway (a pause, the machine, a change of the workflows). Cancel the run
+  of `program` itself, `t3 workflow cancel <run> --reason "<why>"`, never the epic's or a loop's and never the T3
+  process. Once the user says so, go on with the program as above.
+- **A program that is retired, or whose milestone's build is**: go on with it as above. When the new run refuses
+  because a build still works, wait for that build, or cancel the run the refusal names on the user's word.
+- **An epic of its own** that ended, was cancelled or is retired: "Going on after an epic" in
+  `~/.t3/workflows/epic/README.md` says what starts in its place. Show the user what you would start, and wait for their
+  word.

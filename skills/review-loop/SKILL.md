@@ -5,12 +5,12 @@ description: Use when the user asks to run, start or send a task to the review l
 
 # review-loop
 
-The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) takes one task through rounds of a coder, the
-project's full CI and a reviewer until a review gives the pass score. It works where this thread works, in its worktree
-or else in the project's checkout, on the branch checked out there, and reports to this thread. It asks the owner only
-what no agent can settle, and whether to accept the work, go on or stop when the score stalls with something left that
-affects the work. `~/.t3/workflows/review-loop/README.md` describes it, `~/.t3/workflows/README.md` what to do when a run
-does not go on. You start the run; you do not do the task.
+The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) takes one task through rounds of a coder, the project's
+full CI and a reviewer until a review gives the pass score. It works where this thread works, in its worktree or else
+in the project's checkout, on the branch checked out there, and reports to this thread. It asks the owner only what no
+agent can settle, and whether to accept the work, go on or stop when the score stalls with a round left and something
+left that affects the work. `~/.t3/workflows/review-loop/README.md` describes it, `~/.t3/workflows/README.md` what to
+do when a run does not go on. You start the run; you do not do the task.
 
 ## Where it runs
 
@@ -82,7 +82,7 @@ The other fields of the input (`ci`, `base`, `passScore`, the models) are in "Th
 ## The end
 
 A run ends when a review passes, after its last round, when the score stalls and nothing that affects the work is left
-(it takes the work as it is, and the summary says so), or when the owner accepts the work or stops the run. At every
-end a summarizer writes one summary of the whole task: what is done, what stays open, what the owner decided, what
+(it takes the work as it is, and the summary says so), or when the owner accepts the work or stops the run. A
+summarizer then writes one summary of the whole task: what is done, what stays open, what the owner decided, what
 comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A cancelled run sends
-no summary, only that it was cancelled, and why.
+no summary, only that it was cancelled, and why; one that could not be set up, only the reason.

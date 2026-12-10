@@ -1,6 +1,6 @@
 // A milestone's stand (program.mjs): the system brought up from the program's worktrees, on the milestone's branch, by
-// the root's `stack-up`, once its build passed and the architect asked for QA or for end-to-end tests. Before it comes
-// up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests the architect named;
+// the root's `stack-up`, once its build passed and the architect asked for QA or named end-to-end tests to run. Before
+// it comes up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests it names;
 // on it those tests run (`stack-e2e`) and QA uses what the milestone built, once, the way a user does, and says whether
 // it is what the task asks. A start of the stand that fails goes first to a loop of the root that repairs its cause.
 // Where the stand shows the task not done, the milestone is built again from where its build

@@ -11,16 +11,18 @@ flowchart TD
   goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
   ms -->|the goal is reached| fin([done])
   ms --> epic["the build of the milestone, from the branch program/id:<br/>an epic, or a review loop where the root is the only repository"]
-  epic -->|"with qa or e2e"| build["Ask for the stand's builds;<br/>with e2e to write: a loop of the root writes the tests"]
-  build --> stand["The stand comes up: the end-to-end tests named run on it,<br/>QA uses what was built, as its user would"]
-  epic -->|neither| merge
+  epic -->|"passed, with qa or e2e"| build["With qa or tests to run: ask for the stand's builds;<br/>with tests to write: a loop of the root writes them"]
+  build -->|"qa, or tests to run"| stand["The stand comes up: the end-to-end tests named run on it,<br/>QA uses what was built, as its user would"]
+  build -->|"tests only to write"| merge
+  epic -->|"neither, or not passed"| merge
+  epic -->|no result| halt
   stand -->|"it does not start: a loop of the root repairs the cause, test first"| stand
   stand -->|"a test fails: back to the loop that wrote it"| stand
   stand -->|"falls short, twice at most, and the epic left no rest"| again["built again, from the branch of the build before:<br/>a new epic, or the same loop continued"]
   again --> build
   stand --> merge{"passed, and not one the owner asked to see;<br/>or the first in a row to fall on its stand alone?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
-  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop;<br/>again, when its build passed and its stand did not"}}
+  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop;<br/>no merge, when its build left no commit;<br/>again, when its build passed and its stand did not"}}
   askMerge -->|"again, the cause repaired"| build
   askMerge -->|merge| ff
   askMerge -->|drop| next
@@ -99,9 +101,12 @@ In both:
 ## What is looked at on the stand
 
 - **A stand only when the milestone needs one, and its builds asked for ahead.** The stand comes up when the
-  milestone's build passed and its plan has `qa` or `e2e` (or the owner is to look at it). As soon as that build has
-  passed, the run asks for the stand's builds by the root's `stack-build`: the images build while the end-to-end tests
-  are written. No other push of the program's work builds an image.
+  milestone's build passed and its plan has `qa` or names at least one end-to-end test to run (`run` of `e2e`). Tests
+  that are only to be written need none, and the milestone is done without one. As soon as the build of a milestone
+  that needs one has passed, the run asks for the stand's builds by the root's `stack-build`: the images build while
+  the end-to-end tests are written. No other push of the program's work builds an image. The stand of [a milestone the
+  owner is to look at](#the-owner-and-the-program) is another matter: it is the one these checks left or, where they
+  left none, one brought up for the owner.
 - **End-to-end tests are the root's, on the owner's request.** An end-to-end test runs the whole system as it is
   deployed, so no build of a milestone writes or runs one. When the owner asked for such tests (in the goal, on the
   program's issue), the architect names in `e2e` of its plan the scenarios to write and the tests to run, the fewest
@@ -126,13 +131,13 @@ In both:
 - **Built again.** When a check fails (or the stand does not start, after the loop that repairs its start), and the
   epic left no `rest`, the milestone is built again from the branch it ended on: by a new epic, the issues of the one
   before closed and its architect told the task, what was built and what the stand showed; or by the same loop
-  continued, on the same branch and with its history, told what the stand showed. Then the stand is checked again,
+  continued, on the same branch and with its history, told what the stand showed. Then its stand is checked again,
   end-to-end tests first. After two such builds a milestone its stand still fails did not pass.
-- **A stand that could not be checked builds nothing again.** The root has no `stack-up` for the QA or the tests asked
-  for, or no `stack-e2e` (the tests are written all the same); a stack script exits 75, for what no code of the
-  repositories gives (an access, a budget, a tool of the host); the loop that repairs the start found no cause in the
-  code; QA says `blocked` when it could not look and the system is not what stopped it (its browser does not start, a
-  page that is not the system's asks for a login), gave no result, or made no check. None is a fault of the
+- **A stand that could not be checked builds nothing again.** The root has no `stack-up` for the QA or the tests to
+  run, or no `stack-e2e` (the tests are written all the same); `stack-up` or `stack-e2e` exits 75, for what no code of
+  the repositories gives (an access, a budget, a tool of the host); the loop that repairs the start found no cause in
+  the code; QA says `blocked` when it could not look and the system is not what stopped it (its browser does not start,
+  a page that is not the system's asks for a login), gave no result, or made no check. None is a fault of the
   milestone's work, which is reported "⛔ Not checked". Not every milestone has something to show: a refactor, lints,
   groundwork, a timer, a recovery get no QA.
 
@@ -147,7 +152,8 @@ checks left goes down once the owner answered, or at once when they are not aske
   to see or try (the architect's `review`; a milestone only the agents need, such as groundwork or a refactor, is
   merged unasked). They decide on the work itself, not its code: the stand stays up until they answer (the one the
   checks left, else one brought up for them), with what it showed and the worktrees. Merge it as it is (the next
-  milestone closes what it left open), drop it, or stop.
+  milestone closes what it left open), drop it, or stop. A build that left no commit has nothing to merge, so only drop
+  and stop are offered; one that left no result asks nothing, and ends the program.
 - **A milestone that fell on its stand alone is the next one's to repair.** Its build passed, and its stand failed or
   could not be checked: it is merged unasked, so that the next milestone has the code to repair, and reported for what
   it is ("❌ Not done", "⛔ Not checked") with what the stand showed and what stood in the way, on its issue, on the
@@ -171,16 +177,16 @@ checks left goes down once the owner answered, or at once when they are not aske
   to stop ends the program (`stop` of the architect's result). An "ok" to the agents' choices is an acceptance, which
   makes none of them the owner's decision. An observation, a hint or a wish it acts on (a fault repaired, a wish
   planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once its plan
-  stands, each comment it got is marked with 👀, and no later architect is given it again: what binds the work ahead is
-  in the roadmap and the record of decisions.
+  stands, each comment it got is marked with 👀, and no later architect is given a marked one again: what binds the work
+  ahead is in the roadmap and the record of decisions. One whose mark failed is read once more.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
   options, what each changes, a recommendation.
 
 ## The stand
 
-Scripts of the root's `t3.json` bring the system of a milestone up and down, and two more, each optional, ask for its
-builds ahead and run the end-to-end tests on it:
+Scripts of the root's `t3.json` bring the system of a milestone up and down (`stack-up`, `stack-down`), ask for its
+builds ahead (`stack-build`, optional) and run the end-to-end tests on it (`stack-e2e`, for a milestone that has some):
 
 ```json
 {
@@ -221,14 +227,15 @@ script that failed did; of `stack-up` the end of its log only, since its output 
 server: the owner's question shows it in T3. The issue and the thread get the file path. QA reads `stack-up.out` there
 for its doors.
 
-`stack-build`, `stack-e2e` and `stack-down` run in that folder with that environment; `stack-build` gets the
-server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
+`stack-build`, `stack-e2e` and `stack-down` run in the root's worktree with the environment of `stack-up`; `stack-build`
+gets the server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
 starts outlives it.
 
 - `stack-build` asks for the builds `stack-up` will deploy (it pushes each repository's commit to where its CI
   builds the image) and **returns at once**, without waiting for them. The program runs it as soon as a milestone
   that gets a stand has passed its build, so the builds run while the end-to-end tests are written. `stack-up` does
-  not rely on it: started alone, it asks for what is not built and waits.
+  not rely on it: started alone, it asks for what is not built and waits. So a `stack-build` that fails, whatever its
+  exit code, is noted on the milestone's issue and in its report, and the work goes on.
 - `stack-e2e` runs the end-to-end tests against the stand that is up under `EPIC_ID`: the tests its arguments
   name, all of them with none. It starts and stops no stand, and exits non-zero when a test fails; the end of what
   it prints goes on the milestone's issue and to whoever repairs the failure.
@@ -246,8 +253,8 @@ starts outlives it.
   the loop passed and moved the root, what the failed start left is stopped and `stack-up` runs once more; a start
   that still fails counts as above. The loop is no build of the milestone again.
 - `stack-down` stops the stand and exits 0 once it is gone. One that exits otherwise, or a root that has none, leaves
-  the stand up, which the run says on the milestone's issue and in its report; it tries again at its next stop, and a
-  cancel does.
+  the stand up, which the run says on the milestone's issue and in its report. The run keeps the stand's record and
+  tries again at its next stop, and a cancel does.
 
 A root that has no `stack-up` by then leaves no stand: the owner is shown none, and a milestone with QA or end-to-end
 tests to run is not checked. A script that runs longer than its [limit](../README.md#limits) has failed like any
@@ -256,8 +263,8 @@ other.
 ## GitHub
 
 What the workflows share there is in [GitHub](../README.md#github). A program without `issue` opens its own in the
-root repository (found again by its marker, so each run of the program reports to the same one) and goes on without
-GitHub only when the root is not there.
+root repository (found again by its marker, so each run of the program reports to the same one). When it can neither
+find nor open that issue, whatever the reason, it goes on without GitHub and says so.
 
 - **The program's issue** is the owner's page. One the program opened itself is named after the goal (the first
   heading of the file the goal names) and typed "Epic"; the program's id is in its body, as the name of the branch
@@ -269,14 +276,14 @@ GitHub only when the root is not there.
   `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
   branch for a milestone alone: its work lands in `program/<id>`. A review loop that builds a milestone gets that
   issue for its questions, makes no issue of its own, and its summary is in the milestone's report.
-- **Two comments per milestone** on the program's issue, each a few lines in groups led by one sign: when it is
-  planned, the architect's `note` (💬) and what it left to the owner (🙋), with the addresses of the milestone's issue
-  and of the roadmap; when it ends, the milestone in a word (✅ done, ❌ not done, ⛔ not checked) and what was done,
-  what the owner owes (🙋), what was left for a later milestone (🧩) and the pull requests (🔀). An epic's plan and whole
-  summary and what the stand showed are on the milestone's issue; a review loop leaves no short head, so the report
-  shows its summary whole. Under the report, folded, are the tokens the milestone's sessions spent and the size of
-  each session's context, with what their columns say; `node ~/.t3/workflows/lib/usage.mjs <runId>` counts any run so
-  by hand.
+- **A milestone's comments** on the program's issue are a few lines in groups led by one sign: when it is planned, the
+  architect's `note` (💬) and what it left to the owner (🙋), with the addresses of the milestone's issue and of the
+  roadmap, or no comment when there is neither; when it ends, the milestone in a word (✅ done, ❌ not done, ⛔ not
+  checked) and what was done, what the owner owes (🙋), what was left for a later milestone (🧩) and the pull requests
+  (🔀). An epic's plan and whole summary and what the stand showed are on the milestone's issue; a review loop leaves no
+  short head, so the report shows its summary whole. Under the report, folded, are the tokens the milestone's sessions
+  spent and the size of each session's context, with what their columns say; `node ~/.t3/workflows/lib/usage.mjs
+  <runId>` counts any run so by hand.
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A

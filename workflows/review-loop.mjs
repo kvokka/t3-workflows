@@ -1,5 +1,6 @@
 // review-loop: one task through rounds of a coder, the project's full CI and a reviewer, until a review passes. Each
-// round is a new session of each agent; the run works where `thread` does and pushes nothing.
+// round is a new session of each agent; the run works in `worktree`, else where `thread` does, else in the project's
+// checkout, and pushes nothing.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
 //

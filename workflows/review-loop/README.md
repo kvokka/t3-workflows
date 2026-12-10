@@ -18,7 +18,7 @@ flowchart TD
   reviewer --> gate{"Passes?"}
   gate -->|yes| done([summary, result])
   gate -->|"only the score is short, and it stalls or no round is left: taken as it is"| done
-  gate -->|"no, the score stalls and something that affects the work is left"| stall{{"Owner: accept, more, stop"}}
+  gate -->|"no, the score stalls, something that affects the work is left, and a round too"| stall{{"Owner: accept, more, stop"}}
   gate -->|"no, a round is left"| coder
   gate -->|no round left| failed([summary, result: not passed])
   stall -->|more| coder
@@ -100,8 +100,9 @@ paid. The workflow carries over only the traps that repeat (`lib/faq.mjs`):
   instead.
 
 The facts are in T3's store under `repo-faq/<project>` and the reports that wait for a judge under
-`repo-til/<project>/`: `t3 workflow store list repo-faq/` shows each fact with its state, points and age. Deleting a
-key only starts its count again.
+`repo-til/<project>/`: `t3 workflow store list repo-faq/` shows each fact with its state, points and age. Deleting
+`repo-faq/<project>` forgets every fact, the FAQ with them, and starts the clock again; deleting a key of `repo-til/`
+drops reports that no judge has sorted.
 
 ## What blocks a review
 
@@ -117,8 +118,9 @@ defect, and asks for no more rigor than the task and the code around it. Everyth
   the work cannot go on without the owner: a decision of the product or the design that no agent's choice can settle,
   or something only the owner can give (a secret, an access) without which the task cannot be built or checked here.
   Only the coder asks it, with the status `blocked`; with another status the run does not stop for it, and a reviewer
-  asks nothing. The answer starts a new coder round and goes to every later session (one given in the last round only
-  to a run that continues this one); `stop` ends the run.
+  asks nothing. The answer starts a new coder round and goes to every later session; withdrawn, the question is the
+  next coder's to decide. Asked in the last round, it has no round after it: the run ends as not passed, and what was
+  answered or left open goes only to a run that [continues](#continue) it. `stop` ends the run.
 - **What the work needs only after the run** (a neighbour's commit published, a push, a step the owner does by hand
   for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and the
   summary gives the owner each step with its command, with the finished work. Under an epic that is at the epic's end.
@@ -131,7 +133,8 @@ defect, and asks for no more rigor than the task and the code around it. Everyth
   owner is asked to accept the work as it is, go on (asked again after three more reviews at the soonest) or stop, as
   long as something that affects the work is left: a blocking finding, a red CI, `HEAD` moved since it, uncommitted
   work, a neighbour's request without an answer. With none of that left the run asks no one and takes the work as it
-  is (`accepted`), also after its last round, and its summary says so.
+  is (`accepted`), also after its last round, and its summary says so. After the last round it asks no one either way:
+  with something left it ends as not passed.
 
 ## Where it works
 
@@ -145,8 +148,9 @@ JSON, or `ci` of the input: the gate of the branch under work, which the project
 
 ## The budgets of time
 
-The CI runs on every round, so a slow test is paid for again each round. A project sets its budgets as variables
-of its environment, `[env]` of its `mise.toml`, where its test runner, its gate and its own CI read them too:
+The CI runs on every round, but one whose blocked coder asks the owner, so a slow test is paid for again each round. A
+project sets its budgets as variables of its environment, `[env]` of its `mise.toml`, where its test runner, its gate
+and its own CI read them too:
 
 | Variable | Default | What it limits |
 |---|---|---|
@@ -164,7 +168,9 @@ when the owner accepts the work or stops it. A summarizer then writes, from ever
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
 T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread` and its issue
-that it was cancelled, and why; one that an epic or a program started is told by it.
+that it was cancelled, and why; one that an epic or a program started is told by it. A run that could not be set up
+(it has no task or no CI command, the tree is not clean, it cannot `continue` the run named) ends with that reason and
+no summary.
 
 ## `continue`
 
