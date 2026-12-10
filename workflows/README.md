@@ -170,7 +170,7 @@ list of pull requests.
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` |
-| A milestone merged or dropped; the last one whose build passed and whose stand did not | T3's store, `program/<id>/m<n>`; `program/<id>/fell` |
+| A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | T3's store, `program/<id>/m<n>` |
 | For a program's cancel: the run it waits for; each stand until its `stack-down` exits 0 | T3's store, `program-epics/<run id>`; `stands/<run id>/<EPIC_ID>` |
 | [The traps of a repository](review-loop/README.md#the-traps-of-a-repository); what a `continue` takes over | T3's store, `repo-faq/<project>`, `repo-til/<project>/`; `review-loop/runs/<run id>` |
 | The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { records } from "./test-runtime.mjs";
 
 let steps = new Set(); // the names of a run's steps, each used once
@@ -17,11 +17,12 @@ const step = (name, _options, body) => Effect.promise(() => {
 step.try = T3.step.try;
 let qa = []; // the checks QA gives
 let loops = {}; // a loop by its step: what it does in the repository, and whether it passes
+const built = [{ id: "b4", key: "p/m4", workflow: "review-loop" }]; // the runs that built the program's milestones
 let started = {}; // the input each was started with
 Object.assign(T3, {
   step,
   agent: { try: () => Effect.sync(() => ({ outcome: "done", value: { checks: qa, report: "" } })) },
-  runs: ({ workflow }) => Effect.succeed(workflow === "review-loop" ? [{ id: "b4", key: "p/m4", workflow }] : []),
+  runs: ({ workflow }) => Effect.succeed(built.filter((r) => r.workflow === workflow).reverse()),
   wait: () => Effect.succeed({ value: { outcome: "completed" } }),
   start: (_, input, { key }) =>
     Effect.sync(() => {
@@ -44,6 +45,7 @@ assert.equal(verdictOf(states("pass", "blocked")), "blocked");
 assert.equal(verdictOf([]), "blocked");
 
 const root = mkdtempSync(join(tmpdir(), "program-stand-"));
+const home = mkdtempSync(join(tmpdir(), "program-home-")); // where the program's worktrees go
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (file, text) => (writeFileSync(join(root, file), text), git("add", "-A"), git("commit", "-qm", file), git("rev-parse", "HEAD"));
 const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries(all).map(([name, command]) => ({ name, command })) }));
@@ -56,7 +58,7 @@ const run = (n, milestone, all) => {
   git("switch", "-qc", `milestone/${id}-m${n}`);
   const head = scripts({ ...all, m: `${n}` });
   const prompts = { qa: "", e2e: "", "e2e-red": "", "stand-red": "" };
-  const c = { input: { root }, run: { id: `run${n}` }, id: "p", n, m: `m${n}`, headline: "h", issue: null, ticket: null, setup: { places: { root }, repos: {} }, milestone: { task: "", ...milestone }, prompts, shows: [], heads: [] };
+  const c = { input: { root }, run: { id: `run${n}` }, id: "p", n, m: `m${n}`, headline: "h", issue: null, ticket: null, setup: { places: { root }, repos: {} }, milestone: { title: "t", task: "", ...milestone }, prompts, shows: [], heads: [] };
   return { c, stored: { disposition: "passed", outcome: "built", branch: `milestone/${id}-m${n}`, repos: [{ repo: "root", path: root, worktree: root, head }], summary: "" } };
 };
 const check = ({ c, stored }, build) => checkOf(c, { runId: "b" }, stored, build).run();
@@ -119,31 +121,41 @@ try {
     return settle({
       ...at.c, branch: "program/p", read: {}, where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
       blocked: end.blocked, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
-      asking: (name, spec) => Effect.sync(() => (asked.push([name, spec.data.question]), { value: { choice: "drop" } })),
+      asking: (name, spec) => Effect.sync(() => (asked.push([name, spec.data.question]), { value: { choice: "drop", reason: "not worth it" } })),
     }).run();
   };
   assert.equal((await settled(4, states("fail"))).choice, "merge");
   assert.deepEqual(asked, []);
   assert.equal(git("rev-parse", "program/p"), git("rev-parse", `milestone/${id}-m4`));
-  assert.equal(records.get("program/p/m4"), "merged");
-  assert.equal(records.get("program/p/fell").milestone, 4);
-  assert.match(records.get("program/p/fell").seen, /falls short[^]*did not stop/);
+  assert.equal(records.get("program/p/m4").fell, true);
   assert.deepEqual(at.c.heads.slice(-1), ["⚠️ The stand 4 did not stop"]);
-  // A run that goes on with the program tells its architect so too.
-  records.set("run-results/b4", { disposition: "passed", outcome: "built", branch: "b", worktree: root, head: "h", summary: "" });
-  const resumed = await resumeOf("p", "program/p", root, undefined, null, []).run();
+  // A run that goes on with the program gives its architect what the run that settled the milestone gives the next.
+  const goesOn = () => resumeOf("p", "program/p", root, undefined, null, []).run();
+  let resumed = await goesOn();
   assert.equal(resumed.milestone, 5);
-  assert.match(resumed.report, /^Milestone 4: its outcome\. [^]*What its stand showed:[^]*falls short/);
-  assert.equal((await settled(5, [])).choice, "drop");
+  assert.match(resumed.report, /^Milestone 4, "t": its outcome\. It is merged[^]*left out[^]*a part[^]*What its stand showed:[^]*falls short[^]*did not stop/);
+  const dropped = await settled(5, []);
+  assert.equal(dropped.choice, "drop");
+  assert.match(dropped.report, /The owner dropped it[^]*The owner said: not worth it/);
+  assert.doesNotMatch(dropped.report, /a part/);
+  // So does one that plans a milestone again, of the one before it.
+  built.push({ id: "b6", key: "p/m6", workflow: "review-loop", status: "cancelled" });
+  git("switch", "-q", "--detach");
+  process.env.HOME = home;
+  resumed = await goesOn();
+  assert.deepEqual([resumed.milestone, resumed.attempt], [6, 2]);
+  assert.ok(resumed.report.endsWith(dropped.report));
+  git("worktree", "remove", "--force", join(home, ".t3", "worktrees", basename(root), "program-p"));
   assert.equal(asked[0][0], "owner-merge-5");
   assert.match(asked[0][1], /could not be checked: QA made no check[^]*The stand of milestone 4/);
-  assert.deepEqual([records.get("program/p/m5"), records.get("program/p/fell").milestone], ["dropped", 5]);
+  assert.deepEqual([records.get("program/p/m5").fell, git("rev-parse", "program/p")], [true, git("rev-parse", `milestone/${id}-m4`)]);
   // One that holds in between is merged, and the count begins anew.
   assert.equal((await settled(6, states("pass"))).choice, "merge");
   assert.equal((await settled(7, states("blocked"))).choice, "merge");
   assert.equal(asked.length, 1);
 } finally {
   rmSync(root, { recursive: true });
+  rmSync(home, { recursive: true });
   for (const n of [3, 4, 5, 6, 7]) {
     const left = join(tmpdir(), `stand-${id}-m${n}`);
     if (existsSync(left)) rmSync(left, { recursive: true });
