@@ -74,8 +74,11 @@ export const sign = (cwd, issue, { type, status }) =>
     return failed.length > 0 ? yield* Effect.fail(new Error(failed.join("; "))) : issue;
   });
 
+// A comment that is for the workflows alone (github-comment.mjs): no agent is given it, known command or not.
+export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
+
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
-// marker, and one a run has read carries its 👀 (`markRead`). A passer-by's comment on a public issue decides nothing.
+// marker, and one a run has read carries its 👀 (`markRead`). A command to the workflows is none of them. A passer-by's comment on a public issue decides nothing.
 // One longer than `WHOLE` is cut, so that `limit` of them fit a brief (T3 refuses one over 120,000 characters), and says
 // so, with the command that prints it whole.
 // shortcut: among the 100 newest comments, the last `limit`; page once an owner writes more between two readings.
@@ -93,6 +96,7 @@ export const fresh = (comments, limit) =>
     .filter(
       (c) =>
         !c.body.includes("<!-- t3 ") &&
+        !isCommand(c.body) &&
         ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
         !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
     )

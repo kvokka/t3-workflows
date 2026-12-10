@@ -94,7 +94,9 @@ program after every milestone.
 Nothing is merged into the default branch. An epic leaves the branch `epic/<id>` in the root and in each
 repository it changed, in worktrees under `~/.t3/worktrees/` (gone again once it passed and its branches are on
 GitHub); a program leaves `program/<id>` in every repository, with one worktree each, where its milestones were built.
-What the user writes in a comment on a program's issue reaches the architect of its next milestone.
+What the user writes in a comment on a program's issue reaches the architect of its next milestone, except a command:
+`/t3 program`, `/t3 epic`, `/t3 stop` (after the milestone) and `/t3 stop!` (now) are carried out by the workflow
+`github-comment` ("Commands on an issue" in `~/.t3/workflows/README.md`).
 The architect takes each word for what it is: a decision is recorded and holds from then on, a direction to the
 program ("this first", "QA once more", "stop") is carried out and ends with it, and its note says which it took.
 The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.

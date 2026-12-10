@@ -98,6 +98,45 @@ The run, those it starts and their questions are on the Workflows page of T3. `t
 steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. At its end a run
 writes to `thread`; a program does after every milestone.
 
+### Commands on an issue
+
+A comment on an issue of a connected repository starts and stops the runs there (`github-comment.mjs`). The command is
+the whole comment:
+
+| Comment | What it does |
+|---|---|
+| `/t3 program` | starts a `program` with the issue's title and body as its goal; on the issue of a program that ended, goes on with that program. The program itself sees whether the root is the only repository and takes loops or epics accordingly |
+| `/t3 epic` | starts an `epic` on the issue, in a root whose `epic.json` names its repositories |
+| `/t3 stop` | the program ends once its milestone is merged or dropped; a question of that milestone still waits for its answer. An epic or a review loop of its own starts nothing after it, so it only goes on to its end |
+| `/t3 stop!`, `/t3 STOP`, with any number of `!` | cancels what runs, at once |
+
+- **Nothing names an epic or a run.** The issue does: a program builds one milestone at a time, and a command to stop on
+  the issue of a milestone, or on one its epic made in the root, is for the program. A start goes on the program's own issue.
+- **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
+  the request. On a pull request, or edited into an older comment, a command does nothing.
+- **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
+  command is answered with the list of them. Every other comment goes to the program's architect as before.
+- A run started so has the defaults of its input and no `thread`: it reports on the issue alone. That holds for a
+  program it goes on with too, whatever input that had (`autoMerge`, its models, the file its goal named, unless the
+  program opened the issue itself). It starts from the commit checked out in the root, which nothing pulls first.
+
+To connect a repository:
+
+1. Add it with its root checkout, a T3 project, to `ROOTS` in `github-comment.mjs`, and apply the dotfiles.
+2. Put the address together: `https://relay.t3.codes/v1/hooks/<key>/wf-github-comment.github/<secret>`. The end is what
+   `t3 workflow hooks` prints after `/api/hooks`. The start, up to `<key>`, is the same for every hook of this server:
+   make a scheduled task that runs "On webhook" (Settings → Scheduled tasks), copy it from the URL T3 shows, and delete
+   the task. It needs [T3 Connect](../README.md#manual-steps-once-per-machine).
+3. On GitHub, as an admin of the repository: Settings → Webhooks → Add webhook
+   (`https://github.com/<owner>/<repository>/settings/hooks/new`). Payload URL: that address. Content type:
+   `application/json`. Secret: empty, since the address holds one. "Let me select individual events": only **Issue
+   comments**.
+4. Its tab Recent Deliveries shows a ping answered with 202. A 404 is a wrong address, a 400 the wrong content type.
+
+A command sent while the server is off is lost, unless Settings → Sharing & access → "Hold webhooks while offline" is
+on: T3 Connect then keeps it for a day. A lost one is sent again by "Redeliver" in Recent Deliveries: a comment is
+carried out once, however often it comes.
+
 ### Questions to the owner
 
 A question is under "Needs you" on that page, and the run posts it on its issue, when it has one, and to the `watcher`
@@ -173,6 +212,7 @@ list of pull requests.
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | T3's store, `program/<id>/m<n>` |
 | For a program's cancel: the run it waits for; each stand until its `stack-down` exits 0 | T3's store, `program-epics/<run id>`; `stands/<run id>/<EPIC_ID>` |
+| The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [The traps of a repository](review-loop/README.md#the-traps-of-a-repository); what a `continue` takes over | T3's store, `repo-faq/<project>`, `repo-til/<project>/`; `review-loop/runs/<run id>` |
 | The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
@@ -186,6 +226,7 @@ shows the store. The keys of the runs a run starts:
 | an epic's loop | `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `build-requests-<k>`, `build-answers-<k>` |
 | the build of a milestone | `<id>/m<n>`; planned again `<id>/m<n>.<attempt>`; sent back by its stand `<id>/m<n>[.<attempt>]/qa<k>` |
 | the loop of its end-to-end tests, of its stand's start | `<program run id>/e2e-write-<n>[-<k>]`, `e2e-fix-<n>-<k>`; `stand-fix-<n>-<k>` |
+| a run started by a comment | `github/<the comment's node id>` |
 | the program's next run | `<id>/m<n+1>`; every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 A new worktree runs the `runOnWorktreeCreate` scripts of its `t3.json`, from the start again when they failed or were

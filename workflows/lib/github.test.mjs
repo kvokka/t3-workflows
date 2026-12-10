@@ -23,6 +23,7 @@ const read = fresh(
     c(3, "a passer-by", "NONE"),
     c(4, " new, from the owner "),
     c(5, "x".repeat(9000), "OWNER"),
+    c(6, "/t3 stop"), // a command to the workflows
   ],
   20,
 );

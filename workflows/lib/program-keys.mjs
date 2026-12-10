@@ -29,6 +29,8 @@ export const Before = S.Struct({ issue: S.String, rest: S.String });
 // what the next milestone gets of it, from the run that settled it and from one that goes on with the program alike.
 const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
+// The comment by which the owner asked the run of a program to be its last (`/t3 stop`, github-comment.mjs).
+export const stopOf = (runId) => T3.store.entry(`program-stops/${runId}`, S.String);
 
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
