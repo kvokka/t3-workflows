@@ -18,17 +18,24 @@ export const home = (path, branch) =>
   });
 
 // The program's branch in the root and in every repository of epic.json, and a worktree of it in each: the root's is
-// where the architect keeps the roadmap, and every milestone's epic builds in them, on its own branch, so one folder
+// where the architect keeps the roadmap, and every milestone is built in them, on its own branch, so one folder
 // per repository holds the builds of the whole program. All of it is made once and found again by the runs after.
+// A root without epic.json, or whose epic.json names no repository but the root itself, is the whole product: no
+// epic plans across repositories there, and a review loop of the root builds each milestone (`loop`).
 export const setupOf = (root, branch, base) =>
   Effect.gen(function* () {
     const config = JSON.parse(
       yield* Effect.tryPromise({
-        try: () => readFile(join(root, "epic.json"), "utf8"),
+        try: () => readFile(join(root, "epic.json"), "utf8").catch((cause) => (cause.code === "ENOENT" ? "{}" : Promise.reject(cause))),
         catch: (cause) => new Error(`${root} has no readable epic.json (${cause.message})`),
       }),
     );
     const repos = Object.fromEntries(Object.entries(config.repos ?? {}).map(([name, repo]) => [name, resolve(root, repo.path)]));
+    const alone = Object.values(repos).every((path) => path === resolve(root));
+    // As an epic reads it (`configOf` of lib/epic-repos.mjs), which this root never runs.
+    if (alone && Object.keys(repos).some((name) => name !== "root"))
+      return yield* Effect.fail(new Error(`epic.json: the name "root" and the path "." go together, for the root repository itself`));
+    const { ci, coder, reviewer } = config.repos?.root ?? {};
     for (const path of [root, ...Object.values(repos)])
       if ((yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], path)).code !== 0)
         yield* git(path, "branch", branch, yield* git(path, "rev-parse", "--verify", `${base ?? "HEAD"}^{commit}`));
@@ -48,5 +55,11 @@ export const setupOf = (root, branch, base) =>
       }
       yield* home(place, branch);
     }
-    return { worktree: places.root, roadmap: config.roadmap ?? "docs/roadmap.md", repos, places };
+    return {
+      worktree: places.root,
+      roadmap: config.roadmap ?? "docs/roadmap.md",
+      repos,
+      places,
+      ...(alone ? { loop: { ...(ci && { ci }), ...(coder && { coder }), ...(reviewer && { reviewer }) } } : {}),
+    };
   });

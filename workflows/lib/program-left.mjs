@@ -1,16 +1,16 @@
-// The work of a milestone that was stopped before it was merged or dropped (program.mjs): what its epics left in each
-// repository, told to the architect of the run that goes on and to the epic that takes it over.
-import { LOOP } from "./program-keys.mjs";
+// The work of a milestone that was stopped before it was merged or dropped (program.mjs): what its builds left in each
+// repository, told to the architect of the run that goes on and to the build that takes it over.
+import { LOOP, branchOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { sinceReview } from "./review-loop-history.mjs";
 import { exec, git } from "./shell.mjs";
 
 const SAID = 6000; // characters of a loop's last review and the reports after it
 
-// What `epics`, the milestone's runs of epic, newest first, left in the repositories of `places` over the program's
-// `branch`: the branches with commits it lacks, the stashes of what was uncommitted (`home` of lib/program-places.mjs
+// What `epics`, the runs that built the milestone (epics, or review loops of the root), newest first, left in the
+// repositories of `places` over the program's `branch`: the branches with commits it lacks, the stashes of what was uncommitted (`home` of lib/program-places.mjs
 // names them after the branch), and where the last loop of each repository stood. As the text of a task; null when
-// they left nothing. A branch that a newer one of them holds is not named again. A stash always is: no commit says
+// they left neither work nor a review. A branch that a newer one of them holds is not named again. A stash always is: no commit says
 // whether it was taken over.
 export const leftOf = (places, branch, epics) =>
   Effect.gen(function* () {
@@ -20,7 +20,7 @@ export const leftOf = (places, branch, epics) =>
       const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n");
       const lines = [];
       const held = [];
-      for (const name of epics.map((epic) => `epic/${epic.id.slice(0, 8)}`)) {
+      for (const name of new Set(epics.map(branchOf))) {
         if ((yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], path)).code === 0) {
           const commits = yield* git(path, "rev-list", "--count", `${branch}..${name}`);
           let known = commits === "0";
@@ -35,29 +35,31 @@ export const leftOf = (places, branch, epics) =>
       }
       if (lines.length > 0) found.push(`- \`${repo}\`, in \`${path}\`:\n${lines.join("\n")}`);
     }
-    if (found.length === 0) return null;
     for (const epic of epics)
-      for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
-        const repo = loop.key.split("/").at(-1);
+      for (const loop of epic.workflow === LOOP ? [epic] : yield* T3.runs({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
+        const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
         const kept = Option.getOrNull(yield* T3.store.entry(keptKey(loop.id), Kept).get);
         if (kept?.history.length) stood[repo] ??= sinceReview(kept.history).slice(0, SAID);
       }
+    const reviews = Object.entries(stood).map(([repo, said]) => `\n\n### Where the loop of \`${repo}\` stood\n\n<stood>\n${said}\n</stood>`).join("");
+    if (found.length === 0)
+      return reviews === "" ? null : `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. It left no change in a repository, but its loop left a report: go on from there.${reviews}`;
     return (
       `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. Its work is kept, ` +
-      `and this epic goes on with it: keep what holds, build what is missing or wrong, start nothing over.\n\n` +
+      `and this build goes on with it: keep what holds, build what is missing or wrong, start nothing over.\n\n` +
       `${found.join("\n")}\n\n` +
-      `- **Who reads it**: the scouts and the architect, where it lies (\`git log ${branch}..<branch>\`, ` +
-      `\`git show <branch>:<file>\`, \`git show <stash>\`), since the worktree does not hold it yet. The plan is of what is ` +
-      `left to do, and gives each repository named here a task that begins with taking the work over, also when nothing ` +
-      `else is left there.\n` +
+      `- **Who reads it**: whoever plans this build (an epic's scouts and architect, a coder), where it lies ` +
+      `(\`git log ${branch}..<branch>\`, \`git show <branch>:<file>\`, \`git show <stash>\`), since the worktree does ` +
+      `not hold it yet. A plan is of what is left to do, and gives each repository named here a task that begins with ` +
+      `taking the work over, also when nothing else is left there.\n` +
       `- **Who takes it over**: the first session that writes code in the repository, before anything else. It merges ` +
       `the branches into the one it works on, in the order above, and of each one \`origin/<branch>\` too where ` +
       `\`git fetch origin\` shows commits there that it lacks; then \`git stash apply <stash>\`, unless its changes are ` +
       `there already; then it commits. It resolves the conflicts for both sides to hold. Merge nothing twice: ` +
-      `\`git log\` says what is there. The architect writes documents and merges nothing, except in a root that has no task: its branch holds ` +
+      `\`git log\` says what is there. An epic's architect writes documents and merges nothing, except in a root that has no task: its branch holds ` +
       `only documents, and it takes those over itself.\n` +
       `- **The owner may have worked there** while the program stood: a commit of theirs is their word, and is kept.\n` +
       `- It passed no review as a whole: the loop reviews it with what it adds.` +
-      Object.entries(stood).map(([repo, said]) => `\n\n### Where the loop of \`${repo}\` stood\n\n<stood>\n${said}\n</stood>`).join("")
+      reviews
     );
   });

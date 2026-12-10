@@ -1,6 +1,6 @@
 ---
 name: epic
-description: Use when the user asks to build a feature across several repositories from their root repository, or a large goal (an MVP, a PRD) milestone by milestone - the T3 workflows `epic` and `program` - or to start, follow or go on with such a run.
+description: Use when the user asks to build a feature across several repositories from their root repository, or a large goal (an MVP, a PRD) milestone by milestone, in several repositories or in one - the T3 workflows `epic` and `program` - or to start, follow or go on with such a run.
 ---
 
 # epic and program
@@ -8,8 +8,8 @@ description: Use when the user asks to build a feature across several repositori
 Two T3 workflows work across the repositories of one system, from its root repository. `epic`
 (`~/.t3/workflows/epic.mjs`) builds one feature: an architect plans it from the root, the interfaces between the
 repositories are built first, and each repository builds its part in its own run of `review-loop`. `program`
-(`~/.t3/workflows/program.mjs`) builds a goal too large for one epic, milestone by milestone, each milestone as an
-epic. When a milestone has something new for a user to see or do on the running system, a QA agent uses it once on
+(`~/.t3/workflows/program.mjs`) builds a goal too large for one go, milestone by milestone: each milestone by an
+epic, or, where the root is the only repository, by one run of `review-loop` with no epic between. When a milestone has something new for a user to see or do on the running system, a QA agent uses it once on
 its stand, through the door a user goes through (a page, a command, a call), and the milestone is built again while
 it is not what the task asks. `~/.t3/workflows/epic/README.md` and `~/.t3/workflows/program/README.md` describe them: read them before you
 answer a question about how they work. You start the run; you do not do the work.
@@ -19,7 +19,7 @@ answer a question about how they work. You start the run; you do not do the work
 | The user gives | Start |
 |---|---|
 | one feature, with the state they want | `epic` |
-| a goal that takes several features (an MVP, a PRD, "build the product") | `program` |
+| a goal that takes several features (an MVP, a PRD, "build the product"), in several repositories or in one | `program` |
 | a task for one repository | `review-loop` (its own skill) |
 
 ## Before you start
@@ -29,7 +29,9 @@ answer a question about how they work. You start the run; you do not do the work
    "about": "<what it is>"}}}`. When it is missing, write it with the user: the names and paths are theirs to
    confirm. Every repository is a T3 project, and its `t3.json` has a script named `ci` (the full CI). A root
    that holds code an epic has to change (the stack scripts, a shared check) names itself there, as `root` with
-   the path `.`: it then gets a task and a loop like the others.
+   the path `.`: it then gets a task and a loop like the others. A program in a root that is the only repository
+   needs no `epic.json`: do not write one there. Without it, or with one that names only `root`, a review loop of
+   the root builds each milestone.
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
    `t3.json`: the README says what they get and must print. They are read after the loops, so an epic whose task
    asks for them may write them, in the root named as above. Without `stack-up` by then a program has no stand, no
@@ -102,7 +104,7 @@ program that opened its issue itself and reached its goal closes that issue when
 A program that reached its limit of milestones, was stopped or cancelled, or lost a run to a restart of T3 goes on
 with a new run that names it: `"program": "<id>"`, with the same `root` and `goal` and its `issue`. The user names a
 program by its id or by its branch `program/<id>`; the id is not a run id, so `t3 workflow show` does not know it. A milestone that
-was neither merged nor dropped is planned again by it, on its issue, and its epic goes on with the work begun: the
+was neither merged nor dropped is planned again by it, on its issue, and its build goes on with the work begun: the
 commits of every attempt, the user's own on those branches too, and what a session had not committed. Given only the program's issue, take all of
 it from there: the id from the marker `<!-- t3 program <id> -->` (in the body of an issue the program opened, in
 every comment of its runs otherwise), the goal from the line "The goal:" of that body or from the user, and the root
@@ -131,6 +133,6 @@ stand failed waits with a question: when the user repaired the cause, on the mac
 branch, the answer is `again`.
 
 When T3 answers that the run's workflow version is not registered, its server
-restarted after the workflow changed, and the run never goes on: for a program or its milestone's epic, go on with
+restarted after the workflow changed, and the run never goes on: for a program or its milestone's build, go on with
 the program as above, and the new run ends what cannot go on, plans that milestone again on its issue and says so
 there. For an epic of its own, tell the user, with the run id and T3's answer.

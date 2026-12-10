@@ -52,7 +52,7 @@ Submit it once. A turn that ends while your background work still runs submits n
 {{task}}
 </task>
 
-## The summary of its epic
+## The summary of its build
 
 <summary>
 {{summary}}

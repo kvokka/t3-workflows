@@ -44,6 +44,10 @@ try {
   const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
   const left = () => leftOf(places, "program/p", [two, one]).run();
   assert.equal(await left(), null);
+  // A loop that changed nothing and was reviewed leaves its review.
+  loops.push({ id: "loop0", key: `${one.id}/build/root`, kept: { history: ["### Round 1, review: 6/10, revise\nnothing was built"] } });
+  assert.match(await left(), /left no change in a repository[^]*6\/10/);
+  loops.pop();
 
   // The first attempt: a commit, then a session stopped in the middle of a merge with a conflict.
   git("switch", "-qc", "epic/11111111");
@@ -77,6 +81,17 @@ try {
   assert.match(held, /the branch `epic\/22222222`: 3 commits/);
   assert.ok(!held.includes("the branch `epic/11111111`"));
   assert.equal(readFileSync(join(root, "f"), "utf8"), "roadmap");
+
+  // An attempt a review loop built, in a root that is the only repository: its branch is named after its key, and it
+  // is its own loop.
+  const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1", kept: { history: ["### Round 2, review: 7/10, revise\nmore"] } };
+  loops.push(three);
+  git("switch", "-qc", "milestone/p-m1-3");
+  commit("three");
+  git("switch", "-q", "program/p");
+  const mixed = await leftOf(places, "program/p", [three, two, one]).run();
+  assert.match(mixed, /the branch `milestone\/p-m1-3`: 1 commits/);
+  assert.ok(mixed.includes("7/10") && !mixed.includes("8/10"));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

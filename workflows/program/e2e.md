@@ -47,7 +47,7 @@ After your loop the workflow runs on the stand: {{run}}.
 {{task}}
 </task>
 
-## The summary of its epic
+## The summary of its build
 
 <summary>
 {{summary}}
