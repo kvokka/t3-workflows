@@ -158,8 +158,7 @@ and its issue that it was cancelled, and why; one of an epic is told by the epic
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports
 and reviews, the scores, the owner's answers and the base, and numbers its rounds after them; a `task` given with it
 is a follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`,
-since `t3 workflow show` cuts a step's result to 8000 characters; a run of version 4 or older is read back from that
-cut journal, so its long rounds are lost. A run refuses to continue one that has not ended.
+since `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended.
 
 ## As a repository's part of an epic
 
