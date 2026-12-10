@@ -18,6 +18,7 @@ const drive = async (body) => {
 globalThis.Effect = {
   gen: (body) => effect(() => drive(body)),
   promise: (run) => effect(run),
+  tryPromise: ({ try: run, catch: failed }) => effect(() => run().catch((error) => { throw failed(error); })),
   succeed: (value) => effect(async () => value),
   fail: (error) => effect(async () => { throw error; }),
   flatMap: (one, next) => effect(async () => next(await one.run()).run()),
