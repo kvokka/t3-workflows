@@ -182,7 +182,7 @@ export default workflow(
       let wanted = []; // the runs the last reviewer asked for: made after the next coder
       const logs = join(tmpdir(), `review-loop-${run.id.slice(0, 8)}`); // the whole output of the CI and of those runs
       const first = (inherited?.round ?? 0) + 1;
-      const last = first + rounds - 1;
+      let last = first + rounds - 1;
       // In an epic: what the sessions of a round are told of the rules of the system and of the requests between its
       // repositories.
       let epicText = "";
@@ -208,7 +208,8 @@ export default workflow(
         history: sinceReview(history),
         answers: answers.join("\n\n") || "(none)",
       });
-      // An answer of the owner starts a new coder round; `false` when the owner ends the run.
+      // An answer of the owner starts a new coder round, one past the last where none is left; `false` when the owner ends
+      // the run.
       const answered = (name, round, who, asked) =>
         Effect.gen(function* () {
           const answer = yield* askOwner(name, who, asked);
@@ -219,6 +220,7 @@ export default workflow(
           answers.push(`### Round ${round}, ${who} asked: ${asked}\n${text}`);
           returned = `The owner answered a question of ${who} of round ${round}: it is the last of the owner's answers.`;
           redCi = 0;
+          last = Math.max(last, round + 1);
           return true;
         });
 
