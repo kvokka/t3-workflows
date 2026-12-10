@@ -11,7 +11,8 @@
 // - Time is a budget the project sets in its environment: CI_BUDGET_SECONDS for the full CI, TEST_BUDGET_SECONDS for
 //   one test. The CI is stopped at its budget and is then red; the sessions are told both.
 // - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
-// - What the CI fixes in the files by itself (a formatter) the workflow commits, and runs the CI again on it.
+// - What the CI fixes in the files by itself (a linter's own fixes) the workflow commits, and runs the CI again on
+//   it. Formatting is the commit hook's, which adds its fixes to the coder's commit.
 // - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
 //   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
 //   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
@@ -63,7 +64,7 @@ const S = Schema;
 export default workflow(
   "review-loop",
   {
-    version: 20,
+    version: 21,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
@@ -163,16 +164,16 @@ export default workflow(
       // The next run that continues this one reads it here.
       yield* step("task", { returns: S.String }, Effect.succeed(task));
 
-      const ciCommand = input.ci
-        ? { outcome: "done", value: input.ci }
-        : yield* step.try("ci-command", { returns: S.String }, ciOfProject(input.project));
-      if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
-      const ci = ciCommand.value;
-
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
       setupDone = setup;
+      // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
+      const ciCommand = input.ci
+        ? { outcome: "done", value: input.ci }
+        : yield* step.try("ci-command", { returns: S.String }, ciOfProject(setup.worktree));
+      if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
+      const ci = ciCommand.value;
       const budgets = yield* step("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
       const limits =
         `\n\n## The limits of time\n\nOne test: ${minutes(budgets.test)} (\`${BUDGETS.test[0]}\`). The full CI: ` +
@@ -343,7 +344,7 @@ export default workflow(
           ciOf(round, { ci, logs, setup, budgets }),
         );
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
-        // shortcut: not beside the CI, which may commit a formatter's fixes and shares the folder's build and ports;
+        // shortcut: not beside the CI, which may commit a linter's fixes and shares the folder's build and ports;
         // run them beside it once a project shows that its checks and its CI can share the folder.
         const runs = [...wanted.map((k) => ({ ...k, by: "the last reviewer" })), ...(c.checks ?? []).map((k) => ({ ...k, by: "the coder" }))].slice(0, CHECKS);
         wanted = [];
