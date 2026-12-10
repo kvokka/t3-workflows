@@ -38,7 +38,7 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   a service you start and probe. A suite, a build, a long run is not that: the full CI runs between the sessions, and
   a run that outlives your prompt cache and that the CI does not make, you name in `checks`. The workflow makes it
   after your session, after the CI, and the reviewer and the next coder get its output with the CI's. What a test did in the last full CI, and how long it took, you read in the
-  CI's log (the end of this prompt names the file, once the CI ran), not by running it. A test whose time you do
+  log for that attempt (the CI result names each attempt's exit code and file), not by running it. A test whose time you do
   not know runs under a `timeout` shorter than your prompt cache lives.
 - A test is fast, or it is a defect: the CI runs on every round, so a slow test is paid for again each round, and
   one too slow to run here is no help to you. One test and the whole CI each have a limit of time (the end of

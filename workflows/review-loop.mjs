@@ -50,7 +50,7 @@ import { comment, marker, question } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { Tree, exec, fill, signalParent, tree } from "./lib/shell.mjs";
 import { CODER, CODER_TIMEOUT, CoderResult, Payload, Prompts, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { BUDGETS, Budgets, CHECKS, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { BUDGETS, Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
@@ -64,7 +64,7 @@ const S = Schema;
 export default workflow(
   "review-loop",
   {
-    version: 21,
+    version: 22,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
     // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
@@ -174,7 +174,9 @@ export default workflow(
         : yield* step.try("ci-command", { returns: S.String }, ciOfProject(setup.worktree));
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
       const ci = ciCommand.value;
-      const budgets = yield* step("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
+      const budgetRead = yield* step.try("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
+      if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
+      const budgets = budgetRead.value;
       const limits =
         `\n\n## The limits of time\n\nOne test: ${minutes(budgets.test)} (\`${BUDGETS.test[0]}\`). The full CI: ` +
         `${minutes(budgets.ci)} (\`${BUDGETS.ci[0]}\`): the workflow stops it there, and it is then red.`;
@@ -227,27 +229,23 @@ export default workflow(
       let since = scores.length; // the stall check looks at the reviews after this one: those of this run, at first
       const ciText = (r) =>
         `\`${ci}\` exited ${r.code} after ${minutes(r.seconds)} of a budget of ${minutes(budgets.ci)}, at ${r.head}, with ` +
-        `${r.dirty} uncommitted paths` +
-        (r.fixed ? `, after the workflow committed what its first run fixed in the files ("${CI_FIXES}")` : "") +
-        "." +
-        (r.seconds >= budgets.ci
+        `${r.dirty} uncommitted paths.` +
+        (r.timedOut
           ? ` It was stopped at that budget (\`${BUDGETS.ci[0]}\`), so the tests it did not reach have no result. A CI over ` +
             `its budget is red: what is slow there is made fast before anything else, and the budget is the owner's to raise.`
           : "") +
         ` Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.` +
-        // A green CI within its budget is that one line; its log holds the rest.
-        (r.code === 0 && r.seconds < budgets.ci
-          ? ""
-          : `\n\nThe lines of it that name a result or an error, picked by their words:\n${r.found || "(none)"}\n\n` +
-            `The end of it:\n${r.tail}`);
+        r.excerpt +
+        r.previous.map((p) =>
+          `\n\nBefore the workflow committed "${CI_FIXES}", the CI exited ${p.code} after ${minutes(p.seconds)}` +
+          `${p.timedOut ? " (stopped at its budget)" : ""}. Its whole output is in \`${p.log}\`.`,
+        ).join("");
       const checksText = (ran) =>
-        ran
-          .map(
-            (r) =>
-              `\n\n### \`${r.command}\`, asked by ${r.by}: ${r.why}\n\nIt exited ${r.code} after ${minutes(r.seconds)}; its whole ` +
-              `output is in \`${r.log}\`.\n\nThe lines of it that name a result or an error:\n${r.found || "(none)"}\n\nThe end of it:\n${r.tail}`,
-          )
-          .join("");
+        ran.map((r) =>
+          `\n\n### \`${r.command}\`, asked by ${r.by}: ${r.why}\n\n` +
+          (r.skipped ? `Skipped: ${r.skipped}.` :
+            `It exited ${r.code} after ${minutes(r.seconds)}${r.timedOut ? " (stopped at its budget)" : ""}. Its whole output is in \`${r.log}\`.${r.excerpt}`),
+        ).join("");
       let wanted = []; // the runs the last reviewer asked for: made after the next coder
       const logs = join(tmpdir(), `review-loop-${run.id.slice(0, 8)}`); // the whole output of the CI and of those runs
       const first = (inherited?.round ?? 0) + 1;
@@ -346,7 +344,7 @@ export default workflow(
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
         // shortcut: not beside the CI, which may commit a linter's fixes and shares the folder's build and ports;
         // run them beside it once a project shows that its checks and its CI can share the folder.
-        const runs = [...wanted.map((k) => ({ ...k, by: "the last reviewer" })), ...(c.checks ?? []).map((k) => ({ ...k, by: "the coder" }))].slice(0, CHECKS);
+        const runs = [...checksFrom(wanted, "the last reviewer"), ...checksFrom(c.checks ?? [], "the coder")];
         wanted = [];
         const checked =
           runs.length === 0
