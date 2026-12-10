@@ -1,49 +1,18 @@
-// epic: one feature built in several repositories at once, from the root repository that describes them.
-//
-//   scouts -> architect's plan, reviewed -> seams, reviewed -> a review loop per repository -> requests
-//
-// - The root repository holds what its repositories share (the rules, the map of the system, its glossary) and `epic.json`,
-//   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
-//   checked, never how to build it. The details are planned where the code is, by that repository's own loop.
-// - The run is the hub and it is code: it waits for the loops at no cost in tokens, and the architect is a new, short
-//   session at each point of decision (the plan), fed from what the run gathered.
-// - A seam is an interface between repositories. It is built before the loops start, by one session per side in turn:
-//   the repository that serves it first, then each one that uses it against what the first committed, then the first
-//   once more for what they lacked, and a reviewer reads all sides once. The loops then run in parallel on agreed,
-//   committed code.
-// - The plan is reviewed before anything is built (lib/plan-review.mjs): every reviewer of PLAN_REVIEWERS reads each
-//   draft, on two harnesses, and the architect revises it, PLAN_REVIEWS times at most.
-// - Every repository works in its own worktree on the branch `epic/<id>` (or in the folder `worktrees` names for it,
-//   which a program keeps from milestone to milestone), each with its own agents (`epic.json` may
-//   give a repository its own coder and reviewer, on another harness). A session changes only its repository and reads
-//   the worktrees of the others.
-// - What a repository needs from another while it works is a request on the epic's board (lib/requests.mjs): its loop
-//   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
-//   to act on, until the board is settled.
-// - The acceptance tests of the repositories, in every round of their loops, hold the behaviour: the epic passes when
-//   its loops pass. It starts no system: a program brings the stand of its milestone up (lib/program-stand.mjs).
-// - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
-// - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
-//   loop, on its repository's issue.
-// - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
-//   there, a sub-issue in each repository with a task (none when the root alone has one: the issue is its own), and
-//   at the end the branches pushed, a pull request per repository and the list of them on the issue. A pull
-//   request closes its repository's sub-issue, or the epic's issue when the root alone has a task; with several
-//   repositories the epic's issue is the owner's to close. Without it nothing reaches GitHub.
-// - The rules of the system are the root's (`docs/system/`, as the skill project-bootstrap lays it out) and reach every
-//   session that builds, in its prompt: those for every task always, a topic only to the tasks the architect gives it
-//   to, and the others as a list of when each applies.
-//
-// The prompts are in epic/, read at the start of each run; epic/README.md describes the whole design.
+// epic: one feature built in several repositories at once, from the root repository that describes them: scouts, the
+// architect's plan, the seams between the repositories, a review loop per repository, and their requests of each other.
+// Nothing is merged: the run leaves the branch `epic/<id>` in the root and in each repository with a task (with `base`,
+// in every one), a summary and its result.
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
-//   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
+//
+// Its design and its input: epic/README.md. What the workflows share: README.md.
+import { ARCHITECT, QUIET, existingWorktree } from "./lib/sessions.mjs";
 import { Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { bullets, fill, readPrompts, send, signalParent } from "./lib/shell.mjs";
-import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
+import { LOOP, bullets, fill, loopPassed, readPrompts, send, signalParent } from "./lib/shell.mjs";
+import { Config, Digest, Payload, Place, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
-import { listed, seamLines } from "./lib/epic-text.mjs";
+import { seamFiles, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
@@ -111,7 +80,6 @@ export default workflow(
       const last = {}; // repository -> the last run of its loop
       const tickets = {}; // repository -> its sub-issue of `issue`; none when the root alone has a task
       let plan = null;
-      let outline = ""; // the plan as the owner reads it
       let asked = 0; // the questions the run asked, to name them
 
       const finish = (disposition, outcome) =>
@@ -131,12 +99,11 @@ export default workflow(
       if (!task.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");
       const { repos } = config.value;
       const names = Object.keys(repos);
-      const about = (list) => list.map((name) => `- \`${name}\`: ${repos[name].about}`).join("\n");
+      const about = (list) => bullets(list.map((name) => `\`${name}\`: ${repos[name].about}`));
 
       // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
       places.root = yield* step("worktree-root", { returns: Place }, worktreeOf(input.root, branch, input.base, input.worktrees?.root));
-      const inRoot = { type: "existing_worktree", worktreePath: places.root.path, branch };
-      const inRepo = (repo) => ({ type: "existing_worktree", worktreePath: places[repo].path, branch });
+      const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // From a `base`, a checkout shows another state than the epic's (a program's milestones are on its branch): every
       // repository gets its worktree first, for its scout, its neighbours and the stack.
       if (input.base)
@@ -168,14 +135,15 @@ export default workflow(
         )
         .join("\n\n");
 
-      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot, names, about, scouted, owner, log });
+      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot: inRepo("root"), names, about, scouted, owner, log });
       if (planning.stop) return yield* end(planning.stop);
-      ({ plan, outline } = planning);
+      plan = planning.plan;
 
       const working = plan.repos.map((r) => r.repo);
       for (const repo of working)
         places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base, input.worktrees?.[repo]));
-      const criteria = listed(plan.criteria);
+      // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
+      const criteria = bullets(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
       // by the issues of the repositories that serve it. A relation that GitHub refuses does not hold the work back.
       // When the root alone has a task, the epic's issue is that task's: the plan on it says all a sub-issue would.
@@ -185,7 +153,7 @@ export default workflow(
         yield* step(
           "gh-plan",
           { returns: S.String },
-          comment(input.root, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${outline}`),
+          comment(input.root, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`),
         );
         for (const r of alone ? [] : plan.repos) {
           tickets[r.repo] = yield* step(
@@ -210,13 +178,12 @@ export default workflow(
         }
       }
       const neighbours = (repo) =>
-        (repo === "root" ? [] : [`- the root (what the repositories share): \`${places.root.path}\``])
-          .concat(
-            names
-              .filter((name) => name !== repo && name !== "root")
-              .map((name) => `- \`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${working.includes(name) ? "" : ", not part of this epic"}`),
-          )
-          .join("\n");
+        bullets([
+          ...(repo === "root" ? [] : [`the root (what the repositories share): \`${places.root.path}\``]),
+          ...names
+            .filter((name) => name !== repo && name !== "root")
+            .map((name) => `\`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${working.includes(name) ? "" : ", not part of this epic"}`),
+        ]);
 
       const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end });
 
@@ -227,7 +194,7 @@ export default workflow(
           .map(
             (s) =>
               `### \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}\n${s.need}\n\nAs built: ${s.summary}\n\n` +
-              `The files of the seam, in the worktree of \`${s.provider}\`:\n${s.files.map((f) => `- \`${f}\``).join("\n")}` +
+              `The files of the seam, in the worktree of \`${s.provider}\`:\n${seamFiles(s.files)}` +
               (s.gaps.length > 0 ? `\n\nWhat the users lacked at first, given to \`${s.provider}\` since:\n${bullets(s.gaps)}` : "") +
               (s.open.length > 0
                 ? `\n\nWhat the users still lack after its review, not given yet; the repository that lacks it makes it a request to \`${s.provider}\`:\n${bullets(s.open)}`
@@ -261,13 +228,13 @@ export default workflow(
       const rows = yield* step("board-end", { returns: Board }, board(id));
       const stray = rows.filter((q) => !q.answer);
       if (stray.length > 0)
-        log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
+        log.push(`# Requests left without an answer\n\n${bullets(stray.map((q) => `\`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`))}`);
 
       const idle = working.flatMap((repo) => unseen(rows, repo));
       if (idle.length > 0)
-        log.push(`# Answers not acted on\n\n${idle.map((q) => `- \`${q.from}\` asked \`${q.to}\`: ${q.need}. Its answer, ${q.answer.status}: ${q.answer.note}`).join("\n")}`);
+        log.push(`# Answers not acted on\n\n${bullets(idle.map((q) => `\`${q.from}\` asked \`${q.to}\`: ${q.need}. Its answer, ${q.answer.status}: ${q.answer.note}`))}`);
 
-      const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
+      const open = working.filter((repo) => !loopPassed(last[repo].result));
       return yield* finish(...verdictOf(open, rows));
     }),
 );

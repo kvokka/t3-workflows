@@ -1,7 +1,7 @@
 // The end of a run of review-loop.mjs: a summary of the whole task, sent to the thread that started the run, and the
 // run's result in the store.
+import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { LoopResult, Tree, fill, notify, resultOf, tree } from "./shell.mjs";
-import { SUMMARIZER, SUMMARY_TIMEOUT } from "./review-loop-schemas.mjs";
 
 const { step, agent, stop } = T3;
 const S = Schema;

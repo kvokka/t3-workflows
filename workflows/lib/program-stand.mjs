@@ -1,6 +1,6 @@
 // A milestone's stand (program.mjs): the system brought up from the program's worktrees, on the milestone's branch, by
-// the root's `stack-up`, once its build passed and the architect asked for QA or for end-to-end tests. Before it comes
-// up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests the architect named;
+// the root's `stack-up`, once its build passed and the architect asked for QA or named end-to-end tests to run. Before
+// it comes up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests it names;
 // on it those tests run (`stack-e2e`) and QA uses what the milestone built, once, the way a user does, and says whether
 // it is what the task asks. A start of the stand that fails goes first to a loop of the root that repairs its cause.
 // Where the stand shows the task not done, the milestone is built again from where its build
@@ -9,19 +9,18 @@
 // gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
 import { child } from "./persist.mjs";
-import { LOOP, Ran } from "./program-keys.mjs";
+import { Ran } from "./program-keys.mjs";
 import { epicOf } from "./program-resume.mjs";
 import { bare, buildsOf, doors, printed, quoted, scriptOn, standDown, standFor, upOf } from "./program-stack.mjs";
-import { LoopResult, fill, git, resultOf } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, fill, git, loopPassed, readResult } from "./shell.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
 
 const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
-const SESSION_TIMEOUT = "1 hour";
-const QUIET = "10 minutes";
 const REWORKS = 2; // builds of a milestone again after its stand showed its task not done
 const FIX_ROUNDS = 4; // the rounds of a loop that repairs what failed on the stand: a test, its start
 // A stack script's exit when it lacks what no code of the repositories gives: an access, a budget, a tool of the host.
@@ -35,6 +34,8 @@ const QaResult = S.Struct({
 export const verdictOf = (checks) =>
   checks.some((x) => x.state === "fail") ? "fail" : checks.length > 0 && checks.every((x) => x.state === "pass") ? "pass" : "blocked";
 
+const rootHead = (stored) => stored.repos.find((r) => r.repo === "root")?.head;
+
 // A run of a loop of the root, in its worktree on the milestone's branch, reviewed from where that branch stands: the
 // loop that writes the milestone's end-to-end tests (`e2e`), or the one that repairs the start of its stand (`stand`).
 // `{ runId, base, passed, said }`, and the build's result with the root at the commit the loop left. Kept as the run a
@@ -46,7 +47,6 @@ const loopOf = (c, stored, name, { base: from, ...input }, about = "e2e") =>
     const base = from ?? (yield* step(`${name}/base`, { returns: S.String }, git(root, "rev-parse", "HEAD")));
     const loop = yield* child(
       name,
-      run.id,
       LOOP,
       `${run.id}/${name}`,
       { project: c.input.root, worktree: root, base, ...input, ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}) },
@@ -57,13 +57,13 @@ const loopOf = (c, stored, name, { base: from, ...input }, about = "e2e") =>
     const result = yield* step(
       `${name}/result`,
       { returns: S.NullOr(LoopResult) },
-      Effect.map(resultOf(loop.runId, LoopResult).get, (found) => (Option.isSome(found) ? found.value : null)),
+      readResult(loop.runId, LoopResult),
     );
     const head = yield* step(`${name}/head`, { returns: S.String }, git(root, "rev-parse", "HEAD"));
     return {
       runId: loop.runId,
       base,
-      passed: ["passed", "accepted"].includes(result?.disposition),
+      passed: loopPassed(result),
       said: result ? `${result.outcome}\n\n${result.summary ?? ""}`.trim() : `its run ${loop.runId} ${loop.outcome} with no result`,
       stored: { ...stored, repos: stored.repos.map((r) => (r.repo === "root" ? { ...r, head } : r)) },
     };
@@ -160,7 +160,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           task: fill(prompts.e2e, {
             write,
             run: names.map((name) => `\`${name}\``).join(", ") || "(none)",
-            repos: Object.keys(c.setup.repos).filter((name) => name !== "root").map((name) => `- \`${name}\`: \`${c.setup.places[name]}\``).join("\n") || "(none: the root is the only repository)",
+            repos: bullets(Object.keys(c.setup.repos).filter((name) => name !== "root").map((name) => `\`${name}\`: \`${c.setup.places[name]}\``)) || "(none: the root is the only repository)",
             task: milestone.task,
             summary: stored.summary ?? "(none)",
           }),
@@ -181,7 +181,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       let text = start(up);
       // A start that failed is a defect of the root's code: a new loop repairs its cause, and the stand starts again.
       if (up.code !== 0 && up.code !== BLOCKED) {
-        const head = stored.repos.find((r) => r.repo === "root")?.head;
+        const head = rootHead(stored);
         const fixed = yield* loopOf(
           c,
           stored,
@@ -201,7 +201,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         );
         stored = fixed.stored;
         text += `\n\nThe loop that repairs the start, given that failure: ${fixed.said}`;
-        const moved = stored.repos.find((r) => r.repo === "root")?.head !== head;
+        const moved = rootHead(stored) !== head;
         if (fixed.passed && moved) {
           yield* standDown(c, `${tag}-red`);
           up = yield* upOf(c, stand, `${tag}-again`);
@@ -227,7 +227,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         }
         let fix = "";
         if (tests.code !== 0 && tests.code !== BLOCKED && writer !== null) {
-          const head = stored.repos.find((r) => r.repo === "root")?.head;
+          const head = rootHead(stored);
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, {
             continue: writer.runId,
             rounds: FIX_ROUNDS,
@@ -240,7 +240,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           });
           stored = fixed.stored;
           fix = `\n\nThe loop that wrote the tests, given the failure: ${fixed.said}`;
-          const moved = stored.repos.find((r) => r.repo === "root")?.head !== head;
+          const moved = rootHead(stored) !== head;
           if (fixed.passed || moved) writer = fixed;
           // Only a test that changed runs again, its change reviewed: the system on the stand is the one that failed it.
           if (fixed.passed && moved) tests = yield* step(`e2e-${tag}-again`, { returns: Ran }, scriptOn(stand, "stack-e2e", names));
@@ -260,7 +260,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         const folder = stand.env.EPIC_EVIDENCE;
         const checked = yield* agent.try(`qa-${tag}`, {
           project: input.root,
-          workspace: { type: "existing_worktree", worktreePath: stand.cwd, branch: stored.branch },
+          workspace: existingWorktree(stand.cwd, stored.branch),
           model: input.qa ?? QA,
           title: `${c.headline} · QA ${tag}`,
           timeout: SESSION_TIMEOUT,

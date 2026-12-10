@@ -1,9 +1,7 @@
 // The counting of lib/faq.mjs, without T3: `node lib/faq.test.mjs`.
 import assert from "node:assert/strict";
+import "./test-runtime.mjs";
 
-// The module only builds its schemas from T3's globals at import.
-const any = new Proxy(function () {}, { get: () => any, apply: () => any });
-Object.assign(globalThis, { Schema: any, Effect: any, T3: any, Option: any });
 const { settle } = await import("./faq.mjs");
 
 const report = (run, cost) => ({ run, fact: "x", cost });

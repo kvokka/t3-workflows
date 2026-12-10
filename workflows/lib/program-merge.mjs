@@ -5,7 +5,7 @@ import { fellOf, settledOf } from "./program-keys.mjs";
 import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
-import { git } from "./shell.mjs";
+import { bullets, git } from "./shell.mjs";
 
 const { step } = T3;
 const S = Schema;
@@ -75,7 +75,7 @@ export const settle = (c) =>
               `The stand did not start (\`${stand.up}\` exited ${up.code})` + (shown ? "." : `:\n\n${up.tail}\n\n${printed(stand, "stack-up")}`),
         stored.rest ? `## What its epic left out of the milestone\n\n${stored.rest}` : "",
         shows.length ? `## What its stand showed\n\n${seen()}` : "",
-        `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
+        `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`))}`,
         diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
         ticket ? `The milestone on GitHub: ${ticket}` : "",
         issue ? `The program on GitHub: ${issue}${drafts}` : `The program is not on GitHub: ${read.reason}`,
@@ -136,7 +136,7 @@ export const settle = (c) =>
       yield* closeAll(
         "completed",
         (repos) =>
-          `Merged into \`${branch}\`:\n\n${repos.map((r) => `- \`${r.repo}\` at ${r.head}`).join("\n")}\n\n${outcome}` +
+          `Merged into \`${branch}\`:\n\n${bullets(repos.map((r) => `\`${r.repo}\` at ${r.head}`))}\n\n${outcome}` +
           (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
       );
     } else {

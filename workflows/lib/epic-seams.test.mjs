@@ -1,37 +1,18 @@
 // The seams of an epic (lib/epic-seams.mjs) built by sessions that answer at once, the order its pull requests merge in
 // and the end its loops and its board give it, without T3: `node lib/epic-seams.test.mjs`.
 import assert from "node:assert/strict";
+import "./test-runtime.mjs";
 
-// The few pieces of Effect and T3 the seams run on: an effect is a function that gives a promise.
-const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
-const drive = async (body) => {
-  const it = body();
-  let next = it.next();
-  while (!next.done) next = await next.value.run().then((v) => it.next(v), (e) => it.throw(e));
-  return next.value;
-};
-const succeed = (value) => effect(async () => value);
-globalThis.Effect = {
-  gen: (body) => effect(() => drive(body)),
-  succeed,
-  void: succeed(),
-  fail: (error) => effect(async () => { throw error; }),
-  flatMap: (one, next) => effect(async () => next(await one.run()).run()),
-  all: (list) => effect(() => Promise.all(list.map((one) => one.run()))),
-};
-globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null };
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
 let answers = {}; // step -> what its session returns, over a side with nothing to say; null: the session dies
 let steps = [];
 let word = null; // the owner's choice about a session that died twice
-const named = (name, value) => (assert.ok(!steps.includes(name), `two steps are named ${name}`), steps.push(name), succeed(value));
+const named = (name, value) => (assert.ok(!steps.includes(name), `two steps are named ${name}`), steps.push(name), Effect.succeed(value));
 const side = { summary: "built", files: [], gaps: [] };
-globalThis.T3 = {
-  title: () => succeed(),
+Object.assign(T3, {
   step: Object.assign((name) => named(name, "a timeout"), { try: (name) => named(name, { outcome: "done", value: 0 }) }),
   ask: (name) => named(name, { value: { choice: word } }),
   agent: { try: (name) => named(name, answers[name] === null ? { outcome: "failed", reason: "a timeout" } : { outcome: "done", value: { ...side, ...answers[name] } }) },
-};
+});
 const { seamsOf } = await import("./epic-seams.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");

@@ -98,8 +98,8 @@ export const fresh = (comments, limit) =>
     )
     .slice(-limit)
     .map((c) => ({ id: c.id, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) }));
-export const unread = (cwd, issue, limit = 20) =>
-  Effect.map(json(cwd, "api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`), (r) => fresh(r.data.resource.comments.nodes, limit));
+export const unread = (cwd, issue) =>
+  Effect.map(json(cwd, "api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`), (r) => fresh(r.data.resource.comments.nodes, 20));
 // 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
 // fails costs only that: the comment is read once more. How many were made.
 export const markRead = (cwd, ids) =>
@@ -160,7 +160,7 @@ export const blockedBy = (cwd, issue, blockers) =>
   });
 
 // An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned".
-export const close = (cwd, issue, mark, body, reason = "completed") =>
+export const close = (cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
     const said = yield* comment(cwd, issue, mark, body);
     yield* gh(cwd, "issue", "close", issue, "--reason", reason);

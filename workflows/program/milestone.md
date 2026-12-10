@@ -60,14 +60,15 @@ one.
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
 - A milestone whose build passed is merged also when its stand showed the task not done, or could not be checked (the
-  report says which, "not done" or "not checked", and what the stand showed). Those who built it tried to repair that
-  and did not manage: now it is yours. Before any new scope, this milestone repairs what failed or stood in the way:
-  the start of the stand, a script the root lacks (`stack-up`, `stack-e2e`), the end-to-end tests, what QA found.
-  And it has the work of the milestone before checked with it: `task` names, under a heading of its own and not as
-  work to build, what that one was to let a user see or do, to be checked again on the stand; `qa` is `true` when QA
-  was to look at it, and `e2e` writes and runs the tests of it that were not written or did not pass. What is missing
-  that no code gives (an access, a budget, a tool of the host) is the owner's: name it in your `note`, with where they
-  get it.
+  report says which, "not done" or "not checked", and what the stand showed), unless the report says that the owner
+  dropped it: then `{{branch}}` is without its work, there is nothing of it to repair, and what it was to give is
+  planned like any other step. Those who built a merged one tried to repair that and did not manage: now it is yours.
+  Before any new scope, this milestone repairs what failed or stood in the way: the start of the stand, a script the
+  root lacks (`stack-up`, `stack-e2e`), the end-to-end tests, what QA found. And it has the work of the milestone
+  before checked with it: `task` names, under a heading of its own and not as work to build, what that one was to let a
+  user see or do, to be checked again on the stand; `qa` is `true` when QA was to look at it, and `e2e` writes and runs
+  the tests of it that were not written or did not pass. What is missing that no code gives (an access, a budget, a
+  tool of the host) is the owner's: name it in your `note`, with where they get it.
 - A milestone that did not end (the report says so) is this milestone, and it goes on with the work begun: the report
   names what is kept of it. Read that work where it lies, for the task to say what exists and what is left; the
   task stays the whole milestone, as the user will see it. Merge nothing of it: `{{branch}}` holds merged milestones
@@ -154,7 +155,8 @@ Submit it once. A turn that ends while your background work still runs submits n
   or changes none: a refactor, lints, groundwork, a timer or a recovery (the acceptance tests hold those on a clock
   they move), what only the console of a cloud or a tool of a provider shows; and where the stand holds nothing the
   tests double, since QA would only repeat them.
-  Without `true` no QA runs, and the stand comes up only for `e2e` or when the owner is to decide on the milestone.
+  Without `true` no QA runs, and the stand comes up only for tests `e2e` names to run or when the owner is to decide on
+  the milestone.
 - `e2e`: only when the owner asked for end-to-end tests of this work, in the goal or on the program's issue: tests of
   the whole system as it is deployed, on the milestone's stand. Without their request you leave it out and order
   none yourself: one you hold needed is a question in your `note`, saying what it would show that nothing cheaper

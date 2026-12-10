@@ -2,12 +2,13 @@
 // reviewed, and put to the owner when it asks or is to be approved.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { persist } from "./persist.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
-import { fill } from "./shell.mjs";
-import { LOOP_ROUNDS, PLANS, Plan, QUIET, SESSION_TIMEOUT } from "./epic-schema.mjs";
+import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
+import { PLANS, Plan } from "./epic-schema.mjs";
 import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
-import { listed, seamLines } from "./epic-text.mjs";
+import { seamLines } from "./epic-text.mjs";
 
 const { step, agent } = T3;
 
@@ -86,14 +87,14 @@ export const planOf = (ctx) =>
         continue;
       }
       const text =
-        `## ${draft.title}\n\nCriteria:\n${listed(draft.criteria)}\n\n` +
+        `## ${draft.title}\n\nCriteria:\n${bullets(draft.criteria)}\n\n` +
         draft.repos
           .map((r) => `### \`${r.repo}\`\n${r.task}\n\nDone when: ${r.done}${r.rules.length > 0 ? `\n\nRules: ${r.rules.join(", ")}` : ""}`)
           .join("\n\n") +
         `\n\nSeams:\n${seamLines(draft.seams)}` +
         (draft.root ? `\n\nChanged in the root: ${draft.root}` : "") +
         (draft.rest?.trim() ? `\n\nNot built by this epic, for a later one: ${draft.rest.trim()}` : "") +
-        (draft.decisions?.length ? `\n\nFor the owner, left out of the plan:\n${listed(draft.decisions)}` : "");
+        (draft.decisions?.length ? `\n\nFor the owner, left out of the plan:\n${bullets(draft.decisions)}` : "");
       // A plan with an open question waits for the owner's answer before it is reviewed.
       if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
@@ -107,7 +108,6 @@ export const planOf = (ctx) =>
           reviewed,
           found,
           session: { project: input.root, workspace: inRoot, title: `${headline} · plan review ${reviewed}`, quiet: QUIET },
-          timeout: SESSION_TIMEOUT,
           brief: fill(prompts["plan-review"], {
             task,
             repos: about(names),

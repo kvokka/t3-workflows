@@ -2,20 +2,17 @@
 // ended and what the owner said on the program's issue, and plans the next milestone.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ARCHITECT, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Milestone } from "./program-keys.mjs";
-import { fill } from "./shell.mjs";
+import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
 
-const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-const SESSION_TIMEOUT = "1 hour";
-const QUIET = "10 minutes";
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
-const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the reviewers of a milestone are told of
 
 // The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
@@ -31,9 +28,10 @@ export const architect = (c) =>
       heard === null
         ? "(the program has no issue on GitHub)"
         : heard.outcome === "done"
-          ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the roadmap and the root's record of the owner's decisions)"
+          ? bullets(heard.value.map((c) => `${c.by}, ${c.at}: ${c.body}`)) || "(nothing new: what they said before is in the roadmap and the root's record of the owner's decisions)"
           : `(the issue's comments could not be read: ${heard.reason})`;
 
+    const workspace = existingWorktree(setup.worktree, branch);
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     let milestone = null;
     let planner = null;
@@ -57,7 +55,7 @@ export const architect = (c) =>
               ? { thread: planner }
               : {
                   project: input.root,
-                  workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
+                  workspace,
                   model: input.architect ?? ARCHITECT,
                   title: `${headline} · milestone ${n}`,
                 }),
@@ -74,7 +72,7 @@ export const architect = (c) =>
                     worktree: setup.worktree,
                     branch,
                     report: previous ?? "(none: this is the first milestone)",
-                    repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n") || "(none but the root)",
+                    repos: bullets(Object.entries(setup.repos).map(([name, path]) => `\`${name}\`: \`${path}\``)) || "(none but the root)",
                     built: prompts[setup.loop ? "by-loop" : "by-epic"],
                     said: comments,
                     quiet: QUIET,
@@ -118,11 +116,10 @@ export const architect = (c) =>
           found,
           session: {
             project: input.root,
-            workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
+            workspace,
             title: `${headline} · milestone ${n} review ${reviewed}`,
             quiet: QUIET,
           },
-          timeout: SESSION_TIMEOUT,
           brief: fill(prompts["plan-review"], {
             goal: input.goal,
             n,
@@ -135,7 +132,7 @@ export const architect = (c) =>
             stand:
               `\`qa\`: ${draft.qa === true}. \`e2e\`: ` +
               (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${draft.e2e.run.join(", ") || "(none)"}` : "(none asked for)"),
-            decisions: draft.decisions?.length ? draft.decisions.map((d) => `- ${d}`).join("\n") : "(none)",
+            decisions: draft.decisions?.length ? bullets(draft.decisions) : "(none)",
             said: [comments, ...answers].join("\n"),
             note: draft.note.trim() || "(none)",
             rounds: input.epic?.rounds ?? LOOP_ROUNDS,

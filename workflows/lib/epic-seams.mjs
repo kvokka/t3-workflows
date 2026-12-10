@@ -1,8 +1,10 @@
-// The seams of an epic: each interface between repositories built before the loops, one side after another, and
-// reviewed once on all sides.
+// The seams of an epic: each interface between repositories built before the loops, the serving side before the using
+// ones, and reviewed once on all sides.
+import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
+import { seamFiles } from "./epic-text.mjs";
 import { persist } from "./persist.mjs";
 import { bullets, fill } from "./shell.mjs";
-import { QUIET, REVIEW_TIMEOUT, SEAM, SEAM_REVIEWER, SESSION_TIMEOUT, SeamReview, Side } from "./epic-schema.mjs";
+import { SEAM, SEAM_REVIEWER, SeamReview, Side } from "./epic-schema.mjs";
 
 const { agent, title } = T3;
 
@@ -63,7 +65,7 @@ export const seamsOf = (ctx) =>
       const [first] = yield* turn([
         side("provider", seam.provider, "serves", { served: "(nothing yet: you go first)", gaps: "(none: this is the first pass)" }),
       ]);
-      const served = (s) => `${s.summary}\n\nIts files, in the worktree of \`${seam.provider}\`:\n${s.files.map((f) => `- \`${f}\``).join("\n")}`;
+      const served = (s) => `${s.summary}\n\nIts files, in the worktree of \`${seam.provider}\`:\n${seamFiles(s.files)}`;
       // What the sessions of `users` lack, each under its repository's name.
       const lacked = (users, sides) => sides.flatMap((u, n) => u.gaps.map((gap) => `\`${users[n]}\`: ${gap}`));
       const used = yield* turn(
@@ -97,7 +99,7 @@ export const seamsOf = (ctx) =>
               ...used.map(
                 (u, n) =>
                   `### \`${seam.consumers[n]}\` uses it, in \`${places[seam.consumers[n]].path}\`\n${u.summary}\n\n` +
-                  `Its files:\n${u.files.map((f) => `- \`${f}\``).join("\n")}`,
+                  `Its files:\n${seamFiles(u.files)}`,
               ),
             ].join("\n\n"),
             gaps: bullets(gaps) || "(none)",

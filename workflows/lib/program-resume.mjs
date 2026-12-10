@@ -2,11 +2,11 @@
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, fellOf, newestFirst, settledOf } from "./program-keys.mjs";
+import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, fellOf, newestFirst, settledOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { setupOf } from "./program-places.mjs";
 import { stopStands } from "./program-stack.mjs";
-import { exec } from "./shell.mjs";
+import { LOOP, bullets, exec } from "./shell.mjs";
 
 const S = Schema;
 
@@ -129,7 +129,7 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         `Milestone ${n} did not end, and this run plans it again, under its number` +
         (ticket ? ` and on its issue ${ticket}` : "") +
         `: ${how}.` +
-        (ended.length ? `\nThis run ended what could not go on:\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
+        (ended.length ? `\nThis run ended what could not go on:\n${bullets(ended)}` : "") +
         (ticket ? `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` : "") +
         (left ? `\nGo on with it. The workflow puts this under the milestone's task:\n\n${left}` : `\nIt left no work in a repository.`) +
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +

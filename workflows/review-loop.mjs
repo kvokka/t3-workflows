@@ -1,56 +1,20 @@
-// review-loop: one task through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-//
-//   coder -> full CI -> reviewer -> gate, and again; each round is a new session of each agent.
-//
-// - The coder runs only the tests of what it changes; the full CI is a step of the workflow, between the sessions.
-//   Its whole output is kept in a file: a session reads there what a test did, and waits for no run whose output it
-//   would only read. A run that outlives its prompt cache and that the CI does not make it names in `checks`: the
-//   workflow makes it after the CI, and the reviewer and the next coder get its output with the CI's. What the
-//   workflow failed to give a session it reports as `process`, which goes up with the summary to whoever plans the
-//   next work.
-// - Time is a budget the project sets in its environment: CI_BUDGET_SECONDS for the full CI, TEST_BUDGET_SECONDS for
-//   one test. The CI is stopped at its budget and is then red; the sessions are told both.
-// - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
-// - What the CI fixes in the files by itself (a linter's own fixes) the workflow commits, and runs the CI again on
-//   it. Formatting is the commit hook's, which adds its fixes to the coder's commit.
-// - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
-//   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
-//   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
-// - A session gets the task, every answer of the owner and the FAQ of the repository: the traps that sessions of
-//   several runs reported, each on its own (lib/faq.mjs). Of the reports and reviews a session gets the last review
-//   and the reports after it: the work is in git, what is left of it in the last review. A coder reports its traps in
-//   `til`; a judge sorts them at the start of the next run on the repository, and no session is shown a report.
-// - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
-//   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
-// - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
-//   whole task, which `thread` gets.
-// - When the score stalls (no gain of MIN_GAIN over the best before in PATIENCE reviews) with something left that
-//   affects the work, the owner decides: accept the work as it is, more rounds, or stop. With nothing of that left the
-//   work is taken as it is, also after the last round. Rounds that find a new edge case each time cost tokens and change nothing.
-// - `continue` names an ended run: the new run takes over its task, reports, reviews, scores, answers and base, and
-//   numbers its rounds after them. A `task` given with it is the owner's follow-up to that task. A run keeps what a
-//   continuing run takes over in T3's store: `t3 workflow show` gives a step's result cut to 8000 characters.
-// - As a repository's part of an epic (`epic`, see epic.mjs) it works in `worktree`, shows each round the requests the
-//   repositories of the epic have of each other (lib/requests.mjs), keeps what its coder asks and answers, and does not
-//   pass while a neighbour's request has no answer. It signals its end to `parent` and leaves its result in the store.
-// - A session that dies is started again, told why (lib/persist.mjs); a reviewer's on the coder's model, since a
-//   provider that refused the content refuses it again. A second death is told on `issue` and to `watcher` (else
-//   `thread`), and the run waits for the owner's word; so at once does a session that T3 refuses to start, its brief
-//   too large.
-//
-// The prompts are in review-loop/, read at the start of each run. The agents run with the project's runtime mode: one
-// that waits for approvals makes a session wait for the owner.
+// review-loop: one task through rounds of a coder, the project's full CI and a reviewer, until a review passes. Each
+// round is a new session of each agent; the run works in `worktree`, else where `thread` does, else in the project's
+// checkout, and pushes nothing.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
+//
+// Its design and its input: review-loop/README.md. What the workflows share: README.md.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { existingWorktree } from "./lib/sessions.mjs";
 import { saveTil } from "./lib/faq.mjs";
 import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { Tree, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
-import { CODER, CODER_TIMEOUT, CoderResult, Payload, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
+import { LOOP, LOOP_ROUNDS, Tree, bullets, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
+import { CODER, CODER_TIMEOUT, CoderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
@@ -61,7 +25,7 @@ const { workflow, step, agent, title, subject } = T3;
 const S = Schema;
 
 export default workflow(
-  "review-loop",
+  LOOP,
   {
     version: 22,
     payload: Payload,
@@ -72,7 +36,7 @@ export default workflow(
         yield* signalParent(input.parent, end);
         if (end.outcome !== "cancelled" || input.parent) return;
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
-        if (input.issue) yield* comment(input.project, input.issue, marker("review-loop", end.id, "cancelled"), text);
+        if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
         if (input.thread) yield* send(input.thread, text);
       }),
@@ -80,7 +44,7 @@ export default workflow(
   (input, run) =>
     Effect.gen(function* () {
       const passScore = input.passScore ?? 9;
-      const rounds = input.rounds ?? 10;
+      const rounds = input.rounds ?? LOOP_ROUNDS;
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
@@ -103,11 +67,7 @@ export default workflow(
       const workspaceOf = (setup) =>
         setup.worktree === input.project
           ? { type: "root" }
-          : {
-              type: "existing_worktree",
-              worktreePath: setup.worktree,
-              ...(setup.branch === "HEAD" ? {} : { branch: setup.branch }),
-            };
+          : existingWorktree(setup.worktree, setup.branch === "HEAD" ? undefined : setup.branch);
       // What a run that continues this one takes over, kept once the run has its place, at the start of each round and
       // at the end.
       const keep = (name) =>
@@ -171,7 +131,7 @@ export default workflow(
           model,
           title: `${headline} · ${role}`,
           timeout,
-          quiet: QUIET,
+          quiet: LOOP_QUIET,
           returns,
           brief,
         });
@@ -243,7 +203,7 @@ export default workflow(
         passScore,
         round,
         rounds: last,
-        quiet: QUIET,
+        quiet: LOOP_QUIET,
         ...setup,
         history: sinceReview(history),
         answers: answers.join("\n\n") || "(none)",
@@ -296,7 +256,7 @@ export default workflow(
           { returns: S.String },
           Effect.as(
             saveTil(input.project, `${run.id}/coder-${round}`, c.til),
-            c.til.map((t) => `- (${t.cost}) ${t.fact}`).join("\n") || "the coder learned nothing to save",
+            bullets(c.til.map((t) => `(${t.cost}) ${t.fact}`)) || "the coder learned nothing to save",
           ),
         );
         if (c.status === "blocked" && c.question) {

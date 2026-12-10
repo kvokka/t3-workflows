@@ -4,24 +4,8 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import "./test-runtime.mjs";
 
-// The few pieces of Effect the modules run on: an effect is a function that gives a promise.
-const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
-const drive = async (body) => {
-  const it = body();
-  let next = it.next();
-  while (!next.done) next = await next.value.run().then((v) => it.next(v), (e) => it.throw(e));
-  return next.value;
-};
-globalThis.Effect = {
-  gen: (body) => effect(() => drive(body)),
-  promise: (run) => effect(run),
-  succeed: (value) => effect(async () => value),
-  fail: (error) => effect(async () => { throw error; }),
-  flatMap: (one, next) => effect(async () => next(await one.run()).run()),
-  map: (one, f) => effect(async () => f(await one.run())),
-};
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
 const { markRead } = await import("./github.mjs");
 const { milestoneIssue } = await import("./program-issue.mjs");
 
