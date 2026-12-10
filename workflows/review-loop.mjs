@@ -6,13 +6,14 @@
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { existingWorktree } from "./lib/sessions.mjs";
 import { saveTil } from "./lib/faq.mjs";
 import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { Tree, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
-import { CODER, CODER_TIMEOUT, CoderResult, Payload, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
+import { LOOP, LOOP_ROUNDS, Tree, bullets, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
+import { CODER, CODER_TIMEOUT, CoderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { BUDGETS, Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
@@ -23,7 +24,7 @@ const { workflow, step, agent, title, subject } = T3;
 const S = Schema;
 
 export default workflow(
-  "review-loop",
+  LOOP,
   {
     version: 22,
     payload: Payload,
@@ -34,7 +35,7 @@ export default workflow(
         yield* signalParent(input.parent, end);
         if (end.outcome !== "cancelled" || input.parent) return;
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
-        if (input.issue) yield* comment(input.project, input.issue, marker("review-loop", end.id, "cancelled"), text);
+        if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
         if (input.thread) yield* send(input.thread, text);
       }),
@@ -42,7 +43,7 @@ export default workflow(
   (input, run) =>
     Effect.gen(function* () {
       const passScore = input.passScore ?? 9;
-      const rounds = input.rounds ?? 10;
+      const rounds = input.rounds ?? LOOP_ROUNDS;
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
@@ -65,11 +66,7 @@ export default workflow(
       const workspaceOf = (setup) =>
         setup.worktree === input.project
           ? { type: "root" }
-          : {
-              type: "existing_worktree",
-              worktreePath: setup.worktree,
-              ...(setup.branch === "HEAD" ? {} : { branch: setup.branch }),
-            };
+          : existingWorktree(setup.worktree, setup.branch === "HEAD" ? undefined : setup.branch);
       // What a run that continues this one takes over, kept once the run has its place, at the start of each round and
       // at the end.
       const keep = (name) =>
@@ -133,7 +130,7 @@ export default workflow(
           model,
           title: `${headline} · ${role}`,
           timeout,
-          quiet: QUIET,
+          quiet: LOOP_QUIET,
           returns,
           brief,
         });
@@ -208,7 +205,7 @@ export default workflow(
         passScore,
         round,
         rounds: last,
-        quiet: QUIET,
+        quiet: LOOP_QUIET,
         ...setup,
         history: sinceReview(history),
         answers: answers.join("\n\n") || "(none)",
@@ -261,7 +258,7 @@ export default workflow(
           { returns: S.String },
           Effect.as(
             saveTil(input.project, `${run.id}/coder-${round}`, c.til),
-            c.til.map((t) => `- (${t.cost}) ${t.fact}`).join("\n") || "the coder learned nothing to save",
+            bullets(c.til.map((t) => `(${t.cost}) ${t.fact}`)) || "the coder learned nothing to save",
           ),
         );
         if (c.status === "blocked" && c.question) {

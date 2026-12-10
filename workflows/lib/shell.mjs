@@ -71,6 +71,7 @@ export const fill = (prompt, values) =>
     return String(values[name]);
   });
 export const bullets = (lines) => lines.map((line) => `- ${line}`).join("\n");
+export const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).join("\n");
 // The prompts of a workflow: the files `<name>.md` of its folder, read at the start of a run.
 export const readPrompts = (folder, names) =>
   Effect.promise(async () =>
@@ -90,6 +91,7 @@ export const signalParent = (parent, end) =>
     ? T3.signal({ runId: parent.runId, wait: parent.wait }, { outcome: end.outcome, reason: end.reason ?? null })
     : Effect.void;
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);
+export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).get, Option.getOrNull);
 // The stand of a program's milestone (the root's stack scripts, the folder and the bare environment they run in), kept
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
 export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) });
@@ -97,6 +99,10 @@ export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
 export const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
 export const onStand = (stand, command) =>
   exec("sh", ["-c", command], stand.cwd, STACK_TIMEOUT_MS, stand.env);
+
+export const LOOP = "review-loop";
+export const LOOP_ROUNDS = 10;
+export const loopPassed = (result) => ["passed", "accepted"].includes(result?.disposition);
 
 // What a run of review-loop leaves for the run that waits for it. `passed` is a review that passed;
 // `accepted` is the work taken as it is, by the run when nothing that affects it is left and the score stalls or no

@@ -2,8 +2,8 @@
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { child } from "./persist.mjs";
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LoopResult, resultOf } from "./shell.mjs";
-import { FOLLOW_ROUNDS, LOOP, RECONCILES } from "./epic-schema.mjs";
+import { LOOP, LoopResult, loopPassed, readResult } from "./shell.mjs";
+import { FOLLOW_ROUNDS, RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesText } from "./epic-rules.mjs";
 
 const { step, title } = T3;
@@ -46,7 +46,7 @@ export const loopsOf = (ctx) =>
           Object.entries(tasks).map(([repo, task]) =>
             Effect.gen(function* () {
               const before = last[repo]?.runId;
-              const ran = yield* child(`loop-${tag}-${repo}`, run.id, LOOP, `${run.id}/${tag}/${repo}`, {
+              const ran = yield* child(`loop-${tag}-${repo}`, LOOP, `${run.id}/${tag}/${repo}`, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
                 epic: { id, repo, rules: rulesFor(repo) },
@@ -69,7 +69,7 @@ export const loopsOf = (ctx) =>
               const stored = yield* step(
                 `loop-${tag}-${repo}/result`,
                 { returns: S.NullOr(LoopResult) },
-                Effect.map(resultOf(ran.runId, LoopResult).get, (result) => (Option.isSome(result) ? result.value : null)),
+                readResult(ran.runId, LoopResult),
               );
               // A loop that did not end in time (`child` cancelled it) cannot be gone on from: its repository keeps
               // the run before it, and the epic goes on without it.
@@ -84,7 +84,7 @@ export const loopsOf = (ctx) =>
           return `## \`${repo}\`: ${result ? `${result.disposition} (${result.outcome})` : `the run ${runId ?? ""} ${outcome} with no result`}\n${result?.summary ?? ""}`;
         });
         log.push(`# The loops of ${tag}\n\n${lines.join("\n\n")}`);
-        return Object.keys(tasks).filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
+        return Object.keys(tasks).filter((repo) => !loopPassed(last[repo].result));
       });
     // Loops that did not pass: the owner says whether the epic goes on without them.
     const settle = (tag, failed) =>

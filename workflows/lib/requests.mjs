@@ -4,6 +4,8 @@
 // needs from its neighbours, and a request it leaves out is withdrawn. So a later session cannot forget a request, and
 // one that is no longer needed goes away by itself. The repository asked answers it (`done` or `refused`), and an answer
 // stays. `seen` holds the answers a repository's coder was shown, so the epic knows who has yet to act on one.
+import { bullets } from "./shell.mjs";
+
 const S = Schema;
 
 // `id` is the asker's own short name for the request, kept while the request is kept.
@@ -80,20 +82,12 @@ const line = (q) => `\`${q.id}\`: ${q.need} (why: ${q.why})`;
 const answered = (q) => (q.answer ? `${q.answer.status}: ${q.answer.note}` : "no answer yet");
 // What a repository's coder declared, for whoever follows the run.
 export const declaredText = (requests, answers) =>
-  [
-    ...requests.map((q) => `- asks \`${q.to}\` ${line(q)}`),
-    ...answers.map((a) => `- answers \`${a.from}\`'s \`${a.id}\`, ${a.status}: ${a.note}`),
-  ].join("\n") || "no request and no answer";
+  bullets([
+    ...requests.map((q) => `asks \`${q.to}\` ${line(q)}`),
+    ...answers.map((a) => `answers \`${a.from}\`'s \`${a.id}\`, ${a.status}: ${a.note}`),
+  ]) || "no request and no answer";
 // What a session of `repo` is told of the board.
 export const boardText = (rows, repo) => ({
-  incoming:
-    rows
-      .filter((q) => q.to === repo)
-      .map((q) => `- from \`${q.from}\`, ${line(q)}. Your repository's answer: ${answered(q)}`)
-      .join("\n") || "(none)",
-  outgoing:
-    rows
-      .filter((q) => q.from === repo)
-      .map((q) => `- to \`${q.to}\`, ${line(q)}. Its answer: ${answered(q)}`)
-      .join("\n") || "(none)",
+  incoming: bullets(rows.filter((q) => q.to === repo).map((q) => `from \`${q.from}\`, ${line(q)}. Your repository's answer: ${answered(q)}`)) || "(none)",
+  outgoing: bullets(rows.filter((q) => q.from === repo).map((q) => `to \`${q.to}\`, ${line(q)}. Its answer: ${answered(q)}`)) || "(none)",
 });

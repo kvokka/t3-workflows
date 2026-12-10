@@ -1,28 +1,16 @@
 // What an epic runs with and gives back: the models of its sessions, its limits and budgets of time, its payload,
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
+import { Model } from "./sessions.mjs";
 import { Parent } from "./shell.mjs";
 
 const S = Schema;
 
-export const LOOP = "review-loop"; // the workflow of a repository's part
-const Model = S.Struct({
-  instanceId: S.String,
-  model: S.String,
-  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
-});
-export const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 export const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
 export const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-export const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
 export const SEAM_REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
 
-export const SESSION_TIMEOUT = "1 hour";
 export const SCOUT_TIMEOUT = "30 minutes";
-export const REVIEW_TIMEOUT = "30 minutes"; // a review of a seam reads and writes nothing
-// How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
-export const QUIET = "10 minutes";
 export const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
-export const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the architect is told of
 export const RECONCILES = 3; // times the board of requests is settled in a row
 export const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request or an answer
 

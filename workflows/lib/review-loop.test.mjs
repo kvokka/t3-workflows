@@ -1,10 +1,8 @@
 // That review-loop.mjs and its modules load, what a session of it is shown of the history, and the refusal of a brief
 // too large (persist.mjs), without T3: `node lib/review-loop.test.mjs`.
 import assert from "node:assert/strict";
+import "./test-runtime.mjs";
 
-// The modules only build their schemas and their workflow from T3's globals at import.
-const any = new Proxy(function () {}, { get: () => any, apply: () => any });
-Object.assign(globalThis, { Schema: any, Effect: any, T3: any, Option: any });
 assert.ok((await import("../review-loop.mjs")).default);
 const { sinceReview } = await import("./review-loop-history.mjs");
 const { tooLarge } = await import("./persist.mjs");

@@ -6,57 +6,32 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { records } from "./test-runtime.mjs";
 
-// The few pieces of Effect the modules run on: an effect is a function that gives a promise.
-const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
-const drive = async (body) => {
-  const it = body();
-  let next = it.next();
-  while (!next.done) next = await next.value.run().then((v) => it.next(v), (e) => it.throw(e));
-  return next.value;
-};
-globalThis.Effect = {
-  gen: (body) => effect(() => drive(body)),
-  promise: (run) => effect(run),
-  tryPromise: ({ try: run, catch: failed }) => effect(() => run().catch((error) => { throw failed(error); })),
-  succeed: (value) => effect(async () => value),
-  fail: (error) => effect(async () => { throw error; }),
-  flatMap: (one, next) => effect(async () => next(await one.run()).run()),
-  map: (one, f) => effect(async () => f(await one.run())),
-  tap: (one, next) => effect(async () => { const v = await one.run(); await next(v).run(); return v; }),
-  asVoid: (one) => effect(async () => void (await one.run())),
-  void: effect(async () => undefined),
-};
-globalThis.Option = { getOrNull: (o) => o?.value ?? null, isSome: (o) => o !== null, isNone: (o) => o === null };
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
-const store = new Map();
-const entry = (key) => ({
-  get: effect(async () => (store.has(key) ? { value: store.get(key) } : null)),
-  set: (value) => effect(async () => store.set(key, value)),
-  delete: effect(async () => store.delete(key)),
-});
 let steps = new Set(); // the names of a run's steps, each used once
-const step = (name, _, body) => effect(async () => (assert.ok(!steps.has(name), `two steps ${name}`), steps.add(name), body.run()));
-step.try = (name, _, body) => step(name, _, effect(() => body.run().then((value) => ({ outcome: "done", value }), (e) => ({ outcome: "failed", reason: e.message }))));
+const step = (name, _options, body) => Effect.promise(() => {
+  assert.ok(!steps.has(name), `two steps ${name}`);
+  steps.add(name);
+  return body.run();
+});
+step.try = T3.step.try;
 let qa = []; // the checks QA gives
 let loops = {}; // a loop by its step: what it does in the repository, and whether it passes
 let started = {}; // the input each was started with
-globalThis.T3 = {
+Object.assign(T3, {
   step,
-  agent: { try: () => effect(async () => ({ outcome: "done", value: { checks: qa, report: "" } })) },
-  title: () => Effect.void,
+  agent: { try: () => Effect.sync(() => ({ outcome: "done", value: { checks: qa, report: "" } })) },
   runs: ({ workflow }) => Effect.succeed(workflow === "review-loop" ? [{ id: "b4", key: "p/m4", workflow }] : []),
-  wait: () => effect(async () => ({ value: { outcome: "completed" } })),
+  wait: () => Effect.succeed({ value: { outcome: "completed" } }),
   start: (_, input, { key }) =>
-    effect(async () => {
+    Effect.sync(() => {
       const name = key.split("/").at(-1);
       started[name] = input;
       const passed = loops[name]();
-      store.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: "" });
+      records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: "" });
       return { runId: name };
     }),
-  store: { entry, entries: (prefix) => effect(async () => [...store].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value }))) },
-};
+});
 const { checkOf, verdictOf } = await import("./program-stand.mjs");
 const { bare, stopStands } = await import("./program-stack.mjs");
 const { settle } = await import("./program-merge.mjs");
@@ -113,20 +88,20 @@ try {
   };
   at = run(3, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
   let builds = 0;
-  end = await check(at, (_, __, last) => effect(async () => (builds++, last)));
+  end = await check(at, (_, __, last) => Effect.sync(() => (builds++, last)));
   assert.equal(builds, 1);
   assert.ok(!steps.has("e2e-3-1-again"));
   assert.equal(started["e2e-write-3-2"].base, before);
   assert.deepEqual([end.failed, end.blocked], [false, null]);
 
   // The stand's record goes only when the stand stopped, and one that did not is told.
-  const held = () => [...store.keys()].filter((key) => key.startsWith("stands/run3"));
+  const held = () => [...records.keys()].filter((key) => key.startsWith("stands/run3"));
   assert.equal(held().length, 1);
-  store.get(held()[0]).down = "echo why; exit 3";
+  records.get(held()[0]).down = "echo why; exit 3";
   assert.match((await stopStands("run3").run()).said, /did not stop: .* exited 3: why/);
-  store.get(held()[0]).down = null;
+  records.get(held()[0]).down = null;
   assert.match((await stopStands("run3").run()).said, /no script named stack-down/);
-  store.get(held()[0]).down = "true";
+  records.get(held()[0]).down = "true";
   assert.equal((await stopStands("run3").run()).stopped, true);
   assert.deepEqual([held().length, await stopStands("run3").run()], [0, null]);
 
@@ -144,25 +119,25 @@ try {
     return settle({
       ...at.c, branch: "program/p", read: {}, where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
       blocked: end.blocked, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
-      asking: (name, spec) => effect(async () => (asked.push([name, spec.data.question]), { value: { choice: "drop" } })),
+      asking: (name, spec) => Effect.sync(() => (asked.push([name, spec.data.question]), { value: { choice: "drop" } })),
     }).run();
   };
   assert.equal((await settled(4, states("fail"))).choice, "merge");
   assert.deepEqual(asked, []);
   assert.equal(git("rev-parse", "program/p"), git("rev-parse", `milestone/${id}-m4`));
-  assert.equal(store.get("program/p/m4"), "merged");
-  assert.equal(store.get("program/p/fell").milestone, 4);
-  assert.match(store.get("program/p/fell").seen, /falls short[^]*did not stop/);
+  assert.equal(records.get("program/p/m4"), "merged");
+  assert.equal(records.get("program/p/fell").milestone, 4);
+  assert.match(records.get("program/p/fell").seen, /falls short[^]*did not stop/);
   assert.deepEqual(at.c.heads.slice(-1), ["⚠️ The stand 4 did not stop"]);
   // A run that goes on with the program tells its architect so too.
-  store.set("run-results/b4", { disposition: "passed", outcome: "built", branch: "b", worktree: root, head: "h", summary: "" });
+  records.set("run-results/b4", { disposition: "passed", outcome: "built", branch: "b", worktree: root, head: "h", summary: "" });
   const resumed = await resumeOf("p", "program/p", root, undefined, null, []).run();
   assert.equal(resumed.milestone, 5);
   assert.match(resumed.report, /^Milestone 4: its outcome\. [^]*What its stand showed:[^]*falls short/);
   assert.equal((await settled(5, [])).choice, "drop");
   assert.equal(asked[0][0], "owner-merge-5");
   assert.match(asked[0][1], /could not be checked: QA made no check[^]*The stand of milestone 4/);
-  assert.deepEqual([store.get("program/p/m5"), store.get("program/p/fell").milestone], ["dropped", 5]);
+  assert.deepEqual([records.get("program/p/m5"), records.get("program/p/fell").milestone], ["dropped", 5]);
   // One that holds in between is merged, and the count begins anew.
   assert.equal((await settled(6, states("pass"))).choice, "merge");
   assert.equal((await settled(7, states("blocked"))).choice, "merge");

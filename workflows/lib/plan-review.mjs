@@ -3,6 +3,7 @@
 // reads the draft at once, on two harnesses, and the architect's thread, which revises it, is kept warm meanwhile.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { findingFields, findingsText, weighing } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
 
@@ -17,13 +18,12 @@ export const PLAN_REVIEWERS = [
 export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each with a blocking finding followed by a session of the architect
 // `again`: a review before this one found it, and the plan still has it.
 const PlanReview = S.Struct({ findings: S.Array(S.Struct({ ...findingFields, again: S.Boolean })) });
-const REVIEW_TIMEOUT = "30 minutes"; // a review reads and writes nothing
 const WARM_AFTER = "270 seconds"; // the keeper's start, after the architect's turn: see the keeper below
 
 // What the reviews of a plan found so far: the findings of the last one that gave a result, and the reviewers that gave none.
 export const UNREVIEWED = { findings: [], missing: [] };
 // `before` with the results `reviews` of the review `reviewed`. A review in which no reviewer gave a result is no review.
-export const foundBy = (reviews, reviewed, before) => {
+const foundBy = (reviews, reviewed, before) => {
   const given = reviews.filter((r) => r.outcome === "done");
   const failed = reviews.flatMap((r, i) => (r.outcome === "done" ? [] : [`reviewer ${i + 1}: ${r.reason}`])).join("; ");
   const how = given.length === 0 ? "did not take place: no reviewer gave a result" : "went without a reviewer, which gave no result";
@@ -53,11 +53,11 @@ export const remarksOf = ({ findings }) => {
 
 // Review `reviewed` of the draft the architect's thread `planner` gave: `reviewers` each get `brief`, as sessions of
 // `session` (`project`, `workspace`, `title`, `quiet`). `name` is the prefix of the round's steps, `folder` a folder
-// of the run under the system's temporary one, `timeout` that of a session of the architect. What goes back to the
+// of the run under the system's temporary one. What goes back to the
 // architect when this review holds a blocking finding, `back`, `{ earlier, said }`: the findings for the next review, and
 // for the architect's next session; else null. `found` (`foundBy`) goes in as the reviews before left it and comes back
 // with this one.
-export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, found: before, session, timeout, brief }) =>
+export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, found: before, session, brief }) =>
   Effect.gen(function* () {
     // A thread that waits on work outside it longer than its prompt cache lives (5 minutes) writes its whole
     // context again on its next turn. The keeper, a turn of that thread whose command ends at a marker, makes a
@@ -73,7 +73,7 @@ export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, foun
     const hold = `${name}-hold`;
     const keeper = agent.try(`${name}-keeper`, {
       thread: planner,
-      timeout,
+      timeout: SESSION_TIMEOUT,
       brief:
         "(the workflow, not the owner) The reviews of your plan still run. Keep this turn open until they end, so " +
         "your prompt cache lives: run this one command in the foreground with a timeout of 270000 ms, and run it " +
