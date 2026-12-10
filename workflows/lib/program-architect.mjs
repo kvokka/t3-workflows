@@ -17,7 +17,7 @@ const PLANS = 3; // sessions of the architect on one milestone: the first, and o
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
-    const { input, run, n, headline, branch, issue, setup, prompts, where, previous, end, asking } = c;
+    const { input, run, n, headline, branch, issue, setup, prompts, where, previous, again, end, asking } = c;
     // What the owner wrote on the program's issue since an architect last read it (`unread` of lib/github.mjs). It is
     // how the owner speaks to a program that does not stop for them. No later architect is given the comment again:
     // what of it binds the work ahead is in the roadmap, or in the record of the owner's decisions when it is one.
@@ -109,7 +109,11 @@ export const architect = (c) =>
         const answer = yield* asking(`owner-plan-${k}`, {
           title: `The plan of milestone ${n} · ${headline}`,
           kind: "owner",
-          data: { question: `${planned.value.title}\n\n${planned.value.task}\n\n${where}` },
+          data: {
+            question:
+              `${planned.value.title}\n\n${planned.value.task}\n\n${where}` +
+              (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
+          },
           choices: [
             { value: "approve", description: "Build the milestone as planned." },
             { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },

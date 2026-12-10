@@ -238,7 +238,7 @@ export default workflow(
         `${setup.roadmap} in ${setup.worktree}.` +
         (issue ? ` The program on GitHub: ${issue}` : ` It is not on GitHub: ${read.reason}`);
 
-      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, end, asking });
+      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, again, end, asking });
       if (milestone.done) {
         const pulls = yield* land(true, milestone.note);
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${pulls}`);

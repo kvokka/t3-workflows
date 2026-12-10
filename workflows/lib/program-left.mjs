@@ -43,7 +43,7 @@ export const leftOf = (places, branch, epics) =>
       }
     const reviews = Object.entries(stood).map(([repo, said]) => `\n\n### Where the loop of \`${repo}\` stood\n\n<stood>\n${said}\n</stood>`).join("");
     if (found.length === 0)
-      return reviews === "" ? null : `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. It left no change in a repository, but its work was reviewed: go on from there.${reviews}`;
+      return reviews === "" ? null : `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. It left no change in a repository, but its loop left a report: go on from there.${reviews}`;
     return (
       `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. Its work is kept, ` +
       `and this build goes on with it: keep what holds, build what is missing or wrong, start nothing over.\n\n` +

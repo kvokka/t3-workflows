@@ -91,7 +91,9 @@ export const settle = (c) =>
               ? `Milestone ${n} could not be checked: ${blocked}, which is no fault of its work (below: what was missing). ` +
                 `Check it again once that is there, merge it into ${branch} unchecked, drop it, or stop the program?`
               : `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
-                `${recheck ? "check it again once you repaired the cause, " : ""}merge it into ${branch}, drop it, or stop the program?`) +
+                `${recheck ? "check it again once you repaired the cause, " : ""}` +
+                // The question names the choices it gives: a build that left no commit has no merge.
+                `${stored.repos.length ? `merge it into ${branch}, drop it` : "it left no commit to merge: drop it"}, or stop the program?`) +
             ` The program waits for your answer.\n\n` +
             `${milestone.title}\n\n${material}\n\n## The summary of its build\n\n${stored.summary ?? "(none)"}`,
         },

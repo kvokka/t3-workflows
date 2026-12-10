@@ -110,9 +110,9 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     const epic = yield* builtOf(last, root);
     const by = last.workflow === LOOP ? "loop" : "epic";
     // A program run of an older version kept no record of a milestone settled: its epic's work in the program's
-    // branch is taken for a merge. The epics of those runs are of version 16 or older.
+    // branch is taken for a merge. The epics of those runs are of version 16 or older, and no review loop is among them.
     let settled = Option.getOrNull(yield* settledOf(id, n).get);
-    if (settled === null && epic?.repos.length && ((yield* listed).find((l) => l.runId === last.id)?.version ?? 0) <= 16) {
+    if (settled === null && last.workflow === EPIC && epic?.repos.length && ((yield* listed).find((l) => l.runId === last.id)?.version ?? 0) <= 16) {
       let merged = true;
       for (const { path, head } of epic.repos) merged &&= (yield* exec("git", ["merge-base", "--is-ancestor", head, branch], path)).code === 0;
       if (merged) settled = "merged";
