@@ -73,6 +73,11 @@ assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 
 assert.match(text, /\| review-loop build\/root · lessons \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
 assert.match(text, /3 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
 assert.throws(() => usage(db, "none"), /no run none/);
+// A provider that reports no cache counters has read and written none: all its input is uncached.
+run("n", "review-loop", "z");
+step("n", "coder-1", "t6");
+turn("t6", 1, { models: ["gpt"], inputTokens: 10, outputTokens: 2, usageStatus: "complete" });
+assert.deepEqual(usage(db, "n").totals.get("gpt"), [10, 0, 0, 0, 2, 0, 0]);
 
 // Each call leaves the size of the context; the first record of a turn, before its first call, has none.
 const call = (thread, ordinal, size, model) =>
