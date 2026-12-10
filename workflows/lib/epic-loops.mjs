@@ -9,17 +9,33 @@ import { SystemRules, rulesOf, rulesText } from "./epic-rules.mjs";
 const { step, title } = T3;
 const S = Schema;
 
+// How an epic ends once its loops and its board are settled, its disposition and outcome: a loop that did not pass
+// (`failed`) holds it back, and so does a request without an answer.
+export const verdictOf = (failed, rows) => {
+  const stray = rows.filter((q) => !q.answer);
+  const why = [
+    failed.length > 0 && `the loops of ${failed.join(", ")} did not pass`,
+    stray.length > 0 && `requests are left without an answer: ${stray.map((q) => `${q.from} to ${q.to} (${q.id})`).join(", ")}`,
+  ].filter(Boolean);
+  return why.length === 0 ? ["passed", "the loops passed"] : ["failed", why.join("; ")];
+};
+
 export const loopsOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log } = ctx;
+    const { input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end } = ctx;
     // The rules as the plan left the root; each wave reads them again, with what was committed there since.
-    let rules = yield* step("rules", { returns: SystemRules }, rulesOf(places.root.path));
+    // Rules that cannot be read (a topic without its line `When:`) end the run with that reason.
+    const readRules = (name) =>
+      Effect.flatMap(step.try(name, { returns: SystemRules }, rulesOf(places.root.path)), (read) =>
+        read.outcome === "done" ? Effect.succeed(read.value) : end(read.reason),
+      );
+    let rules = yield* readRules("rules");
     const givenTo = (...names) => [...new Set(plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules))];
     const rulesFor = (...names) => rulesText(rules, givenTo(...names), places.root.path);
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks, rounds) =>
       Effect.gen(function* () {
-        rules = yield* step(`rules-${tag}`, { returns: SystemRules }, rulesOf(places.root.path));
+        rules = yield* readRules(`rules-${tag}`);
         // The title names the loops running: the runs of their repositories.
         const running = {};
         const shown = (repo) => (runId) => {

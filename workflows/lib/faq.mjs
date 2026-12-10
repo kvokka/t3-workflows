@@ -5,8 +5,6 @@
 // purpose: only a session that falls into the trap again shows that the line is still needed, and it then returns
 // for twice as long. The clock is the runs on the repository: a silent run is what ages a fact.
 // All of it is in T3's store: a lost count costs only the time to count again.
-// Files of lib/ are no workflow definitions (T3 loads only the top-level files of ~/.t3/workflows): a workflow
-// imports what it uses.
 const S = Schema;
 
 // What a trap cost the session that reports it; the workflow's prompt says what each means.
@@ -56,7 +54,7 @@ export const settle = (ledger, reports, sorted) => {
   let next = ledger.next;
   const facts = ledger.facts.map((fact) => ({ ...fact }));
   for (const group of sorted?.facts ?? []) {
-    // A run has one vote for a fact, its dearest report: the sessions of a run read each other's reports.
+    // A run has one vote for a fact, its dearest report: its sessions work on one task.
     const votes = {};
     for (const n of group.reports) {
       const report = reports[n - 1];
@@ -87,8 +85,8 @@ export const settle = (ledger, reports, sorted) => {
   return { clock, next, facts: facts.filter((fact) => !gone(fact)) };
 };
 
-// All three run inside a step. `source` names who gave the reports, unique per result (run id and step): a step that
-// runs twice writes the same key.
+// `saveTil`, `pending` and `turn` run inside a step. `source` names who gave the reports, unique per result (run id and
+// step): a step that runs twice writes the same key.
 export const saveTil = (project, source, til) =>
   til.length === 0 ? Effect.void : T3.store.entry(`${inbox(project)}${source}`, Til).set(til);
 

@@ -41,22 +41,19 @@
 // that waits for approvals makes a session wait for the owner.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
-import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveTil } from "./lib/faq.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { Tree, fill, send, signalParent, tree } from "./lib/shell.mjs";
-import { CODER, CODER_TIMEOUT, CoderResult, Payload, Prompts, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
+import { Tree, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
+import { CODER, CODER_TIMEOUT, CoderResult, Payload, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { BUDGETS, Budgets, CHECKS, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
 import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
-
-export { sinceReview }; // for lib/review-loop.test.mjs
 
 const { workflow, step, agent, title, subject } = T3;
 const S = Schema;
@@ -84,17 +81,8 @@ export default workflow(
       const rounds = input.rounds ?? 10;
       const prompts = yield* step(
         "prompts",
-        { returns: Prompts },
-        Effect.promise(async () => {
-          const read = (name) => readFile(new URL(`./review-loop/${name}.md`, import.meta.url), "utf8");
-          return {
-            coder: await read("coder"),
-            reviewer: await read("reviewer"),
-            summary: await read("summary"),
-            epic: await read("epic"),
-            faq: await read("faq"),
-          };
-        }),
+        { returns: S.Record(S.String, S.String) },
+        readPrompts(new URL("./review-loop/", import.meta.url), ["coder", "reviewer", "summary", "epic", "faq"]),
       );
 
       // What the sessions are told. All of it is rebuilt on a replay from the stored results of the steps.
@@ -118,7 +106,8 @@ export default workflow(
               worktreePath: setup.worktree,
               ...(setup.branch === "HEAD" ? {} : { branch: setup.branch }),
             };
-      // What a run that continues this one takes over, kept at the start of each round and at the end.
+      // What a run that continues this one takes over, kept once the run has its place, at the start of each round and
+      // at the end.
       const keep = (name) =>
         step(
           `keep-${name}`,
@@ -151,20 +140,16 @@ export default workflow(
         answers.push(...inherited.answers);
         scores.push(...inherited.scores);
         reached = inherited.round;
-        if (inherited.task !== null) task = input.task ? `${inherited.task}\n\n## The ${whose} follow-up\n\n${input.task}` : inherited.task;
+        task = input.task ? `${inherited.task}\n\n## The ${whose} follow-up\n\n${input.task}` : inherited.task;
       }
-      if (!task.trim())
-        return yield* end(
-          inherited ? `run ${input.continue} kept no task: give the whole task as "task"` : `the input has no "task"`,
-        );
+      if (!task.trim()) return yield* end(`the input has no "task"`);
       headline = task.trim().split("\n")[0].slice(0, 70);
-      // The next run that continues this one reads it here.
-      yield* step("task", { returns: S.String }, Effect.succeed(task));
 
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
       setupDone = setup;
+      yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       const ciCommand = input.ci
         ? { outcome: "done", value: input.ci }
@@ -172,12 +157,9 @@ export default workflow(
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
       const ci = ciCommand.value;
       const budgets = yield* step("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
-      const limits =
-        `\n\n## The limits of time\n\nOne test: ${minutes(budgets.test)} (\`${BUDGETS.test[0]}\`). The full CI: ` +
-        `${minutes(budgets.ci)} (\`${BUDGETS.ci[0]}\`): the workflow stops it there, and it is then red.`;
 
       const workspace = workspaceOf(setup);
-      const faqSection = yield* trapsOf({ input, workspace, headline, prompts });
+      const faq = yield* trapsOf({ input, workspace, headline, prompts });
       const session = (name, role, model, timeout, returns, brief) =>
         agent.try(name, {
           project: input.project,
@@ -212,7 +194,7 @@ export default workflow(
 
       let returned = inherited
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +
-          `The history goes on from it${input.task && inherited.task !== null ? `; the ${whose} follow-up is at the end of the task` : ""}.`
+          `The history goes on from it${input.task ? `; the ${whose} follow-up is at the end of the task` : ""}.`
         : "(nothing: this is the first round)";
       let redCi = 0; // red CI runs in a row
       let lastScore = "none";
@@ -258,6 +240,9 @@ export default workflow(
         task,
         ci,
         ciResult: lastCi,
+        testBudget: minutes(budgets.test),
+        ciBudget: minutes(budgets.ci),
+        faq,
         passScore,
         round,
         rounds: last,
@@ -274,13 +259,7 @@ export default workflow(
           const text = Option.isSome(answer)
             ? answer.value.reason
             : "(the owner left it unanswered: decide it yourself and say what you chose)";
-          // Journaled for a run that continues this one.
-          const entry = yield* step(
-            `answer-${name}`,
-            { returns: S.String },
-            Effect.succeed(`### Round ${round}, ${who} asked: ${asked}\n${text}`),
-          );
-          answers.push(entry);
+          answers.push(`### Round ${round}, ${who} asked: ${asked}\n${text}`);
           returned = `The owner answered a question of ${who} of round ${round}: it is the last of the owner's answers.`;
           redCi = 0;
           return true;
@@ -299,13 +278,11 @@ export default workflow(
             )).rows,
           );
 
-        // Added here and not named in the prompt: a run of an older definition reads the same prompt files.
-        const ciSection = `\n\n## The last run of the full CI\n\n<ci>\n${lastCi}\n</ci>`;
         // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + limits + faqSection + ciSection + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -360,7 +337,7 @@ export default workflow(
         const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, told(round)) + limits + faqSection;
+        const brief = fill(prompts.reviewer, told(round));
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>

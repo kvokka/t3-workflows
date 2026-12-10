@@ -1,8 +1,8 @@
-// What becomes of a milestone's work (program.mjs): its stand, with the end-to-end tests and QA on it (lib/program-stand.mjs), the owner's look at it on
-// that stand when they are to see it, then its merge into the program's branches or its drop, and its issues closed
-// with what became of it.
-import { settledOf } from "./program-keys.mjs";
-import { doorsOf, printed, standDown, standUp } from "./program-stand.mjs";
+// What becomes of a milestone's work (program.mjs) once its stand was checked (lib/program-stand.mjs): the owner's look
+// at it on that stand when they are to see it, then its merge into the program's branches or its drop, and its issues
+// closed with what became of it.
+import { fellOf, settledOf } from "./program-keys.mjs";
+import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
 import { git } from "./shell.mjs";
@@ -37,18 +37,21 @@ const homeAll = (setup, branch) =>
 
 // `{ choice, reason, rest }` of a milestone's build that ended with a result, from the run's context `c`: "merge" or
 // "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand the
-// checks left up (lib/program-stand.mjs), `seen` what it showed. Work whose build passed and whose stand did not
-// (`blocked`: what stood in the way of checking it) gives the owner "again" besides: they repair what it was (a tool of
-// the host, a commit on the milestone's branch), the work is checked once more, and this is asked again as the `round`
-// after.
+// checks left up (lib/program-stand.mjs), `shows` what the stands showed. Work that `fell` (its build passed and its
+// stand did not; `blocked`: what stood in the way of checking it) is merged unasked, for the next milestone to have
+// the code it repairs. When the milestone before it fell too, the agents had their turn and the owner decides, with
+// "again" besides: they repair what it was (a tool of the host, a commit on the milestone's branch), the work is
+// checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, blocked, round, shown, seen, outcome, publish, status, asking, end } = c;
+    const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, fell, blocked, round, shown, shows, outcome, publish, status, asking, end } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
-    // What happens to the milestone's work. The owner sees one that did not pass, and one that passed only when they
-    // asked to see the milestones and this one has something to show; any other is merged unasked.
-    const recheck = !passed && stored?.disposition === "passed";
-    const look = stored !== null && (!passed || (input.autoMerge === false && milestone.review !== false));
+    const seen = () => shows.join("\n\n");
+    // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
+    // and one that passed only when they asked to see the milestones and this one has something to show; any other is
+    // merged unasked.
+    const twice = fell && (yield* step(`fell-${at}`, { returns: S.Boolean }, Effect.map(fellOf(id).get, (last) => Option.getOrNull(last)?.milestone === n - 1)));
+    const look = stored !== null && (fell ? twice : !passed || (input.autoMerge === false && milestone.review !== false));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
     // The owner tries the work on its stand instead of reading its code: the one the checks left up, else one brought up now.
@@ -71,7 +74,7 @@ export const settle = (c) =>
             : // What a stand of the checks printed is below, in what it showed.
               `The stand did not start (\`${stand.up}\` exited ${up.code})` + (shown ? "." : `:\n\n${up.tail}\n\n${printed(stand, "stack-up")}`),
         stored.rest ? `## What its epic left out of the milestone\n\n${stored.rest}` : "",
-        seen ? `## What its stand showed\n\n${seen}` : "",
+        shows.length ? `## What its stand showed\n\n${seen()}` : "",
         `The work, on ${stored.branch}:\n${stored.repos.map((r) => `- \`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`).join("\n")}`,
         diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
         ticket ? `The milestone on GitHub: ${ticket}` : "",
@@ -91,14 +94,15 @@ export const settle = (c) =>
               ? `Milestone ${n} could not be checked: ${blocked}, which is no fault of its work (below: what was missing). ` +
                 `Check it again once that is there, merge it into ${branch} unchecked, drop it, or stop the program?`
               : `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
-                `${recheck ? "check it again once you repaired the cause, " : ""}` +
+                `${fell ? "check it again once you repaired the cause, " : ""}` +
                 // The question names the choices it gives: a build that left no commit has no merge.
                 `${stored.repos.length ? `merge it into ${branch}, drop it` : "it left no commit to merge: drop it"}, or stop the program?`) +
+            (fell ? ` The stand of milestone ${n - 1} did not hold its work either, and this one was to repair that: two in a row are yours to decide on.` : "") +
             ` The program waits for your answer.\n\n` +
             `${milestone.title}\n\n${material}\n\n## The summary of its build\n\n${stored.summary ?? "(none)"}`,
         },
         choices: [
-          ...(recheck ? [{ value: "again", description: `The cause is repaired, on this machine or in your commits on ${stored.branch}: bring the stand up and check the work once more. Nothing is built again before that.` }] : []),
+          ...(fell ? [{ value: "again", description: `The cause is repaired, on this machine or in your commits on ${stored.branch}: bring the stand up and check the work once more. Nothing is built again before that.` }] : []),
           // A build that ended before it had a commit (its outcome says why) has nothing to take in.
           ...(stored.repos.length ? [{ value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." }] : []),
           { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
@@ -109,10 +113,10 @@ export const settle = (c) =>
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
     }
-    yield* standDown({ stand, up }, at);
+    const down = yield* standDown(c, at);
     if (choice === "again") return { choice, reason, rest: null };
     if (choice === "stop")
-      return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
+      return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}${down}`);
     // The milestone's issue and those of its repositories, closed with what became of the work.
     const closeAll = (reason, note) =>
       Effect.gen(function* () {
@@ -123,10 +127,12 @@ export const settle = (c) =>
         yield* step.try("gh-close", { returns: S.String }, close(input.root, ticket, mark, note(stored.repos), reason));
       });
     const rest = stored.rest ?? null;
+    // Settled in the same step as its work is taken or left: a run that goes on after this one starts with the next
+    // milestone, also one that stopped before its build ran.
+    const settled = (became) =>
+      Effect.flatMap(fell ? fellOf(id).set({ milestone: n, outcome, seen: seen() }) : Effect.void, () => settledOf(id, n).set(became));
     if (choice === "merge") {
-      // Settled in the same step: a run that goes on after this one starts with the next milestone, also one that
-      // stopped before its build ran.
-      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), () => settledOf(id, n).set("merged")));
+      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), () => settled("merged")));
       yield* closeAll(
         "completed",
         (repos) =>
@@ -134,7 +140,7 @@ export const settle = (c) =>
           (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
       );
     } else {
-      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch), () => settledOf(id, n).set("dropped")));
+      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch), () => settled("dropped")));
       yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
     }
     return { choice, reason, rest };

@@ -63,9 +63,7 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 
 A run is never extended: a new run with `"continue": "<run id>"` goes on from an ended one, with its task, reports,
 reviews, the owner's answers and base, and numbers its rounds after them. A `task` given with it is the owner's
-follow-up, added to the old task; leave it out for more rounds of the same task. A run of version 4 or older (`version`
-in `t3 workflow show --json`) kept its history only in its journal, which `t3 workflow show` cuts: rounds longer than
-that are lost, and a run with no whole `task` step needs the whole task. The run refuses to start while the run it
+follow-up, added to the old task; leave it out for more rounds of the same task. The run refuses to start while the run it
 continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow resume
 <run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not registered. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 

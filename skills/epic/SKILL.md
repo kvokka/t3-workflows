@@ -96,7 +96,8 @@ The architect takes each word for what it is: a decision is recorded and holds f
 program ("this first", "QA once more", "stop") is carried out and ends with it, and its note says which it took.
 The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.
 
-Without `issue` nothing is pushed either. With it, the branches that have commits are pushed and each has a pull
+An epic without `issue` pushes nothing either. With an issue, which a program always has where its root is on
+GitHub, the branches that have commits are pushed and each has a pull
 request (a draft unless the epic passed, or the program reached its goal), listed in a comment on the issue and in
 the message the run sends. Merging them and closing the issue are the user's; only the one pull request of a
 program that opened its issue itself and reached its goal closes that issue when merged.
@@ -135,4 +136,5 @@ branch, the answer is `again`.
 When T3 answers that the run's workflow version is not registered, its server
 restarted after the workflow changed, and the run never goes on: for a program or its milestone's build, go on with
 the program as above, and the new run ends what cannot go on, plans that milestone again on its issue and says so
-there. For an epic of its own, tell the user, with the run id and T3's answer.
+there. It refuses while a build that the run waited for still works: wait for that build to end, or cancel it
+(`t3 workflow cancel <run>`, the run the refusal names) when the user says so, then start again. For an epic of its own, tell the user, with the run id and T3's answer.

@@ -21,8 +21,8 @@ The stand: what its start printed (the addresses, the logins, what to know), or 
   with the login it gave; a script it named, run as it says. Nothing behind the product: no console of a cloud, no
   tool of a provider, no database, no container, no log but what the product shows its user. What the task asks to
   see that has no such door is not yours: name it in the report and make no check of it.
-- Not what earlier milestones built, not a walk a document of the repositories describes, not a fault you provoke,
-  not what only a timer of the system firing would show (an expiry, a scheduled pass, an idle scale-down): the
+- Not what earlier milestones built, unless the task names it to be checked again, not a walk a document of the
+  repositories describes, not a fault you provoke, not what only a timer of the system firing would show (an expiry, a scheduled pass, an idle scale-down): the
   acceptance tests hold those.
 - A check fails when what you get is not what the task asks: it is missing, wrong, broken (an error page, a blank
   screen, an answer that is an error) or the system does not serve it. Say what you did and what you saw. Do not
@@ -34,15 +34,24 @@ The stand: what its start printed (the addresses, the logins, what to know), or 
   of the stand printed: none of your own environment, none a tool of this machine holds.
 - Leave the system running: the workflow stops it.
 
+## When you cannot look
+
+A check is `blocked` when you could not look at all, and the system is not what stopped you: what you look with does
+not start (your browser), the file of the stand's start is not there, or a door asks for a login the start did not
+print. In `seen`, what stopped you, in its own words (the error, the page). Repair nothing and look for no way around:
+when your browser does not start, every check that needs it is blocked, and you go on with the others. The `report`
+says what is missing for you to look.
+
 ## Your result
 
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+{{quiet}} of silence. This session ends {{timeout}} after its start, whatever it has done: without a result by then the
+milestone counts as not checked.
 
 - `checks`: one entry per check, in the order of the task: `expected` (what the task asks to see, in a line),
-  `state` (`pass` or `fail`), `seen` (what you did and saw, in a line), `shot` (the evidence file's path under the
-  folder above, empty when none).
-- `verdict`: `fail` when any check fails, else `pass`.
+  `state` (`pass`, `fail` or `blocked`), `seen` (what you did and saw, in a line), `shot` (the evidence file's path under the
+  folder above, empty when none). The milestone passes when every check does; one that fails fails it; and with no
+  check at all it counts as not checked.
 - `report`, in the language of the task, a few lines for the owner: what a user sees and can do now, what falls short
   of the task, and what the task asks to see that you had no door to.
 

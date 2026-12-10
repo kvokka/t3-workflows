@@ -2,10 +2,11 @@
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, settledOf } from "./program-keys.mjs";
+import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, fellOf, newestFirst, settledOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { setupOf } from "./program-places.mjs";
-import { exec, onStand, standOf } from "./shell.mjs";
+import { stopStands } from "./program-stack.mjs";
+import { exec } from "./shell.mjs";
 
 const S = Schema;
 
@@ -21,20 +22,7 @@ const milestoneEpics = (id) =>
     const runs = [...(yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* T3.runs({ workflow: LOOP, keyPrefix: `${id}/m` }))];
     return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
   });
-// Every run of a program carries its tag. A run of an older version is found by its id or key, or, when it went on
-// under the owner's key, by the epic of the program its title names while it waits.
-export const tagOf = (id) => `program-${id}`;
-const programRuns = (id) =>
-  Effect.gen(function* () {
-    const tagged = yield* T3.runs({ workflow: PROGRAM, tag: tagOf(id) });
-    const epics = yield* milestoneEpics(id);
-    const older = (yield* T3.runs({ workflow: PROGRAM })).filter(
-      (r) =>
-        !tagged.some((t) => t.id === r.id) &&
-        (r.id.startsWith(id) || r.key.startsWith(`${id}/`) || epics.some((e) => r.title.includes(`epic ${e.id}`))),
-    );
-    return [...tagged, ...older];
-  });
+export const tagOf = (id) => `program-${id}`; // every run of a program carries it
 // The run a run of the program started last and waits for (its milestone's build, the loop of its end-to-end tests),
 // for its `onEnd`: a cancel ends that one and no other.
 export const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.String);
@@ -45,7 +33,8 @@ export const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.Stri
 // owner. Refused while any other run of the program is under way.
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
-    const busy = [...(yield* programRuns(id)), ...(yield* milestoneEpics(id))].filter((r) => r.id !== self && r.endedAt === null);
+    const runs = [...(yield* T3.runs({ workflow: PROGRAM, tag: tagOf(id) })), ...(yield* milestoneEpics(id))];
+    const busy = runs.filter((r) => r.id !== self && r.endedAt === null);
     if (busy.length === 0) return [];
     const all = yield* listed;
     const of = (r) => all.find((l) => l.runId === r.id) ?? {};
@@ -77,12 +66,8 @@ export const endStuck = (id, self) =>
       if (of(r).retired) {
         for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
           if (loop.endedAt === null) yield* T3.cancel(loop.id, `the run ${r.id} that started it cannot go on: ${reason}`);
-        const stand = Option.getOrNull(yield* standOf(r.id).get);
-        if (stand?.down) {
-          const down = yield* onStand(stand, stand.down);
-          if (down.code === 0) yield* standOf(r.id).delete;
-          line += down.code === 0 ? "; its stand is stopped" : `; its stand did not stop (\`${stand.down}\` exited ${down.code}: ${down.out.slice(-500)})`;
-        }
+        const down = yield* stopStands(r.id);
+        if (down) line += `; ${down.said}`;
       }
       ended.push(line);
     }
@@ -109,26 +94,22 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     const { n, attempt } = attemptOf(last.key);
     const epic = yield* builtOf(last, root);
     const by = last.workflow === LOOP ? "loop" : "epic";
-    // A program run of an older version kept no record of a milestone settled: its epic's work in the program's
-    // branch is taken for a merge. The epics of those runs are of version 16 or older, and no review loop is among them.
-    let settled = Option.getOrNull(yield* settledOf(id, n).get);
-    if (settled === null && last.workflow === EPIC && epic?.repos.length && ((yield* listed).find((l) => l.runId === last.id)?.version ?? 0) <= 16) {
-      let merged = true;
-      for (const { path, head } of epic.repos) merged &&= (yield* exec("git", ["merge-base", "--is-ancestor", head, branch], path)).code === 0;
-      if (merged) settled = "merged";
-    }
+    const settled = Option.getOrNull(yield* settledOf(id, n).get);
     // A review loop's result names no issue: the milestone's is found by its marker.
     const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
+    // The milestone whose stand did not hold its work: its architect is told of it as the run that settled it told it.
+    const fell = Option.getOrNull(yield* fellOf(id).get);
     if (settled && epic)
       return {
         milestone: n + 1,
         attempt: 1,
         report:
-          `Milestone ${n}: ${epic.disposition}: ${epic.outcome}. ` +
+          `Milestone ${n}: ${fell?.milestone === n ? fell.outcome : `${epic.disposition}: ${epic.outcome}`}. ` +
           (settled === "merged" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${epic.branch}.`) +
           (ticket ? ` Its issue: ${ticket}` : "") +
           (settled === "merged" ? leftOut(epic.rest) : "") +
-          `\n\n${epic.summary ?? ""}`,
+          `\n\n${epic.summary ?? ""}` +
+          (fell?.milestone === n ? showed(fell.seen) : ""),
         before: settled === "merged" && ticket && epic.rest ? { issue: ticket, rest: epic.rest } : null,
         again: null,
       };
@@ -151,12 +132,15 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         (ended.length ? `\nThis run ended what could not go on:\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
         (ticket ? `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` : "") +
         (left ? `\nGo on with it. The workflow puts this under the milestone's task:\n\n${left}` : `\nIt left no work in a repository.`) +
-        (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : ""),
+        (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
+        (fell?.milestone === n - 1 ? `\n\n## Milestone ${n - 1}, the one before it\n\nIt ended so: ${fell.outcome}.${showed(fell.seen)}` : ""),
       before: told?.issue && told.rest && Option.getOrNull(yield* settledOf(id, n - 1).get) !== "dropped" ? { issue: told.issue, rest: told.rest } : null,
       again: ticket ? { ticket, epic: last.id, how } : null,
       left,
     };
   });
 
-// What the architect of the next milestone is told of a milestone whose epic built a part.
+// What the architect of the next milestone is told of a milestone: what its stand showed, and what its epic left out
+// when it built a part.
+export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 export const leftOut = (rest) => (rest ? `\nIts epic built a part of it and left out, for a later milestone: ${rest}` : "");
