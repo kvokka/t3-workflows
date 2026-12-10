@@ -1,6 +1,6 @@
 name: t3-workflows
 
-# The tests of the T3 workflows need no T3 and no installed dotfiles: only node and git.
+# The workflow tests run with Node, git, and timeout and tail from GNU coreutils.
 on:
   push:
     paths:

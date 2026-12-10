@@ -135,8 +135,8 @@ In both:
   end-to-end tests first. After two such builds a milestone its stand still fails did not pass.
 - **A stand that could not be checked builds nothing again.** The root has no `stack-up` for the QA or the tests to
   run, or no `stack-e2e` (the tests are written all the same); `stack-up` or `stack-e2e` exits 75, for what no code of
-  the repositories gives (an access, a budget, a tool of the host); the loop that repairs the start found no cause in
-  the code; QA says `blocked` when it could not look and the system is not what stopped it (its browser does not start,
+  the repositories gives (an access, a budget, a tool of the host); either script reached its time limit; the loop that repairs the start found
+  no cause in the code; QA says `blocked` when it could not look and the system is not what stopped it (its browser does not start,
   a page that is not the system's asks for a login), gave no result, or made no check. None is a fault of the
   milestone's work, which is reported "⛔ Not checked". Not every milestone has something to show: a refactor, lints,
   groundwork, a timer, a recovery get no QA.
@@ -240,11 +240,10 @@ starts outlives it.
   name, all of them with none. It starts and stops no stand, and exits non-zero when a test fails; the end of what
   it prints goes on the milestone's issue and to whoever repairs the failure.
 - `stack-up` and `stack-e2e` exit 75 when they lack what no code of the repositories gives: an access or a credential,
-  a budget, a tool of the host. Any other failure is taken as the work's, and the milestone is built again; this one
-  counts as not checked, and is told with the end of what the script printed, which names what is missing and where
-  the owner gets it.
-- A `stack-up` that fails otherwise is a defect of the root's code that its gate missed. A new review loop in the
-  root's worktree ([stand-red.md](stand-red.md)) gets the end of its log, the paths of its files and the line that
+  a budget, a tool of the host. The milestone counts as not checked. The end of the script’s output names what is missing
+  and where the owner gets it.
+- A `stack-up` that exits with another failure goes to a new review loop in the root's worktree ([stand-red.md](stand-red.md)).
+  The loop gets the end of its log, the paths of its files and the line that
   runs it as the stand does, with the stand's environment alone. It finds the cause, writes first a test in the gate
   that runs the stack script as the stand does (its real entry and shell options) and fails on the commit the start
   failed on, then the fix that turns it green; a test harness that runs the scripts unlike the stand is repaired with
@@ -257,8 +256,10 @@ starts outlives it.
   tries again at its next stop, and a cancel does.
 
 A root that has no `stack-up` by then leaves no stand: the owner is shown none, and a milestone with QA or end-to-end
-tests to run is not checked. A script that runs longer than its [limit](../README.md#limits) has failed like any
-other.
+tests to run is not checked. At its [time limit](../README.md#limits), a script is stopped with its process group,
+including a background server that `stack-up` started in that group. A `stack-up` or `stack-e2e` cut short leaves
+the milestone not checked. A timed-out `stack-build` is reported and startup goes ahead. A timed-out `stack-down`
+leaves the stand recorded for another stop.
 
 ## GitHub
 

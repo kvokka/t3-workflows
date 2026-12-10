@@ -59,7 +59,7 @@ const ran = (stand, name, command) =>
           .then(() => writeFile(join(printedIn(stand), `${name}.log`), log, { mode: 0o600 }))
           .then(() => "", (cause) => `\n\nWhat it printed could not be kept in ${printedIn(stand)}: ${cause.message}`),
       ),
-      (lost) => ({ code: r.code, tail: (name === "stack-up" ? log : r.out).slice(-3000) + lost }),
+      (lost) => ({ code: r.code, timedOut: r.timedOut, tail: (name === "stack-up" ? log : r.out).slice(-3000) + lost }),
     );
   });
 // What `stack-up` printed, the addresses and the logins: for the owner's question in T3, which no one else reads.

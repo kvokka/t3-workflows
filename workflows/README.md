@@ -205,7 +205,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | the silence between its turns of a coder, a reviewer, an architect, a scout, a session of a seam, QA | 30 minutes in a loop, 10 in an epic and a program | it is asked for its result |
 | the full CI | [the project's budget](review-loop/README.md#the-budgets-of-time) | it is red |
 | a run a session asked for in `checks` | 1 hour, 3 per session | it is stopped and shown as it is; one too many is not made |
-| a script of the stand, a `runOnWorktreeCreate` script | 1 hour each | it failed, with exit code 124 |
+| a script of the stand, a `runOnWorktreeCreate` script | 1 hour each | its process group is stopped. Worktree setup stays pending. A stand whose start or end-to-end tests ran out of time counts as not checked |
 | a run that another waits for | 7 days | it is cancelled: a loop of an epic did not pass, a milestone's build ends the program |
 
 | What is counted | At most | Then |

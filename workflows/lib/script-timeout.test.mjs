@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import "./test-runtime.mjs";
+
+const { runScript } = await import("./shell.mjs");
+const cwd = mkdtempSync(join(tmpdir(), "script-timeout-"));
+const start = `sh -c "trap '' TERM; exec sleep 60" & echo $! > child.pid`;
+const alive = (pid) => {
+  try {
+    return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+  } catch (cause) {
+    if (cause.code === "ENOENT") return false;
+    throw cause;
+  }
+};
+try {
+  // The service inherits both output streams. Only a script cut short takes its service down with it.
+  for (const [end, code] of [["wait", null], ["exit 0", 0], ["echo diagnostic >&2; exit 124", 124]]) {
+    const result = await runScript(`${start}; ${end}`, cwd, { seconds: 1 }).run();
+    const pid = Number(readFileSync(join(cwd, "child.pid"), "utf8"));
+    try {
+      if (code === null) {
+        assert.ok([124, 137].includes(result.code));
+        assert.equal(result.timedOut, true);
+        for (let i = 0; alive(pid) && i < 50; i++) await delay(10);
+        assert.equal(alive(pid), false, `child ${pid} still runs after ${JSON.stringify(result)}`);
+      } else {
+        assert.equal(result.code, code);
+        assert.equal(result.timedOut, false);
+        assert.equal(alive(pid), true);
+      }
+    } finally {
+      if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
+  }
+
+  const missing = await runScript("true", join(cwd, "missing")).run();
+  assert.equal(missing.timedOut, false);
+  assert.match(missing.out, /ENOENT/);
+
+  // A sparse output file crosses the capture limit without writing a large test fixture.
+  const noisy = await runScript(`node -e 'require("fs").ftruncateSync(2, 1 << 27)'`, cwd).run();
+  assert.notEqual(noisy.code, 0);
+  assert.match(noisy.out.slice(-100), /output exceeded/);
+} finally {
+  rmSync(cwd, { recursive: true, force: true });
+}

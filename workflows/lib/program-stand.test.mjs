@@ -9,10 +9,11 @@ import { join } from "node:path";
 import { records } from "./test-runtime.mjs";
 
 let steps = new Set(); // the names of a run's steps, each used once
+let cut;
 const step = (name, _options, body) => Effect.promise(() => {
   assert.ok(!steps.has(name), `two steps ${name}`);
   steps.add(name);
-  return body.run();
+  return name === cut ? { code: 124, timedOut: true, tail: "time limit" } : body.run();
 });
 step.try = T3.step.try;
 let qa = []; // the checks QA gives
@@ -142,9 +143,21 @@ try {
   assert.equal((await settled(6, states("pass"))).choice, "merge");
   assert.equal((await settled(7, states("blocked"))).choice, "merge");
   assert.equal(asked.length, 1);
+
+  // An interrupted check gives no verdict on the work. Neither the start nor the tests get a repair loop.
+  for (const [n, stepName] of [[8, "stand-up-8-1"], [9, "e2e-9-1"]]) {
+    cut = stepName;
+    at = run(n, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-e2e": "true" });
+    loops = { [`e2e-write-${n}`]: () => true };
+    end = await check(at);
+    assert.equal(end.failed, false);
+    assert.ok(end.blocked);
+    assert.match(at.c.shows.at(-1), /time limit/);
+    assert.deepEqual(Object.keys(started), Object.keys(loops));
+  }
 } finally {
   rmSync(root, { recursive: true });
-  for (const n of [3, 4, 5, 6, 7]) {
+  for (const n of [3, 4, 5, 6, 7, 8, 9]) {
     const left = join(tmpdir(), `stand-${id}-m${n}`);
     if (existsSync(left)) rmSync(left, { recursive: true });
   }

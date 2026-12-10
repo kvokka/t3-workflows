@@ -85,7 +85,7 @@ export const Milestone = S.Struct({
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
   replies: S.optional(S.String), // which of the reviewers' blocking findings it did not take, and why
 });
-export const Ran = S.Struct({ code: S.Number, tail: S.String });
+export const Ran = S.Struct({ code: S.Number, timedOut: S.Boolean, tail: S.String });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
 // when it left none. A review loop built the whole milestone in the root, and one whose work was taken as it is
 // (`accepted`) passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its
