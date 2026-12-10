@@ -138,6 +138,7 @@ milestone) is cancelled once that one has waited [7 days](#limits), an open ques
 | the question of a milestone whose stand did not hold it | the second in a row, so the agents could not repair it | Repair the cause, on the machine or in commits on the milestone's branch, and answer `again`; or merge, drop, stop |
 | the question of a milestone whose build did not pass | its loops did not pass, or it could not begin; `again` is not offered, since its stand was not reached | Answer one of the choices it names: merge (only where the build left a commit), drop, stop |
 | a loop ended "not passed by round …" | its rounds are spent | [`continue`](review-loop/README.md#continue) it with more |
+| an epic stopped and named a missing base or a folder outside a repository's worktree list | it could not prepare that repository with the supplied input | Give the new epic a base that resolves to a commit in each repository and a registered worktree for each folder you supply |
 | an epic ended `failed` or `stopped`, or was cancelled | loops did not pass, a request is left without an answer, or the reason it names | [Go on from it](epic/README.md#going-on-after-an-epic) |
 | a program ended before its goal, or was cancelled | the limit of `milestones`, a stop, a build that left no result, of which no merge is asked | Start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program) |
 
