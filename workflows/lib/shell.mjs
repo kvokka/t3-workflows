@@ -29,6 +29,8 @@ export const git = (cwd, ...args) =>
   Effect.flatMap(exec("git", args, cwd), (r) =>
     r.code === 0 ? Effect.succeed(r.out.trim()) : Effect.fail(new Error(`git ${args.join(" ")}: ${r.out.trim()}`)),
   );
+export const hasBranch = (cwd, branch) =>
+  Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 export const Tree = S.Struct({ head: S.String, dirty: S.Number });
 export const tree = (cwd) =>
   Effect.gen(function* () {
