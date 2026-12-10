@@ -1,6 +1,6 @@
 // The end of a run of review-loop.mjs: a summary of the whole task, sent to the thread that started the run, and the
 // run's result in the store.
-import { LoopResult, Tree, exec, fill, resultOf, tree } from "./shell.mjs";
+import { LoopResult, Tree, fill, notify, resultOf, tree } from "./shell.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./review-loop-schemas.mjs";
 
 const { step, agent, stop } = T3;
@@ -41,21 +41,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
       }
       // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
       // step once T3 does.
-      if (input.thread)
-        yield* step(
-          "notify",
-          { returns: S.Number },
-          Effect.map(
-            exec("t3", [
-              "thread",
-              "send",
-              input.thread,
-              `The review-loop run ${run.id} (${headline}) has ended: ${outcome}.${where}\n\n` +
-                `${summary ?? ""}\n\nGive the owner this summary, in the language you speak with them; do nothing else.`,
-            ]),
-            (r) => r.code,
-          ),
-        );
+      yield* notify("notify", input.thread, `The review-loop run ${run.id} (${headline}) has ended: ${outcome}.${where}\n\n${summary ?? ""}`);
       yield* step(
         "result",
         { returns: S.Void },

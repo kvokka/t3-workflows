@@ -93,8 +93,8 @@ flowchart TD
   planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once
   its plan stands, each comment it got is marked with 👀, and no later architect is given it again: what binds the
   work ahead is in the roadmap and the record of decisions. It is how the owner corrects a program that does not stop
-  for them. A question that stops the program (the architect's, a milestone to merge) is a comment there too, for
-  GitHub to tell the owner; it is answered in T3.
+  for them. A question that stops the program (the architect's, a milestone to merge) goes to that issue and to the program's thread.
+  The owner answers in T3.
 - **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to
   end, and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
@@ -203,7 +203,7 @@ milestone (`<n>-<k>` of its checks, `<n>` of one brought up for the owner), apar
 and every session get the script's exit code and those paths, with the end of what `stack-e2e` printed and of what
 a script that failed did;
 of `stack-up` the end of its log only, since its output holds the logins and never leaves the server: the owner's
-question shows it in T3, and on GitHub only where its file is. QA reads
+question shows it in T3. The issue and the thread get the file path. QA reads
 `stack-up.out` there for its doors.
 
 `stack-build`, `stack-e2e` and `stack-down` run in that folder with that environment; `stack-build` gets the

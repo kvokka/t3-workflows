@@ -1,10 +1,10 @@
 // What a run of a program tells (program.mjs): the thread that started it, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { comment, doneUnder, marker, ofRepo, pullRequest, push, question, sign, subIssues } from "./github.mjs";
-import { exec } from "./shell.mjs";
+import { comment, doneUnder, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
+import { notify } from "./shell.mjs";
 
-const { step, ask, stop } = T3;
+const { step, stop } = T3;
 const S = Schema;
 
 export const reporting = (c) => {
@@ -12,21 +12,7 @@ export const reporting = (c) => {
   // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this once
   // T3 does.
   const tell = (name, text) =>
-    input.thread
-      ? step(
-          name,
-          { returns: S.Number },
-          Effect.map(
-            exec("t3", [
-              "thread",
-              "send",
-              input.thread,
-              `The program ${id} (${headline}), milestone ${n}: ${text}\n\nGive the owner this, in the language you speak with them; do nothing else.`,
-            ]),
-            (r) => r.code,
-          ),
-        )
-      : Effect.void;
+    notify(name, input.thread, `The program ${id} (${headline}), milestone ${n}: ${text}`);
   const status = (name, of, to) => (of ? step.try(name, { returns: S.String }, sign(input.root, of, { status: to })) : Effect.void);
   // The program's branches on GitHub, where they have commits. A failure is told at the end and holds nothing back.
   const pushAll = (tag) =>
@@ -97,12 +83,6 @@ export const reporting = (c) => {
   const end = (reason) =>
     Effect.flatMap(land(false, reason), (pulls) => Effect.flatMap(tell("notify", `${reason}${pulls}`), () => stop(reason)));
 
-  // A question that stops the program, put on its issue too: GitHub tells the owner of it. The answer is given in
-  // T3; a comment there does not answer it. `private_` is added to the question in T3 alone.
-  const asking = (name, spec, private_ = "") =>
-    Effect.gen(function* () {
-      if (issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(input.root, issue, run.id, name, spec));
-      return yield* ask(name, private_ ? { ...spec, data: { ...spec.data, question: `${spec.data.question}\n\n${private_}` } } : spec);
-    });
+  const asking = questions(input.root, issue, run.id, input);
   return { tell, status, publish, land, end, asking };
 };
