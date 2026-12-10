@@ -81,8 +81,9 @@ import { PROGRAM, Payload, Setup } from "./lib/program-keys.mjs";
 import { settle } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
-import { Resume, endStuck, epicOf, leftOut, resumeOf, tagOf } from "./lib/program-resume.mjs";
-import { exec, onStand, readPrompts, standOf, startRun } from "./lib/shell.mjs";
+import { stopStands } from "./lib/program-stack.mjs";
+import { Resume, endStuck, epicOf, leftOut, resumeOf, showed, tagOf } from "./lib/program-resume.mjs";
+import { exec, readPrompts, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, stop, title, subject } = T3;
 const S = Schema;
@@ -97,7 +98,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 24,
+    version: 25,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
@@ -110,10 +111,8 @@ export default workflow(
         // Only the run this one started: an `onEnd` that runs again later must not end the build of a run that went on.
         const epic = Option.getOrNull(yield* epicOf(end.id).get);
         if (epic) yield* T3.cancel(epic, `the program run ${end.id} was cancelled`);
-        // The stand once: an `onEnd` that runs again finds it gone, and leaves the stand of a later run alone.
-        const stand = Option.getOrNull(yield* standOf(end.id).get);
-        const down = stand?.down ? yield* onStand(stand, stand.down) : null;
-        if (stand) yield* standOf(end.id).delete;
+        // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
+        const down = yield* stopStands(end.id);
         // As in the body: a root where the issue cannot be looked for (one not on GitHub) has none to tell.
         const issue = input.issue ?? (yield* Effect.orElseSucceed(foundIssue(input.root, marker("program", id)), () => null))?.url;
         if (issue)
@@ -123,7 +122,7 @@ export default workflow(
             marker("program", id, "cancelled", end.id),
             `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
               (epic ? `The run ${epic} it waited for is cancelled with it. ` : "") +
-              (down ? (down.code === 0 ? "The stand it brought up is stopped. " : `The stand it brought up did not stop (\`${stand.down}\` exited ${down.code}):\n\n${down.out.slice(-2000)}\n\n`) : "") +
+              (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${down.said}\n\n`) : "") +
               `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again, on its issue, and goes on with the work begun.`,
           );
       }),
@@ -308,14 +307,15 @@ export default workflow(
       const build = buildOf({ input, run, id, n, m, branch, issue, ticket, setup, where, milestone, prompts });
       const begun = milestone.fresh ? null : resumed?.value.left;
       const first = yield* build("", begun ?? null, null);
-      const qa = { input, run, id, n, m, headline, issue, setup, milestone, ticket, prompts };
-      // Checked on its stand, then settled; a stand that could not be checked is checked again when the owner says so.
+      // Checked on its stand, then settled; checked again when the owner says so. What its stands showed, whole and in
+      // a line each, is gathered in `shows` and `heads`.
       const shows = [];
       const heads = [];
+      const qa = { input, run, id, n, m, headline, issue, setup, milestone, ticket, prompts, shows, heads };
       let checked = { ...first, next: undefined };
       // `verdict` leads the owner's report, the whole milestone in a word: loops that passed are no "passed" of a
       // milestone its stand failed or could not check.
-      let passed, outcome, said, verdict, settled;
+      let fell, outcome, said, verdict, settled;
       // A stand that judged the whole task of a milestone its epic built only in part: nothing built it again.
       const cut =
         ", while its epic built only part of the milestone and left the rest out: the milestone did not fit one epic, " +
@@ -323,34 +323,24 @@ export default workflow(
       for (let round = 0; ; round++) {
         checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
         const { built, stored, failed, blocked } = checked;
-        if (checked.seen) shows.push(checked.seen);
-        heads.push(...checked.heads);
-        passed = stored?.disposition === "passed" && !failed && !blocked;
-        verdict = passed ? "✅ **Done**" : stored?.disposition === "passed" && !failed ? "⛔ **Not checked**" : "❌ **Not done**";
+        fell = failed || blocked !== null; // its build passed, its stand did not
+        const passed = stored?.disposition === "passed" && !fell;
+        verdict = passed ? "✅ **Done**" : blocked ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
           ? `${stored.outcome}${failed ? "; its stand showed the task not done" + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
           : `its run ${built.runId} ${built.outcome} with no result`;
-        outcome = stored ? `${stored.disposition}: ${said}` : said;
+        outcome = stored ? `${failed ? "not done" : blocked ? "not checked" : stored.disposition}: ${said}` : said;
         settled = yield* settle({
-          input,
-          run,
-          id,
-          n,
-          m,
+          ...qa,
           branch,
-          headline,
-          issue,
           read,
-          setup,
           where,
-          milestone,
-          ticket,
           stored,
           passed,
+          fell,
           blocked,
           round,
           shown: checked.shown,
-          seen: shows.join("\n\n"),
           outcome,
           publish,
           status,
@@ -359,7 +349,7 @@ export default workflow(
         });
         if (settled.choice !== "again") break;
       }
-      const { built, stored } = checked;
+      const { stored } = checked;
       const seen = shows.join("\n\n");
       const { choice, reason, rest } = settled;
 
@@ -371,14 +361,14 @@ export default workflow(
         (reason ? `\nThe owner said: ${reason}` : "") +
         (choice === "merge" ? leftOut(rest) : "") +
         `\n\n${stored.summary ?? ""}` +
-        (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
+        showed(seen);
       // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
       // is shown by its summary.
       const pulls = choice === "merge" ? yield* publish(`m${n}`, false) : "";
       const short =
         [
-          `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
+          `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
           heads.length ? `🔎 **On its stand**\n\n${heads.map((h) => `- ${h}`).join("\n")}` : "",
           stored.brief?.owner.length ? `🙋 **Needs you**\n\n${stored.brief.owner.map((o) => `- ${o}`).join("\n")}` : "",
@@ -386,7 +376,7 @@ export default workflow(
         ]
           .filter(Boolean)
           .join("\n\n");
-      const more = ticket ? `\n\n📎 ${setup.loop ? "What" : "The plan, the whole summary and what"} its stand showed: ${ticket}` : "";
+      const more = ticket ? `\n\n📎 ${setup.loop ? "What" : "The plan, the whole summary and what"} its stand showed: ${ticket}` : fell ? showed(seen) : "";
       // With the tokens its sessions spent (lib/usage.mjs); a count that fails leaves the report without them.
       if (issue) {
         const tokens = yield* step.try(

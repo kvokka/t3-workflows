@@ -22,15 +22,15 @@ an error silenced, anything that only makes the start look right. A review sends
 without the test that fails first.
 
 When the cause is something no code of the repositories gives (an access, a budget, a tool of the host), change
-nothing, and say in your report what is missing and where the owner gets it: a loop that changed nothing sends the
-milestone to the owner.
+nothing, and say in your report what is missing and where the owner gets it: after a loop that changed nothing the
+milestone counts as not checked, and your report goes to who plans the next one.
 
-To see the start fail yourself, run it in this worktree with the environment the stand gives it, then stop what it
-left:
+To see the start fail yourself, run it in this worktree as the workflow does, with the stand's environment and nothing
+of your shell's (a variable it lacks is a cause), then stop what it left:
 
 ```sh
-env {{env}} {{up}}
-env {{env}} {{down}}
+{{start}}
+{{stop}}
 ```
 
 After your loop the workflow stops what the failed start left and starts the stand once more from your commit.

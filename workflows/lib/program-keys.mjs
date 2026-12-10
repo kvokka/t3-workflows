@@ -30,6 +30,11 @@ const order = (r) => {
 export const newestFirst = (runs) => [...runs].sort((a, b) => order(b) - order(a));
 // A milestone that is merged or dropped is settled: the program goes on with the next one.
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
+// The last settled milestone of a program whose build passed and whose stand failed or could not be checked: the next
+// one that ends so goes to the owner, and its architect is told this one's outcome and what its stand showed, also by
+// a run that goes on with the program.
+export const Fell = S.Struct({ milestone: S.Number, outcome: S.String, seen: S.String });
+export const fellOf = (id) => T3.store.entry(`program/${id}/fell`, Fell);
 
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the

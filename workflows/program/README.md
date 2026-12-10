@@ -16,7 +16,7 @@ flowchart TD
   stand -->|"a test fails: back to the loop that wrote it"| stand
   stand -->|"falls short, twice at most, and the epic left no rest"| again["built again, from the branch of the build before:<br/>a new epic, or the same loop continued"]
   again --> build
-  stand --> merge{"passed, and not one the owner asked to see?"}
+  stand --> merge{"passed, and not one the owner asked to see;<br/>or the first in a row to fall on its stand alone?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
   merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop;<br/>again, when its build passed and its stand did not"}}
   askMerge -->|"again, the cause repaired"| build
@@ -54,7 +54,7 @@ flowchart TD
     `epic` of the program's input the loop takes `rounds` and `passScore`, `planReviewers` are the reviewers of
     the milestone's task (`[]`: no review), and `approvePlan` puts the reviewed task before the owner, who
     approves it, answers (the architect plans again) or stops.
-  - A loop that did not pass in its rounds goes to the owner like any milestone that did not pass: merge, drop or
+  - A loop that did not pass in its rounds goes to the owner like any milestone whose build did not pass: merge, drop or
     stop. It gets no more rounds from that question: a stop and `"program": "<id>"` plan it again and go on with
     its work. The loop itself asks the owner when its score stalls.
   - The rules of the system (`docs/system/`) reach the loop's sessions by the repository's own pointer, not in
@@ -100,7 +100,7 @@ flowchart TD
   what was left out in its closing comment, in its report and before the architect of the next milestone, whose
   issue names the milestone it follows; that one gets a comment with the address of the next. Its stand still
   judges the whole task of the milestone: when it fails, the milestone did not fit one epic, so no epic builds it
-  again. It goes to the owner at once, their question saying so and naming what the epic left out: the workflow's
+  again, and its report says so and names what the epic left out: the workflow's
   plan of the milestone, not its code, needs a look.
 - **A stand only when the milestone needs one, and its builds asked for ahead.** The stand comes up when the
   milestone's build passed and its plan has `qa` or `e2e` (or the owner is to look at it). As soon as that build has
@@ -115,8 +115,10 @@ flowchart TD
   stand yet. Then the stand comes up and the root's `stack-e2e` runs the tests named on it. A failure goes back to
   that loop with what the tests printed and the stand running (key `<run id>/e2e-fix-<n>-<k>`): a fault of the
   test it repairs, and the tests run once more; a fault of the product it reports, and the milestone is built
-  again as after QA. What the tests printed goes on the milestone's issue. A loop that does not pass, a root
-  without `stack-up` or without `stack-e2e`: the milestone did not pass, and goes to the owner. A project of one
+  again as after QA. What the tests printed goes on the milestone's issue. A loop that does not pass fails the
+  milestone, and what it changed runs on no stand before another loop that passed has had it reviewed (key
+  `<run id>/e2e-write-<n>-<k>`). In a root without `stack-up` or without `stack-e2e` the tests are written and the
+  milestone counts as not checked. A project of one
   repository is the same case: its root is the whole product.
 - **QA uses what was built as its user would, and the milestone is built again until it holds.** When the
   architect gave the milestone something new for a user to see or do on the running system (`qa: true` of its
@@ -125,25 +127,33 @@ flowchart TD
   command of the product's CLI, a call of its API or MCP server, a script the stand named. Its doors are what
   `stack-up` printed, which it reads from the stand's file; it uses no other login, goes behind the product nowhere
   (no console of a cloud, no tool of a provider), walks no earlier work, provokes no fault and waits for no timer:
-  the loops' acceptance tests stay the gate. It says `pass` or `fail` of each check, without looking for why, and
+  the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without looking for why, and
   keeps a file of evidence for it: a picture, or what it sent and what came back, logins masked. Its checks go on
   the milestone's issue; the files they name, and no other, the run pushes to the root's branch
   `qa/<id>/m<n>-<k>`, and each check names its file in the folder too, for the session that reads it next. A QA
-  that gave no result checked nothing: the owner is asked, as for a stand that could not be checked.
+  that gave no result, or made no check, checked nothing: the stand could not be checked.
   Every result of the stand is a line of the milestone's report on the program's issue ("On its stand"). When a check fails (or the stand does not
   start, after the loop that repairs its start), and the epic left no `rest`, the milestone is built again from the branch it ended
   on (key `<id>/m<n>/qa<k>`): by a new epic, the issues of the one before closed and its architect told the task,
   what was built and what the stand showed; or by the same loop continued, told what the stand showed. Then the
   stand is checked again, end-to-end tests first.
-  After two such builds a milestone its stand still fails did not pass, and goes to the owner.
-- **A stand that could not be checked builds nothing again.** A stack script that exits 75 lacks what no code of
+  After two such builds a milestone its stand still fails did not pass.
+- **A stand that could not be checked builds nothing again.** A root has no `stack-up` for the QA or the tests asked
+  for, a stack script that exits 75 lacks what no code of
   the repositories gives (an access, a budget, a tool of the host), and QA says `blocked` when it could not look
   and the system is not what stopped it (its browser does not start, a page that is not the system's asks for a
-  login). Either is no fault of the milestone: the owner is asked at once, what was missing first. Not every milestone has
+  login). None is a fault of the milestone's work, which is reported "⛔ Not checked". Not every milestone has
   something to show: a refactor, lints, groundwork, a timer, a recovery get no QA.
   The stand the checks left goes down once the owner answered, or at once when they are not asked.
-- **The owner repairs the cause and has it checked again.** What failed a milestone on its stand, or kept it from being
-  checked, may be theirs to repair: a tool this machine lacks, or a few lines they commit on the milestone's branch, in
+- **A milestone that fell on its stand alone is the next one's to repair.** Its build passed, and its stand failed or
+  could not be checked: it is merged unasked, so that the next milestone has the code to repair, and reported for what
+  it is ("❌ Not done", "⛔ Not checked") with what the stand showed and what stood in the way, on its issue, on the
+  program's and to `thread`. The next architect gets the same in its report, and plans that repair before any new
+  scope, with the work of the milestone before checked again: other agents than those who did not manage try. When the
+  milestone after it falls so too, the fault is proven and the owner decides. T3's store keeps the last milestone that
+  fell (`program/<id>/fell`), so a run given `"program": "<id>"` counts it and tells its architect as well.
+- **The owner repairs the cause and has it checked again.** Asked about the second in a row, they may be who can repair it: what failed a milestone on its stand, or kept it from being
+  checked, may be a tool this machine lacks, or a few lines they commit on the milestone's branch, in
   its worktree. Besides merge, drop and stop they answer `again`, and take the time they need: the stand goes down,
   comes up and the work is checked once more, their commits included, from its builds on. The two times it may be built
   again are counted over every round (the question of that round is `owner-merge-<n>-again<round>`). A milestone whose
@@ -157,7 +167,7 @@ flowchart TD
   owner's word on the issue (`fresh`). What a stop costs is the plan made again and the session it cut off. It is also
   how a changed workflow reaches a program midway ([Changing the workflows](../epic/README.md#changing-the-workflows)).
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
-  its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
+  its goal. The owner decides on a milestone whose build did not pass, on the second in a row that fell on its stand alone, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
   milestone only the agents need, such as groundwork or a refactor, is merged unasked). They decide on the work
   itself, not its code: the stand stays up until they answer (the one the checks left, else brought up for them), with
@@ -172,7 +182,8 @@ flowchart TD
 
 `stack-up` starts the system from the milestone's worktrees and **returns** (it leaves the services running in the
 background). What it prints on stdout is what QA and the owner get: the addresses to open, the logins, what to
-know, and each handle QA may use (a CLI, a script). Its log goes to stderr, and holds no login. It runs in
+know, and each handle QA may use (a CLI, a script). It leaves the addresses and the logins for `stack-e2e` too, in a
+place named after `EPIC_ID` that script reads (a file, the running project). Its log goes to stderr, and holds no login. It runs in
 the root's worktree with a bare environment: `PATH`, `HOME`, the user, `SHELL`, the locale, `TZ`, `TMPDIR`,
 `DOCKER_HOST`, `XDG_RUNTIME_DIR`, and:
 
@@ -208,20 +219,23 @@ starts outlives it.
   it prints goes on the milestone's issue and to whoever repairs the failure.
 - `stack-up` and `stack-e2e` exit 75 when they lack what no code of the repositories gives: an access or a
   credential, a budget, a tool of the host. Any other failure is taken as the work's, and the milestone is built
-  again; this one goes to the owner at once, with the end of what the script printed, which names what is missing
+  again; this one counts as not checked, and is told with the end of what the script printed, which names what is missing
   and where the owner gets it.
 - A `stack-up` that fails otherwise is a defect of the root's code that its gate missed. A new review loop in the
   root's worktree (key `<run id>/stand-fix-<n>-<k>`, a few rounds, [stand-red.md](stand-red.md)) gets the end of its
-  log, the paths of its files and the stand's `EPIC_*`. It finds the cause, writes first a test in the gate that
+  log, the paths of its files and the line that runs it as the stand does, with the stand's environment alone. It finds the cause, writes first a test in the gate that
   runs the stack script as the stand does (its real entry and shell options) and fails on the commit the start failed
   on, then the fix that turns it green; a test harness that runs the scripts unlike the stand is repaired with it. A
   longer wait, a retry, a step skipped, `|| true` or a looser check is no repair, and the task the reviewer reads
   says so. A cause no code gives it leaves unchanged and reports. When the loop passed and moved the root, what the
   failed start left is stopped and `stack-up` runs once more; a start that still fails counts as above. The loop is
   no build of the milestone again.
+- `stack-down` stops the stand and exits 0 once it is gone. One that exits otherwise, or a root that has none, leaves
+  the stand up, which the run says on the milestone's issue and in its report; it tries again at its next stop, and a
+  cancel does.
 
-A root that has no `stack-up` by then leaves no stand: its program runs no QA, shows the owner none, and a
-milestone with end-to-end tests to run does not pass.
+A root that has no `stack-up` by then leaves no stand: its program shows the owner none, and a
+milestone with QA or end-to-end tests to run is not checked.
 
 ## Start a program
 
