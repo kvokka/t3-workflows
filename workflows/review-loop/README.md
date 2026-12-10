@@ -29,21 +29,21 @@ flowchart TD
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
    deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
-   under [the project's budget of time](#the-budgets-of-time). A run that reaches the budget is stopped with every
-   process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
+   under [the project's budget of time](#the-budgets-of-time). When the timeout signals the process group, the result marks that
+   attempt as stopped at its budget. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
    at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes; formatting is the commit
    hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and a plain commit, so the
    commit hook stages its own fixes too) and runs the CI once more on that commit, again while a run fixes something,
    twice at most, so no coder round goes to them. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
-   of the run goes to a file, `$TMPDIR/review-loop-<id>/ci-<round>.log`, both streams in the order they came. The
-   next coder and the reviewer get its path, how long the run took against the budget, and the commit it ran on. Of
-   a red run they also get the lines of it that name a result or an error (picked by their words: `test result`,
-   `failed`, `error:` and the like) and its end; a green one is that one line.
+   of each attempt goes to its own file under `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The
+   next coder and the reviewer get each attempt's exit code, duration and log path, and the final commit. Of
+   a red final attempt they also get the lines of it that name a result or an error (picked by their words: `test result`,
+   `failed`, `error:` and the like) and its end. If reading the final log fails, the result includes the error, even for a green CI.
    **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI
    already showed: it reads the log. A run that outlives its prompt cache and that the
    CI does not make (a build of an artifact, a soak, one slow scenario) it names in `checks` of its result, up to
-   three, each a command and why. The workflow makes them after the CI, one by one, where the CI ran, each into a
-   file of its own beside the CI's log, an hour each at most, and the reviewer and the next coder get them with
+   three per session, each a command and why. The result names any excess request. The workflow makes the rest after the CI, one by one in its worktree, each into a
+   file of its own under the same run directory, an hour each at most, and the reviewer and the next coder get them with
    the CI's result. A
    reviewer's are made after the next coder. They gate nothing: the reviewer judges what they show, and says when
    one was not worth its time. A round with none has no such step. A session still waits, as its cache rule says,
@@ -142,7 +142,7 @@ of its environment, `[env]` of its `mise.toml`, where its test runner, its gate 
 | `CI_BUDGET_SECONDS` | `300` | the full CI: the workflow stops it there, and it is red |
 | `TEST_BUDGET_SECONDS` | `20` | one test: the project's test runner enforces it, the workflow only tells the sessions |
 
-A run reads them once, at its start, with `mise env --json` where it works: a change of them reaches the next run.
+A run reads them once, at its start, with `mise env --json` where it works. A budget change reaches the next run. If mise fails, the run ends with its error.
 The budget counts the whole command, a cold build included. An agent never raises a budget: it is the owner's.
 
 ## The end
