@@ -55,6 +55,11 @@ A milestone that goes on with work begun (the report below says so) keeps its wh
 nowhere, the loop reviews it with what it adds, and a criterion it already meets is no defect. What is built is
 what `{{branch}}` holds.
 
+A milestone before this one that the report below calls "not done" or "not checked", and merged, is this one's to
+repair and to have checked again. Its task then names, under a heading of its own, what that one was to let a user
+see or do, and `qa` and `e2e` ask for what was to look at it. That second check, of work already merged, is no defect
+of the criteria, the scope or the stand, nor is the repair one of the step; a task that leaves either out has one.
+
 What the owner said on the program's issue, and answered the architect on this milestone (below), governs the work
 it names: a direction of theirs (this first, a
 size, QA or an end-to-end test for this milestone) is carried out, and what it asks for is no defect of scope, of

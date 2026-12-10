@@ -24,8 +24,9 @@
 //   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
 // - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
 //   whole task, which `thread` gets.
-// - When the score stalls (no gain of MIN_GAIN over the best before in PATIENCE reviews), the owner decides: accept
-//   the work as it is, more rounds, or stop. Rounds that find a new edge case each time cost tokens and change nothing.
+// - When the score stalls (no gain of MIN_GAIN over the best before in PATIENCE reviews) with something left that
+//   affects the work, the owner decides: accept the work as it is, more rounds, or stop. With nothing of that left the
+//   work is taken as it is, also after the last round. Rounds that find a new edge case each time cost tokens and change nothing.
 // - `continue` names an ended run: the new run takes over its task, reports, reviews, scores, answers and base, and
 //   numbers its rounds after them. A `task` given with it is the owner's follow-up to that task. A run keeps what a
 //   continuing run takes over in T3's store: `t3 workflow show` gives a step's result cut to 8000 characters.
