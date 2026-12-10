@@ -78,13 +78,13 @@ export const unseen = (rows, repo) => rows.filter((q) => q.from === repo && q.an
 
 const line = (q) => `\`${q.id}\`: ${q.need} (why: ${q.why})`;
 const answered = (q) => (q.answer ? `${q.answer.status}: ${q.answer.note}` : "no answer yet");
-// What a session of `repo` is told of the board.
 // What a repository's coder declared, for whoever follows the run.
 export const declaredText = (requests, answers) =>
   [
     ...requests.map((q) => `- asks \`${q.to}\` ${line(q)}`),
     ...answers.map((a) => `- answers \`${a.from}\`'s \`${a.id}\`, ${a.status}: ${a.note}`),
   ].join("\n") || "no request and no answer";
+// What a session of `repo` is told of the board.
 export const boardText = (rows, repo) => ({
   incoming:
     rows

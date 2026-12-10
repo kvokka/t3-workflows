@@ -55,7 +55,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       const landing =
         input.push === false
           ? []
-          : [...new Set(["root", ...mergeOrder(plan.repos.map((r) => r.repo), plan.seams)])].flatMap((name) => repos.filter((r) => r.repo === name));
+          : mergeOrder(plan.repos.map((r) => r.repo), plan.seams).flatMap((name) => repos.filter((r) => r.repo === name));
       for (const repo of landing) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);

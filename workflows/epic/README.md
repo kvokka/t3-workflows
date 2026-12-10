@@ -49,8 +49,8 @@ repositories that have to change.
 - **The root sees from above.** Its architect reads the root and a digest of each repository, written by a scout
   there. It gives a repository a state to reach and how that is checked, never how to build it: the details are
   planned where the code is, by that repository's own loop.
-- **The hub is code.** The run waits for the loops at no cost in tokens. The architect is a new, short session at
-  each point of decision (the plan), fed from what the run gathered. No agent sits
+- **The hub is code.** The run waits for the loops at no cost in tokens. The architect is one thread, at the
+  plan, fed from the scouts' digests. No agent sits
   through the work of the others.
 - **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
   before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
@@ -59,7 +59,7 @@ repositories that have to change.
 - **Tests hold the behaviour.** What the feature must keep doing is held by the acceptance tests each repository
   writes for its part, in its own process, and every round of its loop runs them: no task asks for a test on the
   system brought up, and nobody walks the criteria by hand. No end-to-end test is the work of an epic: its loops
-  each know one repository and have no system running. The epic passes when its loops pass. It starts no
+  each know one repository and have no system running. The epic passes when its loops pass and no request is left without an answer. It starts no
   system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
 - **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
   milestone up after its build, from the worktrees it was built in: the end-to-end tests the owner asked for are
@@ -136,9 +136,9 @@ the sessions that build in their prompts, not at their choice:
 | `docs/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
 
 The architect gets the list of topics and names those of each task; the plan's reviewers check that. A topic the plan
-names and the root lacks sends the plan back; a topic without its `When:` line stops the run. The run reads the files
+names and the root lacks sends the plan back; a topic without its `When:` line ends the run with that reason. The run reads the files
 in the root's worktree before the seams and before each wave of loops, so what the architect commits there, at the
-plan, reaches the next sessions. A root without `docs/system/` runs as before. What is the root's
+plan, reaches the next sessions. In a root without `docs/system/` the sessions are told that it keeps no shared rules. What is the root's
 alone stays in its own `docs/agents/` and goes to no other repository. Since `rules.md` and `overview.md` go whole
 into every session, the prompts keep them small: the architect, the plan's reviewers, the milestone's architect and
 every loop are told that how a feature works goes into the documents of the repository that owns it.
@@ -158,7 +158,7 @@ flowchart TD
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| done(["summary, result: passed when every loop passed"])
+  board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
 ```
 
 1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
@@ -240,7 +240,7 @@ needs, not its shape. The serving repository designs the shape, as it defines it
 Each using side builds its call against what was committed and reports what it lacks. One writer at a time, each in
 its own repository, and the second sees what the first committed: two sides never guess at once. Then one session
 of `seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every side in its worktree and names the fixes per side:
-the serving side makes its own first, then the using sides theirs, once, with no second review.
+the serving side makes its own first, then the using sides theirs, once, with no second review. What a using side still lacks then goes with the seam to the loops, where its repository makes it a request.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
@@ -271,10 +271,10 @@ stateDiagram-v2
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
-  answer they have not acted on, up to three times. What is still open then is named in the summary.
+  answer they have not acted on, up to three times. A request still without an answer then fails the
+  epic, whose outcome names it; the summary names an answer not acted on too.
 
-The architect is not asked: an additive request between two repositories is theirs to settle. It comes in when the
-system put together shows a failure.
+The architect is not asked: an additive request between two repositories is theirs to settle.
 
 ## GitHub
 
@@ -301,8 +301,8 @@ An epic with `issue`:
   of several ends the epic. When the root alone has a task, its pull request closes the epic's issue, which is
   that task's: the owner's merge ends it. One comment on
   the epic's issue then holds the summary (what is done, what the owner owes, then the details), what the plan left
-  for a later epic, the pull requests in the order to merge (the root, then a serving repository before those that
-  use it). The run's result names each repository's issue
+  for a later epic, the pull requests in the order to merge (a serving repository before those that
+  use it, and first of all a root without a task). The run's result names each repository's issue
   and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
@@ -464,7 +464,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
   that goes on plans it again on its issue and closes the issues of the attempt before.
 - A session learns of a change at a neighbour at the start of its next round, not while it works.
 - Every repository of `epic.json` is scouted, also the ones a feature does not touch.
-- A request to a repository that has no task in the epic gets no answer; the summary names it.
+- A request to a repository that has no task in the epic gets no answer, and the epic does not pass.
 - A run waits seven days for a run it started; one that has not ended by then is cancelled and counts as not passed.
 - A build of a milestone that ends with a result after its program's run lost its version to a restart of T3 is
   planned again by the run that goes on: its result is not taken over.
