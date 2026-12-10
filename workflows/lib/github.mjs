@@ -192,8 +192,10 @@ export const pullRequest = (cwd, branch, { title, body, draft }) =>
     return open.url;
   });
 
-// The repositories in the order to merge them: one that serves a seam before those that use it.
-export const mergeOrder = (names, seams) => {
+// The root and the repositories with a task (`tasked`) in the order to merge them: one that serves a seam before those
+// that use it, and first of all a root without a task, which holds only what the others share.
+export const mergeOrder = (tasked, seams) => {
+  const names = tasked.includes("root") ? tasked : ["root", ...tasked];
   const order = [];
   while (order.length < names.length) {
     const rest = names.filter((name) => !order.includes(name));
