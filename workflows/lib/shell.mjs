@@ -1,31 +1,68 @@
 // What the workflows share to reach outside the engine: a command in a folder, git, a project's t3.json scripts,
 // prompts, and the runs of another workflow.
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { createReadStream } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 
 const S = Schema;
+const MAX_OUTPUT = 64 << 20;
 
-// A command in a folder: its exit code and output. It never fails; a command that could not run or ran out of time
-// exits 124. A supplied `env` is the child's whole environment.
-export const exec = (file, args, cwd, timeoutMs = 60_000, env) =>
-  Effect.promise(
-    () =>
-      new Promise((resolve) =>
-        execFile(
-          file,
-          args,
-          { cwd, timeout: timeoutMs, maxBuffer: 64 << 20, env },
-          (error, stdout, stderr) =>
-            resolve({
-              code: error ? (typeof error.code === "number" ? error.code : 124) : 0,
-              out: `${stdout}${stderr}` || (error ? `Command failed (${error.signal ?? error.code})` : ""),
-              stdout,
-            }),
-        ),
-      ),
-  );
+const execute = (file, args, options) => {
+  const { promise, resolve } = Promise.withResolvers();
+  const child = execFile(file, args, { maxBuffer: MAX_OUTPUT, ...options }, (error, stdout, stderr) =>
+    resolve({ error, stdout, stderr }));
+  return { child, done: promise };
+};
+const exitCode = (error) => error ? (typeof error.code === "number" ? error.code : 124) : 0;
+const failure = (error) => error ? `Command failed (${error.signal ?? error.code})` : "";
+
+// A short command of the workflow itself.
+export const exec = (file, args, cwd) => Effect.promise(async () => {
+  const { error, stdout, stderr } = await execute(file, args, { cwd, timeout: 60_000 }).done;
+  return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
+});
+
+// A project's script. Only timeout writes diagnostics to the pipe. The script writes to files so a service it
+// leaves running can inherit stdout and stderr without holding the workflow's pipes open.
+const SCRIPT_SECONDS = 60 * 60;
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log } = {}) => Effect.promise(async () => {
+  const folder = log ? null : await mkdtemp(join(tmpdir(), "t3-script-"));
+  try {
+    const outputPath = log ?? join(folder, "out");
+    const script = log ? 'exec sh -c "$1" "$0" >"$0" 2>&1' : 'exec sh -c "$1" >"$0" 2>"$2"';
+    const args = ["--verbose", "--kill-after=10", String(seconds), "sh", "-c", script, outputPath, command];
+    if (folder) args.push(join(folder, "err"));
+    const { child, done } = execute("timeout", args, { cwd, env });
+    const { error, stderr } = await done;
+    const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
+    const timedOut = (code === 124 || code === 137) && stderr.length > 0;
+    // timeout can finish as soon as the shell dies, before its kill-after reaches a child that ignored TERM.
+    if (timedOut) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (cause) {
+        if (cause.code !== "ESRCH") throw cause;
+      }
+    }
+    if (log) return { code, timedOut };
+    const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
+    const read = (name) => buffer(createReadStream(join(folder, name), { end: MAX_OUTPUT })).catch((cause) => {
+      if (cause.code !== "ENOENT") throw cause;
+      return Buffer.alloc(0);
+    });
+    const [out, err] = await Promise.all([read("out"), read("err")]);
+    const stdout = out.toString("utf8", 0, MAX_OUTPUT);
+    const output = stdout + err.toString("utf8", 0, MAX_OUTPUT);
+    if (Math.max(out.length, err.length) > MAX_OUTPUT)
+      return { code: code || 1, timedOut, stdout, out: `${output}\nScript output exceeded ${MAX_OUTPUT} bytes. ${diagnostic}`.trimEnd() };
+    return { code, timedOut, stdout, out: output + (diagnostic ? `\n${diagnostic}` : "") || failure(error) };
+  } finally {
+    if (folder) await rm(folder, { recursive: true, force: true });
+  }
+});
 
 // onEnd propagates a send failure. A body step journals it and lets the run go on.
 export const send = (thread, text) =>
@@ -96,9 +133,7 @@ export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
 export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) });
 export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
-export const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
-export const onStand = (stand, command) =>
-  exec("sh", ["-c", command], stand.cwd, STACK_TIMEOUT_MS, stand.env);
+export const onStand = (stand, command) => runScript(command, stand.cwd, { env: stand.env });
 
 export const LOOP = "review-loop";
 export const LOOP_ROUNDS = 10;

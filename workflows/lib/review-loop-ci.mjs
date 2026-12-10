@@ -2,7 +2,7 @@
 // into its log, and what a session is shown of that log.
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, scriptsOf, tree } from "./shell.mjs";
+import { exec, runScript, scriptsOf, tree } from "./shell.mjs";
 
 const S = Schema;
 
@@ -30,13 +30,8 @@ export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Ma
 const logged = (command, log, cwd, seconds) =>
   Effect.gen(function* () {
     const began = Date.now();
-    // Only timeout's diagnostics reach stdout. A command can exit 124 or 137 on its own, without a timeout signal.
-    const args = [
-      "-c", 'timeout --verbose --kill-after=10 "$@" 2>&1; exit $?', "sh", String(seconds),
-      "sh", "-c", 'exec sh -c "$1" "$0" > "$0" 2>&1', log, command,
-    ];
-    const { code, stdout } = yield* exec("sh", args, cwd, (seconds + 30) * 1000);
-    return { code, timedOut: (code === 124 || code === 137) && stdout.length > 0, seconds: Math.round((Date.now() - began) / 1000), log };
+    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log });
+    return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 // The budgets of a project where the run works, as mise gives its environment there (`[env]` of its mise.toml).
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });

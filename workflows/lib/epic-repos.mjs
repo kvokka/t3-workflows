@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { STACK_TIMEOUT_MS, exec, git, hasBranch, scriptsOf } from "./shell.mjs";
+import { exec, git, hasBranch, runScript, scriptsOf } from "./shell.mjs";
 
 export const readConfig = (root, required) =>
   Effect.gen(function* () {
@@ -57,7 +57,7 @@ export const prepareWorktree = (repo, branch, base, place) =>
     if (!listed) yield* git(repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
     if (!listed || listed.split("\0").includes(`locked ${setupLock}`)) {
       for (const script of (yield* scriptsOf(path)).filter((s) => s.runOnWorktreeCreate)) {
-        const ran = yield* exec("sh", ["-c", script.command], path, STACK_TIMEOUT_MS);
+        const ran = yield* runScript(script.command, path);
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
       }

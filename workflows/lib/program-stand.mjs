@@ -23,8 +23,8 @@ const S = Schema;
 const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
 const REWORKS = 2; // builds of a milestone again after its stand showed its task not done
 const FIX_ROUNDS = 4; // the rounds of a loop that repairs what failed on the stand: a test, its start
-// A stack script's exit when it lacks what no code of the repositories gives: an access, a budget, a tool of the host.
-const BLOCKED = 75;
+// A script cut short, or one that lacked an access, a budget or a tool of the host, gave no verdict on the work.
+const unchecked = (r) => r.timedOut || r.code === 75;
 const State = S.Literals(["pass", "fail", "blocked"]);
 const QaResult = S.Struct({
   checks: S.Array(S.Struct({ expected: S.String, state: State, seen: S.String, shot: S.String })),
@@ -180,7 +180,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       let up = yield* upOf(c, stand, tag);
       let text = start(up);
       // A start that failed is a defect of the root's code: a new loop repairs its cause, and the stand starts again.
-      if (up.code !== 0 && up.code !== BLOCKED) {
+      if (up.code !== 0 && !unchecked(up)) {
         const head = rootHead(stored);
         const fixed = yield* loopOf(
           c,
@@ -213,8 +213,8 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         }
       }
       const shown = { stand, up };
-      if (up.code === BLOCKED) {
-        yield* told("Stand", "⛔ it could not start", `${text}\n\nExit ${BLOCKED} is for what no code of the repositories gives.\n\n${printed(stand, "stack-up")}`);
+      if (unchecked(up)) {
+        yield* told("Stand", "⛔ it could not start", `${text}\n\n${printed(stand, "stack-up")}`);
         return done(shown, false, "its stand could not start");
       }
       let failed = up.code !== 0;
@@ -226,7 +226,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           return done(shown, false, "the root has no script `stack-e2e` to run its end-to-end tests");
         }
         let fix = "";
-        if (tests.code !== 0 && tests.code !== BLOCKED && writer !== null) {
+        if (tests.code !== 0 && !unchecked(tests) && writer !== null) {
           const head = rootHead(stored);
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, {
             continue: writer.runId,
@@ -245,8 +245,8 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           // Only a test that changed runs again, its change reviewed: the system on the stand is the one that failed it.
           if (fixed.passed && moved) tests = yield* step(`e2e-${tag}-again`, { returns: Ran }, scriptOn(stand, "stack-e2e", names));
         }
-        if (tests.code === BLOCKED) {
-          yield* told("E2E", "⛔ the end-to-end tests could not run", `\`stack-e2e\` exited ${BLOCKED}, for what no code of the repositories gives:\n\n${tests.tail}\n\n${printed(stand, "stack-e2e")}${fix}`);
+        if (unchecked(tests)) {
+          yield* told("E2E", "⛔ the end-to-end tests could not run", `\`stack-e2e\` exited ${tests.code}:\n\n${tests.tail}\n\n${printed(stand, "stack-e2e")}${fix}`);
           return done(shown, false, "its end-to-end tests could not run");
         }
         failed = tests.code !== 0;
