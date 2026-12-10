@@ -37,15 +37,17 @@ const homeAll = (setup, branch) =>
 
 // `{ choice, reason, rest }` of a milestone's epic that ended with a result, from the run's context `c`: "merge" or
 // "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand the
-// checks left up (lib/program-stand.mjs), `seen` what it showed. A stand that could not be checked (`blocked`: what
-// stood in the way) gives the owner "again" besides: the work is checked once more, and this is asked again as the
-// `round` after.
+// checks left up (lib/program-stand.mjs), `seen` what it showed. Work whose epic passed and whose stand did not
+// (`blocked`: what stood in the way of checking it) gives the owner "again" besides: they repair what it was (a tool of
+// the host, a commit on the milestone's branch), the work is checked once more, and this is asked again as the `round`
+// after.
 export const settle = (c) =>
   Effect.gen(function* () {
     const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, blocked, round, shown, seen, outcome, publish, status, asking, end } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
     // What happens to the milestone's work. The owner sees one that did not pass, and one that passed only when they
     // asked to see the milestones and this one has something to show; any other is merged unasked.
+    const recheck = !passed && stored?.disposition === "passed";
     const look = stored !== null && (!passed || (input.autoMerge === false && milestone.review !== false));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
@@ -89,15 +91,15 @@ export const settle = (c) =>
               ? `Milestone ${n} could not be checked: ${blocked}, which is no fault of its work (below: what was missing). ` +
                 `Check it again once that is there, merge it into ${branch} unchecked, drop it, or stop the program?`
               : `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
-                `merge it into ${branch}, drop it, or stop the program?`) +
+                `${recheck ? "check it again once you repaired the cause, " : ""}merge it into ${branch}, drop it, or stop the program?`) +
             ` The program waits for your answer.\n\n` +
             `${milestone.title}\n\n${material}\n\n## The summary of its epic\n\n${stored.summary ?? "(none)"}`,
         },
         choices: [
-          ...(blocked ? [{ value: "again", description: "What was missing is there now: bring the stand up and check the same work once more." }] : []),
+          ...(recheck ? [{ value: "again", description: `The cause is repaired, on this machine or in your commits on ${stored.branch}: bring the stand up and check the work once more. Nothing is built again before that.` }] : []),
           { value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." },
           { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
-          { value: "stop", description: "End the program here. The milestone's branch keeps its work." },
+          { value: "stop", description: "End the program here. The milestone's branch keeps its work, and a new run of the program goes on with it, your commits there included." },
         ],
       }, doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
       // A question withdrawn unanswered ends the program: merging is the owner's word.

@@ -5,12 +5,15 @@ import { basename, join, resolve } from "node:path";
 import { STACK_TIMEOUT_MS, exec, git, scriptsOf } from "./shell.mjs";
 
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
-// a stash named after its branch, not into the next one.
+// a stash named after its branch, not into the next one. Added first: git stashes no conflict a stopped session left open.
 export const home = (path, branch) =>
   Effect.gen(function* () {
     const on = yield* git(path, "rev-parse", "--abbrev-ref", "HEAD");
     if (on === branch) return;
-    if ((yield* git(path, "status", "--porcelain")) !== "") yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${on}`);
+    if ((yield* git(path, "status", "--porcelain")) !== "") {
+      yield* git(path, "add", "--all");
+      yield* git(path, "stash", "push", "--message", `left on ${on}`);
+    }
     yield* git(path, "switch", branch);
   });
 

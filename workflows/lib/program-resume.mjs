@@ -3,6 +3,8 @@
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
 import { Before, EPIC, EpicResult, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, latestOf, settledOf } from "./program-keys.mjs";
+import { leftOf } from "./program-left.mjs";
+import { setupOf } from "./program-places.mjs";
 import { exec, onStand, resultOf, standOf } from "./shell.mjs";
 
 const S = Schema;
@@ -83,15 +85,17 @@ export const endStuck = (id, self) =>
 
 // Where a program stands, for a run that goes on with it. A milestone that is settled is followed by the next one. One
 // that is not (its epic stopped, failed or was cancelled) is planned again under its number and on its issue, by an
-// epic of the key `<id>/m<n>.<attempt>`; `again` names what the attempt before left on GitHub, for the run to close.
+// epic of the key `<id>/m<n>.<attempt>`, which goes on with the work begun (`left`: lib/program-left.mjs); `again`
+// names what the attempt before left on GitHub, for the run to close.
 export const Resume = S.Struct({
   milestone: S.Number,
   attempt: S.Number,
   report: S.NullOr(S.String),
   before: S.optional(S.NullOr(Before)),
   again: S.NullOr(S.Struct({ ticket: S.String, epic: S.String, how: S.String })),
+  left: S.optional(S.NullOr(S.String)),
 });
-export const resumeOf = (id, branch, root, issue, ended) =>
+export const resumeOf = (id, branch, root, base, issue, ended) =>
   Effect.gen(function* () {
     const epics = yield* milestoneEpics(id);
     if (epics.length === 0) return { milestone: 1, attempt: 1, report: null, again: null };
@@ -123,6 +127,9 @@ export const resumeOf = (id, branch, root, issue, ended) =>
     const how = epic
       ? `its epic ${last.id} ended ${epic.disposition}: ${epic.outcome}. It is not merged: its work stays on ${epic.branch}`
       : `its epic ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`;
+    // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
+    const { places } = yield* setupOf(root, branch, base);
+    const left = yield* leftOf(places, branch, epics.filter((r) => attemptOf(r.key).n === n));
     const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
     // The milestone before this one, as its own attempt was told of it.
     const prior = latestOf(epics.filter((r) => attemptOf(r.key).n === n - 1));
@@ -135,10 +142,12 @@ export const resumeOf = (id, branch, root, issue, ended) =>
         (ticket ? ` and on its issue ${ticket}` : "") +
         `: ${how}.` +
         (ended.length ? `\nThis run ended what could not go on:\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
-        `\nPlan it from where the program stands: the same, smaller, or another way, as what it met calls for.` +
-        (epic ? `\n\n${epic.summary ?? ""}` : ""),
+        (ticket ? `\nThe plan of its epic, and what its stand showed if it came to one, are comments on that issue.` : "") +
+        (left ? `\nGo on with it. The workflow puts this under the epic's task:\n\n${left}` : `\nIt left no work in a repository.`) +
+        (epic ? `\n\n## The summary of its epic\n\n${epic.summary ?? ""}` : ""),
       before: told?.issue && told.rest && Option.getOrNull(yield* settledOf(id, n - 1).get) !== "dropped" ? { issue: told.issue, rest: told.rest } : null,
       again: ticket ? { ticket, epic: last.id, how } : null,
+      left,
     };
   });
 

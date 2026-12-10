@@ -347,7 +347,8 @@ A run that is cancelled cleans up after itself (its `onEnd`), and says so where 
 A program that goes on (`"program": "<id>"`) after a milestone that was neither merged nor dropped plans that
 milestone again, under its number and on its issue: its epic is `<id>/m<n>.<attempt>`, the issue's title and body
 become the new plan's, and a comment there says how the attempt before ended; the issues the attempt before made
-are closed as not planned. A run of the program or of its epic that T3 has no version of any more (its server
+are closed as not planned. The new epic goes on with the work the attempts before left
+([program/README.md](../program/README.md), "A stopped program goes on with the work begun"). A run of the program or of its epic that T3 has no version of any more (its server
 restarted after the workflow changed, `retired` in `t3 workflow list --json`) never goes on: the run that goes on
 cancels it, with the run that waits for it, does what their `onEnd` would (T3 runs none without the version: the
 epic's loops cancelled, a stand stopped), and says on the program's issue what it ended and why.
@@ -468,7 +469,8 @@ the old version, the runs a program starts for itself included. A server that st
 or its `watch` when mise installs another T3) takes the new files whole, and the unfinished runs of a version they no
 longer define are retired: they never go on, and a cancel runs no `onEnd` of theirs. So a change names, for the
 owner, the unfinished runs of the old version (`t3 workflow list`; `t3 workflow show --json <run>` gives `version`),
-and that the server is not restarted before they end. A program whose run was retired goes on with
+and that the server is not restarted before they end. For a program the owner need not wait: they cancel its run, T3 takes
+the change once no other run of the old version is unfinished, and a new run goes on with the work begun. A program whose run was retired goes on with
 `"program": "<id>"`: the new run ends the retired ones and plans their milestone again ([GitHub](#github)). The prompts are read in the first step of a run:
 a change reaches the runs started after it, without a restart, those T3 still starts on an old version too. So a
 prompt names no `{{value}}` that an old version does not give (its `fill` would fail the run): what only the new code
