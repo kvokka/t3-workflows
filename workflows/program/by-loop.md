@@ -13,3 +13,7 @@ judges the work against it.
 - The loop builds the whole task or does not pass, and nothing cuts a milestone that is too large for it: keep to
   the size above.
 - A milestone its stand sends back goes on in the same loop, told what the stand showed: you plan no repair of it.
+- Before the loop starts, reviewers read your task against the goal, the roadmap and the code, twice at most.
+  What they find comes back to you in this thread: take what holds, revise the task and the roadmap, and give your
+  whole result again, with `replies`: what of their findings you did not take, one line each, with the reason.
+  Without findings to answer, leave `replies` out.

@@ -48,8 +48,8 @@ export const Payload = S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
-  // Input of each milestone's epic: rounds, its models, ...; of a review loop that builds one, `rounds`, `passScore`
-  // and `approvePlan`.
+  // Input of each milestone's epic: rounds, its models, ...; of a review loop that builds one, `rounds`, `passScore`,
+  // `planReviewers` and `approvePlan`.
   epic: S.optional(S.Record(S.String, S.Unknown)),
   qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
@@ -83,6 +83,7 @@ export const Milestone = S.Struct({
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
+  replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
 });
 export const Ran = S.Struct({ code: S.Number, tail: S.String });
 // The result of a run of epic (EpicResult of epic.mjs).

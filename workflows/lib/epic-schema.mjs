@@ -14,20 +14,14 @@ export const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5",
 export const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
 export const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 export const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
-// Each draft of a plan is read by every one of them, in parallel, on two harnesses.
-export const PLAN_REVIEWERS = [
-  { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] },
-  { instanceId: "codex-coder", model: "gpt-6.2-astra", options: [{ id: "reasoningEffort", value: "high" }] },
-];
 export const SEAM_REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
 
 export const SESSION_TIMEOUT = "1 hour";
 export const SCOUT_TIMEOUT = "30 minutes";
-export const REVIEW_TIMEOUT = "30 minutes"; // a review of a plan or a seam reads and writes nothing
+export const REVIEW_TIMEOUT = "30 minutes"; // a review of a seam reads and writes nothing
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 export const QUIET = "10 minutes";
 export const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
-export const PLAN_REVIEWS = 2; // rounds of review a plan gets at most, each but a passing one followed by a session of the architect
 export const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the architect is told of
 export const RECONCILES = 3; // times the board of requests is settled in a row
 export const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request or an answer
@@ -80,7 +74,6 @@ export const Plan = S.Struct({
   decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
   replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
 });
-export const PlanReview = S.Struct({ verdict: S.Literals(["pass", "revise"]), findings: S.String });
 export const SeamReview = S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String });
 export const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps: S.Array(S.String) });
 export const Place = S.Struct({ path: S.String, base: S.String });

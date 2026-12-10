@@ -12,7 +12,8 @@
 // - Who builds the milestone depends on the root (lib/program-build.mjs). A root whose epic.json names other
 //   repositories gets a run of `epic` (epic.mjs), which plans the milestone across them and starts a review loop in
 //   each. A root that is the only repository needs none of that: one run of `review-loop` builds the milestone from
-//   the architect's task, on a branch `milestone/<id>-m<n>` the program makes. Both start from the program's branch
+//   the architect's task, on a branch `milestone/<id>-m<n>` the program makes; that task is reviewed first, as an
+//   epic's plan is (lib/plan-review.mjs). Both start from the program's branch
 //   `program/<id>`. A milestone that is merged moves that branch forward to it; `main` is never touched, and the
 //   owner merges the program's branches when they choose.
 // - Every repository has one worktree of the program, and each milestone is built in it on its own branch: the
@@ -222,7 +223,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "by-epic", "by-loop", "task", "qa", "e2e", "e2e-red", "stand-red"]),
+        readPrompts(new URL("./program/", import.meta.url), ["milestone", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);

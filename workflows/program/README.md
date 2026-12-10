@@ -38,15 +38,22 @@ flowchart TD
   gets one `review-loop` per milestone, with no epic between:
   - The loop's coder and reviewer get the architect's task as it is, so that task carries the numbered criteria
     an epic's architect would write ([by-loop.md](by-loop.md); [by-epic.md](by-epic.md) for a root of several). No
-    scout, no second plan and no review of a plan run, and the loop's own summary is the milestone's.
+    scout and no second plan run, and the loop's own summary is the milestone's.
+  - The task is reviewed before it is built, as an epic's plan is and by the same code (`lib/plan-review.mjs`;
+    [Plan review](../epic/README.md#an-epic-phase-by-phase)): Fable 5.2 and Astra 6.2 read each draft in parallel
+    against the goal, the roadmap and the code ([plan-review.md](plan-review.md)), the architect's thread revises
+    it and says in `replies` what it did not take, two reviews at most. A draft with a question to the owner is
+    answered first; a milestone its stand sends back is not planned again, so not reviewed again. In a root of
+    several repositories the milestone's task has no review of its own: the epic's plan of it has.
   - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
     again), in the program's worktree; the loop is reviewed from `program/<id>`, so its reviewer sees the whole
     milestone.
   - A milestone its stand sends back goes on in the same loop (`continue`), on the same branch and with its
     history, told what the stand showed.
   - `epic.json` may still give the root's loop its `ci`, `coder` and `reviewer`, and name the `roadmap`. Of
-    `epic` of the program's input the loop takes `rounds` and `passScore`, and `approvePlan` puts the milestone's
-    task before the owner, who approves it, answers (the architect plans again) or stops.
+    `epic` of the program's input the loop takes `rounds` and `passScore`, `planReviewers` are the reviewers of
+    the milestone's task (`[]`: no review), and `approvePlan` puts the reviewed task before the owner, who
+    approves it, answers (the architect plans again) or stops.
   - A loop that did not pass in its rounds goes to the owner like any milestone that did not pass: merge, drop or
     stop. It gets no more rounds from that question: a stop and `"program": "<id>"` plan it again and go on with
     its work. The loop itself asks the owner when its score stalls.
@@ -237,6 +244,6 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `milestones` | `10` | at most this many milestones from this run on. A program holds at most 100 milestones over all its runs: each is a sub-issue of the program's issue, and GitHub refuses a 101st, which ends the run. A goal that needs more is several programs |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
-| `epic` | | fields of each milestone's `epic` input: `rounds`, its models; a review loop that builds a milestone takes `rounds`, `passScore` and `approvePlan` of them |
+| `epic` | | fields of each milestone's `epic` input: `rounds`, its models; a review loop that builds a milestone takes `rounds`, `passScore`, `planReviewers` and `approvePlan` of them |
 | `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
 | `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, and goes on with the work begun ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |

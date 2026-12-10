@@ -1,7 +1,10 @@
 // The architect of a program (program.mjs): the session that reads the goal, the roadmap, how the milestone before
 // ended and what the owner said on the program's issue, and plans the next milestone.
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
+import { PLAN_REVIEWERS, PLAN_REVIEWS, reviewOf } from "./plan-review.mjs";
 import { Milestone } from "./program-keys.mjs";
 import { fill } from "./shell.mjs";
 
@@ -12,6 +15,7 @@ const ARCHITECT = { instanceId: "claude-coder", model: "claude-opus-5-5", option
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
+const LOOP_ROUNDS = 10; // the default rounds of review-loop, which the reviewers of a milestone are told of
 
 // The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
@@ -52,7 +56,13 @@ export const architect = (c) =>
     let milestone = null;
     let planner = null;
     let said = "";
-    for (let k = 1; k <= PLANS && milestone === null; k++) {
+    // Where a review loop builds the milestone with no epic between, the milestone's task is reviewed as an epic's
+    // plan is (lib/plan-review.mjs), by `planReviewers` of the epics' input: nothing else reads it before it is built.
+    const reviewers = setup.loop ? (input.epic?.planReviewers ?? PLAN_REVIEWERS) : [];
+    let reviewed = 0; // the rounds of review the milestone had
+    let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+    const sessions = PLANS + (reviewers.length > 0 ? PLAN_REVIEWS : 0); // and one per review that sends the task back
+    for (let k = 1; k <= sessions && milestone === null; k++) {
       const planned = yield* persist(
         `milestone-${k}`,
         (name, more) =>
@@ -70,7 +80,7 @@ export const architect = (c) =>
             returns: Milestone,
             brief:
               (planner
-                ? `The owner answered: ${said}\n\nGive your result again, whole.`
+                ? `${said}\n\nGive your result again, whole.`
                 : fill(prompts.milestone, {
                     goal: input.goal,
                     n,
@@ -100,8 +110,51 @@ export const architect = (c) =>
           ],
         });
         if (Option.isSome(answer) && answer.value.choice === "stop") return yield* end(`the owner ended the program. ${where}`);
-        said = Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)";
+        said = `The owner answered: ${Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)"}`;
         continue;
+      }
+      const draft = planned.value;
+      if (reviewed < PLAN_REVIEWS && reviewers.length > 0 && !draft.done && !draft.stop) {
+        reviewed++;
+        if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
+        const back = yield* reviewOf({
+          name: `milestone-${k}`,
+          run,
+          planner,
+          folder: join(tmpdir(), `program-${run.id.slice(0, 8)}`),
+          reviewers,
+          reviewed,
+          session: {
+            project: input.root,
+            workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
+            title: `${headline} · milestone ${n} review ${reviewed}`,
+            quiet: QUIET,
+          },
+          timeout: SESSION_TIMEOUT,
+          brief: fill(prompts["plan-review"], {
+            goal: input.goal,
+            n,
+            roadmap: setup.roadmap,
+            worktree: setup.worktree,
+            branch,
+            report: previous ?? "(none: this is the first milestone)",
+            title: draft.title,
+            task: draft.task,
+            stand:
+              `\`qa\`: ${draft.qa === true}. \`e2e\`: ` +
+              (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${draft.e2e.run.join(", ") || "(none)"}` : "(none asked for)"),
+            decisions: draft.decisions?.length ? draft.decisions.map((d) => `- ${d}`).join("\n") : "(none)",
+            rounds: input.epic?.rounds ?? LOOP_ROUNDS,
+            review: reviewed,
+            reviews: PLAN_REVIEWS,
+            earlier,
+            quiet: QUIET,
+          }),
+        });
+        if (back) {
+          ({ earlier, said } = back);
+          continue;
+        }
       }
       // `approvePlan` of the epics' input, in a root that is the only repository: no epic puts a plan before the
       // owner there, and the milestone's task is the plan its loop builds.
@@ -124,13 +177,13 @@ export const architect = (c) =>
         const choice = Option.isSome(answer) ? answer.value.choice : "approve";
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
         if (choice === "answer") {
-          said = answer.value.reason;
+          said = `The owner answered: ${answer.value.reason}`;
           continue;
         }
       }
       milestone = planned.value;
     }
-    if (milestone === null) return yield* end(`no milestone after ${PLANS} sessions of the architect. ${where}`);
+    if (milestone === null) return yield* end(`no milestone after ${sessions} sessions of the architect. ${where}`);
     // Marked only now: a comment read by a session that gave no result is read again by the next run.
     if (heard?.outcome === "done" && heard.value.length > 0)
       yield* step("seen", { returns: S.Number }, markRead(input.root, heard.value.map((c) => c.id)));

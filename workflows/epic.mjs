@@ -11,8 +11,8 @@
 //   the repository that serves it first, then each one that uses it against what the first committed, then the first
 //   once more for what they lacked, and a reviewer reads all sides once. The loops then run in parallel on agreed,
 //   committed code.
-// - The plan is reviewed before anything is built: every reviewer of PLAN_REVIEWERS reads each draft, on two harnesses,
-//   and the architect revises it, PLAN_REVIEWS times at most.
+// - The plan is reviewed before anything is built (lib/plan-review.mjs): every reviewer of PLAN_REVIEWERS reads each
+//   draft, on two harnesses, and the architect revises it, PLAN_REVIEWS times at most.
 // - Every repository works in its own worktree on the branch `epic/<id>` (or in the folder `worktrees` names for it,
 //   which a program keeps from milestone to milestone), each with its own agents (`epic.json` may
 //   give a repository its own coder and reviewer, on another harness). A session changes only its repository and reads
