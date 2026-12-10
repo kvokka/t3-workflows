@@ -7,7 +7,7 @@ import { join } from "node:path";
 const S = Schema;
 
 // A command in a folder: its exit code and output. It never fails; a command that could not run or ran out of time
-// exits 124. `env` is added to the server's environment.
+// exits 124. A supplied `env` is the child's whole environment.
 export const exec = (file, args, cwd, timeoutMs = 60_000, env) =>
   Effect.promise(
     () =>
@@ -15,11 +15,11 @@ export const exec = (file, args, cwd, timeoutMs = 60_000, env) =>
         execFile(
           file,
           args,
-          { cwd, timeout: timeoutMs, maxBuffer: 64 << 20, ...(env ? { env: { ...process.env, ...env } } : {}) },
+          { cwd, timeout: timeoutMs, maxBuffer: 64 << 20, env },
           (error, stdout, stderr) =>
             resolve({
               code: error ? (typeof error.code === "number" ? error.code : 124) : 0,
-              out: `${stdout}${stderr}` || (error?.message ?? ""),
+              out: `${stdout}${stderr}` || (error ? `Command failed (${error.signal ?? error.code})` : ""),
               stdout,
             }),
         ),
@@ -77,7 +77,7 @@ export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String)
 export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
 export const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a database in a cloud takes its time
 export const onStand = (stand, command) =>
-  exec("env", ["-i", ...Object.entries(stand.env).map(([k, v]) => `${k}=${v}`), "sh", "-c", command], stand.cwd, STACK_TIMEOUT_MS);
+  exec("sh", ["-c", command], stand.cwd, STACK_TIMEOUT_MS, stand.env);
 
 // What a run of review-loop leaves for the run that waits for it. `passed` is a review that passed; `accepted` is the owner taking
 // the work as it is when the score stalled; `stopped` is every other end.
