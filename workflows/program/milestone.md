@@ -59,6 +59,15 @@ one.
   any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
+- A milestone whose build passed is merged also when its stand showed the task not done, or could not be checked (the
+  report says which, "not done" or "not checked", and what the stand showed). Those who built it tried to repair that
+  and did not manage: now it is yours. Before any new scope, this milestone repairs what failed or stood in the way:
+  the start of the stand, a script the root lacks (`stack-up`, `stack-e2e`), the end-to-end tests, what QA found.
+  And it has the work of the milestone before checked with it: `task` names, under a heading of its own and not as
+  work to build, what that one was to let a user see or do, to be checked again on the stand; `qa` is `true` when QA
+  was to look at it, and `e2e` writes and runs the tests of it that were not written or did not pass. What is missing
+  that no code gives (an access, a budget, a tool of the host) is the owner's: name it in your `note`, with where they
+  get it.
 - A milestone that did not end (the report says so) is this milestone, and it goes on with the work begun: the report
   names what is kept of it. Read that work where it lies, for the task to say what exists and what is left; the
   task stays the whole milestone, as the user will see it. Merge nothing of it: `{{branch}}` holds merged milestones
@@ -122,8 +131,8 @@ root keeps the owner's decisions, in the commit of the roadmap.
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `done`: `true` when the goal is reached and nothing is left to build, what a milestone built in part left out
-  included; then
+- `done`: `true` when the goal is reached and nothing is left to build, what a milestone built in part left out and
+  what a stand showed not done or could not check included; then
   `title` and `task` are empty.
 - `title`: what the milestone gives, in at most 70 characters: the title of its issue. No number of the milestone,
   no list of what is in it.

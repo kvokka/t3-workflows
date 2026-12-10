@@ -2,10 +2,11 @@
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, settledOf } from "./program-keys.mjs";
+import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, fellOf, newestFirst, settledOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { setupOf } from "./program-places.mjs";
-import { exec, onStand, standOf } from "./shell.mjs";
+import { stopStands } from "./program-stack.mjs";
+import { exec } from "./shell.mjs";
 
 const S = Schema;
 
@@ -77,12 +78,8 @@ export const endStuck = (id, self) =>
       if (of(r).retired) {
         for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
           if (loop.endedAt === null) yield* T3.cancel(loop.id, `the run ${r.id} that started it cannot go on: ${reason}`);
-        const stand = Option.getOrNull(yield* standOf(r.id).get);
-        if (stand?.down) {
-          const down = yield* onStand(stand, stand.down);
-          if (down.code === 0) yield* standOf(r.id).delete;
-          line += down.code === 0 ? "; its stand is stopped" : `; its stand did not stop (\`${stand.down}\` exited ${down.code}: ${down.out.slice(-500)})`;
-        }
+        const down = yield* stopStands(r.id);
+        if (down) line += `; ${down.said}`;
       }
       ended.push(line);
     }
@@ -119,16 +116,19 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     }
     // A review loop's result names no issue: the milestone's is found by its marker.
     const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
+    // The milestone whose stand did not hold its work: its architect is told of it as the run that settled it told it.
+    const fell = Option.getOrNull(yield* fellOf(id).get);
     if (settled && epic)
       return {
         milestone: n + 1,
         attempt: 1,
         report:
-          `Milestone ${n}: ${epic.disposition}: ${epic.outcome}. ` +
+          `Milestone ${n}: ${fell?.milestone === n ? fell.outcome : `${epic.disposition}: ${epic.outcome}`}. ` +
           (settled === "merged" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${epic.branch}.`) +
           (ticket ? ` Its issue: ${ticket}` : "") +
           (settled === "merged" ? leftOut(epic.rest) : "") +
-          `\n\n${epic.summary ?? ""}`,
+          `\n\n${epic.summary ?? ""}` +
+          (fell?.milestone === n ? showed(fell.seen) : ""),
         before: settled === "merged" && ticket && epic.rest ? { issue: ticket, rest: epic.rest } : null,
         again: null,
       };
@@ -151,12 +151,15 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         (ended.length ? `\nThis run ended what could not go on:\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
         (ticket ? `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` : "") +
         (left ? `\nGo on with it. The workflow puts this under the milestone's task:\n\n${left}` : `\nIt left no work in a repository.`) +
-        (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : ""),
+        (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
+        (fell?.milestone === n - 1 ? `\n\n## Milestone ${n - 1}, the one before it\n\nIt ended so: ${fell.outcome}.${showed(fell.seen)}` : ""),
       before: told?.issue && told.rest && Option.getOrNull(yield* settledOf(id, n - 1).get) !== "dropped" ? { issue: told.issue, rest: told.rest } : null,
       again: ticket ? { ticket, epic: last.id, how } : null,
       left,
     };
   });
 
-// What the architect of the next milestone is told of a milestone whose epic built a part.
+// What the architect of the next milestone is told of a milestone: what its stand showed, and what its epic left out
+// when it built a part.
+export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 export const leftOut = (rest) => (rest ? `\nIts epic built a part of it and left out, for a later milestone: ${rest}` : "");
