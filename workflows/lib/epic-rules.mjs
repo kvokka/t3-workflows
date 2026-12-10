@@ -6,7 +6,7 @@ import { join } from "node:path";
 const S = Schema;
 
 // The rules of the system, read in the root's worktree: the files that hold for every task, and the topics, each for the
-// tasks its line `When:` names. A root without them runs as before.
+// tasks its line `When:` names. A root may keep none.
 const ALWAYS = ["docs/system/rules.md", "docs/system/overview.md"];
 export const TOPICS = "docs/system/rules";
 export const SystemRules = S.Struct({

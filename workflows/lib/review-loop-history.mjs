@@ -20,7 +20,6 @@ export const coderEntry = (round, c) =>
   `### Round ${round}, coder: ${c.status}\n${c.report}` +
   (c.question && c.status !== "blocked" ? `\nFor the owner: ${c.question}` : "") +
   lacked(c.process);
-export const deadCoderEntry = (round, reason) => `### Round ${round}, coder: the session ended without a report (${reason})`;
 export const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10\n${findingsText(r.findings)}\n\n${r.review}` + lacked(r.process);
 // What a session is shown of the history: the last review and the reports after it (of a red CI, or of this round's
 // coder); the work before it is in git, and what is left of it in that review.

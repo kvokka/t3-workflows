@@ -1,6 +1,9 @@
 // The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
 // architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
+import { EpicResult } from "./epic-schema.mjs";
 import { LoopResult, resultOf } from "./shell.mjs";
+
+export { EpicResult }; // what a build of a milestone leaves, a review loop's too (`builtOf`)
 
 const S = Schema;
 
@@ -21,15 +24,19 @@ export const attemptOf = (key) => {
   const [, n, attempt, qa] = MILESTONE_KEY.exec(key);
   return { n: Number(n), attempt: Number(attempt ?? 1), qa: Number(qa ?? 0) };
 };
-// Where a run stands among those of a program, by its key: its milestone, then its attempt, then its build after QA.
-const order = (r) => {
-  const { n, attempt, qa } = attemptOf(r.key);
-  return (n * 1000 + attempt) * 100 + qa;
-};
-// `runs` (each with its `key`) from the latest milestone, attempt and build after QA to the first.
-export const newestFirst = (runs) => [...runs].sort((a, b) => order(b) - order(a));
+// `runs` (each with its `key`) from the latest milestone, then attempt, then build after QA, to the first.
+export const newestFirst = (runs) =>
+  [...runs].sort((x, y) => {
+    const [a, b] = [attemptOf(x.key), attemptOf(y.key)];
+    return b.n - a.n || b.attempt - a.attempt || b.qa - a.qa;
+  });
 // A milestone that is merged or dropped is settled: the program goes on with the next one.
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
+// The last settled milestone of a program whose build passed and whose stand failed or could not be checked: the next
+// one that ends so goes to the owner, and its architect is told this one's outcome and what its stand showed, also by
+// a run that goes on with the program.
+export const Fell = S.Struct({ milestone: S.Number, outcome: S.String, seen: S.String });
+export const fellOf = (id) => T3.store.entry(`program/${id}/fell`, Fell);
 
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
@@ -73,7 +80,8 @@ export const Milestone = S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone
   title: S.String,
   task: S.String, // the task of the milestone, whole, for the run that builds it
-  note: S.String, // for the owner: where the program stands
+  // For the owner: the answer to what they said, what the milestone is and why now, what a later one needs of them.
+  note: S.String,
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
   qa: S.optional(S.Boolean), // QA uses what it built on its stand, as a user would; without it, no QA runs
   // The end-to-end tests the owner asked for, on its stand: what the root's loop writes first (empty: nothing), and
@@ -86,19 +94,6 @@ export const Milestone = S.Struct({
   replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
 });
 export const Ran = S.Struct({ code: S.Number, tail: S.String });
-// The result of a run of epic (EpicResult of epic.mjs).
-export const EpicResult = S.Struct({
-  disposition: S.String,
-  outcome: S.String,
-  branch: S.String,
-  repos: S.Array(
-    S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
-  ),
-  summary: S.NullOr(S.String),
-  brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))),
-  rest: S.optional(S.NullOr(S.String)),
-  issue: S.optional(S.NullOr(S.String)),
-});
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
 // when it left none. A review loop built the whole milestone in the root, and one the owner accepted when its score
 // stalled passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its

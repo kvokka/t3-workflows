@@ -33,8 +33,8 @@ export const placeOf = (input, inherited) =>
   });
 
 // The traps of the repository (lib/faq.mjs): a judge sorts what the sessions of earlier runs reported, and the
-// clock turns once for this run. Reports the judge did not sort wait for the next run. Gives the section of them
-// for the briefs.
+// clock turns once for this run. Reports the judge did not sort wait for the next run. Gives the lines of the
+// FAQ for the briefs.
 export const trapsOf = ({ input, workspace, headline, prompts }) =>
   Effect.gen(function* () {
     const taken = yield* step("til", { returns: Pending }, pending(input.project));
@@ -58,10 +58,5 @@ export const trapsOf = ({ input, workspace, headline, prompts }) =>
       { returns: S.Array(S.String) },
       turn(input.project, taken, sorted?.outcome === "done" ? sorted.value : null),
     );
-    // Added here and not named in the prompts: a run of an older definition reads the same prompt files.
-    const faqSection =
-      "\n\n## What trips sessions here\n\nTraps of this repository and its tools that sessions of several runs fell " +
-      "into, each on its own. A line leaves the list after a while and returns when a session falls into it again." +
-      `\n\n<faq>\n${bullets(faq) || "(none yet)"}\n</faq>`;
-    return faqSection;
+    return bullets(faq) || "(none yet)";
   });

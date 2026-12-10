@@ -49,8 +49,8 @@ repositories that have to change.
 - **The root sees from above.** Its architect reads the root and a digest of each repository, written by a scout
   there. It gives a repository a state to reach and how that is checked, never how to build it: the details are
   planned where the code is, by that repository's own loop.
-- **The hub is code.** The run waits for the loops at no cost in tokens. The architect is a new, short session at
-  each point of decision (the plan), fed from what the run gathered. No agent sits
+- **The hub is code.** The run waits for the loops at no cost in tokens. The architect is one thread, at the
+  plan, fed from the scouts' digests. No agent sits
   through the work of the others.
 - **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
   before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
@@ -59,7 +59,7 @@ repositories that have to change.
 - **Tests hold the behaviour.** What the feature must keep doing is held by the acceptance tests each repository
   writes for its part, in its own process, and every round of its loop runs them: no task asks for a test on the
   system brought up, and nobody walks the criteria by hand. No end-to-end test is the work of an epic: its loops
-  each know one repository and have no system running. The epic passes when its loops pass. It starts no
+  each know one repository and have no system running. The epic passes when its loops pass and no request is left without an answer. It starts no
   system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
 - **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
   milestone up after its build, from the worktrees it was built in: the end-to-end tests the owner asked for are
@@ -89,7 +89,7 @@ repositories that have to change.
 
 | Key | What |
 |---|---|
-| `repos.<name>.path` | the repository's checkout; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
+| `repos.<name>.path` | the repository's checkout, whose folder name must be unique among the root and its repositories; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
 | `repos.<name>.about` | one line the architect and the neighbours read |
 | `repos.<name>.coder`, `.reviewer` | that repository's own agents, as `{instanceId, model, options}` of a T3 provider instance: a repository may work on another harness than its neighbours |
 | `repos.<name>.ci` | its full CI, in place of the script named `ci` of its `t3.json` |
@@ -136,9 +136,9 @@ the sessions that build in their prompts, not at their choice:
 | `docs/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
 
 The architect gets the list of topics and names those of each task; the plan's reviewers check that. A topic the plan
-names and the root lacks sends the plan back; a topic without its `When:` line stops the run. The run reads the files
+names and the root lacks sends the plan back; a topic without its `When:` line ends the run with that reason. The run reads the files
 in the root's worktree before the seams and before each wave of loops, so what the architect commits there, at the
-plan, reaches the next sessions. A root without `docs/system/` runs as before. What is the root's
+plan, reaches the next sessions. In a root without `docs/system/` the sessions are told that it keeps no shared rules. What is the root's
 alone stays in its own `docs/agents/` and goes to no other repository. Since `rules.md` and `overview.md` go whole
 into every session, the prompts keep them small: the architect, the plan's reviewers, the milestone's architect and
 every loop are told that how a feature works goes into the documents of the repository that owns it.
@@ -158,7 +158,7 @@ flowchart TD
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| done(["summary, result: passed when every loop passed"])
+  board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
 ```
 
 1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
@@ -239,7 +239,7 @@ needs, not its shape. The serving repository designs the shape, as it defines it
 Each using side builds its call against what was committed and reports what it lacks. One writer at a time, each in
 its own repository, and the second sees what the first committed: two sides never guess at once. Then one session
 of `seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every side in its worktree and names the fixes per side:
-the serving side makes its own first, then the using sides theirs, once, with no second review.
+the serving side makes its own first, then the using sides theirs, once, with no second review. What a using side still lacks then goes with the seam to the loops, where its repository makes it a request.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
@@ -270,10 +270,10 @@ stateDiagram-v2
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
-  answer they have not acted on, up to three times. What is still open then is named in the summary.
+  answer they have not acted on, up to three times. A request still without an answer then fails the
+  epic, whose outcome names it; the summary names an answer not acted on too.
 
-The architect is not asked: an additive request between two repositories is theirs to settle. It comes in when the
-system put together shows a failure.
+The architect is not asked: an additive request between two repositories is theirs to settle.
 
 ## GitHub
 
@@ -300,8 +300,8 @@ An epic with `issue`:
   of several ends the epic. When the root alone has a task, its pull request closes the epic's issue, which is
   that task's: the owner's merge ends it. One comment on
   the epic's issue then holds the summary (what is done, what the owner owes, then the details), what the plan left
-  for a later epic, the pull requests in the order to merge (the root, then a serving repository before those that
-  use it). The run's result names each repository's issue
+  for a later epic, the pull requests in the order to merge (a serving repository before those that
+  use it, and first of all a root without a task). The run's result names each repository's issue
   and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
@@ -352,7 +352,7 @@ Nothing is merged, and the issue a run was given stays open: both are the owner'
 
 A run that is cancelled cleans up after itself (its `onEnd`), and says so where the owner reads:
 
-- **An epic** cancels its loops, stops the stand it may have up (`stands/<run id>` in T3's store), and puts on its
+- **An epic** cancels its loops, and puts on its
   issue and to `thread` the reason and where it stood; it closes the sub-issues it made as not planned. Its work
   stays on `epic/<id>`, not pushed.
 - **A program's run** cancels its milestone's build, stops the stand it brought up for the owner, and puts on the
@@ -404,13 +404,16 @@ final comment and holds nothing back.
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |
-| The stand of a milestone, for a cancel to stop it | T3's store, `stands/<run id>` of the program's run, while it is up |
+| The stand of a milestone, for a cancel to stop it | T3's store, `stands/<run id>/<EPIC_ID>` of the program's run, until its `stack-down` exits 0 |
+| The last milestone whose build passed and whose stand did not, for the next that ends so | T3's store, `program/<id>/fell` |
 | A milestone merged or dropped | T3's store, `program/<id>/m<n>` |
 | The run a program's run started last (its milestone's build, the loop of its end-to-end tests), for its cancel | T3's store, `program-epics/<run id>` |
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
 | QA's evidence of a milestone | `$TMPDIR/epic-<id>/<stand>/` of its build (`EPIC_EVIDENCE`; `<id>` is the stand's `EPIC_ID`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
 | All a stand's scripts printed | `$TMPDIR/stand-<id>/<stand>/<script>.out` and `.log` of its build, a folder per stand, on the server only |
-| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone build (an epic, or a review loop): `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone build (an epic, or a review loop): `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>[-<k>]`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+
+A new worktree runs the `runOnWorktreeCreate` scripts of its `t3.json`. If setup fails or stops, its next attempt runs them again from the start.
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
@@ -462,7 +465,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
   that goes on plans it again on its issue and closes the issues of the attempt before.
 - A session learns of a change at a neighbour at the start of its next round, not while it works.
 - Every repository of `epic.json` is scouted, also the ones a feature does not touch.
-- A request to a repository that has no task in the epic gets no answer; the summary names it.
+- A request to a repository that has no task in the epic gets no answer, and the epic does not pass.
 - A run waits seven days for a run it started; one that has not ended by then is cancelled and counts as not passed.
 - A build of a milestone that ends with a result after its program's run lost its version to a restart of T3 is
   planned again by the run that goes on: its result is not taken over.
@@ -474,23 +477,21 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 
 ## Changing the workflows
 
-T3 reloads a changed file by itself, a file of `lib/` too: it reloads every workflow that imports it, under the same
-`version`, so a change of `lib/` reaches the unfinished runs at once. One that renames, adds or reorders the steps a
-helper makes (`persist`, `child`, a phase of a workflow in `lib/<workflow>-*.mjs`) changes the body of every workflow that imports it: raise their `version`.
-Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
-beside it. While a run of the workflow is unfinished, no change raises its `version`, since a raised one
-holds the whole change back until that run ends: the `version` goes up in a change after those runs ended. While the server runs, T3 takes no change of a file while a run of a version it no longer defines is
-unfinished: it says so only in its log ("Some workflow definition changes were not taken") and starts every new run on
-the old version, the runs a program starts for itself included. A server that starts again (`pitchfork restart t3`,
-or its `watch` when mise installs another T3) takes the new files whole, and the unfinished runs of a version they no
-longer define are retired: they never go on, and a cancel runs no `onEnd` of theirs. So a change names, for the
-owner, the unfinished runs of the old version (`t3 workflow list`; `t3 workflow show --json <run>` gives `version`),
-and that the server is not restarted before they end. For a program the owner need not wait: they cancel its run, T3 takes
-the change once no other run of the old version is unfinished, and a new run goes on with the work begun. A program whose run was retired goes on with
-`"program": "<id>"`: the new run ends the retired ones and plans their milestone again ([GitHub](#github)). The prompts are read in the first step of a run:
-a change reaches the runs started after it, without a restart, those T3 still starts on an old version too. So a
-prompt names no `{{value}}` that an old version does not give (its `fill` would fail the run): what only the new code
-has, it adds to the brief itself, after the prompt. `lib/program-keys.mjs` keeps its own copy of the result
-of `epic` (`EpicResult` of `lib/epic-schema.mjs`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
-other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
-name) and run those.
+The workflows have no backward compatibility: code, prompts and documents serve the latest version alone. A change
+writes no shim, fallback or note for a run of an older version, keeps no copy of that version, and removes any it finds.
+
+Raise a workflow's `version` when its body changes, also by a change of `lib/` that renames, adds or reorders the steps a
+helper makes (`persist`, `child`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports it.
+
+A change is applied, and the server restarted, once no run of the workflows is unfinished: it names for the owner those
+to wait for (`t3 workflow list`). A program's they need not wait for: they cancel it, and once the change is applied a
+new run (`"program": "<id>"`) goes on with the work begun. Applied before that, a file of `lib/` too, T3 reloads it by
+itself: under the same `version` it reaches the unfinished runs at once; with a raised one T3 takes nothing of the file
+while a run of the old version is unfinished, says so only in its log ("Some workflow definition changes were not
+taken") and starts every new run, a program's next one included, on the old version, which reads the new prompts. A
+server that starts again (`pitchfork restart t3`, or its `watch` when mise installs another T3) takes the new files whole
+and retires those runs: they never go on, and a cancel runs no `onEnd` of theirs. A retired program goes on with
+`"program": "<id>"` too, which ends the retired runs and plans their milestone again ([GitHub](#github)).
+
+To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
+workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.

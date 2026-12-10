@@ -59,6 +59,15 @@ one.
   any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
+- A milestone whose build passed is merged also when its stand showed the task not done, or could not be checked (the
+  report says which, "not done" or "not checked", and what the stand showed). Those who built it tried to repair that
+  and did not manage: now it is yours. Before any new scope, this milestone repairs what failed or stood in the way:
+  the start of the stand, a script the root lacks (`stack-up`, `stack-e2e`), the end-to-end tests, what QA found.
+  And it has the work of the milestone before checked with it: `task` names, under a heading of its own and not as
+  work to build, what that one was to let a user see or do, to be checked again on the stand; `qa` is `true` when QA
+  was to look at it, and `e2e` writes and runs the tests of it that were not written or did not pass. What is missing
+  that no code gives (an access, a budget, a tool of the host) is the owner's: name it in your `note`, with where they
+  get it.
 - A milestone that did not end (the report says so) is this milestone, and it goes on with the work begun: the report
   names what is kept of it. Read that work where it lies, for the task to say what exists and what is left; the
   task stays the whole milestone, as the user will see it. Merge nothing of it: `{{branch}}` holds merged milestones
@@ -99,7 +108,7 @@ one.
 ## The task of the milestone
 
 `task` is everything those who build the milestone get: they have not read the goal or the roadmap. Say what the
-system does after this milestone and how that is checked, as a user would see it; what exists already that it
+system does after this milestone, as a user would see it; what exists already that it
 builds on; what is out of this milestone. Not how to build it, and no document to write: each repository describes
 its part in its own documents, and `docs/system/overview.md` is the map, not a description of the milestone. The
 task names no test and asks for none on a stand, since the repositories hold the behaviour by tests in their own
@@ -122,8 +131,8 @@ root keeps the owner's decisions, in the commit of the roadmap.
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `done`: `true` when the goal is reached and nothing is left to build, what a milestone built in part left out
-  included; then
+- `done`: `true` when the goal is reached and nothing is left to build, what a milestone built in part left out and
+  what a stand showed not done or could not check included; then
   `title` and `task` are empty.
 - `title`: what the milestone gives, in at most 70 characters: the title of its issue. No number of the milestone,
   no list of what is in it.
@@ -180,3 +189,31 @@ Submit it once. A turn that ends while your background work still runs submits n
 <report>
 {{report}}
 </report>
+
+{{built}}
+
+## What the owner said on the program's issue
+
+Take each for what it is, and say in your `note` what you took it for. Not all the owner says is a decision.
+
+- A **decision** says what holds when this program is over: it settles a choice of the product, sets a rule of the
+  project or gives what only the owner can give (an access, a budget), in so many words. Record it where the root
+  keeps the owner's decisions, in the commit of the roadmap, unless it is there already.
+- A **direction** says what this program is to do: build this, this first, QA once more, the size of a milestone, how
+  to report, go on without asking until a time, stop. Carry it out, and write it into no record of decisions: one this
+  plan carries out whole is only answered in your `note`, and one that holds beyond this milestone goes to the
+  roadmap's directions, with what ends it. A direction to stop the program you carry out by `stop` in your result: the
+  owner's words that ask for it, with `done` false and `title` and `task` empty; the program ends there, and the owner
+  starts it again when they choose.
+- An **"ok"** to choices the agents listed is an acceptance: they stand as agents' choices, they wait for the owner no
+  longer, and none becomes a decision.
+- An **observation** (a fault they saw), a **hint** or a **wish** is none of these: a fault is repaired, a hint weighs
+  in your choices, a wish is planned or put on the roadmap.
+
+None but a decision becomes a rule or a gate. Where it is not clear which one it is, take the lighter: a wish before a
+direction, a direction before a decision. What the report above gives as "The owner said" is the owner's word too,
+taken the same way. No later architect reads these comments: what of them binds the work ahead goes into the roadmap.
+
+<said>
+{{said}}
+</said>

@@ -40,20 +40,18 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
 import { homedir } from "node:os";
 import { Issue, abandon, blockedBy, comment, madeBy, marker, question, readIssue, sign, subIssue } from "./lib/github.mjs";
-import { Board, board } from "./lib/requests.mjs";
-import { exec, fill, readPrompts, signalParent } from "./lib/shell.mjs";
+import { Board, board, unseen } from "./lib/requests.mjs";
+import { bullets, exec, fill, readPrompts, signalParent } from "./lib/shell.mjs";
 import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { listed, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
-import { loopsOf } from "./lib/epic-loops.mjs";
+import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
-// The result a run leaves; lib/program-keys.mjs keeps a copy of it, which names it as epic.mjs's.
-export { EpicResult } from "./lib/epic-schema.mjs";
 
 export default workflow(
   "epic",
@@ -111,8 +109,7 @@ export default workflow(
       if (input.thread) yield* subject({ threadId: input.thread });
       yield* title(`plan · ${headline}`);
 
-      // What the run gathered, for the summary and the architect's later sessions. All of it is rebuilt on a replay
-      // from the stored results of the steps.
+      // What the run gathered, for the summary. All of it is rebuilt on a replay from the stored results of the steps.
       const log = [];
       const places = {}; // repository -> its worktree and base, the root as "root"
       const last = {}; // repository -> the last run of its loop
@@ -230,9 +227,9 @@ export default workflow(
           )
           .join("\n");
 
-      const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log });
+      const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end });
 
-      const seams = yield* seamsOf({ input, task, headline, branch, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log });
+      const seams = yield* seamsOf({ input, run, task, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
       const seamText = (repo) =>
         seams
           .filter((s) => s.provider === repo || s.consumers.includes(repo))
@@ -240,7 +237,10 @@ export default workflow(
             (s) =>
               `### \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}\n${s.need}\n\nAs built: ${s.summary}\n\n` +
               `The files of the seam, in the worktree of \`${s.provider}\`:\n${s.files.map((f) => `- \`${f}\``).join("\n")}` +
-              (s.gaps.length > 0 ? `\n\nWhat the users lacked at first, given to \`${s.provider}\` since:\n${s.gaps.map((g) => `- ${g}`).join("\n")}` : ""),
+              (s.gaps.length > 0 ? `\n\nWhat the users lacked at first, given to \`${s.provider}\` since:\n${bullets(s.gaps)}` : "") +
+              (s.open.length > 0
+                ? `\n\nWhat the users still lack after its review, not given yet; the repository that lacks it makes it a request to \`${s.provider}\`:\n${bullets(s.open)}`
+                : ""),
           )
           .join("\n\n") || "(none: this repository shares no interface in this epic)";
       if (seams.length > 0) log.push(`# The seams\n\n${working.map((repo) => `## Seen from \`${repo}\`\n\n${seamText(repo)}`).join("\n\n")}`);
@@ -267,11 +267,16 @@ export default workflow(
       if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
       yield* reconcile("build");
 
-      const stray = (yield* step("board-end", { returns: Board }, board(id))).filter((q) => !q.answer);
+      const rows = yield* step("board-end", { returns: Board }, board(id));
+      const stray = rows.filter((q) => !q.answer);
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${stray.map((q) => `- \`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`).join("\n")}`);
 
+      const idle = working.flatMap((repo) => unseen(rows, repo));
+      if (idle.length > 0)
+        log.push(`# Answers not acted on\n\n${idle.map((q) => `- \`${q.from}\` asked \`${q.to}\`: ${q.need}. Its answer, ${q.answer.status}: ${q.answer.note}`).join("\n")}`);
+
       const open = working.filter((repo) => !["passed", "accepted"].includes(last[repo].result?.disposition));
-      return yield* finish(open.length === 0 ? "passed" : "failed", open.length === 0 ? "the loops passed" : `the loops of ${open.join(", ")} did not pass`);
+      return yield* finish(...verdictOf(open, rows));
     }),
 );
