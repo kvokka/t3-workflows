@@ -33,8 +33,8 @@ flowchart TD
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
    deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
-   under [the project's budget of time](#the-budgets-of-time). A run that reaches the budget is stopped with every
-   process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at
+   under [the project's budget of time](#the-budgets-of-time). When the timeout signals the process group, the result marks
+   that attempt as stopped at its budget. A red CI goes straight back to a new coder, three times in a row at
    most; then a reviewer looks at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes;
    formatting is the commit hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and
    a plain commit, so the commit hook stages its own fixes too) and runs the CI once more on that commit, again while
@@ -43,7 +43,7 @@ flowchart TD
    `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The next coder and the reviewer get each
    attempt's exit code, duration and log path, and the final commit. Of a red final attempt they also get the lines of
    it that name a result or an error (picked by their words: `test result`, `failed`, `error:` and the like) and its
-   end; a green one is that one line.
+   end. If reading the final log fails, the result includes the error, even for a green CI.
 
    **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI already
    showed: it reads the log. A run that outlives its prompt cache and that the CI does not make (a build of an

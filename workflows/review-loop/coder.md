@@ -32,8 +32,8 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   `{{ci}}`, runs after your session: do not run it, nor a whole suite, nor the linter. What the linter finds and
   cannot fix by itself comes back to you as a list, in the CI's result; what it fixes by itself the workflow
   commits. Formatting is the commit hook's: commit with `git add` and `git commit`, never `git commit -a` or with
-  paths, and the hook adds its fixes to your commit. The CI runs under a budget of time: a run that reaches it is
-  stopped and is red, and the round after it makes the tests faster before anything else.
+  paths, and the hook adds its fixes to your commit. If the CI result says the workflow stopped the final attempt at its
+  budget, make the slow tests faster first.
 - You wait for no run whose output you would only read. Your cache rule is for what only you can drive: a subagent,
   a service you start and probe. A suite, a build, a long run is not that: the full CI runs between the sessions, and
   a run that outlives your prompt cache and that the CI does not make, you name in `checks`. The workflow makes it
@@ -49,7 +49,7 @@ to the next coder only when the CI sends the work back before a review. Nothing 
   of yours brings up a stand or such a tool unless the task names that test. Code that a test can cover only
   slowly is changed until a fast test covers it.
 - A passing test prints its result and nothing else: take your debug output out, keep the product's logs for the
-  tests that fail, and fix a warning at its cause. The CI's whole output goes to the reviewer and the next coder.
+  tests that fail, and fix a warning at its cause. The reviewer and the next coder can read each attempt's full log.
 - Nothing is released until the task names a release: nobody holds data, a format or a build of an earlier round
   or milestone, so you keep no compatibility with it and write no migration from it.
 - Leave the tree clean: commit what builds, in finished parts; name in your report what is started and not finished.

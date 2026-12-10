@@ -52,7 +52,7 @@ const milestone = (results) => {
   sessions = results;
   asked = [];
   const asking = (name, spec) => (asked.push({ what: spec.title, text: spec.data.question }), effect(() => ({ value: answer })));
-  return architect({ input: { goal: "g", epic: { planReviewers: [{}, {}] } }, run: { id: "findings-test" }, n: 1, headline: "h", setup: { loop: {}, repos: {} }, prompts: { milestone: "", "plan-review": "" }, where: "w", asking, end: assert.fail }).run();
+  return architect({ input: { goal: "g", epic: { planReviewers: [{}, {}] } }, run: { id: "findings-test" }, n: 1, headline: "h", setup: { loop: {}, repos: {} }, prompts: { milestone: "", "plan-review": "" }, where: "w", publish: () => effect(() => "\n\nthe pull requests"), asking, end: assert.fail }).run();
 };
 
 // What does not affect the work goes to the builders and the owner, and costs no session and no question.
@@ -89,7 +89,7 @@ assert.match(m.task, /^the task\n\n.*a comma/s);
 assert.match(m.note, /^n\n\n.*went without a reviewer.*reviewer 2: the provider is down/s);
 const block = review(["blocking", "cannot be built", true]);
 m = milestone({ "milestone-1": done(first), "milestone-1-review-1": block, "milestone-1-review-2": review(), "milestone-2": done(first), "milestone-2-review-1": block, "milestone-2-review-2": review(), "milestone-3": done(first) });
-assert.match(asked[0].text, /cannot be built.*the task/s);
+assert.match(asked[0].text, /cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
 // After a review of a round that does not pass: with nothing left that affects the work, no one is asked.

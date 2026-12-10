@@ -157,12 +157,14 @@ export const architect = (c) =>
       // A fault that stands, or `approvePlan` of the epics' input, in a root that is the only repository: no epic puts a
       // plan before the owner there, and the milestone's task is the plan its loop builds.
       if (setup.loop && (faults || input.epic?.approvePlan) && !draft.done && !draft.stop) {
+        const pulls = yield* publish(`ask-plan-${k}`, false);
         const answer = yield* asking(`owner-plan-${k}`, {
           title: `${faults ? "A fault stands in the plan" : "The plan"} of milestone ${n} · ${headline}`,
           kind: "owner",
           data: {
             question:
               [faults, draft.title, task, ...found.missing, where].filter(Boolean).join("\n\n") +
+              pulls +
               (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
           },
           choices: [

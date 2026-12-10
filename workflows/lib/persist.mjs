@@ -8,8 +8,8 @@
 // - A run of another workflow that cannot be started (`child`): a failed step would pause the run, so the owner is told
 //   and asked as well.
 import { homedir } from "node:os";
-import { comment, marker } from "./github.mjs";
-import { RunEnd, exec, notify, startRun } from "./shell.mjs";
+import { questions } from "./github.mjs";
+import { RunEnd, exec, startRun } from "./shell.mjs";
 
 const S = Schema;
 const LAST = 3; // the last messages of a dead session the next one gets
@@ -80,18 +80,12 @@ export const persist = (name, start, tell) =>
 // else the owner's reason for going on ("" for none).
 const stuck = (name, { runId, cwd, issue, thread, where }, { title, why, again, choices }) =>
   Effect.gen(function* () {
-    const ends = choices.some((c) => c.value === "stop")
-      ? `, \`'{"choice":"stop"}'\` to end the run.`
-      : `. To end the run, cancel it (\`t3 workflow cancel ${runId}\`): its cancel is told where this is.`;
-    const signal = (choice) => `\`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"${choice}"}'\``;
-    const text =
-      `The run ${runId} cannot go on by itself: ${why}\n\n${where}\n\n` +
-      `The run waits for the owner's word, the question \`${name}\`: in T3, or ` +
-      (again ? `${signal("again")} to ${again}${ends}` : `${signal("stop")} to end the run.`);
-    if (issue)
-      yield* T3.step.try(`${name}/comment`, { returns: S.String }, comment(cwd, issue, marker("stuck", runId, name), `## A run is stuck\n\n${text}`));
-    yield* notify(`${name}/tell`, thread, text);
-    const answer = yield* T3.ask(name, { title, kind: "owner", data: { question: text }, choices });
+    const end = choices.some((c) => c.value === "stop")
+      ? "Choose `stop` to end the run."
+      : `To end the run, cancel it (\`t3 workflow cancel ${runId}\`).`;
+    const question = `${why}\n\n${where}\n\n` + (again ? `Choose \`again\` to ${again}. ` : "") + end;
+    const asking = questions(cwd, issue, runId, { thread });
+    const answer = yield* asking(name, { title, kind: "owner", data: { question }, choices });
     // A question withdrawn unanswered goes on: the next failure asks again.
     if (Option.isNone(answer)) return "";
     return answer.value.choice === "stop" ? null : (answer.value.reason?.trim() ?? "");

@@ -13,7 +13,7 @@ import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { Tree, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
 import { CODER, CODER_TIMEOUT, CoderResult, Payload, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { BUDGETS, Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
@@ -168,11 +168,8 @@ export default workflow(
       const ciText = (r) =>
         `\`${ci}\` exited ${r.code} after ${minutes(r.seconds)} of a budget of ${minutes(budgets.ci)}, at ${r.head}, with ` +
         `${r.dirty} uncommitted paths.` +
-        (r.timedOut
-          ? ` It was stopped at that budget (\`${BUDGETS.ci[0]}\`), so the tests it did not reach have no result. A CI over ` +
-            `its budget is red: what is slow there is made fast before anything else, and the budget is the owner's to raise.`
-          : "") +
-        ` Its whole output is in \`${r.log}\`: what a test did is read there (\`rg\`), not found out by running it again.` +
+        (r.timedOut ? " The workflow stopped it at its budget. Tests it did not reach have no result." : "") +
+        ` Its whole output is in \`${r.log}\`.` +
         r.excerpt +
         r.previous.map((p) =>
           `\n\nBefore the workflow committed "${CI_FIXES}", the CI exited ${p.code} after ${minutes(p.seconds)}` +
@@ -287,7 +284,7 @@ export default workflow(
                 { returns: S.Array(Checked) },
                 checksOf(round, runs, { logs, setup }),
               );
-        lastCi = ciText(ciRun) + (checked.length > 0 ? `\n\n## The runs the sessions asked for, made after the CI${checksText(checked)}` : "");
+        lastCi = ciText(ciRun) + (checked.length > 0 ? `\n\n## Checks requested by the sessions${checksText(checked)}` : "");
         if (ciRun.code !== 0 && redCi < CI_RETURNS) {
           redCi++;
           returned = `The full CI is red: return ${redCi} of ${CI_RETURNS} before a reviewer looks at it. Its result is below.`;
