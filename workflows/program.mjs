@@ -16,12 +16,12 @@ import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { milestoneIssue } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup } from "./lib/program-keys.mjs";
-import { settle } from "./lib/program-merge.mjs";
+import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopStands } from "./lib/program-stack.mjs";
-import { Resume, endStuck, epicOf, leftOut, resumeOf, showed, tagOf } from "./lib/program-resume.mjs";
-import { bullets, exec, notify, readPrompts, startRun } from "./lib/shell.mjs";
+import { Resume, endStuck, epicOf, resumeOf, tagOf } from "./lib/program-resume.mjs";
+import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, stop, title, subject } = T3;
 const S = Schema;
@@ -41,7 +41,7 @@ export default workflow(
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
     // tests) is a run of its own, which T3 does not cancel with the program; the stand it brought up goes down; and
-    // the program's issue says what happened and how to go on. An epic tells its own issue.
+    // the program's issue and `thread` are told what happened and how to go on. An epic tells its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome !== "cancelled") return;
@@ -53,16 +53,14 @@ export default workflow(
         const down = yield* stopStands(end.id);
         // As in the body: a root where the issue cannot be looked for (one not on GitHub) has none to tell.
         const issue = input.issue ?? (yield* Effect.orElseSucceed(foundIssue(input.root, marker("program", id)), () => null))?.url;
-        if (issue)
-          yield* comment(
-            input.root,
-            issue,
-            marker("program", id, "cancelled", end.id),
-            `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
-              (epic ? `The run ${epic} it waited for is cancelled with it. ` : "") +
-              (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${down.said}\n\n`) : "") +
-              `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again, on its issue, and goes on with the work begun.`,
-          );
+        const text =
+          `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
+          (epic ? `The run ${epic} it waited for is cancelled with it. ` : "") +
+          (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${down.said}\n\n`) : "") +
+          `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again${issue ? ", on its issue," : ""} and goes on with the work begun.`;
+        if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text);
+        // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try comments only once.
+        if (input.thread) yield* send(input.thread, text);
       }),
   },
   (input, run) =>
@@ -288,17 +286,8 @@ export default workflow(
       }
       const { stored } = checked;
       const seen = shows.join("\n\n");
-      const { choice, reason, rest } = settled;
+      const { choice } = settled;
 
-      // For the architect of the next milestone: the whole summary of the build.
-      const report =
-        `Milestone ${n}, "${milestone.title}": ${outcome}. ` +
-        (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${stored.branch}.`) +
-        (ticket ? ` Its issue: ${ticket}` : "") +
-        (reason ? `\nThe owner said: ${reason}` : "") +
-        (choice === "merge" ? leftOut(rest) : "") +
-        `\n\n${stored.summary ?? ""}` +
-        showed(seen);
       // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
       // is shown by its summary.
@@ -309,7 +298,7 @@ export default workflow(
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
           heads.length ? `🔎 **On its stand**\n\n${bullets(heads)}` : "",
           stored.brief?.owner.length ? `🙋 **Needs you**\n\n${bullets(stored.brief.owner)}` : "",
-          choice === "merge" && rest ? `🧩 **Left for a later milestone**\n\n${rest}` : "",
+          choice === "merge" && stored.rest ? `🧩 **Left for a later milestone**\n\n${stored.rest}` : "",
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -340,8 +329,8 @@ export default workflow(
           program: id,
           milestone: n + 1,
           milestones: left - 1,
-          report,
-          before: choice === "merge" && ticket && rest ? { issue: ticket, rest } : null,
+          report: settled.report,
+          before: settled.before,
         }),
       );
       yield* tell("notify", `"${milestone.title}"\n\n${short}${pulls}${more}\n\nThe next milestone is the run ${next}. ${where}`);

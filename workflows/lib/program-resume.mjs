@@ -2,7 +2,7 @@
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, fellOf, newestFirst, settledOf } from "./program-keys.mjs";
+import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, settledOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { setupOf } from "./program-places.mjs";
 import { stopStands } from "./program-stack.mjs";
@@ -92,36 +92,20 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     if (epics.length === 0) return { milestone: 1, attempt: 1, report: null, again: null };
     const last = epics[0];
     const { n, attempt } = attemptOf(last.key);
+    const settled = Option.getOrNull(yield* settledOf(id, n).get);
+    if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, again: null };
     const epic = yield* builtOf(last, root);
     const by = last.workflow === LOOP ? "loop" : "epic";
-    const settled = Option.getOrNull(yield* settledOf(id, n).get);
     // A review loop's result names no issue: the milestone's is found by its marker.
     const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
-    // The milestone whose stand did not hold its work: its architect is told of it as the run that settled it told it.
-    const fell = Option.getOrNull(yield* fellOf(id).get);
-    if (settled && epic)
-      return {
-        milestone: n + 1,
-        attempt: 1,
-        report:
-          `Milestone ${n}: ${fell?.milestone === n ? fell.outcome : `${epic.disposition}: ${epic.outcome}`}. ` +
-          (settled === "merged" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${epic.branch}.`) +
-          (ticket ? ` Its issue: ${ticket}` : "") +
-          (settled === "merged" ? leftOut(epic.rest) : "") +
-          `\n\n${epic.summary ?? ""}` +
-          (fell?.milestone === n ? showed(fell.seen) : ""),
-        before: settled === "merged" && ticket && epic.rest ? { issue: ticket, rest: epic.rest } : null,
-        again: null,
-      };
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. It is not merged: its work stays on ${epic.branch}`
       : `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`;
     // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
     const { places } = yield* setupOf(root, branch, base);
     const left = yield* leftOf(places, branch, epics.filter((r) => attemptOf(r.key).n === n));
-    // The milestone before this one, as its own attempt was told of it.
-    const prior = epics.find((r) => attemptOf(r.key).n === n - 1);
-    const told = prior ? yield* builtOf(prior, root) : null;
+    // The milestone before this one, as the first attempt was told of it.
+    const prior = Option.getOrNull(yield* settledOf(id, n - 1).get);
     return {
       milestone: n,
       attempt: attempt + 1,
@@ -133,14 +117,9 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         (ticket ? `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` : "") +
         (left ? `\nGo on with it. The workflow puts this under the milestone's task:\n\n${left}` : `\nIt left no work in a repository.`) +
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
-        (fell?.milestone === n - 1 ? `\n\n## Milestone ${n - 1}, the one before it\n\nIt ended so: ${fell.outcome}.${showed(fell.seen)}` : ""),
-      before: told?.issue && told.rest && Option.getOrNull(yield* settledOf(id, n - 1).get) !== "dropped" ? { issue: told.issue, rest: told.rest } : null,
+        (prior ? `\n\n## The milestone before it\n\n${prior.report}` : ""),
+      before: prior?.before ?? null,
       again: ticket ? { ticket, epic: last.id, how } : null,
       left,
     };
   });
-
-// What the architect of the next milestone is told of a milestone: what its stand showed, and what its epic left out
-// when it built a part.
-export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
-export const leftOut = (rest) => (rest ? `\nIts epic built a part of it and left out, for a later milestone: ${rest}` : "");
