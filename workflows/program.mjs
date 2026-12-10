@@ -110,7 +110,8 @@ export default workflow(
         const stand = Option.getOrNull(yield* standOf(end.id).get);
         const down = stand?.down ? yield* onStand(stand, stand.down) : null;
         if (stand) yield* standOf(end.id).delete;
-        const issue = input.issue ?? (yield* foundIssue(input.root, marker("program", id)))?.url;
+        // As in the body: a root where the issue cannot be looked for (one not on GitHub) has none to tell.
+        const issue = input.issue ?? (yield* Effect.orElseSucceed(foundIssue(input.root, marker("program", id)), () => null))?.url;
         if (issue)
           yield* comment(
             input.root,
