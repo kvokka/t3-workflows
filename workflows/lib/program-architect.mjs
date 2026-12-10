@@ -78,9 +78,12 @@ export const architect = (c) =>
                     worktree: setup.worktree,
                     branch,
                     report: previous ?? "(none: this is the first milestone)",
-                    repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n"),
+                    repos: Object.entries(setup.repos).map(([name, path]) => `- \`${name}\`: \`${path}\``).join("\n") || "(none but the root)",
                     quiet: QUIET,
-                  }) + ownerSaid) + more,
+                  }) +
+                  // Who builds the milestone and what that asks of its task: after the prompt, as `ownerSaid` is.
+                  `\n\n${prompts[setup.loop ? "by-loop" : "by-epic"]}` +
+                  ownerSaid) + more,
           }),
         { runId: run.id, who: "the architect of the milestone", cwd: input.root, issue, thread: input.thread, where },
       );

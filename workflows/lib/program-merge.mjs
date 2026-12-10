@@ -18,8 +18,8 @@ const compare = (path, from, to, head) =>
     return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
   });
 
-// A milestone joins the program's branch, which only ever moves forward: the epic started from it. What joins is the
-// commit the epic ended on, not its branch, which may have moved since the owner was shown it.
+// A milestone joins the program's branch, which only ever moves forward: its build started from it. What joins is the
+// commit the build ended on, not its branch, which may have moved since the owner was shown it.
 const mergeOf = (setup, branch, epic) =>
   Effect.gen(function* () {
     for (const { repo, head } of epic.repos) {
@@ -35,9 +35,9 @@ const homeAll = (setup, branch) =>
     return Object.keys(setup.places).length;
   });
 
-// `{ choice, reason, rest }` of a milestone's epic that ended with a result, from the run's context `c`: "merge" or
+// `{ choice, reason, rest }` of a milestone's build that ended with a result, from the run's context `c`: "merge" or
 // "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand the
-// checks left up (lib/program-stand.mjs), `seen` what it showed. Work whose epic passed and whose stand did not
+// checks left up (lib/program-stand.mjs), `seen` what it showed. Work whose build passed and whose stand did not
 // (`blocked`: what stood in the way of checking it) gives the owner "again" besides: they repair what it was (a tool of
 // the host, a commit on the milestone's branch), the work is checked once more, and this is asked again as the `round`
 // after.
@@ -93,7 +93,7 @@ export const settle = (c) =>
               : `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
                 `${recheck ? "check it again once you repaired the cause, " : ""}merge it into ${branch}, drop it, or stop the program?`) +
             ` The program waits for your answer.\n\n` +
-            `${milestone.title}\n\n${material}\n\n## The summary of its epic\n\n${stored.summary ?? "(none)"}`,
+            `${milestone.title}\n\n${material}\n\n## The summary of its build\n\n${stored.summary ?? "(none)"}`,
         },
         choices: [
           ...(recheck ? [{ value: "again", description: `The cause is repaired, on this machine or in your commits on ${stored.branch}: bring the stand up and check the work once more. Nothing is built again before that.` }] : []),
@@ -122,7 +122,7 @@ export const settle = (c) =>
     const rest = stored.rest ?? null;
     if (choice === "merge") {
       // Settled in the same step: a run that goes on after this one starts with the next milestone, also one that
-      // stopped before its epic ran.
+      // stopped before its build ran.
       yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), () => settledOf(id, n).set("merged")));
       yield* closeAll(
         "completed",

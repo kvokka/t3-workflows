@@ -1,10 +1,10 @@
 // A milestone's stand (program.mjs): the system brought up from the program's worktrees, on the milestone's branch, by
-// the root's `stack-up`, once its epic passed and the architect asked for QA or for end-to-end tests. Before it comes
+// the root's `stack-up`, once its build passed and the architect asked for QA or for end-to-end tests. Before it comes
 // up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests the architect named;
 // on it those tests run (`stack-e2e`) and QA uses what the milestone built, once, the way a user does, and says whether
 // it is what the task asks. A start of the stand that fails goes first to a loop of the root that repairs its cause.
-// Where the stand shows the task not done, the milestone is built again by a new epic from where the one before
-// ended, unless that epic built only part of it (`rest`): then the milestone did not fit one epic, and the owner is
+// Where the stand shows the task not done, the milestone is built again from where its build
+// ended (`build` of lib/program-build.mjs), unless an epic built only part of it (`rest`): then the milestone did not fit one epic, and the owner is
 // asked. Where the stand could not be checked (a stack script lacked what no code gives, QA could not look), nothing
 // is built again: the owner is asked.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
@@ -22,7 +22,7 @@ const S = Schema;
 const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
 const SESSION_TIMEOUT = "1 hour";
 const QUIET = "10 minutes";
-const REWORKS = 2; // epics that build a milestone again after its stand showed its task not done
+const REWORKS = 2; // builds of a milestone again after its stand showed its task not done
 const FIX_ROUNDS = 4; // the rounds of a loop that repairs what failed on the stand: a test, its start
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
@@ -51,8 +51,9 @@ const qaMore =
   `\n\n## Your time\n\nThis session ends ${SESSION_TIMEOUT} after its start, whatever it has done: a result not ` +
   "submitted by then is lost, and the run goes on without it.";
 
-// The stand of a milestone's epic, from the worktrees it built in; null when the root has no `stack-up`. Read in the
-// root's worktree, which is on the epic's branch until the milestone is merged or dropped: that branch may hold stack
+// The stand of a milestone, named after the branch it was built on (`epic/<id>`, `milestone/<id>-m<n>`), from the
+// worktrees it was built in; null when the root has no `stack-up`. Read in the
+// root's worktree, which is on that branch until the milestone is merged or dropped: that branch may hold stack
 // scripts the root's checkout does not. The stack gets a bare environment, not the server's: what it starts would
 // carry the server's secrets, where a session that looks at a process finds them. A secret the system needs is the
 // script's own to load.
@@ -60,7 +61,7 @@ const standOfEpic = (setup, epic) =>
   Effect.map(scriptsOf(setup.places.root), (scripts) => {
     const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
     if (command("stack-up") === null) return null;
-    const id = epic.replace(/^epic\//, "");
+    const id = epic.replace(/^[^/]+\//, "");
     const env = {
       ...kept(STACK_ENV),
       EPIC_ID: id,
@@ -112,7 +113,7 @@ const scriptOn = (stand, name, args = []) =>
     return command ? ran(stand, name, [command, ...args.map(quoted)].join(" ")) : Effect.succeed(null);
   });
 
-// The stand of the epic result `stored`, kept for `onEnd`, which stops it when the run is cancelled; null when the
+// The stand of the build's result `stored`, kept for `onEnd`, which stops it when the run is cancelled; null when the
 // root has no `stack-up`.
 const standFor = (c, stored, tag) =>
   Effect.gen(function* () {
@@ -132,7 +133,7 @@ export const standDown = ({ stand, up }, tag) =>
 
 // A run of a loop of the root, in its worktree on the milestone's branch, reviewed from where that branch stands: the
 // loop that writes the milestone's end-to-end tests (`e2e`), or the one that repairs the start of its stand (`stand`).
-// `{ runId, passed, said }`, and the epic's result with the root at the commit the loop left. Kept as the run a cancel
+// `{ runId, passed, said }`, and the build's result with the root at the commit the loop left. Kept as the run a cancel
 // of the program ends (`epicOf`).
 const loopOf = (c, stored, name, input, about = "e2e") =>
   Effect.gen(function* () {
@@ -191,18 +192,18 @@ const checkLine = (c, published, folder) => {
   return `- ${{ pass: "✅", fail: "❌", blocked: "⛔" }[c.state]} ${c.expected}: ${c.seen}${shot}`;
 };
 
-// What becomes of a milestone whose epic passed and whose plan has `qa` or `e2e`, from the run's context `c`. The
+// What becomes of a milestone whose build passed and whose plan has `qa` or `e2e`, from the run's context `c`. The
 // builds of its stand are asked for, the root's loop writes the end-to-end tests the plan names, the stand comes up,
 // the tests named run on it and QA looks at it. A start that fails goes to a new loop of the root, which repairs its
 // cause with a test that fails first; when it passed and moved the root, the stand comes up once more from its
 // commit. A test that fails goes back to the loop that wrote it, with the stand up: a fault of the test is repaired
-// there and the tests run again. While the stand shows the task not done, a new epic builds the milestone again from
-// the branch the one before ended on (`build`), REWORKS times at most; none when that epic left a `rest`: the
+// there and the tests run again. While the stand shows the task not done, the milestone is built again from
+// the branch its build ended on (`build`), REWORKS times at most; not when an epic left a `rest`: the
 // milestone did not fit one epic, and the owner is asked at once. A stand
 // that could not be checked builds nothing again: `blocked` says what stood in the way. `next` is where a check of the
 // work goes on (`from`) once the owner repaired what failed it or stood in the way, with what they committed on its
-// branch meanwhile, its count of epics that built it again kept.
-// `{ built, stored, shown, seen, heads, failed, blocked, next }`: the last epic and its result, its stand as it was
+// branch meanwhile, its count of builds again kept.
+// `{ built, stored, shown, seen, heads, failed, blocked, next }`: the last build and its result, its stand as it was
 // left (up for the owner; null when none came up), what every stand showed and each of its results in a line, and
 // whether the last one showed the task not done.
 export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
@@ -213,7 +214,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
     const seen = [];
     const heads = [];
     let writer = from.writer; // the loop that wrote the end-to-end tests
-    let reworks = from.reworks; // the epics that built the milestone again
+    let reworks = from.reworks; // the times the milestone was built again
     if (from.k > 0) {
       const now = yield* step(
         `heads-${n}-${from.k + 1}`,
@@ -230,7 +231,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       const done = (shown, failed, blocked = null) => ({ built, stored, shown, seen: seen.join("\n\n"), heads, failed, blocked, next: { k: k + 1, writer, reworks } });
       if ((milestone.qa !== true && names.length === 0 && !write) || stored?.disposition !== "passed") return done(null, false);
       const tag = `${n}-${k + 1}`;
-      const found = []; // what this stand showed, for the epic that builds the milestone again
+      const found = []; // what this stand showed, for the run that builds the milestone again
       // On the milestone's issue and in what the owner and the next architect read.
       const told = (what, verdict, text) =>
         Effect.gen(function* () {
@@ -297,7 +298,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           up = yield* upOf(stand, `${tag}-again`);
           text += `\n\nStarted again from its commit: ${start(up)}`;
         } else if (fixed.passed) {
-          // A loop that passed changing nothing found no cause in the code: no epic repairs what is not there.
+          // A loop that passed changing nothing found no cause in the code: no build repairs what is not there.
           yield* told("Stand", "⛔ it could not start", `${text}\n\n${printed(stand, "stack-up")}`);
           return done({ stand, up }, false, "its stand did not start, and the loop that repairs it found no cause in the code");
         }
@@ -376,7 +377,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       // An epic that built only part of the milestone is not built again: its stand judged the whole task.
       if (!failed || reworks === REWORKS || stored.rest) return done(shown, failed);
       reworks++;
-      // Built again: the stand goes, and so do the issues of the epic before, whose work the next one carries on.
+      // Built again: the stand goes, and so do the issues an epic made, whose work the next build carries on.
       yield* standDown(shown, tag);
       if (ticket)
         yield* step.try(
@@ -387,15 +388,15 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
             ticket,
             marker("program", id, m, `rework-${k + 1}`),
             madeBy("epic", built.runId),
-            `## Milestone ${n} is built again\n\nIts stand showed the task not done. A new epic carries on the ` +
-              `work of \`${stored.branch}\`, on this issue; the issues of the epic before it are closed.`,
+            `## Milestone ${n} is built again\n\nIts stand showed the task not done. The work of ` +
+              `\`${stored.branch}\` is carried on, on this issue; the issues an epic made for it are closed.`,
           ),
         );
-      const task =
-        `${milestone.task}\n\n## Built again\n\nAn epic built this milestone on \`${stored.branch}\`, and its loops passed, ` +
-        `but the running system on its stand showed the task above not done. This epic starts from that ` +
-        `branch: build what is missing or wrong, keep what holds.\n\n### What was built\n\n${stored.summary ?? "(no summary)"}` +
+      const again =
+        `## Built again\n\nThis milestone was built on \`${stored.branch}\`, and its review passed, but the running ` +
+        `system on its stand showed its task not done. The work goes on from that branch: build what is missing or ` +
+        `wrong, keep what holds.\n\n### What was built\n\n${stored.summary ?? "(no summary)"}` +
         `\n\n### What the stand showed\n\n${found.join("\n\n")}`;
-      ({ built, stored } = yield* build(`/qa${k + 1}`, task, stored.branch));
+      ({ built, stored } = yield* build(`/qa${k + 1}`, again, { built, stored }));
     }
   });

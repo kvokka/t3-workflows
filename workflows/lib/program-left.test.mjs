@@ -77,6 +77,17 @@ try {
   assert.match(held, /the branch `epic\/22222222`: 3 commits/);
   assert.ok(!held.includes("the branch `epic/11111111`"));
   assert.equal(readFileSync(join(root, "f"), "utf8"), "roadmap");
+
+  // An attempt a review loop built, in a root that is the only repository: its branch is named after its key, and it
+  // is its own loop.
+  const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1", kept: { history: ["### Round 2, review: 7/10, revise\nmore"] } };
+  loops.push(three);
+  git("switch", "-qc", "milestone/p-m1-3");
+  commit("three");
+  git("switch", "-q", "program/p");
+  const mixed = await leftOf(places, "program/p", [three, two, one]).run();
+  assert.match(mixed, /the branch `milestone\/p-m1-3`: 1 commits/);
+  assert.ok(mixed.includes("7/10") && !mixed.includes("8/10"));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

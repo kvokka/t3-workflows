@@ -1,4 +1,4 @@
-The milestone's epic passed, and the start of its stand failed: `{{up}}` exited {{code}}. The stand's start is code of
+The milestone's build passed, and the start of its stand failed: `{{up}}` exited {{code}}. The stand's start is code of
 this repository, the root, on the milestone's branch, and its loops' gate passed with it: a start that fails is a
 defect that gate should have caught. Find its cause in the code and repair the cause, not the symptom.
 

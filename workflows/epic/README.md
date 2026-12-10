@@ -1,12 +1,19 @@
-# Work across several repositories: `program`, `epic`, `review-loop`
+# Large goals and several repositories: `program`, `epic`, `review-loop`
 
-Three T3 workflows build on each other. Each one is a run of its own, visible on the Workflows page of T3.
+Three T3 workflows build on each other. Each one is a run of its own, visible on the Workflows page of T3. Each
+answers one question, and a run takes only the ones it has: `program` a goal too large for one go, `epic` work
+that crosses repositories, `review-loop` a task in one repository.
 
 | Workflow | Its unit of work | It starts |
 |---|---|---|
-| `program` | a goal too large for one go (an MVP, a PRD), milestone by milestone | one `epic` per milestone |
+| `program` | a goal too large for one go (an MVP, a PRD), milestone by milestone | per milestone one `epic`, or one `review-loop` where the root is the only repository |
 | `epic` | one feature in several repositories at once | one `review-loop` per repository |
 | `review-loop` | one task in one repository: rounds of a coder, the full CI and a reviewer | agent sessions |
+
+| The work | Several repositories | One repository |
+|---|---|---|
+| a goal built milestone by milestone | `program`, an `epic` per milestone | `program`, a `review-loop` per milestone |
+| one feature, one task | `epic` | `review-loop` |
 
 ```mermaid
 flowchart TD
@@ -14,9 +21,11 @@ flowchart TD
   owner -->|a feature| epic
   owner -->|a task in one repository| loop
   program["program<br/>one run per milestone, its stand: end-to-end tests, QA"] -->|the milestone's task| epic
+  program -->|"the milestone's task, where the root is the only repository"| loop
   epic["epic<br/>plan, seams, loops"] -->|"a repository's part"| loop["review-loop<br/>coder, CI, reviewer"]
   loop -.->|"its end and result"| epic
   epic -.->|"its end and result"| program
+  loop -.->|"its end and result"| program
 ```
 
 A workflow of another file is started by its name, in the server (`T3.start`; `startRun` in `lib/shell.mjs`, `child`
@@ -24,11 +33,12 @@ in `lib/persist.mjs`), which takes its latest version: the engine's `invoke` tak
 imports another workflow's file defines that workflow twice, which T3 refuses. The started run gets `parent` in its
 input, signals its end there from its `onEnd`, and leaves its result in T3's store under `run-results/<run id>`. T3
 does not link a run started so to its parent, so the parent puts the started run's id in its own title while it
-waits: a program `m<n> · epic <run id> · <milestone>`, an epic `loops <wave> · <repository> <run id>, … · <task>`
+waits: a program `m<n> · epic <run id> · <milestone>` (`loop <run id>` for a review loop), an epic `loops <wave> · <repository> <run id>, … · <task>`
 (`t3 workflow show <run id>`). A start that fails is told on the issue and to the watching thread, and the run waits
 for the owner to start it again or cancel the run.
 
-How a program goes milestone by milestone, and its input: [program/README.md](../program/README.md).
+How a program goes milestone by milestone, who builds its milestones, and its input:
+[program/README.md](../program/README.md).
 
 ## The idea
 
@@ -52,9 +62,9 @@ repositories that have to change.
   each know one repository and have no system running. The epic passes when its loops pass. It starts no
   system: a loop builds its repository up to its seams and starts no neighbour to try its part against it.
 - **The system is put together by the program.** An epic knows no stand. A program brings the stand of a
-  milestone up after its epic, from the worktrees the epic built in: the end-to-end tests the owner asked for are
+  milestone up after its build, from the worktrees it was built in: the end-to-end tests the owner asked for are
   written in the root and run on it, QA uses on it what the milestone built, as its user would, and
-  while the stand shows the task not done, a new epic builds the milestone again
+  while the stand shows the task not done, the milestone is built again
   ([program/README.md](../program/README.md)).
 - **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
   board of requests, the results of runs, the traps of a repository.
@@ -88,6 +98,10 @@ repositories that have to change.
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
 `review-loop` takes it.
 
+An epic needs `epic.json`. A program does not: without it, or with one that names only `root`, the root is the only
+repository, and a review loop of it builds each milestone
+([program/README.md](../program/README.md), "Who builds a milestone depends on the root").
+
 The root may name itself, as `root` with the path `.`: it is then a repository of the epic like the others, for the
 code it holds (the stack scripts, a shared check), with a scout, a task and a loop of its own, in the root's
 worktree. Without that only the architect changes the root, its documents, and no loop reviews what it commits.
@@ -106,7 +120,7 @@ two more, each optional, ask for its builds ahead and run the end-to-end tests o
 }
 ```
 
-A program reads them in its worktree of the root, on the milestone's branch, once its epic has ended: an epic may
+A program reads them in its worktree of the root, on the milestone's branch, once its build has ended: the build may
 write the first three, and the loop of the root that writes the end-to-end tests writes `stack-e2e`.
 What the stack scripts of the root's `t3.json` are given, what they print and how they exit is the program's:
 [the stand](../program/README.md#the-stand).
@@ -302,13 +316,15 @@ A program:
 - **A milestone** is an issue of the root repository under the program's issue, typed "Feature", "In progress"
   while it is built and "In review" while the owner decides on it. Its epic runs with that issue and
   `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
-  branch for a milestone alone: its work lands in `program/<id>`.
+  branch for a milestone alone: its work lands in `program/<id>`. A review loop that builds a milestone gets that
+  issue for its questions, makes no issue of its own, and its summary is in the milestone's report.
 - **Two comments per milestone** on the program's issue, each a few lines in groups led by one sign: when it is
   planned, the architect's `note` (💬) and what it left to the owner (🙋), with the addresses of the milestone's
   issue and of the roadmap; when it ends, the milestone in a word (✅ done, ❌ not done, ⛔ not checked: its stand
   could not be looked at) and what was done, what the owner owes (🙋), what was left for a later milestone (🧩)
-  and the pull requests (🔀). The plan, the whole summary and what
-  the stand showed (comments of the program) are on the milestone's issue.
+  and the pull requests (🔀). An epic's plan and whole summary and what
+  the stand showed (comments of the program) are on the milestone's issue; a review loop leaves no short head, so
+  the report shows its summary whole.
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A
@@ -323,9 +339,9 @@ A program:
   `lib/usage.mjs` counts both from T3's own database for the milestone's run and every run under it, and
   `node ~/.t3/workflows/lib/usage.mjs <runId>` counts any run (an epic, a review loop) the same way by hand.
 - **A question to the owner** names the program's issue and its pull requests, the milestone's issue, and for a
-  milestone to merge its diff over `program/<id>` (its branch `epic/<id>` is pushed for that), next to its stand.
+  milestone to merge its diff over `program/<id>` (its branch is pushed for that), next to its stand.
   The question of a milestone to merge opens with what is decided and why (it did not pass, with its outcome, its
-  stand could not be checked, or the owner asked to see it); the summary of its epic, a report, follows under its own heading.
+  stand could not be checked, or the owner asked to see it); the summary of its build, a report, follows under its own heading.
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
   to date: ready when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
 - **What closes the program's issue.** The owner, or their merge of the program's pull request when three things
@@ -340,15 +356,15 @@ A run that is cancelled cleans up after itself (its `onEnd`), and says so where 
 - **An epic** cancels its loops, stops the stand it may have up (`stands/<run id>` in T3's store), and puts on its
   issue and to `thread` the reason and where it stood; it closes the sub-issues it made as not planned. Its work
   stays on `epic/<id>`, not pushed.
-- **A program's run** cancels its milestone's epic, stops the stand it brought up for the owner, and puts on the
+- **A program's run** cancels its milestone's build, stops the stand it brought up for the owner, and puts on the
   program's issue what happened and how to go on.
 - **A review loop of its own** puts the reason on its issue and to `thread`; one of an epic is told by the epic.
 
 A program that goes on (`"program": "<id>"`) after a milestone that was neither merged nor dropped plans that
-milestone again, under its number and on its issue: its epic is `<id>/m<n>.<attempt>`, the issue's title and body
+milestone again, under its number and on its issue: its build is `<id>/m<n>.<attempt>`, the issue's title and body
 become the new plan's, and a comment there says how the attempt before ended; the issues the attempt before made
-are closed as not planned. The new epic goes on with the work the attempts before left
-([program/README.md](../program/README.md), "A stopped program goes on with the work begun"). A run of the program or of its epic that T3 has no version of any more (its server
+are closed as not planned. The new build goes on with the work the attempts before left
+([program/README.md](../program/README.md), "A stopped program goes on with the work begun"). A run of the program or of its milestone's build that T3 has no version of any more (its server
 restarted after the workflow changed, `retired` in `t3 workflow list --json`) never goes on: the run that goes on
 cancels it, with the run that waits for it, does what their `onEnd` would (T3 runs none without the version: the
 epic's loops cancelled, a stand stopped), and says on the program's issue what it ended and why.
@@ -366,6 +382,7 @@ final comment and holds nothing back.
 |---|---|
 | What the milestone is; what the roadmap says | the program's architect |
 | The criteria, which repositories change, what each reaches, where the seams are | the epic's architect |
+| The criteria of a milestone in a root that is the only repository | the program's architect, in the milestone's task |
 | What all repositories share (rules, the map, the glossary, the criteria of the system) | the epic's architect, in the root's worktree |
 | How a feature works | the repository that owns it, in its own documents |
 | The root's own code (the stack scripts, a shared check) | the root's loop, when `epic.json` names `root` |
@@ -376,7 +393,7 @@ final comment and holds nothing back.
 | Whether a milestone has something to show on its stand | the program's architect (`qa`) |
 | Whether an end-to-end test is written or run at all | the owner, by asking for it |
 | Which end-to-end tests a milestone writes and runs | the program's architect (`e2e`), within the owner's request |
-| An end-to-end test | the loop of the root that the program starts after the milestone's epic |
+| An end-to-end test | the loop of the root that the program starts after the milestone's build |
 | Whether what a user gets on the running system is what the milestone's task asks | the program's QA, through the user's door |
 | What the product should do; merging; going on when loops or the score stall | the owner |
 
@@ -384,17 +401,17 @@ final comment and holds nothing back.
 
 | What | Where |
 |---|---|
-| An epic's work | the branch `epic/<id>` of the root and of each repository with a task (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>`; a milestone's, in the program's worktrees |
+| An epic's work | the branch `epic/<id>` of the root and of each repository with a task (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>`; a milestone's, in the program's worktrees, on `milestone/<program id>-m<n>[-<attempt>]` when a review loop builds it |
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` (`t3 workflow store list epic/<id>/`) |
 | The result of a run | T3's store, `run-results/<run id>` |
 | The stand of a milestone, for a cancel to stop it | T3's store, `stands/<run id>` of the program's run, while it is up |
 | A milestone merged or dropped | T3's store, `program/<id>/m<n>` |
-| The run a program's run started last (its epic, the loop of its end-to-end tests), for its cancel | T3's store, `program-epics/<run id>` |
+| The run a program's run started last (its milestone's build, the loop of its end-to-end tests), for its cancel | T3's store, `program-epics/<run id>` |
 | [The traps of a repository](../review-loop/README.md#the-traps-of-a-repository), the history a `continue` takes over | T3's store, as `review-loop` keeps them |
-| QA's evidence of a milestone | `$TMPDIR/epic-<id>/` of its epic (`EPIC_EVIDENCE`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
-| All a stand's scripts printed | `$TMPDIR/stand-<id>/<script>.out` and `.log` of its epic, on the server only |
-| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone epic: `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+| QA's evidence of a milestone | `$TMPDIR/epic-<id>/` of its build (`EPIC_EVIDENCE`; `<id>` is the stand's `EPIC_ID`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
+| All a stand's scripts printed | `$TMPDIR/stand-<id>/<script>.out` and `.log` of its build, on the server only |
+| The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone build (an epic, or a review loop): `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other
@@ -448,8 +465,8 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 - Every repository of `epic.json` is scouted, also the ones a feature does not touch.
 - A request to a repository that has no task in the epic gets no answer; the summary names it.
 - A run waits seven days for a run it started; one that has not ended by then is cancelled and counts as not passed.
-- An epic that ends with a result after its program's run lost its version to a restart of T3 is planned again by
-  the run that goes on: its result is not taken over.
+- A build of a milestone that ends with a result after its program's run lost its version to a restart of T3 is
+  planned again by the run that goes on: its result is not taken over.
 - The agents run with their project's runtime mode: one that waits for approvals makes a session wait for the owner.
 - A session that dies is started again, told why; when that one dies too, the run says so on its issue and to the
   watching thread and waits for the owner (`lib/persist.mjs`, "Rounds" of `review-loop/README.md`), and so does a
