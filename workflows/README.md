@@ -115,7 +115,7 @@ milestone) is cancelled once that one has waited [7 days](#limits), an open ques
 
 | Question | Its name | Withdrawn unanswered |
 |---|---|---|
-| of a loop's coder that is blocked | `owner-coder-<round>` | the next coder decides and says what it chose; in the last round there is none, the loop ends as not passed, and the decision falls to a run that [continues](review-loop/README.md#continue) it |
+| of a loop's coder that is blocked | `owner-coder-<round>` | the next coder decides and says what it chose |
 | a loop's score stalls | `stall-<round>` | the loop goes on, and asks again after three more reviews at the soonest |
 | of the architect (an epic, a program) | `owner-<k>`, `owner-milestone-<k>` | the architect decides and says what it chose |
 | a blocking finding stands in a plan, or `approvePlan` | `owner-<k>`, `owner-plan-<k>` | the plan stands approved |
@@ -138,6 +138,7 @@ milestone) is cancelled once that one has waited [7 days](#limits), an open ques
 | the question of a milestone whose stand did not hold it | the second in a row, so the agents could not repair it | Repair the cause, on the machine or in commits on the milestone's branch, and answer `again`; or merge, drop, stop |
 | the question of a milestone whose build did not pass | its loops did not pass, or it could not begin; `again` is not offered, since its stand was not reached | Answer one of the choices it names: merge (only where the build left a commit), drop, stop |
 | a loop ended "not passed by round …" | its rounds are spent | [`continue`](review-loop/README.md#continue) it with more |
+| an epic stopped and named a missing base or a folder outside a repository's worktree list | it could not prepare that repository with the supplied input | Give the new epic a base that resolves to a commit in each repository and a registered worktree for each folder you supply |
 | an epic ended `failed` or `stopped`, or was cancelled | loops did not pass, a request is left without an answer, or the reason it names | [Go on from it](epic/README.md#going-on-after-an-epic) |
 | a program ended before its goal, or was cancelled | the limit of `milestones`, a stop, a build that left no result, of which no merge is asked | Start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program) |
 
@@ -170,7 +171,7 @@ list of pull requests.
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` |
-| A milestone merged or dropped; the last one whose build passed and whose stand did not | T3's store, `program/<id>/m<n>`; `program/<id>/fell` |
+| A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | T3's store, `program/<id>/m<n>` |
 | For a program's cancel: the run it waits for; each stand until its `stack-down` exits 0 | T3's store, `program-epics/<run id>`; `stands/<run id>/<EPIC_ID>` |
 | [The traps of a repository](review-loop/README.md#the-traps-of-a-repository); what a `continue` takes over | T3's store, `repo-faq/<project>`, `repo-til/<project>/`; `review-loop/runs/<run id>` |
 | The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |
@@ -213,7 +214,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist) | the epic ends without a plan |
 | rounds of planning of a milestone | 3: the first, and one for each answer of the owner; 5 where the milestone's task is reviewed, for the reviews that send it back | the program ends |
 | reviews of a plan | 2 | it is built, or the owner is asked when a blocking finding stands |
-| [rounds](review-loop/README.md#a-round) of a loop | `rounds`, default 10; 4 for a loop an epic starts again for requests, or a program to repair a test or the start of a stand | it [ends](review-loop/README.md#the-end) |
+| [rounds](review-loop/README.md#a-round) of a loop | `rounds`, default 10; 4 for a loop an epic starts again for requests, or a program to repair a test or the start of a stand; one more when the coder of the last round asks the owner | it [ends](review-loop/README.md#the-end) |
 | red CI in a row that go back to a coder without a review | 3 | a reviewer looks at it |
 | times an epic settles its board of requests | 3 | a request without an answer fails the epic |
 | builds of a milestone again after its stand | 2 | it [fell on its stand](program/README.md#the-owner-and-the-program) |

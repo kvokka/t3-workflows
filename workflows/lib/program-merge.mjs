@@ -1,7 +1,7 @@
 // What becomes of a milestone's work (program.mjs) once its stand was checked (lib/program-stand.mjs): the owner's look
 // at it on that stand when they are to see it, then its merge into the program's branches or its drop, and its issues
 // closed with what became of it.
-import { fellOf, settledOf } from "./program-keys.mjs";
+import { settledOf } from "./program-keys.mjs";
 import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
@@ -35,9 +35,11 @@ const homeAll = (setup, branch) =>
     return Object.keys(setup.places).length;
   });
 
-// `{ choice, reason, rest }` of a milestone's build that ended with a result, from the run's context `c`: "merge" or
-// "drop", the owner's reason, and what the epic left out; a stop ends the program (`end`). `shown` is the stand the
-// checks left up (lib/program-stand.mjs), `shows` what the stands showed. Work that `fell` (its build passed and its
+export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
+
+// `{ choice, report, before }` of a milestone's build that ended with a result, from the run's context `c`: "merge" or
+// "drop", and what the next milestone gets of it (`settledOf`); a stop ends the program (`end`). `shown` is the stand
+// the checks left up (lib/program-stand.mjs), `shows` what the stands showed. Work that `fell` (its build passed and its
 // stand did not; `blocked`: what stood in the way of checking it) is merged unasked, for the next milestone to have
 // the code it repairs. When the milestone before it fell too, the agents had their turn and the owner decides, with
 // "again" besides: they repair what it was (a tool of the host, a commit on the milestone's branch), the work is
@@ -50,7 +52,7 @@ export const settle = (c) =>
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed only when they asked to see the milestones and this one has something to show; any other is
     // merged unasked.
-    const twice = fell && (yield* step(`fell-${at}`, { returns: S.Boolean }, Effect.map(fellOf(id).get, (last) => Option.getOrNull(last)?.milestone === n - 1)));
+    const twice = fell && (yield* step(`fell-${at}`, { returns: S.Boolean }, Effect.map(settledOf(id, n - 1).get, (last) => Option.getOrNull(last)?.fell === true)));
     const look = stored !== null && (fell ? twice : !passed || (input.autoMerge === false && milestone.review !== false));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
@@ -114,7 +116,7 @@ export const settle = (c) =>
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
     }
     const down = yield* standDown(c, at);
-    if (choice === "again") return { choice, reason, rest: null };
+    if (choice === "again") return { choice };
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}${down}`);
     // The milestone's issue and those of its repositories, closed with what became of the work.
@@ -127,12 +129,21 @@ export const settle = (c) =>
         yield* step.try("gh-close", { returns: S.String }, close(input.root, ticket, mark, note(stored.repos), reason));
       });
     const rest = stored.rest ?? null;
+    // For the architect of the next milestone: the whole summary of the build.
+    const report =
+      `Milestone ${n}, "${milestone.title}": ${outcome}. ` +
+      (choice === "merge" ? `It is merged into ${branch}.` : `The owner dropped it: ${branch} is without its work, which stays on ${stored.branch}.`) +
+      (ticket ? ` Its issue: ${ticket}` : "") +
+      (reason ? `\nThe owner said: ${reason}` : "") +
+      (choice === "merge" && rest ? `\nIts epic built a part of it and left out, for a later milestone: ${rest}` : "") +
+      `\n\n${stored.summary ?? ""}` +
+      showed(seen());
+    const before = choice === "merge" && ticket && rest ? { issue: ticket, rest } : null;
     // Settled in the same step as its work is taken or left: a run that goes on after this one starts with the next
     // milestone, also one that stopped before its build ran.
-    const settled = (became) =>
-      Effect.flatMap(fell ? fellOf(id).set({ milestone: n, outcome, seen: seen() }) : Effect.void, () => settledOf(id, n).set(became));
+    const settled = () => settledOf(id, n).set({ fell, report, before });
     if (choice === "merge") {
-      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), () => settled("merged")));
+      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), settled));
       yield* closeAll(
         "completed",
         (repos) =>
@@ -140,8 +151,8 @@ export const settle = (c) =>
           (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
       );
     } else {
-      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch), () => settled("dropped")));
+      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch), settled));
       yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}`);
     }
-    return { choice, reason, rest };
+    return { choice, report, before };
   });

@@ -22,13 +22,13 @@ export const newestFirst = (runs) =>
     const [a, b] = [attemptOf(x.key), attemptOf(y.key)];
     return b.n - a.n || b.attempt - a.attempt || b.qa - a.qa;
   });
-// A milestone that is merged or dropped is settled: the program goes on with the next one.
-export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));
-// The last settled milestone of a program whose build passed and whose stand failed or could not be checked: the next
-// one that ends so goes to the owner, and its architect is told this one's outcome and what its stand showed, also by
-// a run that goes on with the program.
-const Fell = S.Struct({ milestone: S.Number, outcome: S.String, seen: S.String });
-export const fellOf = (id) => T3.store.entry(`program/${id}/fell`, Fell);
+// A milestone whose epic built a part: its issue, and what it left for a later milestone.
+export const Before = S.Struct({ issue: S.String, rest: S.String });
+// A milestone that is merged or dropped is settled: the program goes on with the next one. `fell`: its build passed and
+// its stand failed or could not be checked; the next one that ends so too goes to the owner. `report` and `before` are
+// what the next milestone gets of it, from the run that settled it and from one that goes on with the program alike.
+const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
+export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
 
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
@@ -36,8 +36,6 @@ export const fellOf = (id) => T3.store.entry(`program/${id}/fell`, Fell);
 export const loopBranch = (key) => `milestone/${key.replace(/\/qa\d+$/, "").replace(/[/.]/g, "-")}`;
 export const branchOf = (run) => (run.workflow === LOOP ? loopBranch(run.key) : `epic/${run.id.slice(0, 8)}`);
 
-// A milestone whose epic built a part: its issue, and what it left for a later milestone.
-export const Before = S.Struct({ issue: S.String, rest: S.String });
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project; its epic.json names its other repositories
   goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)

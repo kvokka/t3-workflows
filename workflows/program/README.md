@@ -305,7 +305,8 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
 ## Going on with a program
 
 To stop a program midway, cancel the run of `program` (`t3 workflow cancel <run> --reason "<why>"`): it ends its
-build, the loops and the stand, says on the program's issue what happened and how to go on, and what was built stays.
+build, the loops and the stand, says on the program's issue and to `thread` what happened and how to go on, and what
+was built stays.
 
 A run given `"program": "<id>"`, with the same `root` and `goal` and the program's `issue`, goes on with a program
 that reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3. The id is in the
@@ -314,7 +315,8 @@ each run's comment.
 
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
   number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before
-  ended, and the issues that attempt made are closed as not planned.
+  ended, and the issues that attempt made are closed as not planned. Either way its architect gets the report of the
+  last one merged or dropped that the run which settled it wrote, the owner's reason in it.
 - **Its build goes on with the work begun:** the branches of all its attempts, the owner's commits on them too, the
   stash of what a session had not committed, and the last review of each loop (`lib/program-left.mjs` puts them under
   the milestone's task). The first session that writes code in a repository merges them into the branch it works on;

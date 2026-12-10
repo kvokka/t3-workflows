@@ -198,6 +198,7 @@ What the workflows share there is in [GitHub](../README.md#github). An epic with
 leaves branches. With it:
 
 - **The task** is the issue's title and body, when the input has no `task`.
+- If the epic stops before it posts a plan, it gives the reason on the issue it could read and in its `thread`.
 - **Once the plan stands**, it is a comment on the issue, and each repository with a task gets an issue of its own
   as a sub-issue of the epic's, typed "Task": its task, its "done when", the seams it shares. A repository's issue
   is blocked by the issues of the repositories that serve it. When the root alone has a task, there is no
@@ -283,8 +284,8 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
 | `watcher` | `thread` | the thread that hears each question for the owner. A program passes its `thread`, and the epic passes it on to its loops |
-| `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository of `epic.json`: one that lacks it pauses the run |
-| `worktrees` | worktrees of its own | the folder the run works in, per repository (`root` for the root): the epic's branch is checked out in it; a program passes its own |
+| `base` | each checkout's `HEAD` | the branch or commit the epic starts from in the root and every repository of `epic.json`. If one lacks it, the epic stops and names the base and repository |
+| `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The epic stops if a supplied folder it needs is absent from that repository's worktree list. A program passes its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `rounds`, `passScore` | the loop's own | of each repository's loop |
 | `architect`, `scout`, `seam`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
