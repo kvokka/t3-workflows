@@ -1,0 +1,22 @@
+name: t3-workflows
+
+# The tests of the T3 workflows need no T3 and no installed dotfiles: only node and git.
+on:
+  push:
+    paths:
+    - .github/workflows/t3-workflows.yaml
+    - homedir/dot_t3/workflows/**
+  pull_request:
+    paths:
+    - .github/workflows/t3-workflows.yaml
+    - homedir/dot_t3/workflows/**
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: node --test homedir/dot_t3/workflows/lib/*.test.mjs
