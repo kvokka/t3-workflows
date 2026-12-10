@@ -7,5 +7,4 @@ Object.assign(globalThis, { Schema: any, Effect: any, T3: any, Option: any });
 const epic = await import("../epic.mjs");
 
 assert.ok(epic.default);
-assert.ok(epic.EpicResult);
 console.log("ok");

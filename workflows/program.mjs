@@ -73,10 +73,11 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Issue, abandon, comment, foundIssue, gh, madeBy, marker, ownIssue, push, readIssue, sign, subIssue } from "./lib/github.mjs";
+import { Issue, abandon, comment, foundIssue, gh, madeBy, marker, ownIssue, push, readIssue, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
+import { milestoneIssue } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup } from "./lib/program-keys.mjs";
 import { settle } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
@@ -232,14 +233,13 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       if (input.issue && read.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
-      // The prompts are those the run's first step read: where they hold no task for a loop, an epic builds.
-      const setup = (ctx.setup = prompts.task ? placed.value : { ...placed.value, loop: undefined });
+      const setup = (ctx.setup = placed.value);
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
         `${setup.roadmap} in ${setup.worktree}.` +
         (issue ? ` The program on GitHub: ${issue}` : ` It is not on GitHub: ${read.reason}`);
 
-      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, again, end, asking });
+      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, again, publish, end, asking });
       if (milestone.done) {
         const pulls = yield* land(true, milestone.note);
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${pulls}`);
@@ -250,8 +250,8 @@ export default workflow(
       const ticket = issue
         ? yield* step(
             `gh-milestone-${n}`,
-            { returns: S.String },
-            subIssue(
+            { returns: S.NullOr(S.String) },
+            milestoneIssue(
               input.root,
               issue,
               marker("program", id, `m${n}`),
@@ -261,6 +261,11 @@ export default workflow(
             ),
           )
         : null;
+      if (issue && ticket === null)
+        return yield* end(
+          `milestone ${n}, "${milestone.title}", is planned and not built: each milestone is a sub-issue of the program's ` +
+            `issue, which holds 100 already, and GitHub takes no more. A new program goes on from here, with \`"base": "${branch}"\` and the same goal. ${where}`,
+        );
       if (ticket) {
         yield* step.try(`gh-sign-${n}`, { returns: S.String }, sign(input.root, ticket, { type: "Feature", status: "In progress" }));
         // Whoever reads the milestone that was cut finds where the program went on.
