@@ -1,6 +1,6 @@
 // How a review's findings weigh: when a plan goes back to its architect, when the owner is asked about it and what its
 // builders are left (lib/plan-review.mjs, lib/epic-plan.mjs, lib/program-architect.mjs), and what follows a review of a
-// review loop (lib/review-loop-history.mjs), without T3: `node lib/findings.test.mjs`.
+// review loop (lib/findings.mjs), without T3: `node lib/findings.test.mjs`.
 import assert from "node:assert/strict";
 
 // An effect here is run where it is yielded: `gen` runs its body to the end, and everything else is a plain value.
@@ -30,7 +30,8 @@ Object.assign(globalThis, {
 });
 const { planOf } = await import("./epic-plan.mjs");
 const { architect } = await import("./program-architect.mjs");
-const { afterReview, reviewEntry } = await import("./review-loop-history.mjs");
+const { afterReview } = await import("./findings.mjs");
+const { reviewEntry } = await import("./review-loop-history.mjs");
 
 const done = (value) => ({ outcome: "done", thread: "t", value });
 const dead = { outcome: "failed", reason: "the provider is down" };

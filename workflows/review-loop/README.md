@@ -105,7 +105,7 @@ round is judged once.
 
 ## The owner
 
-- **A question** that stops the run (the coder's, a stalled score with something that affects the work left) is also a comment on `issue`, when the run has
+- **A question** that stops the run (the coder's, a stalled score) is also a comment on `issue`, when the run has
   one, for GitHub to tell the owner; it is answered in T3.
 - **A question** becomes a T3 question ("Needs you") only when the work cannot go on without the owner: a decision
   of the product or the design that no agent's choice can settle, or something only the owner can give (a secret,
