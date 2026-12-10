@@ -103,8 +103,8 @@ round is judged once.
 
 ## The owner
 
-- **A question** that stops the run (the coder's, a stalled score) is also a comment on `issue`, when the run has
-  one, for GitHub to tell the owner; it is answered in T3.
+- **A question** that stops the run (the coder's, a stalled score) goes to `watcher` (else `thread`) and to `issue` when present.
+  The owner answers in T3.
 - **A question** becomes a T3 question ("Needs you") only when the work cannot go on without the owner: a decision
   of the product or the design that no agent's choice can settle, or something only the owner can give (a secret,
   an access) without which the task cannot be built or checked here. Only the coder asks it, with the status
@@ -181,7 +181,7 @@ requests and answers there, and does not pass while a neighbour's request has no
 | `passScore` | `9` | the score of 10 that passes |
 | `rounds` | `10` | the rounds of this run |
 | `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
-| `worktree`, `epic`, `parent`, `issue`, `watcher` | | set by `epic`: `issue` (its repository's issue) and `watcher` (the thread above, else `thread`) are told when a session died twice |
+| `worktree`, `epic`, `parent`, `issue`, `watcher` | | set by `epic`: `issue` (its repository's issue) and `watcher` (the thread above, else `thread`) receive questions for the owner |
 
 Timeouts: the coder 2 hours, the reviewer 1 hour, the summary and the judge of the traps 20 minutes each. A session silent for 30 minutes between
 turns is asked for its result. The agents run with the project's runtime mode: one that waits for approvals makes a

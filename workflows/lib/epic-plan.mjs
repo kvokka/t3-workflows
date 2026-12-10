@@ -10,7 +10,6 @@ import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { listed, seamLines } from "./epic-text.mjs";
 
 const { step, agent } = T3;
-const S = Schema;
 
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>

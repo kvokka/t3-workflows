@@ -38,10 +38,9 @@
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
-import { homedir } from "node:os";
-import { Issue, abandon, blockedBy, comment, madeBy, marker, question, readIssue, sign, subIssue } from "./lib/github.mjs";
+import { Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { bullets, exec, fill, readPrompts, signalParent } from "./lib/shell.mjs";
+import { bullets, fill, readPrompts, send, signalParent } from "./lib/shell.mjs";
 import { ARCHITECT, Config, Digest, LOOP, Payload, Place, QUIET, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { listed, seamLines } from "./lib/epic-text.mjs";
@@ -50,7 +49,7 @@ import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
 
-const { workflow, step, agent, ask, stop, title, subject } = T3;
+const { workflow, step, agent, stop, title, subject } = T3;
 const S = Schema;
 
 export default workflow(
@@ -75,10 +74,7 @@ export default workflow(
           yield* signalParent(input.parent, end);
           if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "ended"), madeBy("epic", end.id), text);
           // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
-          if (input.thread) {
-            const sent = yield* exec("t3", ["thread", "send", input.thread, `${text}\n\nGive the owner this, in the language you speak with them; do nothing else.`], homedir());
-            if (sent.code !== 0) return yield* Effect.fail(`the thread ${input.thread} was not told: ${sent.out.trim()}`);
-          }
+          if (input.thread) yield* send(input.thread, text);
           return;
         }
         yield* signalParent(input.parent, end);
@@ -125,14 +121,9 @@ export default workflow(
           outcome,
         );
       const end = (reason) => Effect.flatMap(finish("stopped", reason), () => stop(reason));
-      // A question that stops the epic, put on its issue too: GitHub tells the owner of it.
+      const asking = questions(input.root, issue, run.id, input);
       const owner = (what, text, choices) =>
-        Effect.gen(function* () {
-          const name = `owner-${++asked}`;
-          const spec = { title: `${what} · ${headline}`, kind: "owner", data: { question: text }, choices };
-          if (issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(input.root, issue, run.id, name, spec));
-          return yield* ask(name, spec);
-        });
+        asking(`owner-${++asked}`, { title: `${what} · ${headline}`, kind: "owner", data: { question: text }, choices });
 
       const config = yield* step.try("config", { returns: Config }, configOf(input.root));
       if (config.outcome === "failed") return yield* end(config.reason);

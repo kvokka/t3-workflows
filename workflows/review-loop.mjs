@@ -41,13 +41,13 @@
 // that waits for approvals makes a session wait for the owner.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveTil } from "./lib/faq.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
-import { comment, marker, question } from "./lib/github.mjs";
+import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { Tree, exec, fill, readPrompts, signalParent, tree } from "./lib/shell.mjs";
+import { Tree, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
 import { CODER, CODER_TIMEOUT, CoderResult, Payload, QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
@@ -55,7 +55,7 @@ import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mj
 import { ending } from "./lib/review-loop-end.mjs";
 import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
 
-const { workflow, step, agent, ask, title, subject } = T3;
+const { workflow, step, agent, title, subject } = T3;
 const S = Schema;
 
 export default workflow(
@@ -72,10 +72,7 @@ export default workflow(
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
         if (input.issue) yield* comment(input.project, input.issue, marker("review-loop", end.id, "cancelled"), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
-        if (input.thread) {
-          const sent = yield* exec("t3", ["thread", "send", input.thread, `${text}\n\nGive the owner this, in the language you speak with them; do nothing else.`], homedir());
-          if (sent.code !== 0) return yield* Effect.fail(`the thread ${input.thread} was not told: ${sent.out.trim()}`);
-        }
+        if (input.thread) yield* send(input.thread, text);
       }),
   },
   (input, run) =>
@@ -185,12 +182,7 @@ export default workflow(
         thread: input.watcher ?? input.thread,
         where: `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`,
       });
-      // A question that stops the loop, put on its issue too: GitHub tells the owner of it.
-      const asking = (name, spec) =>
-        Effect.gen(function* () {
-          if (input.issue) yield* step.try(`gh-${name}`, { returns: S.String }, question(setup.worktree, input.issue, run.id, name, spec));
-          return yield* ask(name, spec);
-        });
+      const asking = questions(setup.worktree, input.issue, run.id, input);
       const askOwner = (name, who, text) =>
         asking(name, {
           title: `Question of ${who} · ${headline}`, // the question itself is the data, shown whole
