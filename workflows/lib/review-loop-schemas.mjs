@@ -1,5 +1,5 @@
-// What review-loop.mjs runs on: the agents it starts by default and their time, its input, the results of its sessions,
-// the place it works in and its prompts.
+// What review-loop.mjs runs on: the agents it starts by default and their time, its input, the results of its sessions
+// and the place it works in.
 import { Til } from "./faq.mjs";
 import { Answers, Requests } from "./requests.mjs";
 import { Parent } from "./shell.mjs";
@@ -62,4 +62,3 @@ export const ReviewResult = S.Struct({
 });
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 export const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
-export const Prompts = S.Struct({ coder: S.String, reviewer: S.String, summary: S.String, epic: S.String, faq: S.String });

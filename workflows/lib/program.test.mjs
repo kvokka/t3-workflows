@@ -1,5 +1,5 @@
 // That program.mjs and its modules load and build the workflow, the keys a program reads its milestones from
-// and the branch each is built on (lib/program-keys.mjs) and the quoting of a test's name for the shell (lib/program-stand.mjs), without T3:
+// and the branch each is built on (lib/program-keys.mjs) and the quoting of a test's name for the shell (lib/program-stack.mjs), without T3:
 // `node lib/program.test.mjs`.
 import assert from "node:assert/strict";
 
@@ -20,7 +20,7 @@ const built = (workflow, key) => branchOf({ workflow, id: "0c218ef5da7ff982", ke
 assert.equal(built("epic", "p/m19"), "epic/0c218ef5");
 assert.equal(built("review-loop", "p/m19"), "milestone/p-m19");
 assert.equal(built("review-loop", "p/m19.2/qa1"), "milestone/p-m19-2");
-const { quoted } = await import("./program-stand.mjs");
+const { quoted } = await import("./program-stack.mjs");
 assert.equal(quoted("deploy_gcp"), "'deploy_gcp'");
 assert.equal(quoted("a'; rm -rf ~ #"), `'a'\\''; rm -rf ~ #'`);
 console.log("ok");

@@ -8,7 +8,7 @@ const S = Schema;
 
 const CHECK_SECONDS = 60 * 60; // a run a session asked for
 // The budgets of time of a project: variables of its environment, each with the seconds a project that sets none gets.
-export const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
+const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
 export const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
 export const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
 const CI_FIX_RUNS = 2;

@@ -76,9 +76,17 @@ export const sign = (cwd, issue, { type, status }) =>
 
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
 // marker, and one a run has read carries its 👀 (`markRead`). A passer-by's comment on a public issue decides nothing.
+// One longer than `WHOLE` is cut, so that `limit` of them fit a brief (T3 refuses one over 120,000 characters), and says
+// so, with the command that prints it whole.
 // shortcut: among the 100 newest comments, the last `limit`; page once an owner writes more between two readings.
+const WHOLE = 4000;
+const said = ({ url, body }) =>
+  body.length <= WHOLE
+    ? body
+    : `${body.slice(0, WHOLE)}\n\n(The workflow cut this comment here, at ${WHOLE} of its ${body.length} characters. Read it whole before ` +
+      `you act on it: \`gh issue view '${url}' --json comments --jq '.comments[] | select(.url == "${url}") | .body'\`)`;
 const COMMENTS =
-  "query($url: URI!) { resource(url: $url) { ... on Issue { comments(last: 100) { nodes { id body createdAt authorAssociation author { login } reactionGroups { content viewerHasReacted } } } } } }";
+  "query($url: URI!) { resource(url: $url) { ... on Issue { comments(last: 100) { nodes { id url body createdAt authorAssociation author { login } reactionGroups { content viewerHasReacted } } } } } }";
 export const Said = S.Array(S.Struct({ id: S.String, by: S.String, at: S.String, body: S.String }));
 export const fresh = (comments, limit) =>
   comments
@@ -89,20 +97,23 @@ export const fresh = (comments, limit) =>
         !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
     )
     .slice(-limit)
-    .map((c) => ({ id: c.id, by: c.author?.login ?? "someone", at: c.createdAt, body: c.body.trim().slice(0, 2000) }));
+    .map((c) => ({ id: c.id, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) }));
 export const unread = (cwd, issue, limit = 20) =>
   Effect.map(json(cwd, "api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`), (r) => fresh(r.data.resource.comments.nodes, limit));
 // 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
-// fails costs only that: the comment is read once more.
+// fails costs only that: the comment is read once more. How many were made.
 export const markRead = (cwd, ids) =>
   Effect.gen(function* () {
-    for (const id of ids)
-      yield* exec(
+    let made = 0;
+    for (const id of ids) {
+      const reacted = yield* exec(
         "gh",
         ["api", "graphql", "-f", "query=mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { clientMutationId } }", "-f", `id=${id}`],
         cwd,
       );
-    return ids.length;
+      if (reacted.code === 0) made++;
+    }
+    return made;
   });
 
 // A comment on an issue, one per marker; its address.
@@ -191,8 +202,10 @@ export const pullRequest = (cwd, branch, { title, body, draft }) =>
     return open.url;
   });
 
-// The repositories in the order to merge them: one that serves a seam before those that use it.
-export const mergeOrder = (names, seams) => {
+// The root and the repositories with a task (`tasked`) in the order to merge them: one that serves a seam before those
+// that use it, and first of all a root without a task, which holds only what the others share.
+export const mergeOrder = (tasked, seams) => {
+  const names = tasked.includes("root") ? tasked : ["root", ...tasked];
   const order = [];
   while (order.length < names.length) {
     const rest = names.filter((name) => !order.includes(name));

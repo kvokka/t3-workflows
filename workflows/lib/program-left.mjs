@@ -3,7 +3,7 @@
 import { LOOP, branchOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { sinceReview } from "./review-loop-history.mjs";
-import { exec, git } from "./shell.mjs";
+import { exec, git, hasBranch } from "./shell.mjs";
 
 const SAID = 6000; // characters of a loop's last review and the reports after it
 
@@ -21,7 +21,7 @@ export const leftOf = (places, branch, epics) =>
       const lines = [];
       const held = [];
       for (const name of new Set(epics.map(branchOf))) {
-        if ((yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], path)).code === 0) {
+        if (yield* hasBranch(path, name)) {
           const commits = yield* git(path, "rev-list", "--count", `${branch}..${name}`);
           let known = commits === "0";
           for (const newer of held) known ||= (yield* exec("git", ["merge-base", "--is-ancestor", name, newer], path)).code === 0;

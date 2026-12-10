@@ -28,15 +28,16 @@ done or was left for a later epic. No lists, no names of commits or branches.
 `details`, everything else, in markdown:
 
 - what of the request is done, per repository, and the state of each criterion;
-- what is not done or stays open: failed criteria with the cause the architect found, loops that did not pass,
-  requests between repositories left without an answer, what the plan left for a later epic;
+- what is not done or stays open: criteria not met, with the cause the reports give, loops that did not pass,
+  requests between repositories left without an answer, answers the asking repository has not acted on, what the
+  plan left for a later epic;
 - what the owner said along the way, each for what it was: a decision that holds after this epic, or a direction
   to this run, now ended;
 - what the process lacked, as the summaries of the loops list it "For the architect", under that same heading: each
   once, with its repository. It is for whoever plans the next work, not for the owner to act on; leave the heading
   out when there is none;
 - what comes next: the order to merge the branches in (a repository that serves an interface before those that
-  use it), and what you would do about what stays open.
+  use it, and first of all a root without a task), and what you would do about what stays open.
 
 Keep it short and plain: each part is passed on as you write it. Submit the three parts as your result, once.
 

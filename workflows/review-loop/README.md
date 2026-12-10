@@ -29,8 +29,8 @@ flowchart TD
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
    deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
-   under [the project's budget of time](#the-budgets-of-time). A run that reaches the budget is stopped with every
-   process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
+   under [the project's budget of time](#the-budgets-of-time). When the timeout signals the process group, the result marks that
+   attempt as stopped at its budget. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
    at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes; formatting is the commit
    hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and a plain commit, so the
    commit hook stages its own fixes too) and runs the CI once more on that commit, again while a run fixes something,
@@ -38,7 +38,7 @@ flowchart TD
    of each attempt goes to its own file under `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The
    next coder and the reviewer get each attempt's exit code, duration and log path, and the final commit. Of
    a red final attempt they also get the lines of it that name a result or an error (picked by their words: `test result`,
-   `failed`, `error:` and the like) and its end; a green one is that one line.
+   `failed`, `error:` and the like) and its end. If reading the final log fails, the result includes the error, even for a green CI.
    **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI
    already showed: it reads the log. A run that outlives its prompt cache and that the
    CI does not make (a build of an artifact, a soak, one slow scenario) it names in `checks` of its result, up to
@@ -158,8 +158,7 @@ and its issue that it was cancelled, and why; one of an epic is told by the epic
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports
 and reviews, the scores, the owner's answers and the base, and numbers its rounds after them; a `task` given with it
 is a follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`,
-since `t3 workflow show` cuts a step's result to 8000 characters; a run of version 4 or older is read back from that
-cut journal, so its long rounds are lost. A run refuses to continue one that has not ended.
+since `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended.
 
 ## As a repository's part of an epic
 
