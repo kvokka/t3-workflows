@@ -14,6 +14,7 @@ const succeed = (value) => effect(async () => value);
 globalThis.Effect = {
   gen: (body) => effect(() => drive(body)),
   succeed,
+  void: succeed(),
   fail: (error) => effect(async () => { throw error; }),
   flatMap: (one, next) => effect(async () => next(await one.run()).run()),
   all: (list) => effect(() => Promise.all(list.map((one) => one.run()))),
