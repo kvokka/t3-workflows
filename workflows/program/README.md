@@ -42,7 +42,9 @@ flowchart TD
   - The task is reviewed before it is built, as an epic's plan is and by the same code (`lib/plan-review.mjs`;
     [Plan review](../epic/README.md#an-epic-phase-by-phase)): Fable 5.2 and Astra 6.2 read each draft in parallel
     against the goal, the roadmap and the code ([plan-review.md](plan-review.md)), the architect's thread revises
-    it and says in `replies` what it did not take, two reviews at most. A draft with a question to the owner is
+    it when a finding blocks and says in `replies` which of those it did not take, two reviews at most. What does not
+    block goes with the task to its loop and onto the milestone's issue; a blocking finding that still stands after the
+    reviews goes to the owner with the task, and a reviewer that gave no result is named in the architect's `note`. A draft with a question to the owner is
     answered first; a milestone its stand sends back is not planned again, so not reviewed again. In a root of
     several repositories the milestone's task has no review of its own: the epic's plan of it has.
   - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
@@ -56,7 +58,7 @@ flowchart TD
     approves it, answers (the architect plans again) or stops.
   - A loop that did not pass in its rounds goes to the owner like any milestone whose build did not pass: merge, drop or
     stop. It gets no more rounds from that question: a stop and `"program": "<id>"` plan it again and go on with
-    its work. The loop itself asks the owner when its score stalls.
+    its work. The loop itself asks the owner when its score stalls with something that affects the work left.
   - The rules of the system (`docs/system/`) reach the loop's sessions by the repository's own pointer, not in
     their prompt: only an epic puts them there.
 - **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest

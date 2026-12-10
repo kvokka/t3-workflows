@@ -150,8 +150,8 @@ flowchart TD
   start([task at the root]) --> scouts["Scouts<br/>one read-only session per repository, in parallel"]
   scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
   plan --> review["Plan review<br/>Fable and Astra read each draft, in parallel"]
-  review -->|findings, 2 reviews at most| plan
-  review -->|a question, or approvePlan| askPlan{{Owner}}
+  review -->|blocking findings, 2 reviews at most| plan
+  review -->|a question, a blocking finding that stands, or approvePlan| askPlan{{Owner}}
   askPlan --> plan
   review --> seams["Seams<br/>serving side, then the using sides, then the serving side again, then a review"]
   seams --> loops["A review-loop per repository, in parallel"]
@@ -183,10 +183,9 @@ flowchart TD
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes
    to `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.2 on `codex-coder`, both on high), in parallel, in
    the root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the
-   tasks, a spend that a free tool would spare, the seams, and that the plan takes on no obligation the request does not state. When one asks to revise, the architect's thread gets the findings and plans again, and
-   `replies` says what it did not take and why; the next review sees both. Two reviews at most
-   (`PLAN_REVIEWS`); a review that all pass ends them, and the draft after the last one is not reviewed again. A
-   reviewer that fails counts as no finding. A review may take longer than the architect's prompt cache lives (5
+   tasks, a spend that a free tool would spare, the seams, and that the plan takes on no obligation the request does not state. Each finding is `blocking` (what is built would be wrong, unsafe or not finished) or `desirable`. On a blocking one the architect's thread gets the findings and plans again, and
+   `replies` says which of the blocking ones it did not take and why; the next review sees both. Two reviews at most
+   (`PLAN_REVIEWS`); one without a blocking finding ends them, and the draft after the last one is not reviewed again. A blocking finding still stands when the last review holds it for the second time, or the architect refuses it and no review follows: the owner is asked, with the finding, the reply and the plan, and approves, answers or stops. The desirable findings of the last review ask no one: they stand under each repository's task and under the plan on the issue. A reviewer that gives no result, and a review in which none did, which is no review, are named under the plan, in the run's log and before the owner, and the run goes on. A review may take longer than the architect's prompt cache lives (5
    minutes), so a review still running after `WARM_AFTER` (4.5 minutes) starts a keeper, one turn of the architect's
    thread that holds a command waiting for the reviews to end: each round of it is a request that keeps the cache,
    and the architect's next session reads its context from the cache instead of writing it again. Reviews that end
@@ -395,7 +394,7 @@ final comment and the thread summary.
 | Which end-to-end tests a milestone writes and runs | the program's architect (`e2e`), within the owner's request |
 | An end-to-end test | the loop of the root that the program starts after the milestone's build |
 | Whether what a user gets on the running system is what the milestone's task asks | the program's QA, through the user's door |
-| What the product should do; merging; going on when loops or the score stall | the owner |
+| What the product should do; merging; going on when loops do not pass, when the score stalls with something that affects the work left, or when a blocking finding of a plan's review stands | the owner |
 
 ## Where things are
 
