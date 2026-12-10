@@ -97,7 +97,8 @@ export const settle = (c) =>
         },
         choices: [
           ...(recheck ? [{ value: "again", description: `The cause is repaired, on this machine or in your commits on ${stored.branch}: bring the stand up and check the work once more. Nothing is built again before that.` }] : []),
-          { value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." },
+          // A build that ended before it had a commit (its outcome says why) has nothing to take in.
+          ...(stored.repos.length ? [{ value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." }] : []),
           { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
           { value: "stop", description: "End the program here. The milestone's branch keeps its work, and a new run of the program goes on with it, your commits there included." },
         ],

@@ -231,7 +231,8 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       if (input.issue && read.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
-      const setup = (ctx.setup = placed.value);
+      // The prompts are those the run's first step read: where they hold no task for a loop, an epic builds.
+      const setup = (ctx.setup = prompts.task ? placed.value : { ...placed.value, loop: undefined });
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
         `${setup.roadmap} in ${setup.worktree}.` +

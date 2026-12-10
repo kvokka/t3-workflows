@@ -26,8 +26,7 @@ const order = (r) => {
   const { n, attempt, qa } = attemptOf(r.key);
   return (n * 1000 + attempt) * 100 + qa;
 };
-// The run of the latest milestone, attempt and build after QA among `runs` (each with its `key`), null for none.
-export const latestOf = (runs) => runs.reduce((a, b) => (a && order(a) >= order(b) ? a : b), null);
+// `runs` (each with its `key`) from the latest milestone, attempt and build after QA to the first.
 export const newestFirst = (runs) => [...runs].sort((a, b) => order(b) - order(a));
 // A milestone that is merged or dropped is settled: the program goes on with the next one.
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Literals(["merged", "dropped"]));

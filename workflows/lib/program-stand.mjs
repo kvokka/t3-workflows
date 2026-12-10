@@ -9,7 +9,7 @@
 // is built again: the owner is asked.
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
 import { child } from "./persist.mjs";
 import { LOOP, Ran } from "./program-keys.mjs";
@@ -75,7 +75,7 @@ const standOfEpic = (setup, epic, tag) =>
 // Where all a stack script printed is kept, apart from the evidence, which goes to GitHub: `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
 // owner get a script's status and these paths, and read the files when the status is not enough.
-const printedIn = (stand) => join(tmpdir(), `stand-${stand.env.EPIC_ID}`, basename(stand.env.EPIC_EVIDENCE));
+const printedIn = (stand) => join(tmpdir(), `stand-${stand.env.EPIC_ID}`, relative(join(tmpdir(), `epic-${stand.env.EPIC_ID}`), stand.env.EPIC_EVIDENCE));
 export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
 // A stack script run on the stand: its exit code and the end of what it printed. Of `stack-up` only the end of the

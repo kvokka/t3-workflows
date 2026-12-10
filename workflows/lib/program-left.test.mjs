@@ -44,6 +44,10 @@ try {
   const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
   const left = () => leftOf(places, "program/p", [two, one]).run();
   assert.equal(await left(), null);
+  // A loop that changed nothing and was reviewed leaves its review.
+  loops.push({ id: "loop0", key: `${one.id}/build/root`, kept: { history: ["### Round 1, review: 6/10, revise\nnothing was built"] } });
+  assert.match(await left(), /left no change in a repository[^]*6\/10/);
+  loops.pop();
 
   // The first attempt: a commit, then a session stopped in the middle of a merge with a conflict.
   git("switch", "-qc", "epic/11111111");

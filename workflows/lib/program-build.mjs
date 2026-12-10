@@ -11,11 +11,13 @@ const S = Schema;
 
 // The branch `name` of a milestone checked out in the root's worktree `path`: made from the program's `base`, or found
 // again as it was left. A run whose loop could not be started leaves it behind, and the owner may have worked on it
-// since: what it holds over `base`, for the loop's task; empty for a branch just made.
+// since: it takes in what `base` got meanwhile (the roadmap), so the milestone still joins the program's branch
+// forward. What it holds over `base`, for the loop's task; empty for a branch just made.
 const branchFor = (path, name, base) =>
   Effect.gen(function* () {
     const exists = (yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], path)).code === 0;
     yield* git(path, "switch", ...(exists ? [name] : ["-c", name, base]));
+    if (exists) yield* git(path, "merge", "--no-edit", base);
     const commits = yield* git(path, "rev-list", "--count", `${base}..${name}`);
     // What was not committed on it went to a stash named after it (`home` of lib/program-places.mjs).
     const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n").filter((s) => s.endsWith(`: left on ${name}`));

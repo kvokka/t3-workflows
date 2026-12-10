@@ -10,7 +10,7 @@ const SAID = 6000; // characters of a loop's last review and the reports after i
 // What `epics`, the runs that built the milestone (epics, or review loops of the root), newest first, left in the
 // repositories of `places` over the program's `branch`: the branches with commits it lacks, the stashes of what was uncommitted (`home` of lib/program-places.mjs
 // names them after the branch), and where the last loop of each repository stood. As the text of a task; null when
-// they left nothing. A branch that a newer one of them holds is not named again. A stash always is: no commit says
+// they left neither work nor a review. A branch that a newer one of them holds is not named again. A stash always is: no commit says
 // whether it was taken over.
 export const leftOf = (places, branch, epics) =>
   Effect.gen(function* () {
@@ -35,13 +35,15 @@ export const leftOf = (places, branch, epics) =>
       }
       if (lines.length > 0) found.push(`- \`${repo}\`, in \`${path}\`:\n${lines.join("\n")}`);
     }
-    if (found.length === 0) return null;
     for (const epic of epics)
       for (const loop of epic.workflow === LOOP ? [epic] : yield* T3.runs({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
         const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
         const kept = Option.getOrNull(yield* T3.store.entry(keptKey(loop.id), Kept).get);
         if (kept?.history.length) stood[repo] ??= sinceReview(kept.history).slice(0, SAID);
       }
+    const reviews = Object.entries(stood).map(([repo, said]) => `\n\n### Where the loop of \`${repo}\` stood\n\n<stood>\n${said}\n</stood>`).join("");
+    if (found.length === 0)
+      return reviews === "" ? null : `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. It left no change in a repository, but its work was reviewed: go on from there.${reviews}`;
     return (
       `## The work already begun\n\nThis milestone was begun before and stopped before it was merged. Its work is kept, ` +
       `and this build goes on with it: keep what holds, build what is missing or wrong, start nothing over.\n\n` +
@@ -58,6 +60,6 @@ export const leftOf = (places, branch, epics) =>
       `only documents, and it takes those over itself.\n` +
       `- **The owner may have worked there** while the program stood: a commit of theirs is their word, and is kept.\n` +
       `- It passed no review as a whole: the loop reviews it with what it adds.` +
-      Object.entries(stood).map(([repo, said]) => `\n\n### Where the loop of \`${repo}\` stood\n\n<stood>\n${said}\n</stood>`).join("")
+      reviews
     );
   });

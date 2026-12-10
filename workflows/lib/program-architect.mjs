@@ -82,7 +82,7 @@ export const architect = (c) =>
                     quiet: QUIET,
                   }) +
                   // Who builds the milestone and what that asks of its task: after the prompt, as `ownerSaid` is.
-                  `\n\n${prompts[setup.loop ? "by-loop" : "by-epic"]}` +
+                  `\n\n${prompts[setup.loop ? "by-loop" : "by-epic"] ?? ""}` +
                   ownerSaid) + more,
           }),
         { runId: run.id, who: "the architect of the milestone", cwd: input.root, issue, thread: input.thread, where },

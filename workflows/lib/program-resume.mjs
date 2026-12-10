@@ -2,7 +2,7 @@
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
 import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, latestOf, newestFirst, settledOf } from "./program-keys.mjs";
+import { Before, EPIC, LOOP, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, settledOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { setupOf } from "./program-places.mjs";
 import { exec, onStand, standOf } from "./shell.mjs";
@@ -105,7 +105,7 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
   Effect.gen(function* () {
     const epics = yield* milestoneEpics(id);
     if (epics.length === 0) return { milestone: 1, attempt: 1, report: null, again: null };
-    const last = latestOf(epics);
+    const last = epics[0];
     const { n, attempt } = attemptOf(last.key);
     const epic = yield* builtOf(last, root);
     const by = last.workflow === LOOP ? "loop" : "epic";
@@ -139,7 +139,7 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     const { places } = yield* setupOf(root, branch, base);
     const left = yield* leftOf(places, branch, epics.filter((r) => attemptOf(r.key).n === n));
     // The milestone before this one, as its own attempt was told of it.
-    const prior = latestOf(epics.filter((r) => attemptOf(r.key).n === n - 1));
+    const prior = epics.find((r) => attemptOf(r.key).n === n - 1);
     const told = prior ? yield* builtOf(prior, root) : null;
     return {
       milestone: n,
