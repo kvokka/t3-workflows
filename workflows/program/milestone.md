@@ -99,7 +99,7 @@ one.
 ## The task of the milestone
 
 `task` is everything those who build the milestone get: they have not read the goal or the roadmap. Say what the
-system does after this milestone and how that is checked, as a user would see it; what exists already that it
+system does after this milestone, as a user would see it; what exists already that it
 builds on; what is out of this milestone. Not how to build it, and no document to write: each repository describes
 its part in its own documents, and `docs/system/overview.md` is the map, not a description of the milestone. The
 task names no test and asks for none on a stand, since the repositories hold the behaviour by tests in their own
@@ -180,3 +180,31 @@ Submit it once. A turn that ends while your background work still runs submits n
 <report>
 {{report}}
 </report>
+
+{{built}}
+
+## What the owner said on the program's issue
+
+Take each for what it is, and say in your `note` what you took it for. Not all the owner says is a decision.
+
+- A **decision** says what holds when this program is over: it settles a choice of the product, sets a rule of the
+  project or gives what only the owner can give (an access, a budget), in so many words. Record it where the root
+  keeps the owner's decisions, in the commit of the roadmap, unless it is there already.
+- A **direction** says what this program is to do: build this, this first, QA once more, the size of a milestone, how
+  to report, go on without asking until a time, stop. Carry it out, and write it into no record of decisions: one this
+  plan carries out whole is only answered in your `note`, and one that holds beyond this milestone goes to the
+  roadmap's directions, with what ends it. A direction to stop the program you carry out by `stop` in your result: the
+  owner's words that ask for it, with `done` false and `title` and `task` empty; the program ends there, and the owner
+  starts it again when they choose.
+- An **"ok"** to choices the agents listed is an acceptance: they stand as agents' choices, they wait for the owner no
+  longer, and none becomes a decision.
+- An **observation** (a fault they saw), a **hint** or a **wish** is none of these: a fault is repaired, a hint weighs
+  in your choices, a wish is planned or put on the roadmap.
+
+None but a decision becomes a rule or a gate. Where it is not clear which one it is, take the lighter: a wish before a
+direction, a direction before a decision. What the report above gives as "The owner said" is the owner's word too,
+taken the same way. No later architect reads these comments: what of them binds the work ahead goes into the roadmap.
+
+<said>
+{{said}}
+</said>

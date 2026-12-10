@@ -477,23 +477,21 @@ The owner answers in T3. An agent step is an ordinary thread, open to read and t
 
 ## Changing the workflows
 
-T3 reloads a changed file by itself, a file of `lib/` too: it reloads every workflow that imports it, under the same
-`version`, so a change of `lib/` reaches the unfinished runs at once. One that renames, adds or reorders the steps a
-helper makes (`persist`, `child`, a phase of a workflow in `lib/<workflow>-*.mjs`) changes the body of every workflow that imports it: raise their `version`.
-Raise a workflow's `version` when its body changes, and never keep a copy of the old version, in the file or
-beside it. While a run of the workflow is unfinished, no change raises its `version`, since a raised one
-holds the whole change back until that run ends: the `version` goes up in a change after those runs ended. While the server runs, T3 takes no change of a file while a run of a version it no longer defines is
-unfinished: it says so only in its log ("Some workflow definition changes were not taken") and starts every new run on
-the old version, the runs a program starts for itself included. A server that starts again (`pitchfork restart t3`,
-or its `watch` when mise installs another T3) takes the new files whole, and the unfinished runs of a version they no
-longer define are retired: they never go on, and a cancel runs no `onEnd` of theirs. So a change names, for the
-owner, the unfinished runs of the old version (`t3 workflow list`; `t3 workflow show --json <run>` gives `version`),
-and that the server is not restarted before they end. For a program the owner need not wait: they cancel its run, T3 takes
-the change once no other run of the old version is unfinished, and a new run goes on with the work begun. A program whose run was retired goes on with
-`"program": "<id>"`: the new run ends the retired ones and plans their milestone again ([GitHub](#github)). The prompts are read in the first step of a run:
-a change reaches the runs started after it, without a restart, those T3 still starts on an old version too. So a
-prompt names no `{{value}}` that an old version does not give (its `fill` would fail the run): what only the new code
-has, it adds to the brief itself, after the prompt. `lib/program-keys.mjs` keeps its own copy of the result
-of `epic` (`EpicResult` of `lib/epic-schema.mjs`): change both. To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under
-other names (the workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder
-name) and run those.
+The workflows have no backward compatibility: code, prompts and documents serve the latest version alone. A change
+writes no shim, fallback or note for a run of an older version, keeps no copy of that version, and removes any it finds.
+
+Raise a workflow's `version` when its body changes, also by a change of `lib/` that renames, adds or reorders the steps a
+helper makes (`persist`, `child`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports it.
+
+A change is applied, and the server restarted, once no run of the workflows is unfinished: it names for the owner those
+to wait for (`t3 workflow list`). A program's they need not wait for: they cancel it, and once the change is applied a
+new run (`"program": "<id>"`) goes on with the work begun. Applied before that, a file of `lib/` too, T3 reloads it by
+itself: under the same `version` it reaches the unfinished runs at once; with a raised one T3 takes nothing of the file
+while a run of the old version is unfinished, says so only in its log ("Some workflow definition changes were not
+taken") and starts every new run, a program's next one included, on the old version, which reads the new prompts. A
+server that starts again (`pitchfork restart t3`, or its `watch` when mise installs another T3) takes the new files whole
+and retires those runs: they never go on, and a cancel runs no `onEnd` of theirs. A retired program goes on with
+`"program": "<id>"` too, which ends the retired runs and plans their milestone again ([GitHub](#github)).
+
+To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
+workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.
