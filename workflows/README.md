@@ -115,7 +115,7 @@ milestone) is cancelled once that one has waited [7 days](#limits), an open ques
 
 | Question | Its name | Withdrawn unanswered |
 |---|---|---|
-| of a loop's coder that is blocked | `owner-coder-<round>` | the next coder decides and says what it chose; in the last round there is none, the loop ends as not passed, and the decision falls to a run that [continues](review-loop/README.md#continue) it |
+| of a loop's coder that is blocked | `owner-coder-<round>` | the next coder decides and says what it chose |
 | a loop's score stalls | `stall-<round>` | the loop goes on, and asks again after three more reviews at the soonest |
 | of the architect (an epic, a program) | `owner-<k>`, `owner-milestone-<k>` | the architect decides and says what it chose |
 | a blocking finding stands in a plan, or `approvePlan` | `owner-<k>`, `owner-plan-<k>` | the plan stands approved |
@@ -213,7 +213,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist) | the epic ends without a plan |
 | rounds of planning of a milestone | 3: the first, and one for each answer of the owner; 5 where the milestone's task is reviewed, for the reviews that send it back | the program ends |
 | reviews of a plan | 2 | it is built, or the owner is asked when a blocking finding stands |
-| [rounds](review-loop/README.md#a-round) of a loop | `rounds`, default 10; 4 for a loop an epic starts again for requests, or a program to repair a test or the start of a stand | it [ends](review-loop/README.md#the-end) |
+| [rounds](review-loop/README.md#a-round) of a loop | `rounds`, default 10; 4 for a loop an epic starts again for requests, or a program to repair a test or the start of a stand; one more when the coder of the last round asks the owner | it [ends](review-loop/README.md#the-end) |
 | red CI in a row that go back to a coder without a review | 3 | a reviewer looks at it |
 | times an epic settles its board of requests | 3 | a request without an answer fails the epic |
 | builds of a milestone again after its stand | 2 | it [fell on its stand](program/README.md#the-owner-and-the-program) |

@@ -67,7 +67,8 @@ flowchart TD
    answer. Otherwise the next coder gets the reasons, the review's blocking items first.
 
 A round that a red CI or an owner's answer sent back to a new coder is spent like any other: it counts towards
-`rounds`. A session that died spends none.
+`rounds`. Only when the coder of the last round asks, one round more follows the answer. A session that died spends
+none.
 
 Each round is a new session of each agent. A session that dies (T3 itself starts it once more, with the same brief)
 is followed by a new one in the same round, told why it died: the provider's error and its last messages
@@ -118,9 +119,8 @@ defect, and asks for no more rigor than the task and the code around it. Everyth
   the work cannot go on without the owner: a decision of the product or the design that no agent's choice can settle,
   or something only the owner can give (a secret, an access) without which the task cannot be built or checked here.
   Only the coder asks it, with the status `blocked`; with another status the run does not stop for it, and a reviewer
-  asks nothing. The answer starts a new coder round and goes to every later session; withdrawn, the question is the
-  next coder's to decide. Asked in the last round, it has no round after it: the run ends as not passed, and what was
-  answered or left open goes only to a run that [continues](#continue) it. `stop` ends the run.
+  asks nothing. The answer starts a new coder round, also after the last one, and goes to every later session;
+  withdrawn, the question is the next coder's to decide. `stop` ends the run.
 - **What the work needs only after the run** (a neighbour's commit published, a push, a step the owner does by hand
   for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and the
   summary gives the owner each step with its command, with the finished work. Under an epic that is at the epic's end.
