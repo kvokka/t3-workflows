@@ -98,8 +98,9 @@ export const STACK_TIMEOUT_MS = 60 * 60_000; // a stack may be a deployment: a d
 export const onStand = (stand, command) =>
   exec("sh", ["-c", command], stand.cwd, STACK_TIMEOUT_MS, stand.env);
 
-// What a run of review-loop leaves for the run that waits for it. `passed` is a review that passed; `accepted` is the owner taking
-// the work as it is when the score stalled; `stopped` is every other end.
+// What a run of review-loop leaves for the run that waits for it. `passed` is a review that passed;
+// `accepted` is the work taken as it is, by the run when nothing that affects it is left and the score stalls or no
+// round is left, or by the owner at a stalled score; `stopped` is every other end.
 export const LoopResult = S.Struct({
   disposition: S.Literals(["passed", "accepted", "stopped"]),
   outcome: S.String,

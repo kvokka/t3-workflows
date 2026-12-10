@@ -1,46 +1,9 @@
-// review-loop: one task through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-//
-//   coder -> full CI -> reviewer -> gate, and again; each round is a new session of each agent.
-//
-// - The coder runs only the tests of what it changes; the full CI is a step of the workflow, between the sessions.
-//   Its whole output is kept in a file: a session reads there what a test did, and waits for no run whose output it
-//   would only read. A run that outlives its prompt cache and that the CI does not make it names in `checks`: the
-//   workflow makes it after the CI, and the reviewer and the next coder get its output with the CI's. What the
-//   workflow failed to give a session it reports as `process`, which goes up with the summary to whoever plans the
-//   next work.
-// - Time is a budget the project sets in its environment: CI_BUDGET_SECONDS for the full CI, TEST_BUDGET_SECONDS for
-//   one test. The CI is stopped at its budget and is then red; the sessions are told both.
-// - Red CI goes straight back to a coder, CI_RETURNS times in a row at most; then a reviewer looks at it.
-// - What the CI fixes in the files by itself (a linter's own fixes) the workflow commits, and runs the CI again on
-//   it. Formatting is the commit hook's, which adds its fixes to the coder's commit.
-// - A question stops the run for the owner only when the work cannot go on: a coder that is `blocked`. The answer
-//   starts a new coder round. A reviewer asks nothing. What waits for the owner without stopping the work (a choice
-//   an agent made, a step by hand that the published work needs) is listed "For the owner", for the summary.
-// - A session gets the task, every answer of the owner and the FAQ of the repository: the traps that sessions of
-//   several runs reported, each on its own (lib/faq.mjs). Of the reports and reviews a session gets the last review
-//   and the reports after it: the work is in git, what is left of it in the last review. A coder reports its traps in
-//   `til`; a judge sorts them at the start of the next run on the repository, and no session is shown a report.
-// - The run works where `thread`, the thread that starts it, works: in its worktree, or else in the project's checkout,
-//   on the branch checked out there, from a clean tree. It makes no worktree or branch of its own and pushes nothing.
-// - At the end a summarizer turns the task, the reports, the reviews and the owner's answers into one summary of the
-//   whole task, which `thread` gets.
-// - When the score stalls (no gain of MIN_GAIN over the best before in PATIENCE reviews), the owner decides: accept
-//   the work as it is, more rounds, or stop. Rounds that find a new edge case each time cost tokens and change nothing.
-// - `continue` names an ended run: the new run takes over its task, reports, reviews, scores, answers and base, and
-//   numbers its rounds after them. A `task` given with it is the owner's follow-up to that task. A run keeps what a
-//   continuing run takes over in T3's store: `t3 workflow show` gives a step's result cut to 8000 characters.
-// - As a repository's part of an epic (`epic`, see epic.mjs) it works in `worktree`, shows each round the requests the
-//   repositories of the epic have of each other (lib/requests.mjs), keeps what its coder asks and answers, and does not
-//   pass while a neighbour's request has no answer. It signals its end to `parent` and leaves its result in the store.
-// - A session that dies is started again, told why (lib/persist.mjs); a reviewer's on the coder's model, since a
-//   provider that refused the content refuses it again. A second death is told on `issue` and to `watcher` (else
-//   `thread`), and the run waits for the owner's word; so at once does a session that T3 refuses to start, its brief
-//   too large.
-//
-// The prompts are in review-loop/, read at the start of each run. The agents run with the project's runtime mode: one
-// that waits for approvals makes a session wait for the owner.
+// review-loop: one task through rounds of a coder, the project's full CI and a reviewer, until a review passes. Each
+// round is a new session of each agent; the run works where `thread` does and pushes nothing.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
+//
+// Its design and its input: review-loop/README.md. What the workflows share: README.md.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveTil } from "./lib/faq.mjs";

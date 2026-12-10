@@ -1,43 +1,10 @@
-// epic: one feature built in several repositories at once, from the root repository that describes them.
-//
-//   scouts -> architect's plan, reviewed -> seams, reviewed -> a review loop per repository -> requests
-//
-// - The root repository holds what its repositories share (the rules, the map of the system, its glossary) and `epic.json`,
-//   which names them. The architect sees them from above: it gives each repository a state to reach and how that is
-//   checked, never how to build it. The details are planned where the code is, by that repository's own loop.
-// - The run is the hub and it is code: it waits for the loops at no cost in tokens, and the architect is a new, short
-//   session at each point of decision (the plan), fed from what the run gathered.
-// - A seam is an interface between repositories. It is built before the loops start, by one session per side in turn:
-//   the repository that serves it first, then each one that uses it against what the first committed, then the first
-//   once more for what they lacked, and a reviewer reads all sides once. The loops then run in parallel on agreed,
-//   committed code.
-// - The plan is reviewed before anything is built (lib/plan-review.mjs): every reviewer of PLAN_REVIEWERS reads each
-//   draft, on two harnesses, and the architect revises it, PLAN_REVIEWS times at most.
-// - Every repository works in its own worktree on the branch `epic/<id>` (or in the folder `worktrees` names for it,
-//   which a program keeps from milestone to milestone), each with its own agents (`epic.json` may
-//   give a repository its own coder and reviewer, on another harness). A session changes only its repository and reads
-//   the worktrees of the others.
-// - What a repository needs from another while it works is a request on the epic's board (lib/requests.mjs): its loop
-//   shows the board to every round, and after the loops the run starts again the loops that owe an answer or have one
-//   to act on, until the board is settled.
-// - The acceptance tests of the repositories, in every round of their loops, hold the behaviour: the epic passes when
-//   its loops pass. It starts no system: a program brings the stand of its milestone up (lib/program-stand.mjs).
-// - Nothing is merged: the run leaves the branches, a summary for `thread`, and its result in the store.
-// - A session that dies twice (lib/persist.mjs) is told on `issue` and to `watcher` (else `thread`), and so is one of a
-//   loop, on its repository's issue.
-// - With `issue`, an issue of the root repository, the epic shows on GitHub (lib/github.mjs): the plan as a comment
-//   there, a sub-issue in each repository with a task (none when the root alone has one: the issue is its own), and
-//   at the end the branches pushed, a pull request per repository and the list of them on the issue. A pull
-//   request closes its repository's sub-issue, or the epic's issue when the root alone has a task; with several
-//   repositories the epic's issue is the owner's to close. Without it nothing reaches GitHub.
-// - The rules of the system are the root's (`docs/system/`, as the skill project-bootstrap lays it out) and reach every
-//   session that builds, in its prompt: those for every task always, a topic only to the tasks the architect gives it
-//   to, and the others as a list of when each applies.
-//
-// The prompts are in epic/, read at the start of each run; epic/README.md describes the whole design.
+// epic: one feature built in several repositories at once, from the root repository that describes them: scouts, the
+// architect's plan, the seams between the repositories, a review loop per repository, and their requests of each other.
+// Nothing is merged: the run leaves the branch `epic/<id>` in each repository, a summary and its result.
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
-//   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","issue":"https://github.com/<org>/<root>/issues/<n>"}'
+//
+// Its design and its input: epic/README.md. What the workflows share: README.md.
 import { Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
 import { bullets, fill, readPrompts, send, signalParent } from "./lib/shell.mjs";

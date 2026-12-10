@@ -8,8 +8,9 @@ description: Use when the user asks to run, start or send a task to the review l
 The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) takes one task through rounds of a coder, the
 project's full CI and a reviewer until a review gives the pass score. It works where this thread works, in its worktree
 or else in the project's checkout, on the branch checked out there, and reports to this thread. It asks the owner only
-what no agent can settle, and when the score stalls whether to accept the work, go on or stop. You start the run;
-you do not do the task.
+what no agent can settle, and whether to accept the work, go on or stop when the score stalls with something left that
+affects the work. `~/.t3/workflows/review-loop/README.md` describes it, `~/.t3/workflows/README.md` what to do when a run
+does not go on. You start the run; you do not do the task.
 
 ## Where it runs
 
@@ -63,9 +64,11 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 
 A run is never extended: a new run with `"continue": "<run id>"` goes on from an ended one, with its task, reports,
 reviews, the owner's answers and base, and numbers its rounds after them. A `task` given with it is the owner's
-follow-up, added to the old task; leave it out for more rounds of the same task. The run refuses to start while the run it
-continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow resume
-<run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not registered. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
+follow-up, added to the old task; leave it out for more rounds of the same task. The run refuses to start while the
+run it continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow
+resume <run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not
+registered. The tree must be clean for it: commit or stash, with the user's consent, what a session that was cut off
+left. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 
 ```sh
 t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
@@ -73,24 +76,13 @@ t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
     --argjson rounds 5 '{$project, $thread, $continue, $rounds}')"
 ```
 
-## The input
-
-| Field | Default | What |
-|---|---|---|
-| `project` | | the absolute path of the project's root |
-| `thread` | | the thread the run works for: `$T3CODE_THREAD_ID`; without it, the project's checkout and no report |
-| `task` | | the task, whole; with `continue`, the owner's follow-up to it |
-| `continue` | | an ended run to go on from |
-| `ci` | the `ci` script of `t3.json` | the full CI, run where the run works |
-| `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
-| `passScore` | `9` | the review score, of 10, that ends the loop |
-| `rounds` | `10` | the rounds of this run, after which it stops |
-| `coder`, `reviewer`, `summarizer` | Claude Opus on `claude-coder`, GPT Sol and GPT Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
+The other fields of the input (`ci`, `base`, `passScore`, the models) are in "The input" of
+`~/.t3/workflows/review-loop/README.md`: pass what the user asks for.
 
 ## The end
 
-A run ends when a review passes, after its last round, or when the owner accepts the work or stops the run at the
-question a stalled score asks (three reviews with no gain of 0.3 over the best before). At every end a summarizer
-writes one summary of the whole task: what is done, what stays open, what the owner
-decided, what comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A
-cancelled run sends no summary, only that it was cancelled, and why.
+A run ends when a review passes, after its last round, when the score stalls and nothing that affects the work is left
+(it takes the work as it is, and the summary says so), or when the owner accepts the work or stops the run. At every
+end a summarizer writes one summary of the whole task: what is done, what stays open, what the owner decided, what
+comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A cancelled run sends
+no summary, only that it was cancelled, and why.

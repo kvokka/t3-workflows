@@ -1,8 +1,11 @@
 # `review-loop`
 
 One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
-The code is `review-loop.mjs` and its modules `lib/review-loop-*.mjs`, the prompts are in this folder. The skill `review-loop` starts a run
-from a chat and gives its input; [`epic`](../epic/README.md) runs one per repository.
+The code is `review-loop.mjs` and its modules `lib/review-loop-*.mjs`, the prompts are in this folder. The skill
+`review-loop` starts a run from a chat. [`epic`](../epic/README.md) runs one per repository,
+[`program`](../program/README.md) one per milestone in a root that is the only repository, and those that write
+end-to-end tests and repair a stand. What it shares with them (following a run, questions, where things are, the
+limits, changing it) is in [the README above](../README.md).
 
 ```mermaid
 flowchart TD
@@ -31,34 +34,40 @@ flowchart TD
    deploys, or real time passing.
 2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
    under [the project's budget of time](#the-budgets-of-time). A run that reaches the budget is stopped with every
-   process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at most; then a reviewer looks
-   at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes; formatting is the commit
-   hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and a plain commit, so the
-   commit hook stages its own fixes too) and runs the CI once more on that commit, again while a run fixes something,
-   twice at most, so no coder round goes to them. It does so only from a tree the coder left clean, and leaves untracked files alone. The whole output
-   of each attempt goes to its own file under `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The
-   next coder and the reviewer get each attempt's exit code, duration and log path, and the final commit. Of
-   a red final attempt they also get the lines of it that name a result or an error (picked by their words: `test result`,
-   `failed`, `error:` and the like) and its end; a green one is that one line.
-   **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI
-   already showed: it reads the log. A run that outlives its prompt cache and that the
-   CI does not make (a build of an artifact, a soak, one slow scenario) it names in `checks` of its result, up to
-   three per session, each a command and why. The result names any excess request. The workflow makes the rest after the CI, one by one in its worktree, each into a
-   file of its own under the same run directory, an hour each at most, and the reviewer and the next coder get them with
-   the CI's result. A
-   reviewer's are made after the next coder. They gate nothing: the reviewer judges what they show, and says when
-   one was not worth its time. A round with none has no such step. A session still waits, as its cache rule says,
-   on what only it can drive: a subagent, a service it starts and probes.
-   What the workflow failed to give a session (a result the log does not hold, a test every round needs that is
-   too slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
-   architect", and in a program the architect of the next milestone plans what the product can repair (a slow
-   suite split, a faster check).
-3. **The reviewer** reads the diff from `base`, the CI's result, the last review and the reports after it
-   (its round's coder's among them), changes nothing, and returns a score of 10, its findings, each `blocking` or `desirable`, and the review. A test the round added that is slower than it has to be blocks, unless the task names it, and so
-   does a budget the coder raised; compatibility with what was built before a release does not.
+   process of its group and is red like any other. A red CI goes straight back to a new coder, three times in a row at
+   most; then a reviewer looks at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes;
+   formatting is the commit hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and
+   a plain commit, so the commit hook stages its own fixes too) and runs the CI once more on that commit, again while
+   a run fixes something, twice at most, so no coder round goes to them. It does so only from a tree the coder left
+   clean, and leaves untracked files alone. The whole output of each attempt goes to its own file under
+   `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The next coder and the reviewer get each
+   attempt's exit code, duration and log path, and the final commit. Of a red final attempt they also get the lines of
+   it that name a result or an error (picked by their words: `test result`, `failed`, `error:` and the like) and its
+   end; a green one is that one line.
+
+   **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI already
+   showed: it reads the log. A run that outlives its prompt cache and that the CI does not make (a build of an
+   artifact, a soak, one slow scenario) it names in `checks` of its result, each a command and why, as many as [the
+   limit](../README.md#limits) takes; one too many is named and not made. The workflow makes them after the CI, one by
+   one in its worktree, each into a file of its own under the same run directory, and the reviewer and the next coder
+   get them with the CI's result. A reviewer's are made after the next coder. They gate nothing: the reviewer judges
+   what they show, and says when one was not worth its time. A round with none has no such step. A session still
+   waits, as its cache rule says, on what only it can drive: a subagent, a service it starts and probes.
+
+   What the workflow failed to give a session (a result the log does not hold, a test every round needs that is too
+   slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
+   architect", and in a program the architect of the next milestone plans what the product can repair (a slow suite
+   split, a faster check).
+3. **The reviewer** reads the diff from `base`, the CI's result, the last review and the reports after it (its round's
+   coder's among them), changes nothing, and returns a score of 10, its findings, each `blocking` or `desirable`, and
+   the review. A test the round added that is slower than it has to be blocks, unless the task names it, and so does a
+   budget the coder raised; compatibility with what was built before a release does not.
 4. **The gate.** The round passes when the score is `passScore` or more, no finding is `blocking`, the CI is green,
    `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
    answer. Otherwise the next coder gets the reasons, the review's blocking items first.
+
+A round that a red CI or an owner's answer sent back to a new coder is spent like any other: it counts towards
+`rounds`. A session that died spends none.
 
 Each round is a new session of each agent. A session that dies (T3 itself starts it once more, with the same brief)
 is followed by a new one in the same round, told why it died: the provider's error and its last messages
@@ -67,7 +76,7 @@ since a provider that refused the content refuses it again. When that one dies t
 repository's issue of an epic) and to `watcher` (the thread of the program or epic above it, else `thread`), and
 asks the owner: a new session or stop. A session that T3 refuses to start because its brief is over T3's limit of
 size is not started again, since the same brief is refused again: the run tells the owner at once, with T3's error,
-and waits for `stop`. T3 tells no one of a paused run or of a question, so nothing pauses silently.
+and waits for `stop`.
 
 ## The traps of a repository
 
@@ -96,35 +105,33 @@ key only starts its count again.
 
 ## What blocks a review
 
-`reviewer.md` holds the rule: an item blocks only when it affects the work (left as it is, the work is wrong, unsafe or
-not finished), breaks something named (a "done when" criterion or a rule
-of the task, a rule of the repository, what a real user gets on an input that really occurs), is in scope, is shown
-and not speculated, is one checkable defect, and asks for no more rigor than the task and the code around it.
-Everything else is a `desirable` finding or "Unverified" and does not lower the score. A class of items found again every
-round is judged once.
+`reviewer.md` holds the rule: an item blocks only when it affects the work (left as it is, the work is wrong, unsafe
+or not finished), breaks something named (a "done when" criterion or a rule of the task, a rule of the repository,
+what a real user gets on an input that really occurs), is in scope, is shown and not speculated, is one checkable
+defect, and asks for no more rigor than the task and the code around it. Everything else is a `desirable` finding or
+"Unverified" and does not lower the score. A class of items found again every round is judged once.
 
 ## The owner
 
-- **A question** that stops the run (the coder's, a stalled score) goes to `watcher` (else `thread`) and to `issue` when present.
-  The owner answers in T3.
-- **A question** becomes a T3 question ("Needs you") only when the work cannot go on without the owner: a decision
-  of the product or the design that no agent's choice can settle, or something only the owner can give (a secret,
-  an access) without which the task cannot be built or checked here. Only the coder asks it, with the status
-  `blocked`; with another status the run does not stop for it, and a reviewer asks nothing. The answer starts a new
-  coder round and goes to every later session; `stop` ends the run.
+- **A question** stops the run, as [every question of a workflow does](../README.md#questions-to-the-owner), only when
+  the work cannot go on without the owner: a decision of the product or the design that no agent's choice can settle,
+  or something only the owner can give (a secret, an access) without which the task cannot be built or checked here.
+  Only the coder asks it, with the status `blocked`; with another status the run does not stop for it, and a reviewer
+  asks nothing. The answer starts a new coder round and goes to every later session (one given in the last round only
+  to a run that continues this one); `stop` ends the run.
 - **What the work needs only after the run** (a neighbour's commit published, a push, a step the owner does by hand
-  for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and
-  the summary gives the owner each step with its command, with the finished work. Under an epic that is at the epic's end.
+  for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and the
+  summary gives the owner each step with its command, with the finished work. Under an epic that is at the epic's end.
 - **A choice an agent can make** is made, also where a rule of the repository keeps it for the owner's word (a lint
   rule switched off). The report lists it under "For the owner" (and the repository's record of assumptions, where
   it keeps one), it blocks no review, and the summary puts it before the owner with the finished work, to confirm
   or correct. The owner's word outweighs it: a later agent may replace an agent's choice with a reason, never an
   answer or a recorded decision of the owner.
-- **A stalled score**: when the best of the last three reviews of this run is under the best before them plus 0.3,
-  the owner is asked to accept the work as it is, go on (asked again after three more reviews) or stop, as long as
-  something that affects the work is left: a blocking finding, a red CI, `HEAD` moved since it, uncommitted work, a
-  neighbour's request without an answer. A question withdrawn unanswered goes on. With none of that left the run
-  asks no one and takes the work as it is (`accepted`), also after its last round, and its summary says so.
+- **A stalled score**: when the best of the last three reviews of this run is under the best before them plus 0.3, the
+  owner is asked to accept the work as it is, go on (asked again after three more reviews at the soonest) or stop, as
+  long as something that affects the work is left: a blocking finding, a red CI, `HEAD` moved since it, uncommitted
+  work, a neighbour's request without an answer. With none of that left the run asks no one and takes the work as it
+  is (`accepted`), also after its last round, and its summary says so.
 
 ## Where it works
 
@@ -146,31 +153,35 @@ of its environment, `[env]` of its `mise.toml`, where its test runner, its gate 
 | `CI_BUDGET_SECONDS` | `300` | the full CI: the workflow stops it there, and it is red |
 | `TEST_BUDGET_SECONDS` | `20` | one test: the project's test runner enforces it, the workflow only tells the sessions |
 
-A run reads them once, at its start, with `mise env --json` where it works. A budget change reaches the next run. If mise fails, the run ends with its error.
-The budget counts the whole command, a cold build included. An agent never raises a budget: it is the owner's.
+A run reads them once, at its start, with `mise env --json` where it works. A budget change reaches the next run. If
+mise fails, the run ends with its error. The budget counts the whole command, a cold build included. An agent never
+raises a budget: it is the owner's.
 
 ## The end
 
-A run ends when a review passes, after its last round, when a stalled score leaves nothing that affects the work, or when the owner accepts the work or stops it. A summarizer
-then writes, from every report and review of the run, one summary of the whole task (what is done, what stays open,
-what the owner decided, what comes next), which the run sends to `thread` with `t3 thread send`. The result (how it
-ended, the branch, `HEAD`, the score, the summary) is in T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread`
-and its issue that it was cancelled, and why; one of an epic is told by the epic.
+A run ends when a review passes, after its last round, when a stalled score leaves nothing that affects the work, or
+when the owner accepts the work or stops it. A summarizer then writes, from every report and review of the run, one
+summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
+sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
+T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread` and its issue
+that it was cancelled, and why; one that an epic or a program started is told by it.
 
 ## `continue`
 
-A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports
-and reviews, the scores, the owner's answers and the base, and numbers its rounds after them; a `task` given with it
-is a follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`,
-since `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended.
+A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports and
+reviews, the scores, the owner's answers and the base, and numbers its rounds after them; a `task` given with it is a
+follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
+`t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
+T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
+committed is committed or stashed first too, since a run starts from a clean tree.
 
-## As a repository's part of an epic
+## As a part of an epic or a program
 
-`epic` starts it with `worktree` (the repository's worktree of the epic), `epic` (its id, the repository's name and
-the [rules of the system](../epic/README.md#the-rules-of-the-system) it works under) and `parent`. Every round then
-shows the coder and the reviewer those rules and the board of requests (`lib/requests.mjs`), keeps the coder's
-requests and answers there, and does not pass while a neighbour's request has no answer. At its end it signals
-`parent` from `onEnd`. See [Requests](../epic/README.md#requests).
+Both give it `worktree`, `parent`, whose run it signals from `onEnd` at its end, `issue` and `watcher`. An epic gives
+it `epic` too: its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
+it works under. Every round then shows the coder and the reviewer those rules and the board of requests
+(`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
+no answer. See [Requests](../epic/README.md#requests).
 
 ## The input
 
@@ -185,13 +196,9 @@ requests and answers there, and does not pass while a neighbour's request has no
 | `passScore` | `9` | the score of 10 that passes |
 | `rounds` | `10` | the rounds of this run |
 | `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
-| `worktree`, `epic`, `parent`, `issue`, `watcher` | | set by `epic`: `issue` (its repository's issue) and `watcher` (the thread above, else `thread`) receive questions for the owner |
+| `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
+| `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |
+| `watcher` | `thread` | the thread that gets them too: the one above, when an epic or a program starts the run |
+| `parent`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `parent` by an epic or a program, `epic` by an epic |
 
-Timeouts: the coder 2 hours, the reviewer 1 hour, the summary and the judge of the traps 20 minutes each. A session silent for 30 minutes between
-turns is asked for its result. The agents run with the project's runtime mode: one that waits for approvals makes a
-session wait for the owner.
-
-## Changing it
-
-The prompts are read at the start of each run. See [Changing the workflows](../epic/README.md#changing-the-workflows)
-for `version` and `lib/`.
+How long its sessions and its other steps may run is in [Limits](../README.md#limits).

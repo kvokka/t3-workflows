@@ -95,8 +95,8 @@ export const Milestone = S.Struct({
 });
 export const Ran = S.Struct({ code: S.Number, tail: S.String });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
-// when it left none. A review loop built the whole milestone in the root, and one the owner accepted when its score
-// stalled passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its
+// when it left none. A review loop built the whole milestone in the root, and one whose work was taken as it is
+// (`accepted`) passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its
 // outcome says why.
 export const builtOf = (run, root) =>
   Effect.map(resultOf(run.id, run.workflow === LOOP ? LoopResult : EpicResult).get, (found) => {

@@ -9,7 +9,8 @@ that holds. Each repository you name gets its own review loop (rounds of a coder
 them in parallel, each in its own worktree. Before they start, the seams you name are built by one session per side
 in turn, and a reviewer reads each seam on both sides. The epic starts no system and nobody walks your criteria by
 hand: what the feature must do is held by the acceptance tests each repository writes for its part, which every round
-of its loop runs. The epic passes when its loops pass.
+of its loop runs. The epic passes when its loops pass and no request of one repository to another is left without an
+answer.
 
 ## What you decide
 
