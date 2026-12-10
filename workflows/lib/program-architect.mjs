@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
-import { PLAN_REVIEWERS, PLAN_REVIEWS, reviewOf } from "./plan-review.mjs";
+import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Milestone } from "./program-keys.mjs";
 import { fill } from "./shell.mjs";
 
@@ -45,6 +45,7 @@ export const architect = (c) =>
     if (!Array.isArray(reviewers)) return yield* end(`\`epic.planReviewers\` of the program's input is no list of models ([]: no review). ${where}`);
     let reviewed = 0; // the rounds of review the milestone had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+    let found = UNREVIEWED;
     const answers = []; // what the owner answered the architect in T3 on this milestone, for the reviewers
     const sessions = PLANS + (reviewers.length > 0 ? PLAN_REVIEWS : 0); // and one per review that sends the task back
     for (let k = 1; k <= sessions && milestone === null; k++) {
@@ -107,13 +108,14 @@ export const architect = (c) =>
       if (reviewed < PLAN_REVIEWS && reviewers.length > 0 && !draft.done && !draft.stop) {
         reviewed++;
         if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
-        const back = yield* reviewOf({
+        const review = yield* reviewOf({
           name: `milestone-${k}`,
           run,
           planner,
           folder: join(tmpdir(), `program-${run.id.slice(0, 8)}`),
           reviewers,
           reviewed,
+          found,
           session: {
             project: input.root,
             workspace: { type: "existing_worktree", worktreePath: setup.worktree, branch },
@@ -143,20 +145,24 @@ export const architect = (c) =>
             quiet: QUIET,
           }),
         });
-        if (back) {
-          ({ earlier, said } = back);
+        found = review.found;
+        if (review.back) {
+          ({ earlier, said } = review.back);
           continue;
         }
       }
-      // `approvePlan` of the epics' input, in a root that is the only repository: no epic puts a plan before the
-      // owner there, and the milestone's task is the plan its loop builds.
-      if (setup.loop && input.epic?.approvePlan && !planned.value.done && !planned.value.stop) {
+      // What the reviewers left goes with the task to its builders, and with it onto the milestone's issue.
+      const task = [draft.task, remarksOf(found)].filter(Boolean).join("\n\n");
+      const faults = faultsOf(found, draft.replies);
+      // A fault that stands, or `approvePlan` of the epics' input, in a root that is the only repository: no epic puts a
+      // plan before the owner there, and the milestone's task is the plan its loop builds.
+      if (setup.loop && (faults || input.epic?.approvePlan) && !draft.done && !draft.stop) {
         const answer = yield* asking(`owner-plan-${k}`, {
-          title: `The plan of milestone ${n} · ${headline}`,
+          title: `${faults ? "A fault stands in the plan" : "The plan"} of milestone ${n} · ${headline}`,
           kind: "owner",
           data: {
             question:
-              `${planned.value.title}\n\n${planned.value.task}\n\n${where}` +
+              [faults, draft.title, task, ...found.missing, where].filter(Boolean).join("\n\n") +
               (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
           },
           choices: [
@@ -169,12 +175,14 @@ export const architect = (c) =>
         const choice = Option.isSome(answer) ? answer.value.choice : "approve";
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
         if (choice === "answer") {
+          // The owner has spoken on what stood: the next plan is not held to it again.
+          if (faults) found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
           said = `The owner answered: ${answer.value.reason}`;
           answers.push(`- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${draft.task}\n</plan>\n  answered: ${answer.value.reason}`);
           continue;
         }
       }
-      milestone = planned.value;
+      milestone = { ...draft, task, note: [draft.note, ...found.missing].filter(Boolean).join("\n\n") };
     }
     if (milestone === null) return yield* end(`no milestone after ${sessions} sessions of the architect. ${where}`);
     // Marked only now: a comment read by a session that gave no result is read again by the next run.

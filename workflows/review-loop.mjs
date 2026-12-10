@@ -44,6 +44,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { saveTil } from "./lib/faq.mjs";
+import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
@@ -350,29 +351,45 @@ export default workflow(
         wanted = r.checks ?? [];
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
-        const short = [
-          r.score < passScore && `the score ${r.score}/10 is under ${passScore}`,
-          r.verdict !== "complete" && `the verdict is \`${r.verdict}\``,
+        // What affects the work; a score under `passScore` with none of it is no reason to ask the owner.
+        const left = [
+          weighing(r.findings, "blocking").length > 0 && "the review holds blocking findings",
           ciRun.code !== 0 && `the full CI is red`,
           now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
           now.dirty > 0 && `${now.dirty} paths are not committed`,
           open.length > 0 && `${open.length} requests of other repositories have no answer (${open.map((q) => q.id).join(", ")})`,
         ].filter(Boolean);
-        if (short.length === 0) {
-          const summary = yield* finish(`passed: the review of round ${round} gave ${r.score}/10`, setup, "passed", r.score);
-          return { branch: setup.branch, worktree: setup.worktree, head: now.head, score: r.score, rounds: round, summary };
-        }
+        const short = [r.score < passScore && `the score ${r.score}/10 is under ${passScore}`, ...left].filter(Boolean);
+        const done = (disposition, outcome) =>
+          Effect.map(finish(outcome, setup, disposition, r.score), (summary) => ({
+            branch: setup.branch,
+            worktree: setup.worktree,
+            head: now.head,
+            score: r.score,
+            rounds: round,
+            summary,
+          }));
+        if (short.length === 0) return yield* done("passed", `passed: the review of round ${round} gave ${r.score}/10`);
         returned =
           `The review of round ${round} sent the work back: ${short.join("; ")}. Its blocking items come first.`;
 
-        if (round < last && stalled(scores, since)) {
+        const next = afterReview(left, round === last, stalled(scores, since));
+        if (next === "take")
+          return yield* done(
+            "accepted",
+            `taken as it is, without asking the owner: the review of round ${round} gave ${r.score}/10, under ${passScore}, ` +
+              `${round === last ? "no round is left" : "the score stalls"}, and nothing that affects the work is left, only what ` +
+              "that review lists as desirable",
+          );
+        if (next === "ask") {
           const decision = yield* asking(`stall-${round}`, {
             title: `The score stalls · ${headline}`,
             kind: "owner",
             data: {
               question:
                 `The reviews of the last ${PATIENCE} rounds gave ${scores.slice(-PATIENCE).join(", ")} of 10, no gain of ` +
-                `${MIN_GAIN} over the best before (${Math.max(...scores.slice(0, -PATIENCE))}). The last review:\n\n${r.review}`,
+                `${MIN_GAIN} over the best before (${Math.max(...scores.slice(0, -PATIENCE))}), and what affects the work is ` +
+                `left: ${left.join("; ")}. The last review:\n\n${history.at(-1)}`,
             },
             choices: [
               { value: "accept", description: "Take the work as it is: the run ends, and its summary lists what is left." },
@@ -383,24 +400,12 @@ export default workflow(
           // An answer withdrawn unanswered goes on, as T3 says of a question that times out.
           const choice = Option.isSome(decision) ? decision.value.choice : "more";
           if (choice === "stop") return yield* end("the owner ended the run when the score stalled", setup);
-          if (choice === "accept") {
-            const summary = yield* finish(
-              `accepted by the owner when the score stalled at ${r.score}/10 in round ${round}`,
-              setup,
-              "accepted",
-              r.score,
-            );
-            return { branch: setup.branch, worktree: setup.worktree, head: now.head, score: r.score, rounds: round, summary };
-          }
+          if (choice === "accept")
+            return yield* done("accepted", `accepted by the owner when the score stalled at ${r.score}/10 in round ${round}`);
           since = scores.length;
           const reason = Option.isSome(decision) ? decision.value.reason?.trim() : "";
           if (reason) {
-            const entry = yield* step(
-              `answer-stall-${round}`,
-              { returns: S.String },
-              Effect.succeed(`### Round ${round}, the score stalled; the owner went on: ${reason}`),
-            );
-            answers.push(entry);
+            answers.push(`### Round ${round}, the score stalled; the owner went on: ${reason}`);
             returned += "\nThe owner went on after the score stalled: the answer is the last of the owner's answers.";
           }
         }

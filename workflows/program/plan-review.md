@@ -2,7 +2,7 @@
 
 A program builds a goal too large for one go, milestone by milestone, in one repository. Its architect read the
 goal, the roadmap and how the milestone before ended, and wrote the task of milestone {{n}} below; you review it
-before anything is built. This is review {{review}} of at most {{reviews}}: what you find goes back to the
+before anything is built. This is review {{review}} of at most {{reviews}}: a blocking finding goes back to the
 architect, who revises the task.
 
 What runs the task: one review loop of {{rounds}} rounds in this repository, each round a new coder session, the
@@ -64,13 +64,32 @@ Each finding is a defect of the task, says where and what to do instead, and ask
 A matter of taste is no finding. A finding the architect declined (below, with its reason) comes back only when
 the reason does not hold, and then with why.
 
+## What a finding weighs
+
+Ask of each defect above: would what is built from this task, left as it is, be wrong, unsafe or not finished?
+
+- `blocking`: yes, and you can say how. A task that cannot be built as stated, or is too large for its loop; a step
+  that builds on what the code does not have; a way or an order that the code shows will not work; a criterion that
+  nothing checks, or whose test would pass while the behaviour does not hold; a check that the repository's CI cannot
+  carry; parts that contradict each other; a decision or a direction of the owner, or a rule of the repository,
+  broken; work or an expense that nobody asked for.
+- `desirable`: no, or you cannot say how. A wording, a number, a line of the roadmap, a task that could have held
+  more.
+
+A blocking finding costs a session of the architect, and one that still stands when the reviews are spent goes to
+the owner, as the sign of a task that cannot be done or of a bad plan. A desirable one sends nothing back and asks
+nobody: it goes with the task to its builders and to the owner.
+
 ## Your result
 
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `verdict`: `pass` when the task can be built as it is, else `revise`.
-- `findings`: the findings, most costly first; empty with `pass`.
+- `findings`: one entry per defect, most costly first; empty when there is none:
+  - `weight`: `blocking` or `desirable`, as said above.
+  - `text`: where, what is wrong (of a blocking one: what it makes go wrong), and what to do instead.
+  - `again`: `true` when a review before this one found it (below) and the task still has it, else `false`. A
+    desirable one the task still has you give again too: only those of the last review are kept.
 
 ## The milestone: {{title}}
 

@@ -3,7 +3,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { persist } from "./persist.mjs";
-import { PLAN_REVIEWERS, PLAN_REVIEWS, reviewOf } from "./plan-review.mjs";
+import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
 import { fill } from "./shell.mjs";
 import { LOOP_ROUNDS, PLANS, Plan, QUIET, SESSION_TIMEOUT } from "./epic-schema.mjs";
 import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
@@ -28,6 +28,7 @@ export const planOf = (ctx) =>
     const rounds = input.rounds ?? LOOP_ROUNDS;
     let reviewed = 0; // the rounds of review the plan had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+    let found = UNREVIEWED;
     for (let n = 1; n <= PLANS + PLAN_REVIEWS && plan === null; n++) {
       const planned = yield* persist(
         `plan-${n}`,
@@ -98,13 +99,14 @@ export const planOf = (ctx) =>
       if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
         if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
-        const back = yield* reviewOf({
+        const review = yield* reviewOf({
           name: `plan-${n}`,
           run,
           planner,
           folder: join(tmpdir(), `epic-${id}`),
           reviewers,
           reviewed,
+          found,
           session: { project: input.root, workspace: inRoot, title: `${headline} · plan review ${reviewed}`, quiet: QUIET },
           timeout: SESSION_TIMEOUT,
           brief: fill(prompts["plan-review"], {
@@ -123,15 +125,19 @@ export const planOf = (ctx) =>
             quiet: QUIET,
           }),
         });
-        if (back) {
-          ({ earlier, said } = back);
+        found = review.found;
+        if (review.back) {
+          ({ earlier, said } = review.back);
           continue;
         }
       }
-      if (draft.question || input.approvePlan) {
+      const remarks = remarksOf(found);
+      const shown = [text, remarks, ...found.missing].filter(Boolean).join("\n\n");
+      const faults = draft.question ? "" : faultsOf(found, draft.replies);
+      if (draft.question || faults || input.approvePlan) {
         const answer = yield* owner(
-          draft.question ? "Question of the architect" : "The plan of an epic",
-          draft.question ? `${draft.question}\n\nThe plan so far:\n\n${text}` : text,
+          draft.question ? "Question of the architect" : faults ? "A fault stands in the plan of an epic" : "The plan of an epic",
+          draft.question ? `${draft.question}\n\nThe plan so far:\n\n${shown}` : [faults, shown].filter(Boolean).join("\n\n"),
           [
             ...(draft.question ? [] : [{ value: "approve", description: "Run the plan as it is." }]),
             { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
@@ -142,15 +148,17 @@ export const planOf = (ctx) =>
         const choice = Option.isSome(answer) ? answer.value.choice : draft.question ? "answer" : "approve";
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         if (choice === "answer") {
+          // The owner has spoken on what stood: the next plan is not held to it again.
+          if (faults) found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
           said = Option.isSome(answer)
             ? `The owner answered: ${answer.value.reason}`
             : "The owner left it unanswered: decide it yourself and say what you chose.";
           continue;
         }
       }
-      plan = draft;
-      outline = text;
-      log.push(`# The plan\n\n${text}`);
+      plan = remarks ? { ...draft, repos: draft.repos.map((r) => ({ ...r, task: `${r.task}\n\n${remarks}` })) } : draft;
+      outline = shown;
+      log.push(`# The plan\n\n${shown}`);
     }
     if (plan === null) return { stop: `no plan after ${PLANS + PLAN_REVIEWS} sessions of the architect: ${said}` };
     return { plan, outline };
