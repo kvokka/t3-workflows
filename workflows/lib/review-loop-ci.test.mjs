@@ -4,30 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import "./test-runtime.mjs";
 
-// The Effect operations these helpers use, driven one yield at a time.
-const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
-globalThis.Effect = {
-  gen: (body) => effect(async () => {
-    const steps = body();
-    let next = steps.next();
-    while (!next.done) next = steps.next(await next.value.run());
-    return next.value;
-  }),
-  promise: effect,
-  try: (op) => effect(() => {
-    try { return op.try(); } catch (error) { throw op.catch(error); }
-  }),
-  tryPromise: (op) => effect(op.try),
-  succeed: (value) => effect(() => value),
-  fail: (error) => effect(() => { throw error; }),
-  map: (one, f) => effect(async () => f(await one.run())),
-  flatMap: (one, f) => effect(async () => f(await one.run()).run()),
-  mapError: (one, f) => effect(async () => {
-    try { return await one.run(); } catch (error) { throw f(error); }
-  }),
-};
 const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
 const worktree = join(root, "repo");

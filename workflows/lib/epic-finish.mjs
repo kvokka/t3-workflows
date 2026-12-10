@@ -1,9 +1,10 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
 // for the run that waits for it, the worktrees it no longer needs, and the thread told.
+import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { comment, marker, mergeOrder, pullRequest, push, sign } from "./github.mjs";
-import { fill, git, notify, resultOf } from "./shell.mjs";
-import { EpicResult, SUMMARIZER, Summary } from "./epic-schema.mjs";
-import { needs, numbered } from "./epic-text.mjs";
+import { bullets, fill, git, notify, numbered, resultOf } from "./shell.mjs";
+import { EpicResult, Summary } from "./epic-schema.mjs";
+import { needs } from "./epic-text.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
@@ -28,16 +29,16 @@ export const finishOf = (ctx, disposition, outcome) =>
     if (places.root) {
       const summed = yield* agent.try("summary", {
         project: input.root,
-        workspace: { type: "existing_worktree", worktreePath: places.root.path, branch },
+        workspace: existingWorktree(places.root.path, branch),
         model: input.summarizer ?? SUMMARIZER,
         title: `${headline} · summary`,
-        timeout: "20 minutes",
+        timeout: SUMMARY_TIMEOUT,
         returns: Summary,
         brief: fill(prompts.summary, {
           outcome,
           task,
           branch,
-          places: repos.map((r) => `- \`${r.repo}\`: \`${r.worktree}\`, at ${r.head}`).join("\n"),
+          places: bullets(repos.map((r) => `\`${r.repo}\`: \`${r.worktree}\`, at ${r.head}`)),
           landing:
             issue && plan && input.push !== false
               ? "Right after your summary the workflow pushes these branches and opens a pull request for each, and " +
@@ -120,7 +121,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       "notify",
       input.thread,
       `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of each repository:\n` +
-        repos.map((r) => `- ${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`).join("\n") +
+        bullets(repos.map((r) => `${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`)) +
         `\n\n${summary ?? ""}`,
     );
     return { disposition, outcome, branch, repos, summary };

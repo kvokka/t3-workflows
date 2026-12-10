@@ -1,9 +1,9 @@
 // The work of a milestone that was stopped before it was merged or dropped (program.mjs): what its builds left in each
 // repository, told to the architect of the run that goes on and to the build that takes it over.
-import { LOOP, branchOf } from "./program-keys.mjs";
+import { branchOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { sinceReview } from "./review-loop-history.mjs";
-import { exec, git, hasBranch } from "./shell.mjs";
+import { LOOP, exec, git, hasBranch } from "./shell.mjs";
 
 const SAID = 6000; // characters of a loop's last review and the reports after it
 

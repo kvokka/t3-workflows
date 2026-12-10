@@ -1,9 +1,9 @@
 // The start of a run of review-loop.mjs: the place it works in, and the traps of its repository that every session of
 // it is told.
 import { homedir } from "node:os";
+import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { Pending, Sorted, pending, turn } from "./faq.mjs";
-import { bullets, exec, fill, git, tree } from "./shell.mjs";
-import { SUMMARIZER, SUMMARY_TIMEOUT } from "./review-loop-schemas.mjs";
+import { bullets, exec, fill, git, numbered, tree } from "./shell.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
@@ -49,7 +49,7 @@ export const trapsOf = ({ input, workspace, headline, prompts }) =>
             timeout: SUMMARY_TIMEOUT,
             returns: Sorted,
             brief: fill(prompts.faq, {
-              reports: taken.reports.map((r, i) => `${i + 1}. ${r.fact}`).join("\n"),
+              reports: numbered(taken.reports.map((r) => r.fact)),
               facts: taken.facts.map((f) => `${f.id}. ${f.text}`).join("\n") || "(none yet)",
             }),
           });

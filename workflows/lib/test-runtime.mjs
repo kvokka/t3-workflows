@@ -1,0 +1,54 @@
+// T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run().
+const effect = (body) => ({
+  run: async () => body(),
+  *[Symbol.iterator]() { return yield this; },
+});
+const succeed = (value) => effect(() => value);
+const map = (one, f) => effect(() => one.run().then(f));
+const flatMap = (one, f) => effect(() => one.run().then((value) => f(value).run()));
+const mapError = (one, f) => effect(() => one.run().catch((error) => { throw f(error); }));
+const attempt = (op) => mapError(effect(op.try), op.catch);
+globalThis.Effect = {
+  gen: (body) => effect(async () => {
+    const it = body();
+    let next = it.next();
+    while (!next.done) next = await next.value.run().then((v) => it.next(v), (e) => it.throw(e));
+    return next.value;
+  }),
+  succeed, map, flatMap, mapError,
+  sync: effect,
+  promise: effect,
+  try: attempt,
+  tryPromise: attempt,
+  void: succeed(),
+  fail: (error) => effect(() => { throw error; }),
+  all: (list) => effect(() => Promise.all(list.map((one) => one.run()))),
+  tap: (one, f) => flatMap(one, (value) => map(f(value), () => value)),
+  andThen: (one, next) => flatMap(one, () => next),
+  as: (one, value) => map(one, () => value),
+  asVoid: (one) => map(one, () => undefined),
+  orElseSucceed: (one, f) => effect(() => one.run().catch(f)),
+};
+
+globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getOrNull: (o) => o?.value ?? null };
+globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
+
+// Tests supply the sessions, runs and owner answers their scenario calls for.
+export const records = new Map();
+const step = (_name, _options, body) => body;
+step.try = (name, options, body) => T3.step(name, options, effect(() => body.run().then(
+  (value) => ({ outcome: "done", value }), (error) => ({ outcome: "failed", reason: error.message }),
+)));
+globalThis.T3 = {
+  workflow: (name, options, body) => ({ name, ...options, body }),
+  title: () => Effect.void,
+  step,
+  store: {
+    entry: (key) => ({
+      get: effect(() => records.has(key) ? { value: records.get(key) } : null),
+      set: (value) => effect(() => { records.set(key, value); }),
+      delete: effect(() => { records.delete(key); }),
+    }),
+    entries: (prefix) => effect(() => [...records].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value }))),
+  },
+};

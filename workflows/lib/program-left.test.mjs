@@ -5,30 +5,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { records } from "./test-runtime.mjs";
 
-// The few pieces of Effect the two modules run on: an effect is a function that gives a promise.
-const effect = (run) => ({ run, *[Symbol.iterator]() { return yield this; } });
-const drive = async (body) => {
-  const it = body();
-  let next = it.next();
-  while (!next.done) next = await next.value.run().then((v) => it.next(v), (e) => it.throw(e));
-  return next.value;
-};
-globalThis.Effect = {
-  gen: (body) => effect(() => drive(body)),
-  promise: (run) => effect(run),
-  succeed: (value) => effect(async () => value),
-  fail: (error) => effect(async () => { throw error; }),
-  flatMap: (one, next) => effect(async () => next(await one.run()).run()),
-  map: (one, f) => effect(async () => f(await one.run())),
-};
-globalThis.Option = { getOrNull: (value) => value };
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
 const loops = [];
-globalThis.T3 = {
-  runs: ({ keyPrefix }) => Effect.succeed(loops.filter((r) => r.key.startsWith(keyPrefix))),
-  store: { entry: (key) => ({ get: Effect.succeed(loops.find((r) => key.endsWith(r.id))?.kept ?? null) }) },
-};
+T3.runs = ({ keyPrefix }) => Effect.succeed(loops.filter((r) => r.key.startsWith(keyPrefix)));
+const { keptKey } = await import("./review-loop-continue.mjs");
 const { leftOf } = await import("./program-left.mjs");
 const { home } = await import("./program-places.mjs");
 
@@ -45,7 +26,8 @@ try {
   const left = () => leftOf(places, "program/p", [two, one]).run();
   assert.equal(await left(), null);
   // A loop that changed nothing and was reviewed leaves its review.
-  loops.push({ id: "loop0", key: `${one.id}/build/root`, kept: { history: ["### Round 1, review: 6/10, revise\nnothing was built"] } });
+  loops.push({ id: "loop0", key: `${one.id}/build/root` });
+  records.set(keptKey("loop0"), { history: ["### Round 1, review: 6/10, revise\nnothing was built"] });
   assert.match(await left(), /left no change in a repository[^]*6\/10/);
   loops.pop();
 
@@ -59,7 +41,8 @@ try {
   writeFileSync(join(root, "untracked"), "work");
   await home(root, "program/p").run();
   assert.equal(git("status", "--porcelain"), "");
-  loops.push({ id: "loop1", key: `${one.id}/build/root`, kept: { history: ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"] } });
+  loops.push({ id: "loop1", key: `${one.id}/build/root` });
+  records.set(keptKey("loop1"), { history: ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"] });
 
   // The second, stopped before it took anything over: the first one's work is still named, with its stash.
   git("switch", "-qc", "epic/22222222");
@@ -84,8 +67,9 @@ try {
 
   // An attempt a review loop built, in a root that is the only repository: its branch is named after its key, and it
   // is its own loop.
-  const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1", kept: { history: ["### Round 2, review: 7/10, revise\nmore"] } };
+  const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1" };
   loops.push(three);
+  records.set(keptKey(three.id), { history: ["### Round 2, review: 7/10, revise\nmore"] });
   git("switch", "-qc", "milestone/p-m1-3");
   commit("three");
   git("switch", "-q", "program/p");

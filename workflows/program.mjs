@@ -84,7 +84,7 @@ import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopStands } from "./lib/program-stack.mjs";
 import { Resume, endStuck, epicOf, leftOut, resumeOf, showed, tagOf } from "./lib/program-resume.mjs";
-import { exec, notify, readPrompts, startRun } from "./lib/shell.mjs";
+import { bullets, exec, notify, readPrompts, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, stop, title, subject } = T3;
 const S = Schema;
@@ -170,7 +170,7 @@ export default workflow(
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       if (resumed?.outcome === "failed") {
         // What it ended before it failed is told with the failure: no later run finds it.
-        const reason = resumed.reason + (ended.length ? `\n\nThe run ended first:\n${ended.map((e) => `- ${e}`).join("\n")}` : "");
+        const reason = resumed.reason + (ended.length ? `\n\nThe run ended first:\n${bullets(ended)}` : "");
         if (issue)
           yield* step.try(
             "gh-refused",
@@ -196,7 +196,7 @@ export default workflow(
             issue,
             marker("program", id, m, "resumed"),
             `## The program goes on: milestone ${n} is planned again\n\nThe run ${run.id} ended what could not go on:\n\n` +
-              `${ended.map((e) => `- ${e}`).join("\n")}\n\nNothing of it is merged. Milestone ${n} is planned again, on its issue.`,
+              `${bullets(ended)}\n\nNothing of it is merged. Milestone ${n} is planned again, on its issue.`,
           ),
         );
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
@@ -211,7 +211,7 @@ export default workflow(
             marker("program", id, m, "again"),
             madeBy("epic", again.epic),
             `## Milestone ${n} is planned again\n\nIts attempt before did not end: ${again.how}.` +
-              (ended.length ? `\n\nThe run ${run.id} of the program ended:\n\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
+              (ended.length ? `\n\nThe run ${run.id} of the program ended:\n\n${bullets(ended)}` : "") +
               `\n\nThe run ${run.id} plans milestone ${n} again, on this issue${resumed.value.left ? ", to go on with the work begun" : ""}; the issues of the attempt before are closed.`,
           ),
         );
@@ -276,7 +276,7 @@ export default workflow(
       // program stands and what is ahead: the root's branch is pushed for the link to it.
       const owed = milestone.decisions?.length
         ? `🙋 **Needs you**: left out of the plan, since the goal does not state them. Each is yours to take on; until ` +
-          `then the program builds on what it assumes.\n\n${milestone.decisions.map((d) => `- ${d}`).join("\n")}`
+          `then the program builds on what it assumes.\n\n${bullets(milestone.decisions)}`
         : "";
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
@@ -370,8 +370,8 @@ export default workflow(
         [
           `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
-          heads.length ? `🔎 **On its stand**\n\n${heads.map((h) => `- ${h}`).join("\n")}` : "",
-          stored.brief?.owner.length ? `🙋 **Needs you**\n\n${stored.brief.owner.map((o) => `- ${o}`).join("\n")}` : "",
+          heads.length ? `🔎 **On its stand**\n\n${bullets(heads)}` : "",
+          stored.brief?.owner.length ? `🙋 **Needs you**\n\n${bullets(stored.brief.owner)}` : "",
           choice === "merge" && rest ? `🧩 **Left for a later milestone**\n\n${rest}` : "",
         ]
           .filter(Boolean)

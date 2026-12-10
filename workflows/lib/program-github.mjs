@@ -2,7 +2,7 @@
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { comment, doneUnder, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
-import { notify } from "./shell.mjs";
+import { bullets, notify } from "./shell.mjs";
 
 const { step, stop } = T3;
 const S = Schema;
@@ -31,7 +31,7 @@ export const reporting = (c) => {
       const pulls = [];
       const live = (yield* pushAll(tag)).filter((p) => p.outcome === "failed" || p.value);
       const listed = yield* step.try(`gh-milestones-${tag}`, { returns: S.Array(S.String) }, subIssues(input.root, issue));
-      const milestones = listed.outcome === "done" ? listed.value.map((url) => `- ${url}`).join("\n") : "";
+      const milestones = listed.outcome === "done" ? bullets(listed.value) : "";
       // The merge of a pull request closes the program's issue only when it lands the whole program: the goal
       // reached, one pull request, and an issue that is the program's own. Until then no body holds a word
       // that closes it, so a merge midway, or of one repository of several, leaves it open.

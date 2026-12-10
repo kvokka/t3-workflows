@@ -98,14 +98,14 @@ const stuck = (name, { runId, cwd, issue, thread, where }, { title, why, again, 
   });
 
 // Body only: a run of another workflow started (`startRun`) and waited for; `{ runId, outcome }`, the outcome
-// "timeout" when it has not ended within `timeout`, and the run is then cancelled: whoever goes on with the work starts
+// "timeout" when it has not ended within seven days, and the run is then cancelled: whoever goes on with the work starts
 // a run of their own. `started` gets the started run's id before the wait. A start that fails is told to the owner
 // (`tell` as of `persist`), who starts it again or cancels the run.
-export const child = (name, self, workflow, key, input, tell, started = () => Effect.void, timeout = "7 days") =>
+export const child = (name, workflow, key, input, tell, started) =>
   Effect.gen(function* () {
     let runId = null;
     for (let n = 1; runId === null; n++) {
-      const tried = yield* T3.step.try(n === 1 ? `${name}/start` : `${name}/start-${n}`, { returns: S.String }, startRun(workflow, key, { ...input, parent: { runId: self, wait: name } }));
+      const tried = yield* T3.step.try(n === 1 ? `${name}/start` : `${name}/start-${n}`, { returns: S.String }, startRun(workflow, key, { ...input, parent: { runId: tell.runId, wait: name } }));
       if (tried.outcome === "done") runId = tried.value;
       else
         yield* stuck(`${name}/stuck-${n}`, tell, {
@@ -116,8 +116,8 @@ export const child = (name, self, workflow, key, input, tell, started = () => Ef
         });
     }
     yield* started(runId);
-    const ended = yield* T3.wait(name, { returns: RunEnd, timeout });
+    const ended = yield* T3.wait(name, { returns: RunEnd, timeout: "7 days" });
     if (Option.isSome(ended)) return { runId, outcome: ended.value.outcome };
-    yield* T3.step.try(`${name}/cancel`, { returns: S.Void }, Effect.asVoid(T3.cancel(runId, `the run ${self} waited for it no longer`)));
+    yield* T3.step.try(`${name}/cancel`, { returns: S.Void }, Effect.asVoid(T3.cancel(runId, `the run ${tell.runId} waited for it no longer`)));
     return { runId, outcome: "timeout" };
   });

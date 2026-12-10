@@ -6,23 +6,8 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
+import "./test-runtime.mjs";
 
-// Run the generators of a step and await its I/O.
-globalThis.Effect = {
-  gen: (body) => body(),
-  *promise(body) { return yield body(); },
-  *tryPromise({ try: body, catch: onError }) { return yield body().catch((error) => { throw onError(error); }); },
-  *succeed(value) { return value; },
-  *fail(error) { throw error; },
-  *flatMap(effect, next) { return yield* next(yield* effect); },
-  *map(effect, f) { return f(yield* effect); },
-};
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
-const run = async (effect) => {
-  let next = effect.next();
-  while (!next.done) next = effect.next(await next.value);
-  return next.value;
-};
 const { configOf, worktreeOf } = await import("./epic-repos.mjs");
 const { setupOf } = await import("./program-places.mjs");
 
@@ -44,11 +29,11 @@ try {
   git(root, "add", "t3.json", ".gitignore");
   git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "project");
   const head = git(root, "rev-parse", "HEAD");
-  await assert.rejects(run(configOf(root)), /no readable epic.json/);
+  await assert.rejects(configOf(root).run(), /no readable epic.json/);
   for (const workflow of ["epic", "program"]) {
     const branch = `${workflow}/test`;
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
-    const prepare = () => run(workflow === "epic" ? worktreeOf(root, branch, "main") : setupOf(root, branch, "main"));
+    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, "main") : setupOf(root, branch, "main")).run();
     await assert.rejects(prepare(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
@@ -61,7 +46,7 @@ try {
       .some((entry) => entry.startsWith(`worktree ${path}\n`) && entry.endsWith("locked owner")));
     assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     if (workflow === "program") {
-      assert.deepEqual(await run(worktreeOf(root, "epic/milestone", branch, path)), { path, base: head });
+      assert.deepEqual(await worktreeOf(root, "epic/milestone", branch, path).run(), { path, base: head });
       assert.equal(git(path, "branch", "--show-current"), "epic/milestone");
       assert.deepEqual(await prepare(), result);
       assert.equal(git(path, "branch", "--show-current"), branch);
@@ -70,20 +55,20 @@ try {
   }
 
   config({ repos: { root: { path: ".", ci: "./ci" } }, roadmap: "plan.md" });
-  assert.deepEqual(await run(configOf(root)), { repos: { root: { path: root, about: "", ci: "./ci" } } });
-  const kept = await run(setupOf(root, "program/test"));
+  assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "", ci: "./ci" } } });
+  const kept = await setupOf(root, "program/test").run();
   assert.deepEqual(kept.loop, { ci: "./ci" });
   assert.equal(kept.roadmap, "plan.md");
 
   config({ repos: { alias: { path: "." } } });
-  await assert.rejects(run(setupOf(root, "program/test")), /the name "root" and the path "\." go together/);
+  await assert.rejects(setupOf(root, "program/test").run(), /the name "root" and the path "\." go together/);
   config({ repos: { api: { path: "../other/product" } } });
-  await assert.rejects(run(configOf(root)), /root .*product\) and api .*other\/product\) share the worktree folder/);
+  await assert.rejects(configOf(root).run(), /root .*product\) and api .*other\/product\) share the worktree folder/);
   const api = join(tmp, "api");
   mkdirSync(api);
   git(api, "init", "-q");
   config({ repos: { service: { path: "../api" }, billing: { path: "../payments/api" } } });
-  await assert.rejects(run(setupOf(root, "program/collision")), /service .*\/api\) and billing .*payments\/api\) share the worktree folder/);
+  await assert.rejects(setupOf(root, "program/collision").run(), /service .*\/api\) and billing .*payments\/api\) share the worktree folder/);
   assert.equal(git(root, "branch", "--list", "program/collision"), "");
 } finally {
   mock.restoreAll();

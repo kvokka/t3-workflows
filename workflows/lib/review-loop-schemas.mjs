@@ -1,5 +1,6 @@
 // What review-loop.mjs runs on: the agents it starts by default and their time, its input, the results of its sessions
 // and the place it works in.
+import { Model } from "./sessions.mjs";
 import { Til } from "./faq.mjs";
 import { findingFields } from "./findings.mjs";
 import { Answers, Requests } from "./requests.mjs";
@@ -8,21 +9,13 @@ import { Check } from "./review-loop-ci.mjs";
 
 const S = Schema;
 
-// A provider instance of T3's settings: its plugins, environment and launch arguments are the agent's.
-const Model = S.Struct({
-  instanceId: S.String,
-  model: S.String,
-  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
-});
 export const CODER = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
 export const REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
-export const SUMMARIZER = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] };
 
 export const CODER_TIMEOUT = "2 hours";
 export const REVIEWER_TIMEOUT = "1 hour";
-export const SUMMARY_TIMEOUT = "20 minutes";
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
-export const QUIET = "30 minutes";
+export const LOOP_QUIET = "30 minutes";
 
 export const Payload = S.Struct({
   project: S.String, // the root checkout of a repository registered as a T3 project
@@ -38,7 +31,7 @@ export const Payload = S.Struct({
   ci: S.optional(S.String), // the full CI, `sh -c` where the run works; default: the script named `ci` of t3.json
   base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
   passScore: S.optional(S.Number), // default 9
-  rounds: S.optional(S.Number), // default 10
+  rounds: S.optional(S.Number),
   coder: S.optional(Model),
   reviewer: S.optional(Model),
   summarizer: S.optional(Model),

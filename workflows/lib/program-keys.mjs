@@ -1,21 +1,13 @@
 // The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
 // architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
+import { Model } from "./sessions.mjs";
 import { EpicResult } from "./epic-schema.mjs";
-import { LoopResult, resultOf } from "./shell.mjs";
-
-export { EpicResult }; // what a build of a milestone leaves, a review loop's too (`builtOf`)
+import { LOOP, LoopResult, loopPassed, readResult } from "./shell.mjs";
 
 const S = Schema;
 
 export const EPIC = "epic"; // the workflow that builds a milestone in a root of several repositories
 export const PROGRAM = "program"; // this workflow, as the next run is started
-// The workflow that builds a milestone in a root that is the only repository, and of the root's end-to-end tests.
-export const LOOP = "review-loop";
-const Model = S.Struct({
-  instanceId: S.String,
-  model: S.String,
-  options: S.optional(S.Array(S.Struct({ id: S.String, value: S.Union([S.String, S.Boolean]) }))),
-});
 // The key of the run that builds a milestone (an epic, or a review loop of the root), and of the program run that
 // plans it: <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
 // that builds it again after QA.
@@ -35,7 +27,7 @@ export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, S.Lite
 // The last settled milestone of a program whose build passed and whose stand failed or could not be checked: the next
 // one that ends so goes to the owner, and its architect is told this one's outcome and what its stand showed, also by
 // a run that goes on with the program.
-export const Fell = S.Struct({ milestone: S.Number, outcome: S.String, seen: S.String });
+const Fell = S.Struct({ milestone: S.Number, outcome: S.String, seen: S.String });
 export const fellOf = (id) => T3.store.entry(`program/${id}/fell`, Fell);
 
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
@@ -99,11 +91,10 @@ export const Ran = S.Struct({ code: S.Number, tail: S.String });
 // stalled passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its
 // outcome says why.
 export const builtOf = (run, root) =>
-  Effect.map(resultOf(run.id, run.workflow === LOOP ? LoopResult : EpicResult).get, (found) => {
-    const left = Option.getOrNull(found);
+  Effect.map(readResult(run.id, run.workflow === LOOP ? LoopResult : EpicResult), (left) => {
     if (left === null || run.workflow !== LOOP) return left;
     return {
-      disposition: left.disposition === "accepted" ? "passed" : left.disposition,
+      disposition: loopPassed(left) ? "passed" : left.disposition,
       outcome: left.outcome,
       branch: left.branch ?? branchOf(run),
       repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null }],
