@@ -44,15 +44,15 @@ export const configOf = (root) => Effect.map(readConfig(root, true), ({ repos })
 
 const setupLock = "T3 worktree setup";
 
-// A caller's place is already a worktree. A new worktree is locked by git as it is added, so even a stop before
-// the first script leaves the setup pending. Only the setup that took this lock releases it.
+// Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,
+// so even a stop before the first script leaves the setup pending. Only the setup that took this lock releases it.
 // shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
 export const prepareWorktree = (repo, branch, base, place) =>
   Effect.gen(function* () {
     const path = place ?? join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
     const listed = (yield* git(repo, "worktree", "list", "--porcelain", "-z")).split("\0\0")
       .find((entry) => entry.startsWith(`worktree ${path}\0`));
-    if (place && !listed) return yield* Effect.fail(new Error(`${place} is no worktree of ${repo}`));
+    if (place !== undefined && !listed) return null;
     if (!(yield* hasBranch(repo, branch))) yield* git(repo, "branch", branch, `${base ?? "HEAD"}^{commit}`);
     if (!listed) yield* git(repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
     if (!listed || listed.split("\0").includes(`locked ${setupLock}`)) {
@@ -69,7 +69,15 @@ export const prepareWorktree = (repo, branch, base, place) =>
 
 export const worktreeOf = (repo, branch, base, place) =>
   Effect.gen(function* () {
-    const path = yield* prepareWorktree(repo, branch, base, place);
+    let commit;
+    if (base !== undefined) {
+      const ref = yield* exec("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], repo);
+      if (ref.code === 1) return { stop: `the base "${base}" names no commit in ${repo}` };
+      if (ref.code !== 0) return yield* Effect.fail(new Error(`git rev-parse in ${repo}: ${ref.out.trim()}`));
+      commit = ref.stdout.trim();
+    }
+    const path = yield* prepareWorktree(repo, branch, commit, place);
+    if (path === null) return { stop: `${place} is no worktree of ${repo}` };
     // The base is where the branch left the history it started from, also when the step runs again.
-    return { path, base: yield* git(path, "merge-base", "HEAD", base ?? (yield* git(repo, "rev-parse", "HEAD"))) };
+    return { path, base: yield* git(path, "merge-base", "HEAD", commit ?? (yield* git(repo, "rev-parse", "HEAD"))) };
   });

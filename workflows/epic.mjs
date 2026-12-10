@@ -88,7 +88,16 @@ export default workflow(
           disposition,
           outcome,
         );
-      const end = (reason) => Effect.flatMap(finish("stopped", reason), () => stop(reason));
+      const end = (reason) => Effect.gen(function* () {
+        if (issue && !plan)
+          yield* step.try(
+            "gh-end",
+            { returns: S.String },
+            comment(input.root, issue, marker("epic", run.id, "end"), `The epic \`${id}\` stopped: ${reason}`),
+          );
+        yield* finish("stopped", reason);
+        return yield* stop(reason);
+      });
       const asking = questions(input.root, issue, run.id, input);
       const owner = (what, text, choices) =>
         asking(`owner-${++asked}`, { title: `${what} · ${headline}`, kind: "owner", data: { question: text }, choices });
@@ -102,13 +111,21 @@ export default workflow(
       const about = (list) => bullets(list.map((name) => `\`${name}\`: ${repos[name].about}`));
 
       // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
-      places.root = yield* step("worktree-root", { returns: Place }, worktreeOf(input.root, branch, input.base, input.worktrees?.root));
+      const worktree = (name, repo) => Effect.flatMap(
+        step(
+          `worktree-${name}`,
+          { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
+          worktreeOf(repo, branch, input.base, input.worktrees?.[name]),
+        ),
+        (place) => place.stop ? end(place.stop) : Effect.succeed(place),
+      );
+      places.root = yield* worktree("root", input.root);
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // From a `base`, a checkout shows another state than the epic's (a program's milestones are on its branch): every
       // repository gets its worktree first, for its scout, its neighbours and the stack.
       if (input.base)
         for (const name of names)
-          places[name] ??= yield* step(`worktree-${name}`, { returns: Place }, worktreeOf(repos[name].path, branch, input.base, input.worktrees?.[name]));
+          places[name] ??= yield* worktree(name, repos[name].path);
 
       // shortcut: every repository of epic.json is scouted; let the architect name the candidates first once a root
       // has more repositories than a feature touches.
@@ -137,11 +154,10 @@ export default workflow(
 
       const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot: inRepo("root"), names, about, scouted, owner, log });
       if (planning.stop) return yield* end(planning.stop);
-      plan = planning.plan;
-
-      const working = plan.repos.map((r) => r.repo);
+      const working = planning.plan.repos.map((r) => r.repo);
       for (const repo of working)
-        places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base, input.worktrees?.[repo]));
+        places[repo] ??= yield* worktree(repo, repos[repo].path);
+      plan = planning.plan;
       // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
       const criteria = bullets(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
