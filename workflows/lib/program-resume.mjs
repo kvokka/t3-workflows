@@ -21,20 +21,7 @@ const milestoneEpics = (id) =>
     const runs = [...(yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* T3.runs({ workflow: LOOP, keyPrefix: `${id}/m` }))];
     return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
   });
-// Every run of a program carries its tag. A run of an older version is found by its id or key, or, when it went on
-// under the owner's key, by the epic of the program its title names while it waits.
-export const tagOf = (id) => `program-${id}`;
-const programRuns = (id) =>
-  Effect.gen(function* () {
-    const tagged = yield* T3.runs({ workflow: PROGRAM, tag: tagOf(id) });
-    const epics = yield* milestoneEpics(id);
-    const older = (yield* T3.runs({ workflow: PROGRAM })).filter(
-      (r) =>
-        !tagged.some((t) => t.id === r.id) &&
-        (r.id.startsWith(id) || r.key.startsWith(`${id}/`) || epics.some((e) => r.title.includes(`epic ${e.id}`))),
-    );
-    return [...tagged, ...older];
-  });
+export const tagOf = (id) => `program-${id}`; // every run of a program carries it
 // The run a run of the program started last and waits for (its milestone's build, the loop of its end-to-end tests),
 // for its `onEnd`: a cancel ends that one and no other.
 export const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.String);
@@ -45,7 +32,8 @@ export const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.Stri
 // owner. Refused while any other run of the program is under way.
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
-    const busy = [...(yield* programRuns(id)), ...(yield* milestoneEpics(id))].filter((r) => r.id !== self && r.endedAt === null);
+    const runs = [...(yield* T3.runs({ workflow: PROGRAM, tag: tagOf(id) })), ...(yield* milestoneEpics(id))];
+    const busy = runs.filter((r) => r.id !== self && r.endedAt === null);
     if (busy.length === 0) return [];
     const all = yield* listed;
     const of = (r) => all.find((l) => l.runId === r.id) ?? {};
@@ -109,14 +97,7 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     const { n, attempt } = attemptOf(last.key);
     const epic = yield* builtOf(last, root);
     const by = last.workflow === LOOP ? "loop" : "epic";
-    // A program run of an older version kept no record of a milestone settled: its epic's work in the program's
-    // branch is taken for a merge. The epics of those runs are of version 16 or older, and no review loop is among them.
-    let settled = Option.getOrNull(yield* settledOf(id, n).get);
-    if (settled === null && last.workflow === EPIC && epic?.repos.length && ((yield* listed).find((l) => l.runId === last.id)?.version ?? 0) <= 16) {
-      let merged = true;
-      for (const { path, head } of epic.repos) merged &&= (yield* exec("git", ["merge-base", "--is-ancestor", head, branch], path)).code === 0;
-      if (merged) settled = "merged";
-    }
+    const settled = Option.getOrNull(yield* settledOf(id, n).get);
     // A review loop's result names no issue: the milestone's is found by its marker.
     const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
     if (settled && epic)

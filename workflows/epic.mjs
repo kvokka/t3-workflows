@@ -52,8 +52,6 @@ import { seamsOf } from "./lib/epic-seams.mjs";
 
 const { workflow, step, agent, ask, stop, title, subject } = T3;
 const S = Schema;
-// The result a run leaves; lib/program-keys.mjs keeps a copy of it, which names it as epic.mjs's.
-export { EpicResult } from "./lib/epic-schema.mjs";
 
 export default workflow(
   "epic",
