@@ -31,7 +31,7 @@ export const Payload = S.Struct({
   ci: S.optional(S.String), // the full CI, `sh -c` where the run works; default: the script named `ci` of t3.json
   base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
   passScore: S.optional(S.Number), // default 9
-  rounds: S.optional(S.Number),
+  rounds: S.optional(S.Number), // default LOOP_ROUNDS
   coder: S.optional(Model),
   reviewer: S.optional(Model),
   summarizer: S.optional(Model),

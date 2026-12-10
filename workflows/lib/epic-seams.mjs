@@ -1,5 +1,5 @@
-// The seams of an epic: each interface between repositories built before the loops, one side after another, and
-// reviewed once on all sides.
+// The seams of an epic: each interface between repositories built before the loops, the serving side before the using
+// ones, and reviewed once on all sides.
 import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { seamFiles } from "./epic-text.mjs";
 import { persist } from "./persist.mjs";

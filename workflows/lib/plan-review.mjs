@@ -53,9 +53,8 @@ export const remarksOf = ({ findings }) => {
 
 // Review `reviewed` of the draft the architect's thread `planner` gave: `reviewers` each get `brief`, as sessions of
 // `session` (`project`, `workspace`, `title`, `quiet`). `name` is the prefix of the round's steps, `folder` a folder
-// of the run under the system's temporary one. What goes back to the
-// architect when this review holds a blocking finding, `back`, `{ earlier, said }`: the findings for the next review, and
-// for the architect's next session; else null. `found` (`foundBy`) goes in as the reviews before left it and comes back
+// of the run under the system's temporary one. What goes back to the architect when this review holds a blocking
+// finding, `back`, `{ earlier, said }`: the findings for the next review, and for the architect's next session; else null. `found` (`foundBy`) goes in as the reviews before left it and comes back
 // with this one.
 export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, found: before, session, brief }) =>
   Effect.gen(function* () {
@@ -63,7 +62,8 @@ export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, foun
     // context again on its next turn. The keeper, a turn of that thread whose command ends at a marker, makes a
     // request every round and so keeps the cache; it starts only once the wait has lasted `WARM_AFTER`, and not
     // at all when the work ends before. The delay is a `T3.wait` that the end of the work signals: its deadline is
-    // kept in the run's journal, where a sleep of the run starts again on every wake. `WARM_AFTER` leaves the
+    // kept in the run's journal, where an `Effect.sleep` starts again on every wake of the run, and the timer of a
+    // `T3.sleep` beside a running agent step can be lost and set again later. `WARM_AFTER` leaves the
     // keeper's first request within the cache's lifetime, counted from the thread's last request: its final
     // reply after the result (about 10 s), the server's check of deadlines (every 15 s) and the keeper's start.
     // shortcut: the keeper's turn stays in the architect's context, since a step cannot continue a thread from an

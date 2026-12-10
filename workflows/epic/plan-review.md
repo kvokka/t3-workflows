@@ -5,11 +5,12 @@ what the repositories share (the rules, the map of the system, its glossary), an
 digests their scouts wrote below. It wrote the plan below; you review it before anything is built. This is review
 {{review}} of at most {{reviews}}: a blocking finding goes back to the architect, who revises the plan.
 
-What runs the plan: the seams it names are built first, as stubs of interfaces, by one session per side. Then each
-repository with a task gets its own review loop of {{rounds}} rounds, all in parallel: each round a new coder
-session, the repository's full CI and a reviewer. A loop out of rounds fails, and its part does not land. The epic
-starts no system: the repositories' acceptance tests hold the criteria. A coder session has at most two hours, under the same context budget as your session; the
-architect has one session of at most {{timeout}} for the plan.
+What runs the plan: the seams it names are built first, as stubs of interfaces, the serving side before the using
+sides. Then each repository with a task gets its own review loop of {{rounds}} rounds, all in parallel: each round a
+new coder session, the repository's full CI and a reviewer. A loop whose rounds run out while something that affects
+the work is left fails, and its part does not land. The epic starts no system: the repositories' acceptance tests hold
+the criteria. A coder session has at most two hours, under the same context budget as your session; the architect has
+one session of at most {{timeout}} for the plan.
 
 ## What you check
 

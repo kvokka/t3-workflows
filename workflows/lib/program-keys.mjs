@@ -83,7 +83,7 @@ export const Milestone = S.Struct({
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
-  replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
+  replies: S.optional(S.String), // which of the reviewers' blocking findings it did not take, and why
 });
 export const Ran = S.Struct({ code: S.Number, tail: S.String });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null

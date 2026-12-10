@@ -66,16 +66,18 @@ repository that owns it.
 flowchart TD
   start([task at the root]) --> scouts["Scouts<br/>one read-only session per repository, in parallel"]
   scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
-  plan --> review["Plan review<br/>Fable and Astra read each draft, in parallel"]
+  plan -->|an open question| askPlan{{Owner}}
+  plan -->|a draft without one| review["Plan review<br/>Fable and Astra read it, in parallel"]
   review -->|blocking findings, 2 reviews at most| plan
-  review -->|a question, a blocking finding that stands, or approvePlan| askPlan{{Owner}}
-  askPlan --> plan
-  review --> seams["Seams<br/>serving side, then the using sides, then the serving side again, then a review"]
+  review -->|a blocking finding that stands, or approvePlan| askPlan
+  askPlan -->|an answer| plan
+  askPlan -->|approved| seams
+  review --> seams["Seams, one after another<br/>the serving side, the using sides in parallel,<br/>the serving side again for what they lack, a review, its fixes"]
   seams --> loops["A review-loop per repository, in parallel"]
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
+  board -->|no| done(["summary, result: passed when every loop passed or was taken as it is<br/>and every request has an answer"])
 ```
 
 1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
@@ -118,10 +120,10 @@ flowchart TD
    and ask no one.
 6. **Requests.** See below.
 
-The epic passes when its loops pass and no request is left without an answer. At every end, once the root has its
-worktree, a summarizer writes the summary of the whole epic, which the thread that started the run gets, and the run
-leaves its result in the store. Nothing is merged, and nothing is pushed unless the run has an issue: see
-[GitHub](#github).
+The epic passes when each loop passed, or ended with its work [taken as it is](../review-loop/README.md#the-owner)
+(`accepted`), and no request is left without an answer. An epic that ends otherwise than by a cancel leaves its result
+in the store and tells `thread`, with a summary of the whole epic that a summarizer writes once the root has its
+worktree. Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
 ### Seams
 
@@ -129,7 +131,7 @@ leaves its result in the store. Nothing is merged, and nothing is pushed unless 
 sequenceDiagram
   participant E as epic (the run)
   participant P as session in the serving repository
-  participant C as session in each using repository
+  participant C as sessions of the using repositories, in parallel
   E->>P: what must hold across the seam
   P-->>E: the interface, committed (summary, files)
   E->>C: what the serving side built
@@ -148,11 +150,12 @@ sequenceDiagram
 
 The architect names a seam by who serves it, who uses it and what must hold across it: the behaviour each user needs,
 not its shape. The serving repository designs the shape, as it defines its interfaces, with stub handlers. Each using
-side builds its call against what was committed and reports what it lacks. One writer at a time, each in its own
-repository, and the second sees what the first committed: two sides never guess at once. Then one session of
-`seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every side in its worktree and names the fixes per side: the
-serving side makes its own first, then the using sides theirs, once, with no second review. What a using side still
-lacks then goes with the seam to the loops, where its repository makes it a request.
+side builds its call against what was committed and reports what it lacks. The serving side goes first, alone; then all
+using sides at once, each in its own repository; then the serving side again, only when one of them reported a gap. So
+no side guesses what another will build. Then one session of `seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every
+side in its worktree and names the fixes per side: the serving side makes its own first, then the using sides theirs, in
+parallel, with no second review. What a using side still lacks then goes with the seam to the loops, where its
+repository makes it a request.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
@@ -202,36 +205,73 @@ leaves branches. With it:
 - **Where the work stands** is the status of the issues: the epic's is "In progress" from the plan on and "In
   review" once it passed and its pull requests are open; a repository's is "In progress" until its pull request
   closes it.
-- **At the end**, whatever it is, once the plan stood: `epic/<id>` is pushed in the root and in each repository where
-  it has commits, with one pull request into the default branch, ready when the epic passed and a draft otherwise. A
-  repository's pull request closes its sub-issue, and none closes the epic's issue: no single merge of several ends
-  the epic. When the root alone has a task, its pull request closes the epic's issue, which is that task's: the
-  owner's merge ends it. One comment on the epic's issue then holds the summary (what is done, what the owner owes,
-  then the details), what the plan left for a later epic, the pull requests in the order to merge (a serving
-  repository before those that use it, and first of all a root without a task). The run's result names each
+- **At the end**, unless the epic was cancelled, once the plan stood: `epic/<id>` is pushed in the root and in each
+  repository where it has commits, with one pull request into the default branch, ready when the epic passed and a
+  draft otherwise. A repository's pull request closes its sub-issue, and none closes the epic's issue: no single merge
+  of several ends the epic. When the root alone has a task, its pull request closes the epic's issue, which is that
+  task's: the owner's merge ends it. One comment on the epic's issue then holds the summary (what is done, what the
+  owner owes, then the details), what the plan left for a later epic, the pull requests in the order to merge (a
+  serving repository before those that use it, and first of all a root without a task). The run's result names each
   repository's issue and pull request.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
 ## Going on after an epic
 
-An epic has no `continue`. What it built stays on `epic/<id>` in each repository, whatever ended it. A cancelled one
-ends its loops, says on its issue and to `thread` why and where it stood, closes the issues it made as not planned and
-pushes nothing. One that T3 [retired](../README.md#changing-the-workflows) cannot do that by itself: cancel it and
-each loop of it that has not ended (`t3 workflow list`), and close its issues by hand.
+An epic has no `continue`. What it built stays on `epic/<id>` in each repository, whatever ended it, and going on with
+it is a procedure by hand. The epic of a program's milestone is not gone on from here: [its program
+does](../program/README.md#going-on-with-a-program).
 
-- **The part of one repository is left** (its loop did not pass, the others are done): a run of `review-loop` with
-  `continue` (the last run of that loop, the result of the last step `loop-<wave>-<repository>/start` in
-  `t3 workflow show <run> --json`), `worktree` (its worktree of the epic, clean), and the `ci`, `coder` and `reviewer`
-  that `epic.json` gives the repository, builds on the same branch. It knows no board of requests. Push the branch
-  afterwards: the pull request the epic opened takes it in, and is yours to mark ready.
-- **More than that is left:** start a new epic with the same `task` or `issue`, and say under the task what is begun:
-  the branch `epic/<id>` of each repository, where what a session had not committed is committed first. The plan gives
-  each of those repositories a task, and the first session that writes code there merges that branch into the new one
-  before anything else (the architect in a root without a task); the loops then review the whole.
-  `lib/program-left.mjs` has the words a program tells its builds the same in. With an `issue`, give the `task` too:
-  the issue's body does not say what is begun. The new epic opens its own issues and pull requests: close those the
-  ended one left open.
-- **What the plan left out** (`rest`) is the task of another epic, once this one is merged.
+- **A cancelled epic** ends its loops, says on its issue and to `thread` why and where it stood, closes as not planned
+  the open sub-issues it made, and pushes nothing. The issue it was given stays open.
+- **One that T3 [retired](../README.md#changing-the-workflows)** does none of that. Read the ids of its loops before you
+  cancel anything, since `t3 workflow list` does not show which epic a loop belongs to:
+
+  ```sh
+  t3 workflow show <epic run> --json | jq -r '.steps[] | select(.name | test("^loop-.*/start(-[0-9]+)?$"))
+    | select(.result.outcome == "done") | "\(.name) \(.result.value)"'
+  ```
+
+  Each line is a start that succeeded (`loop-<wave>-<repository>/start`, or `/start-2` and on where the first one
+  failed) and the run it started. Cancel the epic, then each of those loops that has not ended.
+
+Keep the issue the epic was given: what goes on with the work needs it, and when the root alone has a task it is that
+task's issue and there are no sub-issues. The sub-issues an epic made carry `<!-- t3 epic <epic run> <repository> -->`
+in their body. Close by hand only those of them, and only those pull requests from `epic/<id>`, that the new work takes
+the place of.
+
+**The part of one repository is left** (its loop did not pass, the others are done): a run of
+[`review-loop`](../review-loop/README.md#the-input) on the same branch. It is given:
+
+- `project`, the repository's checkout; `worktree`, its worktree of the epic, clean and on `epic/<id>`; `thread`, to
+  report to;
+- `continue`, the last loop of that repository in the list that command prints. It brings the task, the reports and
+  reviews, the owner's answers and the base;
+- what `continue` does not bring: the `ci`, `coder` and `reviewer` that `epic.json` gives the repository, a `passScore`
+  or `rounds` that is not the default, and, in `task` as a follow-up, those of the [rules of the
+  system](#the-rules-of-the-system) and of the neighbours' requests that still bind the work: this loop is shown
+  neither.
+
+A loop cut off before it had a place to work in kept nothing, and `continue` refuses it. Then start a fresh loop: the
+same fields without `continue`, the whole `task` (the repository's part, its "done when", its seams, as the plan has
+them) and as `base` the commit the epic started from there, `base` in the result of the step `worktree-<repository>`.
+
+Either loop leaves its commits local. Push the branch only where the epic's work is published and its pull request is
+open: the pull request takes the commits in and is yours to mark ready. A cancelled or retired epic, one without
+`issue` and one with `push: false` pushed nothing, and their work stays local until you decide otherwise.
+
+**More than that is left:** a new epic. It sees only its `task`, or the title and body of its issue, and nothing tells
+it what is begun (a program writes that for its own milestones, in `lib/program-left.mjs`). So:
+
+- Commit in each worktree what a session had not committed.
+- Give a `task` that holds the whole feature and, under it, the work begun: per repository the branch `epic/<id>` and
+  the commit it started from. Say in it that each of those repositories gets a task, whose first session that writes
+  code merges that branch into the new one before anything else (in a root without a task, the architect does), and
+  that the loops review the whole. The "Who reads it" and "Who takes it over" of `lib/program-left.mjs` are words to
+  take.
+- With the same `issue`, give the `task` all the same, since the issue's body does not say what is begun, and give
+  `push: false` and `base` again where the ended epic had them. The new epic makes its own sub-issues and pull requests.
+
+**What the plan left out** (`rest`) is the task of another epic, once this one is merged.
 
 ## The input
 

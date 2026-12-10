@@ -6,12 +6,12 @@ before anything is built. This is review {{review}} of at most {{reviews}}: a bl
 architect, who revises the task.
 
 What runs the task: one review loop of {{rounds}} rounds in this repository, each round a new coder session, the
-repository's full CI and a reviewer. Nobody plans between the architect and that loop: its coder and its reviewer
-get the task as it is written, and have read neither the goal nor the roadmap. A loop out of rounds fails: its
-milestone is not merged unasked, and waits for the owner. A coder session has at most two hours, under the same context budget as your session. The
-loop starts no system: the repository's acceptance tests hold the criteria. Once it passed, the program brings the
-system up on a stand, runs the end-to-end tests the owner asked for, and QA uses what was built as its user would,
-when the architect asked for either (below).
+repository's full CI and a reviewer. Nobody plans between the architect and that loop: its coder and its reviewer get
+the task as it is written, and have read neither the goal nor the roadmap. A loop whose rounds run out while something
+that affects the work is left fails: its milestone is not merged unasked, and waits for the owner. A coder session has
+at most two hours, under the same context budget as your session. The loop starts no system: the repository's
+acceptance tests hold the criteria. Once it passed, the program brings the system up on a stand, runs the end-to-end
+tests the owner asked for, and QA uses what was built as its user would, when the architect asked for either (below).
 
 ## What you check
 
@@ -55,11 +55,15 @@ A milestone that goes on with work begun (the report below says so) keeps its wh
 nowhere, the loop reviews it with what it adds, and a criterion it already meets is no defect. What is built is
 what `{{branch}}` holds.
 
-A milestone is merged also when its stand showed its task not done, or could not be checked (the report below says
-"not done" or "not checked"), and the one after it repairs that before any new scope and has that work checked again.
-Its task then names, under a heading of its own and not as work to build, what the milestone before was to let a user
-see or do, and QA, or the end-to-end tests that were not written or did not pass, are asked for again: none of it is a
-defect of criteria, of scope, of size or of the stand. A task that leaves that repair or that check out is one.
+The report below may call the milestone before this one "not done" or "not checked". That is what its stand showed, and
+what became of its work is said apart from it:
+
+- "It is merged": this milestone repairs it and has it checked again. The task names, under a heading of its own, what
+  that one was to let a user see or do; `qa` is asked for again when it was asked for there, and `e2e` writes and runs
+  its end-to-end tests that were not written or did not pass. That second check, of work already merged, is no defect
+  of the criteria, the scope or the stand, nor is the repair one of the step; a task that leaves either out has one.
+- "The owner dropped it": `{{branch}}` is without its work. A task that builds it again is right, and there is nothing
+  to repair or to check a second time.
 
 What the owner said on the program's issue, and answered the architect on this milestone (below), governs the work
 it names: a direction of theirs (this first, a

@@ -1,6 +1,7 @@
 // epic: one feature built in several repositories at once, from the root repository that describes them: scouts, the
 // architect's plan, the seams between the repositories, a review loop per repository, and their requests of each other.
-// Nothing is merged: the run leaves the branch `epic/<id>` in each repository, a summary and its result.
+// Nothing is merged: the run leaves the branch `epic/<id>` in the root and in each repository with a task (with `base`,
+// in every one), a summary and its result.
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
@@ -141,6 +142,7 @@ export default workflow(
       const working = plan.repos.map((r) => r.repo);
       for (const repo of working)
         places[repo] ??= yield* step(`worktree-${repo}`, { returns: Place }, worktreeOf(repos[repo].path, branch, input.base, input.worktrees?.[repo]));
+      // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
       const criteria = bullets(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
       // by the issues of the repositories that serve it. A relation that GitHub refuses does not hold the work back.

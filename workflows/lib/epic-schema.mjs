@@ -60,15 +60,15 @@ export const Plan = S.Struct({
   rest: S.optional(S.String), // what of the request this epic does not build, for a later one; empty when it builds all
   question: S.optional(S.String),
   decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
-  replies: S.optional(S.String), // what of the reviewers' findings it did not take, and why
+  replies: S.optional(S.String), // which of the reviewers' blocking findings it did not take, and why
 });
 export const SeamReview = S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String });
 export const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps: S.Array(S.String) });
 export const Place = S.Struct({ path: S.String, base: S.String });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
-// What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed, and no request
-// is left without an answer.
+// What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed or was accepted
+// (`LoopResult` of lib/shell.mjs), and no request is left without an answer.
 export const EpicResult = S.Struct({
   disposition: S.Literals(["passed", "failed", "stopped"]),
   outcome: S.String,

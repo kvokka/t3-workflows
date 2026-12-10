@@ -1,6 +1,7 @@
 // program: a goal too large for one go (an MVP, a PRD), built milestone by milestone. A run is one milestone: the
-// architect plans it, an epic or a review loop builds it, its stand shows whether it holds, it is merged into the
-// program's branches `program/<id>`, and the run of the next one starts.
+// architect plans it, an epic or a review loop builds it, a stand checks it where it has something to use or a test to
+// run, and it is merged into the program's branches `program/<id>` or dropped on the owner's word. Then the run of the
+// next one starts, unless the program ends there.
 //
 //   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 //

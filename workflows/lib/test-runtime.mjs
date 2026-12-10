@@ -12,7 +12,8 @@ globalThis.Effect = {
   gen: (body) => effect(async () => {
     const it = body();
     let next = it.next();
-    while (!next.done) next = await next.value.run().then((v) => it.next(v), (e) => it.throw(e));
+    // As in Effect, a failure is not thrown into the generator: a `try` around a `yield*` never catches it.
+    while (!next.done) next = it.next(await next.value.run());
     return next.value;
   }),
   succeed, map, flatMap, mapError,

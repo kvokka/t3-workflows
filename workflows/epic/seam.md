@@ -1,10 +1,10 @@
 # A seam of an epic
 
 An epic builds one feature in several repositories at once, each by its own review loop, in parallel. A seam is an
-interface between them. It is built now, before the loops start, so that they build on agreed, committed code and
-not on what each guesses of the other. One session per side takes its turn: the repository that serves the seam,
-then each one that uses it, then the serving one once more for what the users lacked. Then a reviewer reads the seam
-on every side, and each side it finds wanting gets one more session to fix it.
+interface between them. It is built now, before the loops start, so that they build on agreed, committed code and not
+on what each guesses of the other. The repository that serves the seam goes first, then all that use it at once, then
+the serving one once more when the users lacked something. Then a reviewer reads the seam on every side, and each side
+it finds wanting gets one more session to fix it.
 
 You are the session of `{{repo}}`, which {{role}} this seam:
 
