@@ -120,22 +120,26 @@ the whole comment:
   program it goes on with too, whatever input that had (`autoMerge`, its models, the file its goal named, unless the
   program opened the issue itself). It starts from the commit checked out in the root, which nothing pulls first.
 
-To connect a repository:
+To connect a repository, add it with its root checkout, a T3 project, to `lib/connected.mjs`, apply the dotfiles, and
+run:
 
-1. Add it with its root checkout, a T3 project, to `ROOTS` in `github-comment.mjs`, and apply the dotfiles.
-2. Put the address together: `https://relay.t3.codes/v1/hooks/<key>/wf-github-comment.github/<secret>`. The end is what
-   `t3 workflow hooks` prints after `/api/hooks`. The start, up to `<key>`, is the same for every hook of this server:
-   make a scheduled task that runs "On webhook" (Settings → Scheduled tasks), copy it from the URL T3 shows, and delete
-   the task. It needs [T3 Connect](../README.md#manual-steps-once-per-machine).
-3. On GitHub, as an admin of the repository: Settings → Webhooks → Add webhook
-   (`https://github.com/<owner>/<repository>/settings/hooks/new`). Payload URL: that address. Content type:
-   `application/json`. Secret: empty, since the address holds one. "Let me select individual events": only **Issue
-   comments**.
-4. Its tab Recent Deliveries shows a ping answered with 202. A 404 is a wrong address, a 400 the wrong content type.
+```sh
+node ~/.t3/workflows/lib/connect-hooks.mjs
+```
+
+The script makes this T3 server the one that answers: it calls the hook's public address to see that it gets here, then
+makes the webhook of every connected repository or puts the address in place of an older one. The address holds a secret
+and is gone with T3's data or its link to [T3 Connect](../README.md#manual-steps-once-per-machine), so the daemon of T3
+runs the script at each start. Where commands do nothing any more, run it by hand: it says what is missing. Of two
+servers, the one that ran it last answers.
+
+A webhook takes an admin of the repository. `kvokka-agent` is one in `umum-ai`; in a repository of a user only the owner
+is: they run it with a token of their own ([admin:repo_hook](https://github.com/settings/tokens/new?scopes=admin:repo_hook)),
+`GH_TOKEN=<token> node ~/.t3/workflows/lib/connect-hooks.mjs`.
 
 A command sent while the server is off is lost, unless Settings → Sharing & access → "Hold webhooks while offline" is
-on: T3 Connect then keeps it for a day. A lost one is sent again by "Redeliver" in Recent Deliveries: a comment is
-carried out once, however often it comes.
+on: T3 Connect then keeps it for a day. "Redeliver" in the webhook's Recent Deliveries on GitHub sends a lost one again:
+a comment is carried out once, however often it comes.
 
 ### Questions to the owner
 

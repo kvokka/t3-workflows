@@ -2,9 +2,8 @@
 // the workflow of that name on the issue, `/t3 stop` and `/t3 stop!` end what runs there. No model reads a comment.
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { Comment, commandOf, readAsked, readComment } from "./lib/commands.mjs";
+import { ROOTS } from "./lib/connected.mjs";
 import { comment, isCommand, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM, stopOf } from "./lib/program-keys.mjs";
 import { tagOf } from "./lib/program-resume.mjs";
@@ -14,8 +13,6 @@ const { workflow, webhook, WebhookRequest, step, skip, title, subject } = T3;
 const S = Schema;
 
 const OWNERS = ["kvokka"]; // the logins on GitHub whose commands are carried out
-// The repositories whose issues take commands, each with its root checkout, a T3 project.
-const ROOTS = new Map([["umum-ai/sandcastle", join(homedir(), "proj/work/sandcastle")]]);
 
 const USAGE =
   "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now).";
