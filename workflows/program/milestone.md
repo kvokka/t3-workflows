@@ -58,6 +58,11 @@ one.
   any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
+- A milestone that did not end (the report says so) is this milestone, and it goes on with the work begun: the report
+  names what is kept of it. Read that work where it lies, for the task to say what exists and what is left; the
+  task stays the whole milestone, as the user will see it. Merge nothing of it: `{{branch}}` holds merged milestones
+  only, and the workflow tells the epic where the work is and who takes it over. Only the owner's word starts the
+  milestone anew: then `fresh` is `true`.
 - An epic may build a part of its milestone: the report then names what it left out. That is not done. It is the
   next milestone, unless the roadmap must put something before it, and the roadmap lists it until it is built or
   the owner drops it.
@@ -158,6 +163,8 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a
   line: what it is, what taking it on would cost, what you assumed instead. Empty when none. The workflow puts them
   before the owner and goes on without waiting; what the owner says comes to the architect of a later milestone.
+- `fresh`: `true` only when the owner said that a milestone that did not end is built anew: its epic is then not told
+  of the work begun, which stays on its branches. Else leave it out.
 - `question`: only as said above. With a question, `title` and `task` stay empty: nothing is built until the
   answer, and you give the whole result again with it.
 

@@ -42,8 +42,9 @@
 // - The run then starts the run of the next milestone and ends: one run per milestone keeps each journal short.
 // - A run given `program` without `milestone` (the owner going on after the limit of milestones, a stop, a cancel or a
 //   restart of the T3 server) goes on where the program stands (`resumeOf`): after the last milestone that was merged
-//   or dropped, or with the one that was not, planned again under its number and on its issue. A run that cannot go
-//   on (T3 restarted without its version) is ended there, and what its end leaves undone is done and told.
+//   or dropped, or with the one that was not, planned again under its number and on its issue, its epic going on with
+//   the work begun (lib/program-left.mjs), the owner's commits on it included. A run that cannot go on (T3 restarted
+//   without its version) is ended there, and what its end leaves undone is done and told.
 // - A cancelled run leaves no work behind it: the run it waits for (its epic, the loop of its end-to-end tests) is
 //   cancelled, a stand it brought up is stopped, and its issue says so (`onEnd`).
 // - The program shows on GitHub (lib/github.mjs), on `issue`, the program's issue in the root repository, or on one it
@@ -118,7 +119,7 @@ export default workflow(
             `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
               (epic ? `The run ${epic} it waited for is cancelled with it; its issue says what it leaves. ` : "") +
               (down ? (down.code === 0 ? "The stand it brought up is stopped. " : `The stand it brought up did not stop (\`${stand.down}\` exited ${down.code}):\n\n${down.out.slice(-2000)}\n\n`) : "") +
-              `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again, on its issue.`,
+              `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again, on its issue, and goes on with the work begun.`,
           );
       }),
   },
@@ -159,7 +160,7 @@ export default workflow(
         stuck?.outcome === "failed"
           ? stuck
           : going
-            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, issue, stuck.value))
+            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, input.base, issue, stuck.value))
             : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       if (resumed?.outcome === "failed") {
@@ -211,7 +212,7 @@ export default workflow(
             madeBy("epic", again.epic),
             `## Milestone ${n} is planned again\n\nIts attempt before did not end: ${again.how}.` +
               (ended.length ? `\n\nThe run ${run.id} of the program ended:\n\n${ended.map((e) => `- ${e}`).join("\n")}` : "") +
-              `\n\nThe run ${run.id} plans milestone ${n} again, on this issue; the issues of the attempt before are closed.`,
+              `\n\nThe run ${run.id} plans milestone ${n} again, on this issue${resumed.value.left ? ", to go on with the work begun" : ""}; the issues of the attempt before are closed.`,
           ),
         );
       yield* title(`${m} plan · ${headline}`);
@@ -321,7 +322,8 @@ export default workflow(
           );
           return { built, stored };
         });
-      const first = yield* build("", milestone.task, branch);
+      const begun = milestone.fresh ? null : resumed?.value.left;
+      const first = yield* build("", begun ? `${milestone.task}\n\n${begun}` : milestone.task, branch);
       const qa = { input, run, id, n, m, headline, issue, setup, milestone, ticket, prompts };
       // Checked on its stand, then settled; a stand that could not be checked is checked again when the owner says so.
       const shows = [];

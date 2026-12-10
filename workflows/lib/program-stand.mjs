@@ -199,8 +199,9 @@ const checkLine = (c, published, folder) => {
 // there and the tests run again. While the stand shows the task not done, a new epic builds the milestone again from
 // the branch the one before ended on (`build`), REWORKS times at most; none when that epic left a `rest`: the
 // milestone did not fit one epic, and the owner is asked at once. A stand
-// that could not be checked builds nothing again: `blocked` says what stood in the way, and `next` is where a check
-// of the same work goes on (`from`) once the owner has removed it, its count of epics that built it again kept.
+// that could not be checked builds nothing again: `blocked` says what stood in the way. `next` is where a check of the
+// work goes on (`from`) once the owner repaired what failed it or stood in the way, with what they committed on its
+// branch meanwhile, its count of epics that built it again kept.
 // `{ built, stored, shown, seen, heads, failed, blocked, next }`: the last epic and its result, its stand as it was
 // left (up for the owner; null when none came up), what every stand showed and each of its results in a line, and
 // whether the last one showed the task not done.
@@ -213,6 +214,18 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
     const heads = [];
     let writer = from.writer; // the loop that wrote the end-to-end tests
     let reworks = from.reworks; // the epics that built the milestone again
+    if (from.k > 0) {
+      const now = yield* step(
+        `heads-${n}-${from.k + 1}`,
+        { returns: S.Record(S.String, S.String) },
+        Effect.gen(function* () {
+          const at = {};
+          for (const r of stored.repos) at[r.repo] = yield* git(c.setup.places[r.repo], "rev-parse", stored.branch);
+          return at;
+        }),
+      );
+      stored = { ...stored, repos: stored.repos.map((r) => ({ ...r, head: now[r.repo] })) };
+    }
     for (let k = from.k; ; k++) {
       const done = (shown, failed, blocked = null) => ({ built, stored, shown, seen: seen.join("\n\n"), heads, failed, blocked, next: { k: k + 1, writer, reworks } });
       if ((milestone.qa !== true && names.length === 0 && !write) || stored?.disposition !== "passed") return done(null, false);
@@ -241,7 +254,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       const asked = yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, scriptOn({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build"));
       if (asked && asked.code !== 0) yield* told("Builds", "⚠️ not asked for ahead", `\`stack-build\` exited ${asked.code}, so the stand's start asks for them itself:\n\n${asked.tail}\n\n${printed(stand, "stack-build")}`);
       if (write && writer === null) {
-        const wrote = yield* loopOf(c, stored, `e2e-write-${n}`, {
+        const wrote = yield* loopOf(c, stored, from.k > 0 ? `e2e-write-${tag}` : `e2e-write-${n}`, {
           task: fill(prompts.e2e, { write, run: names.map((name) => `\`${name}\``).join(", ") || "(none)", task: milestone.task, summary: stored.summary ?? "(none)" }),
         });
         stored = wrote.stored;

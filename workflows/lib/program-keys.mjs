@@ -62,6 +62,7 @@ export const Milestone = S.Struct({
   e2e: S.optional(S.Struct({ write: S.String, run: S.Array(S.String) })),
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
+  fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
 });
 export const Ran = S.Struct({ code: S.Number, tail: S.String });

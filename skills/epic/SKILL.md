@@ -102,7 +102,8 @@ program that opened its issue itself and reached its goal closes that issue when
 A program that reached its limit of milestones, was stopped or cancelled, or lost a run to a restart of T3 goes on
 with a new run that names it: `"program": "<id>"`, with the same `root` and `goal` and its `issue`. The user names a
 program by its id or by its branch `program/<id>`; the id is not a run id, so `t3 workflow show` does not know it. A milestone that
-was neither merged nor dropped is planned again by it, on its issue. Given only the program's issue, take all of
+was neither merged nor dropped is planned again by it, on its issue, and its epic goes on with the work begun: the
+commits of every attempt, the user's own on those branches too, and what a session had not committed. Given only the program's issue, take all of
 it from there: the id from the marker `<!-- t3 program <id> -->` (in the body of an issue the program opened, in
 every comment of its runs otherwise), the goal from the line "The goal:" of that body or from the user, and the root
 from the T3 project of the issue's repository.
@@ -120,8 +121,16 @@ t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ## A run that does not go on
 
 A `paused` run waits on a step that failed; T3 runs it again by itself after 5, 20 and 80 minutes. Once its cause is
-fixed, `t3 workflow resume <run>` runs that step again, and nothing else is lost. Never cancel a run to make it go
-on: a cancelled run is never resumed. When T3 answers that the run's workflow version is not registered, its server
+fixed, `t3 workflow resume <run>` runs that step again, and nothing else is lost: never cancel a paused run to make it
+go on, since a cancelled run is never resumed.
+
+To stop a program midway (the user wants a pause, the machine, a change of the workflows), cancel the run of `program`
+itself, `t3 workflow cancel <run> --reason "<why>"`, never the epic's or a loop's and never the T3 process. Once the
+user says so, go on with the program as above: it plans the milestone again and keeps its work. A milestone that its
+stand failed waits with a question: when the user repaired the cause, on the machine or in commits on the milestone's
+branch, the answer is `again`.
+
+When T3 answers that the run's workflow version is not registered, its server
 restarted after the workflow changed, and the run never goes on: for a program or its milestone's epic, go on with
 the program as above, and the new run ends what cannot go on, plans that milestone again on its issue and says so
 there. For an epic of its own, tell the user, with the run id and T3's answer.

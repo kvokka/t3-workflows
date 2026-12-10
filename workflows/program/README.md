@@ -17,8 +17,8 @@ flowchart TD
   again --> build
   stand --> merge{"passed, and not one the owner asked to see?"}
   merge -->|yes| ff["Merge: program/id moves forward to the milestone"]
-  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop;<br/>again, when the stand could not be checked"}}
-  askMerge -->|again| build
+  merge -->|no| askMerge{{"Owner, on the same stand: merge, drop, stop;<br/>again, when its epic passed and its stand did not"}}
+  askMerge -->|"again, the cause repaired"| build
   askMerge -->|merge| ff
   askMerge -->|drop| next
   askMerge -->|stop| halt([stopped])
@@ -109,11 +109,23 @@ flowchart TD
 - **A stand that could not be checked builds nothing again.** A stack script that exits 75 lacks what no code of
   the repositories gives (an access, a budget, a tool of the host), and QA says `blocked` when it could not look
   and the system is not what stopped it (its browser does not start, a page that is not the system's asks for a
-  login). Either is no fault of the milestone: the owner is asked at once, what was missing first, and besides
-  merge, drop and stop may answer `again`: the stand goes down, comes up and the same work is checked once more,
-  from its builds on, the two epics that may build it again counted over every round (the question of that round is `owner-merge-<n>-again<round>`). Not every milestone has
+  login). Either is no fault of the milestone: the owner is asked at once, what was missing first. Not every milestone has
   something to show: a refactor, lints, groundwork, a timer, a recovery get no QA.
   The stand the checks left goes down once the owner answered, or at once when they are not asked.
+- **The owner repairs the cause and has it checked again.** What failed a milestone on its stand, or kept it from being
+  checked, may be theirs to repair: a tool this machine lacks, or a few lines they commit on the milestone's branch, in
+  its worktree. Besides merge, drop and stop they answer `again`, and take the time they need: the stand goes down,
+  comes up and the work is checked once more, their commits included, from its builds on. The two epics that may build
+  it again are counted over every round (the question of that round is `owner-merge-<n>-again<round>`). A milestone whose
+  loops did not pass has no `again`: its stand was not reached.
+- **A stopped program goes on with the work begun.** To stop midway, cancel the run of `program`: it ends its epic, the
+  loops and the stand, and what was built stays. The next run of the program (`"program": "<id>"`) plans the milestone
+  that was not merged again, and its epic goes on with what is there: the branches of all its attempts, the owner's
+  commits on them too, the stash of what a session had not committed, and the last review of each loop
+  (`lib/program-left.mjs` puts them under the epic's task). The first session that writes code in a repository merges
+  them into the epic's branch; the loop then reviews the whole. The program's architect starts anew only on the
+  owner's word on the issue (`fresh`). What a stop costs is the plan made again and the session it cut off. It is also
+  how a changed workflow reaches a program midway ([Changing the workflows](../epic/README.md#changing-the-workflows)).
 - **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to
   its goal. The owner decides on a milestone that did not pass, and, when they asked to see the milestones
   (`autoMerge: false`), on each that passed and gives them something to see or try (the architect's `review`; a
@@ -203,4 +215,4 @@ The run is followed like an epic's: [Start a run](../epic/README.md#start-a-run)
 | `architect` | Opus on `claude-coder` | the program's architect |
 | `epic` | | fields of each milestone's `epic` input: `rounds`, its models |
 | `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
-| `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, told how it ended ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
+| `program` | | the id of a program to go on with, after it reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3: the run goes on after the last milestone that was merged or dropped, or plans the one that was not again, on its issue, and goes on with the work begun ([GitHub](../epic/README.md#github)). It refuses to start while a run of the program is under way, but for one T3 cannot go on with, which it ends. The id is in the program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of each run's comment |
