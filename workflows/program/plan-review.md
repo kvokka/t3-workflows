@@ -32,8 +32,8 @@ last to read it before it is built on. You change nothing and commit nothing.
 - **Criteria**: numbered, each one outcome as a user or a caller checks it, and each such that an acceptance test in
   the repository's own process can hold it; together they cover the task. A criterion its test would pass while
   the behaviour does not hold is a defect: where the code gives the test a double (a cloud, a neighbour, a clock),
-  say what the double would not see and what must be seen instead. So is one that asks again for what earlier work
-  built, that checks the process instead of the running system (a CI that runs elsewhere, a push), that only
+  say what the double would not see and what must be seen instead. So is one that asks again for what a merged
+  milestone built, that checks the process instead of the running system (a CI that runs elsewhere, a push), that only
   waiting for a timer of the system would show, that needs a test on the system brought up or on a tool outside
   the repository, and a task that asks for an end-to-end test or for a document walking the criteria by hand.
 - **How it is built**: the task says what the system does, not files or steps, and gives the order of its parts
@@ -50,6 +50,10 @@ last to read it before it is built on. You change nothing and commit nothing.
   of the product, on what the acceptance tests replace by a double; end-to-end tests only where the owner asked
   for them, and the fewest that show it.
 - **Against the project**: no contradiction of the repository's documents or the owner's recorded decisions.
+
+A milestone that goes on with work begun (the report below says so) keeps its whole task: that work is merged
+nowhere, the loop reviews it with what it adds, and a criterion it already meets is no defect. What is built is
+what `{{branch}}` holds.
 
 What the owner said on the program's issue, and answered the architect on this milestone (below), governs the work
 it names: a direction of theirs (this first, a

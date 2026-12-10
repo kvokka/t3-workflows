@@ -60,6 +60,8 @@ export const architect = (c) =>
     // Where a review loop builds the milestone with no epic between, the milestone's task is reviewed as an epic's
     // plan is (lib/plan-review.mjs), by `planReviewers` of the epics' input: nothing else reads it before it is built.
     const reviewers = setup.loop ? (input.epic?.planReviewers ?? PLAN_REVIEWERS) : [];
+    // An epic's input is checked by the epic; here nothing else reads it, and one model in place of a list would run no review.
+    if (!Array.isArray(reviewers)) return yield* end(`\`epic.planReviewers\` of the program's input is no list of models ([]: no review). ${where}`);
     let reviewed = 0; // the rounds of review the milestone had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     const answers = []; // what the owner answered the architect in T3 on this milestone, for the reviewers
@@ -183,7 +185,7 @@ export const architect = (c) =>
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
         if (choice === "answer") {
           said = `The owner answered: ${answer.value.reason}`;
-          answers.push(`- the owner, shown the plan "${draft.title}": ${answer.value.reason}`);
+          answers.push(`- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${draft.task}\n</plan>\n  answered: ${answer.value.reason}`);
           continue;
         }
       }
