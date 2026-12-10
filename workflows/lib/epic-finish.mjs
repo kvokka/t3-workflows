@@ -1,7 +1,7 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
 // for the run that waits for it, the worktrees it no longer needs, and the thread told.
 import { comment, marker, mergeOrder, pullRequest, push, sign } from "./github.mjs";
-import { exec, fill, git, resultOf } from "./shell.mjs";
+import { fill, git, notify, resultOf } from "./shell.mjs";
 import { EpicResult, SUMMARIZER, Summary } from "./epic-schema.mjs";
 import { needs, numbered } from "./epic-text.mjs";
 
@@ -50,8 +50,8 @@ export const finishOf = (ctx, disposition, outcome) =>
       summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.reason})`;
     }
     // GitHub, once the plan is on the issue. A failure here is told in the comment and never holds the result back.
+    const pulls = new Map();
     if (issue && plan) {
-      const pulls = [];
       const landing =
         input.push === false
           ? []
@@ -79,7 +79,7 @@ export const finishOf = (ctx, disposition, outcome) =>
                 }),
               );
         if (opened.outcome === "done") repo.pull = opened.value;
-        pulls.push(`\`${name}\`: ${opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`}`);
+        pulls.set(name, opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`);
       }
       yield* step.try(
         "gh-end",
@@ -93,7 +93,7 @@ export const finishOf = (ctx, disposition, outcome) =>
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
               : `🔀 **Pull requests${disposition === "passed" ? "" : " (drafts)"}, in the order to merge**\n\n` +
-                (numbered(pulls) || "(none: no repository has commits)")),
+                (numbered(Array.from(pulls, ([name, pull]) => `\`${name}\`: ${pull}`)) || "(none: no repository has commits)")),
         ),
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
@@ -116,21 +116,12 @@ export const finishOf = (ctx, disposition, outcome) =>
           gone.add(r.repo);
     // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
     // step once T3 does.
-    if (input.thread)
-      yield* step(
-        "notify",
-        { returns: S.Number },
-        Effect.map(
-          exec("t3", [
-            "thread",
-            "send",
-            input.thread,
-            `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of ` +
-              `each repository:\n${repos.map((r) => `- ${r.repo}: ${[!gone.has(r.repo) && r.worktree, r.pull && `pull request ${r.pull}`].filter(Boolean).join(", ") || "no commits"}`).join("\n")}\n\n${summary ?? ""}\n\n` +
-              `Give the owner this summary, in the language you speak with them; do nothing else.`,
-          ]),
-          (r) => r.code,
-        ),
-      );
+    yield* notify(
+      "notify",
+      input.thread,
+      `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of each repository:\n` +
+        repos.map((r) => `- ${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`).join("\n") +
+        `\n\n${summary ?? ""}`,
+    );
     return { disposition, outcome, branch, repos, summary };
   });

@@ -2,6 +2,7 @@
 // prompts, and the runs of another workflow.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 const S = Schema;
@@ -25,6 +26,15 @@ export const exec = (file, args, cwd, timeoutMs = 60_000, env) =>
         ),
       ),
   );
+
+// onEnd propagates a send failure. A body step journals it and lets the run go on.
+export const send = (thread, text) =>
+  Effect.flatMap(exec("t3", ["thread", "send", thread, `${text}\n\nGive the owner this in the language you speak with them. Do nothing else.`], homedir()), (r) =>
+    r.code === 0 ? Effect.void : Effect.fail(new Error(`t3 thread send ${thread} exited ${r.code}: ${r.out.trim()}`)),
+  );
+export const notify = (name, thread, text) =>
+  thread ? T3.step.try(name, { returns: S.Void }, send(thread, text)) : Effect.void;
+
 export const git = (cwd, ...args) =>
   Effect.flatMap(exec("git", args, cwd), (r) =>
     r.code === 0 ? Effect.succeed(r.out.trim()) : Effect.fail(new Error(`git ${args.join(" ")}: ${r.out.trim()}`)),
