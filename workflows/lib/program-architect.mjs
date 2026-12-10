@@ -26,6 +26,13 @@ export const architect = (c) =>
     // how the owner speaks to a program that does not stop for them. No later architect is given the comment again:
     // what of it binds the work ahead is in the roadmap, or in the record of the owner's decisions when it is one.
     const heard = issue ? yield* step.try("heard", { returns: Said }, unread(input.root, issue)) : null;
+    // The comments as the architect and the reviewers of its task are given them.
+    const comments =
+      heard === null
+        ? "(the program has no issue on GitHub)"
+        : heard.outcome === "done"
+          ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the roadmap and the root's record of the owner's decisions)"
+          : `(the issue's comments could not be read: ${heard.reason})`;
     // Added here and not named in the prompt: a run of an older definition reads the same prompt file.
     const ownerSaid =
       `\n\n## What the owner said on the program's issue\n\nTake each for what it is, and say in your \`note\` what ` +
@@ -44,13 +51,7 @@ export const architect = (c) =>
       `becomes a rule or a gate. Where it is not clear which one it is, take the lighter: a wish before a direction, ` +
       `a direction before a decision. What the report above gives as "The owner said" is the owner's word too, taken ` +
       `the same way. No later architect reads these comments: what of them binds the work ahead goes into the ` +
-      `roadmap.\n\n<said>\n` +
-      (heard === null
-        ? "(the program has no issue on GitHub)"
-        : heard.outcome === "done"
-          ? heard.value.map((c) => `- ${c.by}, ${c.at}: ${c.body}`).join("\n") || "(nothing new: what they said before is in the roadmap and the root's record of the owner's decisions)"
-          : `(the issue's comments could not be read: ${heard.reason})`) +
-      `\n</said>`;
+      `roadmap.\n\n<said>\n${comments}\n</said>`;
 
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     let milestone = null;
@@ -144,6 +145,8 @@ export const architect = (c) =>
               `\`qa\`: ${draft.qa === true}. \`e2e\`: ` +
               (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${draft.e2e.run.join(", ") || "(none)"}` : "(none asked for)"),
             decisions: draft.decisions?.length ? draft.decisions.map((d) => `- ${d}`).join("\n") : "(none)",
+            said: comments,
+            note: draft.note.trim() || "(none)",
             rounds: input.epic?.rounds ?? LOOP_ROUNDS,
             review: reviewed,
             reviews: PLAN_REVIEWS,

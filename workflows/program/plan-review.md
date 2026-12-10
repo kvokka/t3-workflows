@@ -7,8 +7,8 @@ architect, who revises the task.
 
 What runs the task: one review loop of {{rounds}} rounds in this repository, each round a new coder session, the
 repository's full CI and a reviewer. Nobody plans between the architect and that loop: its coder and its reviewer
-get the task as it is written, and have read neither the goal nor the roadmap. A loop out of rounds fails, and the
-milestone does not land. A coder session has at most two hours, under the same context budget as your session. The
+get the task as it is written, and have read neither the goal nor the roadmap. A loop out of rounds fails: its
+milestone is not merged unasked, and waits for the owner. A coder session has at most two hours, under the same context budget as your session. The
 loop starts no system: the repository's acceptance tests hold the criteria. Once it passed, the program brings the
 system up on a stand, runs the end-to-end tests the owner asked for, and QA uses what was built as its user would,
 when the architect asked for either (below).
@@ -49,6 +49,10 @@ last to read it before it is built on. You change nothing and commit nothing.
   for them, and the fewest that show it.
 - **Against the project**: no contradiction of the repository's documents or the owner's recorded decisions.
 
+What the owner said on the program's issue (below) governs the work it names: a direction of theirs (this first, a
+size, QA or an end-to-end test for this milestone) is carried out, and what it asks for is no defect of scope, of
+size or of the stand. A finding against it says that the task does not carry it out.
+
 Each finding is a defect of the task, says where and what to do instead, and asks for no more than the goal needs.
 A matter of taste is no finding. A finding the architect declined (below, with its reason) comes back only when
 the reason does not hold, and then with why.
@@ -72,6 +76,16 @@ What the architect asks of its stand: {{stand}}
 What it left out for the owner to take on (`decisions`):
 
 {{decisions}}
+
+## What the owner said on the program's issue, and the architect's note to them
+
+<said>
+{{said}}
+</said>
+
+<note>
+{{note}}
+</note>
 
 ## What the reviews before found
 
