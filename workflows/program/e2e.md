@@ -3,8 +3,10 @@
 A program builds a goal milestone by milestone, and one milestone was just built, each repository its part, held by
 acceptance tests in its own process. The owner asked for end-to-end tests of it: tests that run the whole system as
 it is deployed, on its stand. You write them here, in the root repository, which holds the scripts that bring the
-system up from the work of every repository. This worktree is on the milestone's branch; `EPIC_REPO_<NAME>` of the
-stack scripts' environment names the worktree of each other repository, which you read and never change.
+system up from the work of every repository. This worktree is on the milestone's branch. The worktrees of the other
+repositories, which you read and never change:
+
+{{repos}}
 
 ## What to write
 
@@ -29,8 +31,9 @@ After your loop the workflow runs on the stand: {{run}}.
   script, write it, and the project's task for end-to-end tests behind it where its rules name one.
 - `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
   worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
-  `EPIC_REPO_<NAME>` and `EPIC_EVIDENCE`), and it finds the stand's addresses and logins where `stack-up` left
-  them under that name.
+  `EPIC_REPO_<NAME>`, the worktree of each repository, and `EPIC_EVIDENCE`) and no other variable of yours. It
+  finds the stand's addresses and logins where `stack-up` leaves them under that name: read that script for where.
+  One that leaves them nowhere `stack-e2e` can read is a fault of the stand, for your report.
 - No end-to-end test is part of the full CI.
 
 ## What you change, and what you cannot do now

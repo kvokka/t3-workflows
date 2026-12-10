@@ -8,10 +8,11 @@ The stand of the milestone is up, and the end-to-end tests ran on it and failed.
 Change only the tests and what runs them. Do not start or stop the stand: the workflow runs the tests on it once
 more after your loop, and stops it.
 
-To run tests on the stand, in this worktree, with the command of the script `stack-e2e` of `t3.json`:
+To run tests on the stand as the workflow does, in this worktree and with the stand's environment alone, put the
+command of the script `stack-e2e` of `t3.json` in this line:
 
 ```sh
-env {{env}} <the command of stack-e2e> {{run}}
+{{bare}} '<the command of stack-e2e> "$@"' sh {{run}}
 ```
 
 ## What the start of the stand printed
