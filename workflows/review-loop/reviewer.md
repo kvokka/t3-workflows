@@ -145,3 +145,17 @@ nothing; the workflow waits through {{quiet}} of silence.
 <answers>
 {{answers}}
 </answers>
+
+## The limits of time
+
+One test: {{testBudget}} (`TEST_BUDGET_SECONDS`). The full CI: {{ciBudget}} (`CI_BUDGET_SECONDS`): the workflow
+stops it there, and it is then red.
+
+## What trips sessions here
+
+Traps of this repository and its tools that sessions of several runs fell into, each on its own. A line leaves the
+list after a while and returns when a session falls into it again.
+
+<faq>
+{{faq}}
+</faq>
