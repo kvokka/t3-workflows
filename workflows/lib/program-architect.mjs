@@ -62,6 +62,7 @@ export const architect = (c) =>
     const reviewers = setup.loop ? (input.epic?.planReviewers ?? PLAN_REVIEWERS) : [];
     let reviewed = 0; // the rounds of review the milestone had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+    const answers = []; // what the owner answered the architect in T3 on this milestone, for the reviewers
     const sessions = PLANS + (reviewers.length > 0 ? PLAN_REVIEWS : 0); // and one per review that sends the task back
     for (let k = 1; k <= sessions && milestone === null; k++) {
       const planned = yield* persist(
@@ -112,6 +113,7 @@ export const architect = (c) =>
         });
         if (Option.isSome(answer) && answer.value.choice === "stop") return yield* end(`the owner ended the program. ${where}`);
         said = `The owner answered: ${Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)"}`;
+        if (Option.isSome(answer)) answers.push(`- the owner, asked by the architect "${planned.value.question}": ${answer.value.reason}`);
         continue;
       }
       const draft = planned.value;
@@ -145,7 +147,7 @@ export const architect = (c) =>
               `\`qa\`: ${draft.qa === true}. \`e2e\`: ` +
               (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${draft.e2e.run.join(", ") || "(none)"}` : "(none asked for)"),
             decisions: draft.decisions?.length ? draft.decisions.map((d) => `- ${d}`).join("\n") : "(none)",
-            said: comments,
+            said: [comments, ...answers].join("\n"),
             note: draft.note.trim() || "(none)",
             rounds: input.epic?.rounds ?? LOOP_ROUNDS,
             review: reviewed,
@@ -181,6 +183,7 @@ export const architect = (c) =>
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
         if (choice === "answer") {
           said = `The owner answered: ${answer.value.reason}`;
+          answers.push(`- the owner, shown the plan "${draft.title}": ${answer.value.reason}`);
           continue;
         }
       }

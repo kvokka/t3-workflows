@@ -21,8 +21,10 @@ last to read it before it is built on. You change nothing and commit nothing.
 
 - **The step**: it is the next one towards the goal: what the milestone before left open comes first, nothing it
   needs is missing from what is built, and after it a user can see or do something that was not there. A layer on
-  its own is a defect. So is a task that builds on something the code does not have, or that the code already
-  does: say what is there.
+  its own is a defect. A repair comes before features and adds none: one that closes what the milestone before
+  left open, or makes a full CI fit its budget of time, is judged by whether it removes what holds the program
+  back. A task that builds on something the code does not have, or that the code already does, is a defect: say
+  what is there.
 - **Size**: at most about 12,000 changed lines of code (added and removed, tests included; generated files such as
   lock files not counted), what the loop builds in a few rounds, and nothing cuts a task that is larger: it is the
   most costly defect. Name what to cut, and which first part works end to end. A task far below that while the
@@ -49,7 +51,8 @@ last to read it before it is built on. You change nothing and commit nothing.
   for them, and the fewest that show it.
 - **Against the project**: no contradiction of the repository's documents or the owner's recorded decisions.
 
-What the owner said on the program's issue (below) governs the work it names: a direction of theirs (this first, a
+What the owner said on the program's issue, and answered the architect on this milestone (below), governs the work
+it names: a direction of theirs (this first, a
 size, QA or an end-to-end test for this milestone) is carried out, and what it asks for is no defect of scope, of
 size or of the stand. A finding against it says that the task does not carry it out.
 
@@ -77,7 +80,7 @@ What it left out for the owner to take on (`decisions`):
 
 {{decisions}}
 
-## What the owner said on the program's issue, and the architect's note to them
+## What the owner said, and the architect's note to them
 
 <said>
 {{said}}
