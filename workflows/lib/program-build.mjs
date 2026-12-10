@@ -4,7 +4,7 @@
 import { child } from "./persist.mjs";
 import { EPIC, EpicResult, LOOP, builtOf, loopBranch } from "./program-keys.mjs";
 import { epicOf } from "./program-resume.mjs";
-import { exec, fill, git } from "./shell.mjs";
+import { fill, git, hasBranch } from "./shell.mjs";
 
 const { step, title } = T3;
 const S = Schema;
@@ -15,7 +15,7 @@ const S = Schema;
 // forward. What it holds over `base`, for the loop's task; empty for a branch just made.
 const branchFor = (path, name, base) =>
   Effect.gen(function* () {
-    const exists = (yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], path)).code === 0;
+    const exists = yield* hasBranch(path, name);
     yield* git(path, "switch", ...(exists ? [name] : ["-c", name, base]));
     if (exists) yield* git(path, "merge", "--no-edit", base);
     const commits = yield* git(path, "rev-list", "--count", `${base}..${name}`);

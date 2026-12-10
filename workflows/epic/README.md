@@ -89,7 +89,7 @@ repositories that have to change.
 
 | Key | What |
 |---|---|
-| `repos.<name>.path` | the repository's checkout; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
+| `repos.<name>.path` | the repository's checkout, whose folder name must be unique among the root and its repositories; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
 | `repos.<name>.about` | one line the architect and the neighbours read |
 | `repos.<name>.coder`, `.reviewer` | that repository's own agents, as `{instanceId, model, options}` of a T3 provider instance: a repository may work on another harness than its neighbours |
 | `repos.<name>.ci` | its full CI, in place of the script named `ci` of its `t3.json` |
@@ -412,6 +412,8 @@ final comment and holds nothing back.
 | QA's evidence of a milestone | `$TMPDIR/epic-<id>/<stand>/` of its build (`EPIC_EVIDENCE`; `<id>` is the stand's `EPIC_ID`), and on GitHub the root's branch `qa/<program id>/m<n>-<k>` |
 | All a stand's scripts printed | `$TMPDIR/stand-<id>/<stand>/<script>.out` and `.log` of its build, a folder per stand, on the server only |
 | The runs it starts (`t3 workflow list`) | an epic's loops: `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `<wave>-requests-<k>`, `<wave>-answers-<k>`; a program's milestone build (an epic, or a review loop): `<id>/m<n>`, `<id>/m<n>.<attempt>` for a milestone planned again, `<id>/m<n>[.<attempt>]/qa<k>` for one its stand sends back, the loop of its end-to-end tests: `<program run id>/e2e-write-<n>`, `<program run id>/e2e-fix-<n>-<k>`, the loop that repairs its stand's start: `<program run id>/stand-fix-<n>-<k>`, its next run: `<id>/m<n+1>`; every run of a program carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+
+A new worktree runs the `runOnWorktreeCreate` scripts of its `t3.json`. If setup fails or stops, its next attempt runs them again from the start.
 
 `<id>` is the first eight characters of the run's id. An epic that passed and whose branches are all on GitHub
 removes the worktrees it made (git refuses one with changes it does not hold, and that one stays). Every other

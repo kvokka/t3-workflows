@@ -1,59 +1,75 @@
-// The repositories of an epic: epic.json, which names them, and the worktree of each on the epic's branch.
+// The repositories of an epic or program and their worktrees.
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { STACK_TIMEOUT_MS, exec, git, scriptsOf } from "./shell.mjs";
+import { STACK_TIMEOUT_MS, exec, git, hasBranch, scriptsOf } from "./shell.mjs";
 
-export const configOf = (root) =>
+export const readConfig = (root, required) =>
   Effect.gen(function* () {
     const text = yield* Effect.tryPromise({
-      try: () => readFile(join(root, "epic.json"), "utf8"),
+      try: () => readFile(join(root, "epic.json"), "utf8").catch((cause) => {
+        if (!required && cause.code === "ENOENT") return "{}";
+        throw cause;
+      }),
       catch: (cause) =>
         new Error(
           `${root} has no readable epic.json (${cause.message}): the root repository names its repositories there, ` +
             `as {"repos": {"<name>": {"path": "<folder, relative to the root>", "about": "<what it is>"}}}.`,
         ),
     });
+    const config = JSON.parse(text);
     const repos = {};
-    for (const [name, repo] of Object.entries(JSON.parse(text).repos ?? {})) {
+    const rootPath = resolve(root);
+    const folders = new Map([[basename(rootPath), `root (${rootPath})`]]);
+    for (const [name, repo] of Object.entries(config.repos ?? {})) {
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(name))
         return yield* Effect.fail(new Error(`epic.json: "${name}" is no name of a repository (a-z, 0-9, - and _)`));
       const path = resolve(root, repo.path);
       // The root's worktree is kept as `root`: a second name for it would give one tree two loops.
-      if ((name === "root") !== (path === resolve(root)))
+      if ((name === "root") !== (path === rootPath))
         return yield* Effect.fail(new Error(`epic.json: the name "root" and the path "." go together, for the root repository itself`));
+      const folder = basename(path);
+      const other = folders.get(folder);
+      if (other && name !== "root")
+        return yield* Effect.fail(new Error(`epic.json: ${other} and ${name} (${path}) share the worktree folder "${folder}"`));
+      folders.set(folder, `${name} (${path})`);
       yield* git(path, "rev-parse", "--git-dir");
       repos[name] = { ...repo, path, about: repo.about ?? "" };
     }
-    if (Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
-    return { repos };
+    if (required && Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
+    return { repos, roadmap: config.roadmap ?? "docs/roadmap.md" };
   });
 
-// A repository's worktree of the epic, on the epic's branch from `base`. T3 makes none here: an agent step makes a
-// worktree only together with its first session, and a loop needs the place before its first coder.
-// In `place`, a folder the caller keeps, the branch is checked out instead: what the work before left there that git
-// does not track (a build cache) serves this epic, and one folder holds it for all of them.
+export const configOf = (root) => Effect.map(readConfig(root, true), ({ repos }) => ({ repos }));
+
+const setupLock = "T3 worktree setup";
+
+// A caller's place is already a worktree. A new worktree is locked by git as it is added, so even a stop before
+// the first script leaves the setup pending. Only the setup that took this lock releases it.
 // shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
-export const worktreeOf = (repo, branch, base, place) =>
+export const prepareWorktree = (repo, branch, base, place) =>
   Effect.gen(function* () {
     const path = place ?? join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
-    const listed = `${yield* git(repo, "worktree", "list", "--porcelain")}\n`.includes(`worktree ${path}\n`);
+    const listed = (yield* git(repo, "worktree", "list", "--porcelain", "-z")).split("\0\0")
+      .find((entry) => entry.startsWith(`worktree ${path}\0`));
     if (place && !listed) return yield* Effect.fail(new Error(`${place} is no worktree of ${repo}`));
-    const made = place ? (yield* git(path, "rev-parse", "--abbrev-ref", "HEAD")) === branch : listed;
-    if (!made) {
-      const start = yield* git(repo, "rev-parse", "--verify", `${base ?? "HEAD"}^{commit}`);
-      const exists = (yield* exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], repo)).code === 0;
-      if (place) yield* git(path, "switch", ...(exists ? [branch] : ["-c", branch, start]));
-      else yield* git(repo, "worktree", "add", ...(exists ? [path, branch] : ["-b", branch, path, start]));
-    }
-    if (!made && !place) {
-      // What T3 runs in a worktree it makes itself.
+    if (!(yield* hasBranch(repo, branch))) yield* git(repo, "branch", branch, `${base ?? "HEAD"}^{commit}`);
+    if (!listed) yield* git(repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
+    if (!listed || listed.split("\0").includes(`locked ${setupLock}`)) {
       for (const script of (yield* scriptsOf(path)).filter((s) => s.runOnWorktreeCreate)) {
         const ran = yield* exec("sh", ["-c", script.command], path, STACK_TIMEOUT_MS);
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
       }
+      yield* git(repo, "worktree", "unlock", path);
     }
+    if (place && (yield* git(path, "rev-parse", "--abbrev-ref", "HEAD")) !== branch) yield* git(path, "switch", branch);
+    return path;
+  });
+
+export const worktreeOf = (repo, branch, base, place) =>
+  Effect.gen(function* () {
+    const path = yield* prepareWorktree(repo, branch, base, place);
     // The base is where the branch left the history it started from, also when the step runs again.
     return { path, base: yield* git(path, "merge-base", "HEAD", base ?? (yield* git(repo, "rev-parse", "HEAD"))) };
   });
