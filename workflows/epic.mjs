@@ -58,7 +58,7 @@ export { EpicResult } from "./lib/epic-schema.mjs";
 export default workflow(
   "epic",
   {
-    version: 23,
+    version: 24,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // A cancelled run cleans up after itself: the loops are runs of their own, which T3 does not cancel with the epic;

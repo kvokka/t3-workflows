@@ -1,6 +1,7 @@
 // What review-loop.mjs runs on: the agents it starts by default and their time, its input, the results of its sessions,
 // the place it works in and its prompts.
 import { Til } from "./faq.mjs";
+import { findingFields } from "./findings.mjs";
 import { Answers, Requests } from "./requests.mjs";
 import { Parent } from "./shell.mjs";
 import { Check } from "./review-loop-ci.mjs";
@@ -55,8 +56,8 @@ export const CoderResult = S.Struct({
 });
 export const ReviewResult = S.Struct({
   score: S.Number,
-  verdict: S.Literals(["complete", "continue"]),
-  review: S.String,
+  findings: S.Array(S.Struct(findingFields)),
+  review: S.String, // what is no finding: the unverified, what waits for the owner, the next steps
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
 });

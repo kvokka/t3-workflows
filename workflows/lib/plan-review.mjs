@@ -3,6 +3,8 @@
 // reads the draft at once, on two harnesses, and the architect's thread, which revises it, is kept warm meanwhile.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { findingFields, findingsText, weighing } from "./findings.mjs";
+import { bullets } from "./shell.mjs";
 
 const { step, agent } = T3;
 const S = Schema;
@@ -12,17 +14,50 @@ export const PLAN_REVIEWERS = [
   { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] },
   { instanceId: "codex-coder", model: "gpt-6.2-astra", options: [{ id: "reasoningEffort", value: "high" }] },
 ];
-export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each but a passing one followed by a session of the architect
-const PlanReview = S.Struct({ verdict: S.Literals(["pass", "revise"]), findings: S.String });
+export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each with a blocking finding followed by a session of the architect
+// `again`: a review before this one found it, and the plan still has it.
+const PlanReview = S.Struct({ findings: S.Array(S.Struct({ ...findingFields, again: S.Boolean })) });
 const REVIEW_TIMEOUT = "30 minutes"; // a review reads and writes nothing
 const WARM_AFTER = "270 seconds"; // the keeper's start, after the architect's turn: see the keeper below
+
+// What the reviews of a plan found so far: the findings of the last one that gave a result, and the reviewers that gave none.
+export const UNREVIEWED = { findings: [], missing: [] };
+// `before` with the results `reviews` of the review `reviewed`. A review in which no reviewer gave a result is no review.
+export const foundBy = (reviews, reviewed, before) => {
+  const given = reviews.filter((r) => r.outcome === "done");
+  const failed = reviews.flatMap((r, i) => (r.outcome === "done" ? [] : [`reviewer ${i + 1}: ${r.reason}`])).join("; ");
+  const how = given.length === 0 ? "did not take place: no reviewer gave a result" : "went without a reviewer, which gave no result";
+  return {
+    findings: given.length === 0 ? before.findings : given.flatMap((r) => r.value.findings),
+    missing: failed ? [...before.missing, `⚠️ Review ${reviewed} of the plan ${how} (${failed}).`] : before.missing,
+  };
+};
+// Once the reviews are spent, the blocking findings that still stand, as the owner is asked about them: those the last
+// review held for the second time and, when the architect refuses any in `replies`, all it had to answer. "" when none
+// does: a finding of the last review that the architect took is not reviewed again.
+export const faultsOf = ({ findings }, replies) => {
+  const standing = weighing(replies?.trim() ? findings : findings.filter((f) => f.again), "blocking");
+  if (standing.length === 0) return "";
+  return (
+    "The reviews of the plan are spent, and what its reviewers hold to make the work wrong, unsafe or impossible still " +
+    "stands: the task may not be doable as stated, or the plan may be bad.\n\n" +
+    `What the last review found:\n${bullets(standing)}\n\nThe architect's reply, with the plan below:\n` +
+    (replies?.trim() || "(none: it revised the plan and refused nothing)")
+  );
+};
+// The findings without weight for the work, for the tasks the plan gives and for the owner; "" when there are none.
+export const remarksOf = ({ findings }) => {
+  const left = weighing(findings, "desirable");
+  return left.length > 0 ? `Left by the plan's reviewers, and no criterion: take or leave each where your part is concerned.\n\n${bullets(left)}` : "";
+};
 
 // Review `reviewed` of the draft the architect's thread `planner` gave: `reviewers` each get `brief`, as sessions of
 // `session` (`project`, `workspace`, `title`, `quiet`). `name` is the prefix of the round's steps, `folder` a folder
 // of the run under the system's temporary one, `timeout` that of a session of the architect. What goes back to the
-// architect when a reviewer asks to revise, `{ earlier, said }`: the findings for the next review, and for the
-// architect's next session; null when all pass. A reviewer that fails counts as no finding.
-export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, session, timeout, brief }) =>
+// architect when this review holds a blocking finding, `back`, `{ earlier, said }`: the findings for the next review, and
+// for the architect's next session; else null. `found` (`foundBy`) goes in as the reviews before left it and comes back
+// with this one.
+export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, found: before, session, timeout, brief }) =>
   Effect.gen(function* () {
     // A thread that waits on work outside it longer than its prompt cache lives (5 minutes) writes its whole
     // context again on its next turn. The keeper, a turn of that thread whose command ends at a marker, makes a
@@ -62,12 +97,18 @@ export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, sess
     );
     const warm = Effect.flatMap(T3.wait(hold, { returns: S.Null, timeout: WARM_AFTER }), (o) => (Option.isSome(o) ? Effect.void : keeper));
     const [reviews] = yield* Effect.all([Effect.tap(reviewing, () => ended), warm], { concurrency: "unbounded" });
-    const revise = reviews.flatMap((r, i) => (r.outcome === "done" && r.value.verdict === "revise" ? [`### Reviewer ${i + 1}\n${r.value.findings}`] : []));
-    if (revise.length === 0) return null;
+    const found = foundBy(reviews, reviewed, before);
+    const given = reviews.some((r) => r.outcome === "done");
+    if (!given || weighing(found.findings, "blocking").length === 0) return { found, back: null };
+    const text = findingsText(found.findings);
     return {
-      earlier: `Review ${reviewed}:\n\n${revise.join("\n\n")}`,
-      said:
-        `(the plan's reviewers, not the owner) Review ${reviewed} of ${PLAN_REVIEWS} of your plan found:\n\n${revise.join("\n\n")}\n\n` +
-        "Take what holds; what you do not take goes into `replies`, one line each, with the reason.",
+      found,
+      back: {
+        earlier: `Review ${reviewed}:\n\n${text}`,
+        said:
+          `(the plan's reviewers, not the owner) Review ${reviewed} of ${PLAN_REVIEWS} of your plan found:\n\n${text}\n\n` +
+          "Of the blocking ones take what holds; each you do not take goes into `replies`, one line with the reason, and " +
+          "nothing else does. The desirable ones are yours to take or leave without a word.",
+      },
     };
   });

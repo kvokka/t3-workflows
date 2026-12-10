@@ -125,7 +125,7 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `question`: only as said above.
 - `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a line:
   what it is, what taking it on would cost, what the plan assumes instead. Empty when none.
-- `replies`: after a review, what of its findings you did not take, one line each with the reason; else empty.
+- `replies`: after a review, which of its blocking findings you did not take, one line each with the reason; else empty.
 
 ## The owner's request
 

@@ -97,7 +97,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 24,
+    version: 25,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end

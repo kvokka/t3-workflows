@@ -3,7 +3,7 @@
 An epic builds one feature in several repositories at once. Its architect works in the root repository, which holds
 what the repositories share (the rules, the map of the system, its glossary), and sees the repositories only through the
 digests their scouts wrote below. It wrote the plan below; you review it before anything is built. This is review
-{{review}} of at most {{reviews}}: what you find goes back to the architect, who revises the plan.
+{{review}} of at most {{reviews}}: a blocking finding goes back to the architect, who revises the plan.
 
 What runs the plan: the seams it names are built first, as stubs of interfaces, by one session per side. Then each
 repository with a task gets its own review loop of {{rounds}} rounds, all in parallel: each round a new coder
@@ -53,13 +53,32 @@ Each finding is a defect of the plan, says where and what to do instead, and ask
 needs. A matter of taste is no finding. A finding the architect declined (below, with its reason) comes back only
 when the reason does not hold, and then with why.
 
+## What a finding weighs
+
+Ask of each defect above: would what is built from this plan, left as it is, be wrong, unsafe or not finished?
+
+- `blocking`: yes, and you can say how. A task that cannot be done as stated, or is too large for its loop; a seam
+  that is missing or cannot hold; a criterion that nothing checks, or whose check would pass while the behaviour does
+  not hold; a check that the repository's CI cannot carry; a part of the request that is neither built nor named as
+  left out; parts that contradict each other; a decision of the owner or a rule of the system broken; work or an
+  expense that nobody asked for.
+- `desirable`: no, or you cannot say how. A wording, a number, an order that costs nothing, a topic of the rules
+  too many, a task that could have held more.
+
+A blocking finding costs a session of the architect, and one that still stands when the reviews are spent goes to
+the owner, as the sign of a task that cannot be done or of a bad plan. A desirable one sends nothing back and asks
+nobody: it goes with the plan to its builders and to the owner.
+
 ## Your result
 
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 
-- `verdict`: `pass` when the plan can run as it is, else `revise`.
-- `findings`: the findings, most costly first; empty with `pass`.
+- `findings`: one entry per defect, most costly first; empty when there is none:
+  - `weight`: `blocking` or `desirable`, as said above.
+  - `text`: where, what is wrong (of a blocking one: what it makes go wrong), and what to do instead.
+  - `again`: `true` when a review before this one found it (below) and the plan still has it, else `false`. A
+    desirable one the plan still has you give again too: only those of the last review are kept.
 
 ## The plan
 
