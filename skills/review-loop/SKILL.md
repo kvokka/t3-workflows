@@ -8,8 +8,8 @@ description: Use when the user asks to run, start or send a task to the review l
 The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) takes one task through rounds of a coder, the
 project's full CI and a reviewer until a review gives the pass score. It works where this thread works, in its worktree
 or else in the project's checkout, on the branch checked out there, and reports to this thread. It asks the owner only
-what no agent can settle, and when the score stalls whether to accept the work, go on or stop. You start the run;
-you do not do the task.
+what no agent can settle, and when the score stalls with something that affects the work left, whether to accept it,
+go on or stop. You start the run; you do not do the task.
 
 ## Where it runs
 
@@ -89,8 +89,9 @@ t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
 
 ## The end
 
-A run ends when a review passes, after its last round, or when the owner accepts the work or stops the run at the
-question a stalled score asks (three reviews with no gain of 0.3 over the best before). At every end a summarizer
+A run ends when a review passes, after its last round, when the score stalls (three reviews with no gain of 0.3 over
+the best before) with nothing left that affects the work, or when the owner accepts the work or stops the run at the
+question a stalled score asks otherwise. At every end a summarizer
 writes one summary of the whole task: what is done, what stays open, what the owner
 decided, what comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A
 cancelled run sends no summary, only that it was cancelled, and why.
