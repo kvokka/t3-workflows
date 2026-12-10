@@ -9,7 +9,7 @@
 //   and asked as well.
 import { homedir } from "node:os";
 import { comment, marker } from "./github.mjs";
-import { RunEnd, exec, startRun } from "./shell.mjs";
+import { RunEnd, exec, notify, startRun } from "./shell.mjs";
 
 const S = Schema;
 const LAST = 3; // the last messages of a dead session the next one gets
@@ -88,17 +88,9 @@ const stuck = (name, { runId, cwd, issue, thread, where }, { title, why, again, 
       `The run ${runId} cannot go on by itself: ${why}\n\n${where}\n\n` +
       `The run waits for the owner's word, the question \`${name}\`: in T3, or ` +
       (again ? `${signal("again")} to ${again}${ends}` : `${signal("stop")} to end the run.`);
-    // A run with neither an issue nor a watching thread still asks: T3 shows the question among those that need the owner.
-    yield* T3.step.try(
-      `${name}/tell`,
-      { returns: S.Number },
-      Effect.gen(function* () {
-        if (issue) yield* comment(cwd, issue, marker("stuck", runId, name), `## A run is stuck\n\n${text}`);
-        if (!thread) return 0;
-        const sent = yield* exec("t3", ["thread", "send", thread, `${text}\n\nTell the owner this, in the language you speak with them; do nothing else.`], homedir());
-        return sent.code;
-      }),
-    );
+    if (issue)
+      yield* T3.step.try(`${name}/comment`, { returns: S.String }, comment(cwd, issue, marker("stuck", runId, name), `## A run is stuck\n\n${text}`));
+    yield* notify(`${name}/tell`, thread, text);
     const answer = yield* T3.ask(name, { title, kind: "owner", data: { question: text }, choices });
     // A question withdrawn unanswered goes on: the next failure asks again.
     if (Option.isNone(answer)) return "";

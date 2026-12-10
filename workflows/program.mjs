@@ -82,7 +82,7 @@ import { settle } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { Resume, endStuck, epicOf, leftOut, resumeOf, tagOf } from "./lib/program-resume.mjs";
-import { exec, onStand, readPrompts, standOf, startRun } from "./lib/shell.mjs";
+import { exec, notify, onStand, readPrompts, standOf, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, stop, title, subject } = T3;
 const S = Schema;
@@ -97,7 +97,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 24,
+    version: 25,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
@@ -177,12 +177,7 @@ export default workflow(
             { returns: S.String },
             comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\nThe run ${run.id}: ${reason}`),
           );
-        if (input.thread)
-          yield* step(
-            "notify",
-            { returns: S.Number },
-            Effect.map(exec("t3", ["thread", "send", input.thread, `The program ${id} cannot go on: ${reason}`]), (r) => r.code),
-          );
+        yield* notify("notify", input.thread, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
       }
       const n = input.milestone ?? resumed?.value.milestone ?? 1;

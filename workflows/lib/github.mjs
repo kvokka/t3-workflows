@@ -1,10 +1,10 @@
 // GitHub through the `gh` CLI, for the workflows that report to issues and open pull requests: the engine's own
 // `issues` and `pullRequests` know no sub-issues. `gh` takes its repository from the folder it runs in, so every call
 // names a checkout or a worktree of the repository it is about.
-// Every function here is the body of a step, and a step may run twice. So each one first looks for what it would make
+// A step may run twice. Each write first looks for what it would make
 // (an issue or a comment by the marker in its body, a pull request by its branch, a relation by reading it) and makes
 // only what is missing.
-import { exec, git } from "./shell.mjs";
+import { exec, git, notify } from "./shell.mjs";
 
 const S = Schema;
 const LIMIT = 60_000; // GitHub refuses a body over 65536 characters
@@ -112,17 +112,18 @@ export const comment = (cwd, issue, mark, body) =>
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 
-// A question that stops the run `runId`, `spec` of its `ask` named `name`, on its issue as well: GitHub tells the owner
-// of it, who answers it in T3. Its address.
-export const question = (cwd, issue, runId, name, spec) =>
-  comment(
-    cwd,
-    issue,
-    marker("ask", runId, name),
-    `## ${spec.title}\n\nThe run ${runId} waits for the owner.\n\n${spec.data.question}\n\n` +
+// The issue and the watching thread get the public question. Only the T3 ask gets the stand's addresses and logins.
+export const questions = (cwd, issue, runId, { watcher, thread }) => (name, spec, private_ = "") =>
+  Effect.gen(function* () {
+    const text =
+      `## ${spec.title}\n\nThe run ${runId} waits for the owner.\n\n${spec.data.question}\n\n` +
       `Answer it in T3, or \`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"<choice>","reason":"<text>"}'\` ` +
-      `with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}. A comment here does not answer it.`,
-  );
+      `with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}.`;
+    if (issue)
+      yield* T3.step.try(`gh-${name}`, { returns: S.String }, comment(cwd, issue, marker("ask", runId, name), `${text} A comment here does not answer it.`));
+    yield* notify(`notify-${name}`, watcher ?? thread, text);
+    return yield* T3.ask(name, private_ ? { ...spec, data: { ...spec.data, question: `${spec.data.question}\n\n${private_}` } } : spec);
+  });
 
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker,
 // its title and body brought up to date (a milestone planned again keeps its issue); its address.

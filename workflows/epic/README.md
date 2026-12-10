@@ -373,8 +373,8 @@ GitHub is reached through `gh`, run in each repository's own checkout, which is 
 (`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
 relation before it writes. An issue that cannot be read ends the run. A plan that cannot be posted and a sub-issue
-that cannot be made hold the run, which goes on when resumed. What fails at the end (a push, a pull request) is told in the
-final comment and holds nothing back.
+that cannot be made hold the run, which goes on when resumed. A failed push or pull request is reported with its reason in the
+final comment and the thread summary.
 
 ## Who decides what
 
@@ -430,8 +430,8 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 The run, its loops and their questions are on the Workflows page of T3 ("Needs you"); `t3 workflow show <run>`
-prints its steps. A question that stops a run is also a comment on the run's issue, when it has one
-(`question` of `lib/github.mjs`), for GitHub to tell the owner; it is answered in T3. An agent step is an ordinary thread, open to read and to steer.
+prints its steps. A run sends its question to the watching thread and posts it on its issue when it has one.
+The owner answers in T3. An agent step is an ordinary thread, open to read and to steer.
 
 ### The input of `epic`
 
@@ -442,7 +442,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 | `issue` | | the address of the epic's issue in the root repository: the run reports to it on [GitHub](#github) |
 | `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
-| `watcher` | `thread` | the thread told when a session died twice and the run waits for the owner; a program passes its `thread`, and the epic passes it on to its loops |
+| `watcher` | `thread` | the thread that hears each question for the owner. A program passes its `thread`, and the epic passes it on to its loops |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from, the same name in every repository |
 | `worktrees` | worktrees of its own | the folder the run works in, per repository (`root` for the root): the epic's branch is checked out in it; a program passes its own |
 | `approvePlan` | `false` | put the architect's plan before the owner |
@@ -470,7 +470,7 @@ prints its steps. A question that stops a run is also a comment on the run's iss
 - The agents run with their project's runtime mode: one that waits for approvals makes a session wait for the owner.
 - A session that dies is started again, told why; when that one dies too, the run says so on its issue and to the
   watching thread and waits for the owner (`lib/persist.mjs`, "Rounds" of `review-loop/README.md`), and so does a
-  run of another workflow that cannot be started. Any other step that fails still pauses the run silently: T3 tells
+  run of another workflow that cannot be started. A failed thread notification is recorded in the journal. A failed plain step pauses the run silently: T3 tells
   no one of a paused run, and resumes it by itself after 5, 20 and 80 minutes; then `t3 workflow resume <run>`.
 
 ## Changing the workflows
