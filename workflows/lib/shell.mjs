@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
+import { setTimeout as delay } from "node:timers/promises";
 
 const S = Schema;
 const MAX_OUTPUT = 64 << 20;
@@ -132,7 +133,22 @@ export const child = (name, workflow, key, input) =>
       { returns: S.String },
       Effect.map(T3.runs({ workflow, keyPrefix: key }), (runs) => runs.find((r) => r.key === key).id),
     );
+    if (outcome === "cancelled") yield* T3.step(`${name}/settled`, { returns: S.Void }, settled(runId));
     return { runId, outcome };
+  });
+// T3 tells of a cancelled run at once, while a script of it (the CI) may still work in the folder the next run gets. It
+// starts the run's `onEnd` only when none does, so that is waited for. A run whose version T3 no longer has gets none;
+// the server restarted without it, so no step of it began in this process, and no script of it is left to wait for.
+const settled = (runId) =>
+  Effect.gen(function* () {
+    const began = Date.now() - process.uptime() * 1000;
+    for (;;) {
+      const shown = yield* exec("t3", ["workflow", "show", runId, "--json"], homedir());
+      if (shown.code !== 0) return yield* Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`));
+      const { steps } = JSON.parse(shown.stdout);
+      if (steps.some((s) => s.name === "onEnd") || steps.every((s) => Date.parse(s.startedAt) < began)) return;
+      yield* Effect.promise(() => delay(5000));
+    }
   });
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);
 export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).get, Option.getOrNull);

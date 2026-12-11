@@ -22,6 +22,12 @@ try {
   assert.equal(steps.get("e2e").stdout, "\x1b[32mok\x1b[0m a\nhalf é\n");
   assert.deepEqual(shown().join("\n").split("\n"), ["of the time before the restart", "ok a", "log", "half é"]);
 
+  // A log that stays is shown to its end, also of a script that ends before the first look, and a long one by its end.
+  const log = join(cwd, "ci.log");
+  await live("ci", {}, (prints) => runScript(`head -c 300000 /dev/zero | tr '\\0' x; echo; printf 'all passed'`, cwd, { log, prints })).run();
+  assert.match(steps.get("ci/out-1"), /^…\nx{7000,}\nall passed$/);
+  assert.ok(!steps.has("ci/out-2"));
+
   // A script that fails to run ends the looks too.
   await assert.rejects(live("broken", {}, () => Effect.fail(new Error("no script")), 100).run(), /no script/);
 } finally {
