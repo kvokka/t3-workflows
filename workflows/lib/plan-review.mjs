@@ -17,8 +17,7 @@ export const PLAN_REVIEWERS = [
   { instanceId: "codex-coder", model: "gpt-6.2-astra", options: [{ id: "reasoningEffort", value: "high" }] },
 ];
 export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each with a blocking finding followed by a session of the architect
-// `again`: a review before this one found it, and the plan still has it.
-const PlanReview = S.Struct({ findings: S.Array(S.Struct({ ...findingFields, again: S.Boolean })) });
+const PlanReview = S.Struct({ findings: S.Array(S.Struct(findingFields)) });
 const WARM_AFTER = "270 seconds"; // the keeper's start, after the architect's turn: see the keeper below
 
 // What the reviews of a plan found so far: the findings of the last one that gave a result, and the reviewers that gave none.
@@ -33,17 +32,16 @@ const foundBy = (reviews, reviewed, before) => {
     missing: failed ? [...before.missing, `⚠️ Review ${reviewed} of the plan ${how} (${failed}).`] : before.missing,
   };
 };
-// Once the reviews are spent, the blocking findings that still stand, as the owner is asked about them: those the last
-// review held for the second time and, when the architect refuses any in `replies`, all it had to answer. "" when none
-// does: a finding of the last review that the architect took is not reviewed again.
+// Once the reviews are spent, what the owner is asked when the architect refuses a blocking finding in `replies`: all
+// it had to answer, with the reply. "" when it took them all, one found before too: its last draft is not reviewed
+// again, and there is nothing for the owner to decide.
 export const faultsOf = ({ findings }, replies) => {
-  const standing = weighing(replies?.trim() ? findings : findings.filter((f) => f.again), "blocking");
-  if (standing.length === 0) return "";
+  const blocking = weighing(findings, "blocking");
+  if (blocking.length === 0 || !replies?.trim()) return "";
   return (
     "The reviews of the plan are spent, and what its reviewers hold to make the work wrong, unsafe or impossible still " +
     "stands: the task may not be doable as stated, or the plan may be bad.\n\n" +
-    `What the last review found:\n${bullets(standing)}\n\nThe architect's reply, with the plan below:\n` +
-    (replies?.trim() || "(none: it revised the plan and refused nothing)")
+    `What the last review found:\n${bullets(blocking)}\n\nThe architect's reply, with the plan below:\n${replies.trim()}`
   );
 };
 // The findings without weight for the work, for the tasks the plan gives and for the owner; "" when there are none.

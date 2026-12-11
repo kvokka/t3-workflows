@@ -86,7 +86,7 @@ Ask of each defect above: would what is built from this task, left as it is, be 
 - `desirable`: no, or you cannot say how. A wording, a number, a line of the roadmap, a task that could have held
   more.
 
-A blocking finding costs a session of the architect, and one that still stands when the reviews are spent goes to
+A blocking finding costs a session of the architect, and one it still refuses when the reviews are spent goes to
 the owner, as the sign of a task that cannot be done or of a bad plan. A desirable one sends nothing back and asks
 nobody: it goes with the task to its builders and to the owner.
 
@@ -98,8 +98,9 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `findings`: one entry per defect, most costly first; empty when there is none:
   - `weight`: `blocking` or `desirable`, as said above.
   - `text`: where, what is wrong (of a blocking one: what it makes go wrong), and what to do instead.
-  - `again`: `true` when a review before this one found it (below) and the task still has it, else `false`. A
-    desirable one the task still has you give again too: only those of the last review are kept.
+
+What a review before this one found (below) and the task still has you give again, a desirable one too: only the
+findings of the last review are kept.
 
 ## The milestone: {{title}}
 

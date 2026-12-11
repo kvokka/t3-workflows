@@ -174,7 +174,7 @@ A question has no deadline: a run waits for its answer, and so does the run that
 | of a loop's coder that is blocked | `owner-coder-<round>` | the next coder decides and says what it chose |
 | a loop's score stalls | `stall-<round>` | the loop goes on, and asks again after three more reviews at the soonest |
 | of the architect (an epic, a program) | `owner-<k>`, `owner-milestone-<k>` | the architect decides and says what it chose |
-| a blocking finding stands in a plan, or `approvePlan` | `owner-<k>`, `owner-plan-<k>` | the plan stands approved |
+| the architect refuses a blocking finding of the last review of its plan, or `approvePlan` | `owner-<k>`, `owner-plan-<k>` | the plan stands approved |
 | loops of an epic did not pass | `owner-<k>` | the epic goes on with them as they are |
 | a milestone to merge | `owner-merge-<n>`, then `owner-merge-<n>-again<round>` | the program ends, the milestone not merged |
 | a session died twice | `<step>/stuck-<k>` | a new session starts |
@@ -270,7 +270,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 |---|---|---|
 | rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist) | the epic ends without a plan |
 | rounds of planning of a milestone | 3: the first, and one for each answer of the owner; 5 where the milestone's task is reviewed, for the reviews that send it back | the program ends |
-| reviews of a plan | 2 | it is built, or the owner is asked when a blocking finding stands |
+| reviews of a plan | 2 | it is built, or the owner is asked when the architect refuses a blocking finding |
 | [rounds](review-loop/README.md#a-round) of a loop | `rounds`, default 10; 4 for a loop an epic starts again for requests, or a program to repair a test or the start of a stand; one more when the coder of the last round asks the owner | it [ends](review-loop/README.md#the-end) |
 | red CI in a row that go back to a coder without a review | 3 | a reviewer looks at it |
 | times an epic settles its board of requests | 3 | a request without an answer fails the epic |

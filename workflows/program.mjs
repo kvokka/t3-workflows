@@ -38,7 +38,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 29,
+    version: 30,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
