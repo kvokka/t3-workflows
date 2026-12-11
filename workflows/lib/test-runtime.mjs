@@ -45,6 +45,7 @@ export const records = new Map();
 globalThis.T3 = {
   workflow: (name, options, body) => ({ name, ...options, body }),
   title: () => Effect.void,
+  tags: () => Effect.void,
   step: (_name, _options, body) => body,
   store: {
     entry: (key) => ({

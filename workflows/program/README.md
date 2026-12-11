@@ -331,7 +331,7 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   stop costs is the plan made again and the session it cut off.
 - **It refuses to start while a run of the program is under way.** A paused one is resumed instead. One that T3
   [retired](../README.md#changing-the-workflows), of the program or of its milestone's build, never goes on: the new
-  run cancels it, with the run that waits for it, stops the stand it left up, and says on the program's
+  run cancels it, with the run that waits for it and the loops it started, stops the stand it left up, and says on the program's
   issue what it ended and why. While the build of a retired run of the program
   still works, it refuses too: wait for that build to end, or cancel it (`t3 workflow cancel <run>`, the run the
   refusal names), then start again. The result of a build that ended so is not taken over: its milestone is planned

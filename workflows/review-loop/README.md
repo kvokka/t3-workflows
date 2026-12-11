@@ -205,6 +205,6 @@ no answer. See [Requests](../epic/README.md#requests).
 | `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
 | `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |
 | `watcher` | `thread` | the thread that gets them too: the one above, when an epic or a program starts the run |
-| `waited`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `waited` by an epic or a program, whose word on a cancel it leaves to them, `epic` by an epic |
+| `waited`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `waited` by an epic or a program: the run that waits, whose word on a cancel it leaves to it, and the tag T3's list finds it by; `epic` by an epic |
 
 How long its sessions and its other steps may run is in [Limits](../README.md#limits).

@@ -23,13 +23,13 @@ import { ending } from "./lib/review-loop-end.mjs";
 import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
 import { step } from "./lib/step.mjs";
 
-const { workflow, agent, title, subject } = T3;
+const { workflow, agent, title, subject, tags } = T3;
 const S = Schema;
 
 export default workflow(
   LOOP,
   {
-    version: 24,
+    version: 25,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -63,6 +63,7 @@ export default workflow(
       let headline = "(no task)";
 
       if (input.thread) yield* subject({ threadId: input.thread });
+      if (input.waited) yield* tags([input.waited.tag]);
 
       // The agents work in the thread's place: its worktree, or the project's checkout.
       const workspaceOf = (setup) =>

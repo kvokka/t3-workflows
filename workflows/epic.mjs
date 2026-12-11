@@ -19,16 +19,16 @@ import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
 import { step } from "./lib/step.mjs";
 
-const { workflow, agent, stop, title, subject } = T3;
+const { workflow, agent, stop, title, subject, tags } = T3;
 const S = Schema;
 
 export default workflow(
   "epic",
   {
-    version: 27,
+    version: 28,
     payload: Payload,
     asks: ASKS,
-    // A cancelled run, whose loops T3 cancels with it: the issue says how the run ended and closes the issues it made,
+    // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
     // the thread hears of it.
     onEnd: (input, end) =>
       Effect.gen(function* () {
@@ -67,6 +67,7 @@ export default workflow(
         ]),
       );
       if (input.thread) yield* subject({ threadId: input.thread });
+      yield* tags([input.waited?.tag ?? branch]);
       yield* title(`plan · ${headline}`);
 
       // What the run gathered, for the summary. All of it is rebuilt on a replay from the stored results of the steps.

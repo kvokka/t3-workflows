@@ -35,7 +35,7 @@ const branchFor = (path, name, base) =>
 // history. `{ built, stored }`: the run, and its result as an epic's (null when it left none).
 export const buildOf = (c) => (suffix, more, before) =>
   Effect.gen(function* () {
-    const { input, id, n, m, branch, ticket, setup, milestone, prompts } = c;
+    const { input, run, id, n, m, branch, ticket, setup, milestone, prompts } = c;
     const key = `${id}/${m}${suffix}`;
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
@@ -43,6 +43,7 @@ export const buildOf = (c) => (suffix, more, before) =>
     const task = [milestone.task, more, here].filter(Boolean).join("\n\n");
     yield* title(`${m} · it is built${suffix ? " again" : ""} · ${milestone.title}`);
     const built = yield* child(
+      { run: run.id, tag: m },
       name,
       workflow,
       key,

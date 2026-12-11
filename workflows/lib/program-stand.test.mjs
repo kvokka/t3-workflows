@@ -23,13 +23,14 @@ Object.assign(T3, {
   step,
   agent: { try: () => Effect.sync(() => ({ outcome: "done", value: { checks: qa, report: "" } })) },
   runs: ({ workflow }) => Effect.succeed(built.filter((r) => r.workflow === workflow).reverse()),
-  invoke: (name, { name: workflow }, input, { key }) =>
+  start: ({ name: workflow }, input, { key }) =>
     Effect.sync(() => {
+      const name = key.split("/").at(-1);
       started[name] = input;
-      built.push({ id: name, key, workflow });
+      built.push({ id: name, key, workflow, status: "completed", endedAt: "then" });
       const passed = loops[name]();
       records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: "" });
-      return { outcome: "completed" };
+      return { runId: name };
     }),
 });
 const { checkOf, verdictOf } = await import("./program-stand.mjs");

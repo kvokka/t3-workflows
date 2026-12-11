@@ -137,9 +137,9 @@ runs[0].endedAt = "then";
 await on("/t3 resume");
 assert.match(replies()[0], /on its own issue/);
 runs[0].endedAt = null;
-issue = at(made("<!-- t3 epic e1 root -->"));
+// So a stop does from the issue of a milestone, and from one the milestone's epic made, with the epic it waits for.
 runs.push(run("epic", "e1", { key: "a1b2c3d4/m4" }));
-assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"]]);
 
 // An epic of its own: the newest of the issue, which no second one joins and which starts nothing after it.
 issue = at(made("Feature", false), [made("<!-- t3 epic e0 end -->"), made("<!-- t3 epic e1 plan -->"), made("thanks", false)]);
