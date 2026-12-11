@@ -41,7 +41,7 @@ export const loopsOf = (ctx) =>
           Object.entries(tasks).map(([repo, task]) =>
             Effect.gen(function* () {
               const before = last[repo]?.runId;
-              const ran = yield* child(`loop-${tag}-${repo}`, LOOP, `${run.id}/${tag}/${repo}`, {
+              const ran = yield* child({ run: run.id, tag: input.waited?.tag ?? branch }, `loop-${tag}-${repo}`, LOOP, `${run.id}/${tag}/${repo}`, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
                 epic: { id, repo, rules: rulesFor(repo) },

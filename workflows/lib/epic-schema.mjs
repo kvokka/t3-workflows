@@ -2,6 +2,7 @@
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
 import { Replies } from "./findings.mjs";
 import { Model } from "./sessions.mjs";
+import { Waited } from "./shell.mjs";
 
 const S = Schema;
 
@@ -21,6 +22,7 @@ export const Payload = S.Struct({
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
   thread: S.optional(S.String), // the thread that starts the run: it gets the summary
   watcher: S.optional(S.String), // the thread that watches the run from above (a program's): told when it cannot go on
+  waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
   base: S.optional(S.String), // the branch or commit the epic starts from in every repository; default: each checkout's HEAD
   // The folders the run works in, by repository (`root` for the root), in place of worktrees of its own: the caller
   // keeps them (a program, from milestone to milestone) and gets them back on the epic's branch.

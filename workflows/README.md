@@ -31,9 +31,9 @@ flowchart TD
 ```
 
 A workflow of another file is started by its name, since a file that imports another workflow's file defines that
-workflow twice, which T3 refuses. A run that waits for the one it starts does it through `child` (`lib/shell.mjs`): T3
-links the two, shows the started run in the place of the step that waits, with what it does right now, and cancels it
-with the run that waits. It leaves its result in T3's store. The next run of a program, which nobody waits for, is
+workflow twice, which T3 refuses. A run that waits for the one it starts does it through `child` (`lib/shell.mjs`): the
+started run is a run of its own in T3's list, the step that waits shows what it is at, and cancels it with the run that
+waits. It leaves its result in T3's store. The next run of a program, which nobody waits for, is
 started by `startRun` and is on its own.
 
 ## The idea
@@ -94,11 +94,13 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 The run, those it starts and their questions are on the Workflows page of T3. `t3 workflow show <run>` prints its
-steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. A run it started is
-a step named after that run, with "Open run". A script that runs for minutes (the full CI, the checks, the start, the
-end-to-end tests and the stop of a stand) has under its step what it prints, once a minute, as `<step>/out-<n>`
-(`lib/live.mjs`). The result of a step is shown as indented text after YAML (`lib/step.mjs`), in T3 and in
-`t3 workflow show`. At its end a run writes to `thread`; a program does after every milestone.
+steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. A run it started
+has a row of its own in "All runs", open at any time, while it runs and after: the filter `m64` finds a program's run
+of the milestone 64 and all it started, `epic/<id>` an epic and its loops. The step that waits for it has under it
+each title of that run (the round it is in) and why it is paused. A script that runs for minutes (the full CI, the
+checks, the start, the end-to-end tests and the stop of a stand) has under its step what it prints, once a minute, as
+`<step>/out-<n>` (`lib/live.mjs`). The result of a step is shown as indented text after YAML (`lib/step.mjs`), in T3
+and in `t3 workflow show`. At its end a run writes to `thread`; a program does after every milestone.
 
 ### Commands on an issue
 
@@ -309,14 +311,15 @@ Raise a workflow's `version` when its body changes, also by a change of `lib/` t
 steps a helper makes (`persist`, `child`, `live`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports
 it.
 
-A change waits until no run is unfinished, since T3 reloads a file by itself as it is applied, one of `lib/` too. Under
-the same `version` it reaches the unfinished runs at once. With a raised one T3 takes nothing of the file while a run
-of the version before is unfinished. It tells no thread: the change held back stands in its log ("Some workflow
+A change waits until no run is unfinished, since T3 reloads a file by itself as it is applied, one of `lib/` too.
+Under the same `version` it reaches the unfinished runs at once. With a raised one T3 takes nothing of the file while
+a run of the version before is unfinished. It tells no thread: the change held back stands in its log ("Some workflow
 definition changes were not taken") and in T3's editor of workflow definitions. Until then it starts every new run, a
 program's next one included, on that version, which reads the new prompts. A server that starts again (`pitchfork
-restart t3`, or its `watch` when mise installs another T3) takes the new files whole and retires those runs: they never
-go on, and a cancel runs no `onEnd` of theirs. A program's run need not be waited for: the owner cancels it, and once
-the change is applied [goes on with the program](program/README.md#going-on-with-a-program).
+restart t3`, or its `watch` when mise installs another T3) takes the new files whole and retires those runs: they
+never go on, and a cancel runs no `onEnd` of theirs and reaches no run they started. A program's run need not be
+waited for: the owner cancels it, and once the change is applied [goes on with the
+program](program/README.md#going-on-with-a-program).
 
 A thread that a workflow continues after a wait on other work is kept warm meanwhile, or its whole context is written
 to the prompt cache again: `lib/plan-review.mjs` shows how, and why the delay is a `T3.wait` and no sleep.

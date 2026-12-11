@@ -7,12 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { contextMarkdown, contexts, markdown, usage } from "./usage.mjs";
 
 const db = new DatabaseSync(":memory:");
-db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, parent_run_id TEXT);
+db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
   CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT);
   CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);
   CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
-const run = (id, workflow, key, parent = null) => db.prepare("INSERT INTO workflow_runs VALUES (?, ?, ?, ?)").run(id, workflow, key, parent);
+const run = (id, workflow, key, parent = null) => db.prepare("INSERT INTO workflow_runs VALUES (?, ?, ?, ?)").run(id, workflow, key, JSON.stringify(parent ? { waited: { run: parent, tag: "m1" } } : {}));
 // A step starts turn `ordinal` of its thread; `context` is the size of the context at a turn's last call.
 const step = (runId, name, thread, ordinal = 1) =>
   db.prepare("INSERT INTO workflow_steps VALUES (?, ?, 'agent', ?, ?)").run(runId, name, thread, `run:thread:${thread}:ordinal:${ordinal}`);

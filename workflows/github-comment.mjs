@@ -48,7 +48,7 @@ const askedOf = (root, url) =>
 export default workflow(
   "github-comment",
   {
-    version: 4,
+    version: 5,
     payload: WebhookRequest,
     // One run per comment, however often GitHub sends it.
     triggers: [
@@ -92,7 +92,11 @@ export default workflow(
         if (live.length === 0) return yield* reply("Nothing runs on this issue.");
         if (command === "stop!")
           // The cancelled run tells its issue itself (`onEnd`).
-          return yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`)))));
+          return yield* step(
+            "cancel",
+            { returns: S.Void },
+            Effect.flatMap(stuckOf(found, live), ({ tree }) => Effect.asVoid(Effect.all(tree.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`))))),
+          );
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
         yield* step("stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).set(said.url)))));
         return yield* reply(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 resume\` lets it go on.`);
@@ -116,7 +120,7 @@ export default workflow(
         if (found.workflow === LOOP) return yield* reply(`A review loop goes on from T3: a new run with \`"continue": "${found.id}"\`.`);
         if (passed) return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
         if (found.workflow === EPIC) {
-          yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
+          yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
           const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics));
           task = [goal, begun].filter(Boolean).join("\n\n");
         }

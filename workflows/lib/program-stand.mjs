@@ -47,6 +47,7 @@ const loopOf = (c, stored, name, { base: from, ...input }, about) =>
     const base = from ?? (yield* step(`${name}/base`, { returns: S.String }, git(root, "rev-parse", "HEAD")));
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
     const loop = yield* child(
+      { run: run.id, tag: m },
       name,
       LOOP,
       `${run.id}/${name}`,

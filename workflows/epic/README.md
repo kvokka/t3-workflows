@@ -229,10 +229,11 @@ program's milestone is not gone on from here: [its program does](../program/READ
 
 - **A cancelled epic** ends its loops, says on its issue and to `thread` why and where it stood, closes as not planned
   the open sub-issues it made, and pushes nothing. The issue it was given stays open.
-- **One that T3 [retired](../README.md#changing-the-workflows)** does none of that but the first: cancel it, and T3
-  cancels its loops with it.
+- **One that T3 [retired](../README.md#changing-the-workflows)** does none of that: cancel it and each of its loops, or
+  let `/t3 stop!` on its issue do it.
 
-The loops of an epic are on its page in T3. The last one of a repository, for what follows:
+The filter `epic/<id>` of T3's list of runs finds the loops of an epic, `m<n>` those of a program's milestone. The
+last one of a repository, for what follows:
 
 ```sh
 t3 workflow show <epic run> --json | jq -r '.steps[] | select(.name | test("^loop-.*/start$")) | "\(.name) \(.result)"'

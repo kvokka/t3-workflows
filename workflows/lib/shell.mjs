@@ -2,11 +2,12 @@
 // prompts, and the runs of another workflow.
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
+import { live } from "./live.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;
@@ -122,20 +123,40 @@ export const readPrompts = (folder, names) =>
 // Inside a step: a run of another workflow started, and not waited for. The latest version of it is taken, and the same
 // key is the same run. What a run leaves for others is in the store (`resultOf`).
 export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: workflow }, input, { key }), (started) => started.runId);
-// Body only: a run of another workflow started and waited for, as the step `name`; `{ runId, outcome }`. T3 shows it in
-// the place of that step, and cancels it with the run that waits. `invoke` takes a definition, and a file that imports
-// another workflow's file defines that workflow twice, which T3 refuses; of the definition it reads the name, the
-// version (none: the latest) and `returns`, so it gets those alone. `waited` tells a review loop that a run waits for it.
-export const child = (name, workflow, key, input) =>
+// Body only: a run of another workflow started and waited for, as the step `name`; `{ runId, outcome }`. `waited`
+// is the run that waits and the tag the started one gets, by which the filter of T3's list finds it. The started run is
+// a run of its own, with a row in that list: T3 leaves one started by `invoke` out of it, and its button "Open run"
+// opens it only once. So the step itself says what the started run is at (`live`), and cancels it with the run that
+// waits.
+export const Waited = S.Struct({ run: S.String, tag: S.String });
+export const child = (waited, name, workflow, key, input, every = LOOK) =>
   Effect.gen(function* () {
-    const { outcome } = yield* T3.invoke(name, { name: workflow, returns: S.Json }, { ...input, waited: true }, { key });
-    const runId = yield* step(
-      `${name}/run`,
-      { returns: S.String },
-      Effect.map(T3.runs({ workflow, keyPrefix: key }), (runs) => runs.find((r) => r.key === key).id),
-    );
+    const runId = yield* step(`${name}/start`, { returns: S.String }, startRun(workflow, key, { ...input, waited }));
+    const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, runId, workflow, key, prints, every), every);
     if (outcome === "cancelled") yield* step(`${name}/settled`, { returns: S.Void }, settled(runId));
     return { runId, outcome };
+  });
+const LOOK = 5000; // ms between two looks at a started run
+const Ended = S.Struct({ title: S.String, outcome: S.String });
+// T3 calls the `onEnd` of a cancelled run only once its steps are over, so the cancel of the started run is done here.
+const endOf = (waiting, runId, workflow, key, prints, every) =>
+  Effect.gen(function* () {
+    const said = join(tmpdir(), `t3-run-${runId}`);
+    prints(said);
+    for (let before; ; ) {
+      const { title, status, detail, endedAt } = (yield* T3.runs({ workflow, keyPrefix: key })).find((r) => r.id === runId);
+      if (endedAt !== null) {
+        yield* Effect.promise(() => rm(said, { force: true }));
+        return { title, outcome: status };
+      }
+      const now = status === "paused" ? `${title} · paused: ${detail}` : title;
+      // After a restart of T3 the step begins anew, and so does its file.
+      if (now !== before) yield* Effect.promise(() => writeFile(said, `${now}\n`, { flag: before === undefined ? "w" : "a" }));
+      before = now;
+      const cancelled = (yield* T3.runs({ status: "cancelled" })).find((r) => r.id === waiting);
+      if (cancelled) yield* T3.cancel(runId, cancelled.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
+      yield* Effect.promise(() => delay(every));
+    }
   });
 // T3 tells of a cancelled run at once, while a script of it (the CI) may still work in the folder the next run gets. It
 // starts the run's `onEnd` only when none does, so that is waited for. A run whose version T3 no longer has gets none;
