@@ -168,10 +168,10 @@ checks left goes down once the owner answered, or at once when they are not aske
   included, from its builds on. The two times it may be built again are counted over every round. A milestone whose
   loops did not pass has no `again`: its stand was not reached.
 - **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run wrote
-  and none has read, of those who may write to the repository (its owner, a member, a collaborator): the last 20, a
-  long one cut with the command that prints it whole. It takes each for what it is. A decision says what holds when
-  the program is over (a choice of the product settled, a rule set, an access or a budget given): the architect
-  records it where the root keeps the owner's decisions. A direction says what this program is to do ("this first",
+  and none has read, of those who may write to the repository (its owner, a member, a collaborator), except the
+  [commands](../README.md#commands-on-an-issue) that begin with `/t3`: the last 20, a long one cut with the
+  command that prints it whole. It takes each for what it is. A decision says what holds when the program is over (a
+  choice of the product settled, a rule set, an access or a budget given): the architect records it where the root keeps the owner's decisions. A direction says what this program is to do ("this first",
   "QA once more", "milestones of up to 13,000 lines", "ten hours without questions", "stop"): the architect carries it
   out and records it as no decision; one that holds beyond the milestone stays in the roadmap until it ends, and one
   to stop ends the program (`stop` of the architect's result). An "ok" to the agents' choices is an acceptance, which
@@ -304,9 +304,10 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
 
 ## Going on with a program
 
-To stop a program midway, cancel the run of `program` (`t3 workflow cancel <run> --reason "<why>"`): it ends its
-build, the loops and the stand, says on the program's issue and to `thread` what happened and how to go on, and what
-was built stays.
+`/t3 stop` on the program's issue ends it after the milestone under way ([Commands on an
+issue](../README.md#commands-on-an-issue)). To stop it midway, cancel the run of `program` (`/t3 stop!` there, or
+`t3 workflow cancel <run> --reason "<why>"`): it ends its build, the loops and the stand, says on the program's issue
+and to `thread` what happened and how to go on, and what was built stays.
 
 A run given `"program": "<id>"`, with the same `root` and `goal` and the program's `issue`, goes on with a program
 that reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3. The id is in the

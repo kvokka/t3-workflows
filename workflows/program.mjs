@@ -14,8 +14,8 @@ import { Issue, abandon, comment, foundIssue, gh, madeBy, marker, ownIssue, push
 import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
-import { milestoneIssue } from "./lib/program-issue.mjs";
-import { PROGRAM, Payload, Setup } from "./lib/program-keys.mjs";
+import { milestoneIssue, programBody } from "./lib/program-issue.mjs";
+import { PROGRAM, Payload, Setup, stopOf } from "./lib/program-keys.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
@@ -36,7 +36,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 25,
+    version: 26,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
@@ -81,7 +81,7 @@ export default workflow(
               input.root,
               marker("program", id),
               headline,
-              `The goal: ${input.goal}\n\nBuilt milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`,
+              programBody(input.goal, branch),
             ),
       );
       const issue = read.outcome === "done" ? read.value.url : null;
@@ -322,17 +322,22 @@ export default workflow(
       if (left <= 1) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
       const next = yield* step(
         "next",
-        { returns: S.String },
-        startRun(PROGRAM, `${id}/m${n + 1}`, {
-          ...input,
-          ...(issue ? { issue } : {}),
-          program: id,
-          milestone: n + 1,
-          milestones: left - 1,
-          report: settled.report,
-          before: settled.before,
-        }),
+        { returns: S.NullOr(S.String) },
+        Effect.flatMap(stopOf(run.id).get, (asked) =>
+          Option.isSome(asked)
+            ? Effect.succeed(null)
+            : startRun(PROGRAM, `${id}/m${n + 1}`, {
+                ...input,
+                ...(issue ? { issue } : {}),
+                program: id,
+                milestone: n + 1,
+                milestones: left - 1,
+                report: settled.report,
+                before: settled.before,
+              }),
+        ),
       );
+      if (next === null) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 program\` on its issue goes on with it. ${where}`);
       yield* tell("notify", `"${milestone.title}"\n\n${short}${pulls}${more}\n\nThe next milestone is the run ${next}. ${where}`);
       return { program: id, milestone: n, choice, next };
     }),

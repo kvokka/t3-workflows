@@ -1,6 +1,6 @@
 ---
 name: epic
-description: Use when the user asks to build a feature across several repositories from their root repository, or a large goal (an MVP, a PRD) milestone by milestone, in several repositories or in one - the T3 workflows `epic` and `program` - or to start, follow or go on with such a run.
+description: Use when the user asks to build a feature across several repositories from their root repository, or a large goal (an MVP, a PRD) milestone by milestone, in several repositories or in one - the T3 workflows `epic` and `program` - or to start, follow or go on with such a run; and to connect a repository to the `/t3` commands on its GitHub issues, or repair that when they do nothing.
 ---
 
 # epic and program
@@ -94,7 +94,11 @@ program after every milestone.
 Nothing is merged into the default branch. An epic leaves the branch `epic/<id>` in the root and in each
 repository it changed, in worktrees under `~/.t3/worktrees/` (gone again once it passed and its branches are on
 GitHub); a program leaves `program/<id>` in every repository, with one worktree each, where its milestones were built.
-What the user writes in a comment on a program's issue reaches the architect of its next milestone.
+What the user writes in a comment on a program's issue reaches the architect of its next milestone, except a command:
+`/t3 program`, `/t3 epic`, `/t3 stop` (after the milestone) and `/t3 stop!` (now) are carried out by the workflow
+`github-comment` ("Commands on an issue" in `~/.t3/workflows/README.md`). When a command gets no 👀, or a repository is
+to take commands, run `node ~/.t3/workflows/lib/connect-hooks.mjs`: it makes this T3 server the one that answers the
+webhooks of the repositories in `lib/connected.mjs` there, whatever server did before, and says what is missing.
 The architect takes each word for what it is: a decision is recorded and holds from then on, a direction to the
 program ("this first", "QA once more", "stop") is carried out and ends with it, and its note says which it took.
 The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.
