@@ -10,8 +10,9 @@ import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/git
 import { EPIC, PROGRAM, stopOf } from "./lib/program-keys.mjs";
 import { tagOf } from "./lib/program-resume.mjs";
 import { LOOP, startRun } from "./lib/shell.mjs";
+import { step } from "./lib/step.mjs";
 
-const { workflow, webhook, WebhookRequest, step, skip, title, subject } = T3;
+const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
 const S = Schema;
 
 const OWNERS = ["kvokka"]; // the logins on GitHub whose commands are carried out

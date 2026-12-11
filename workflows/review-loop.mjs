@@ -21,8 +21,9 @@ import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mj
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
 import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
+import { step } from "./lib/step.mjs";
 
-const { workflow, step, agent, title, subject } = T3;
+const { workflow, agent, title, subject } = T3;
 const S = Schema;
 
 export default workflow(

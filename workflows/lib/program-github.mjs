@@ -3,8 +3,9 @@
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { comment, doneUnder, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
 import { bullets, notify } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, stop } = T3;
+const { stop } = T3;
 const S = Schema;
 
 export const reporting = (c) => {

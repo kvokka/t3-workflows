@@ -9,8 +9,9 @@ import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { seamLines } from "./epic-text.mjs";
+import { step } from "./step.mjs";
 
-const { step, agent } = T3;
+const { agent } = T3;
 
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>

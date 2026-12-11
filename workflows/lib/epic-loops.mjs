@@ -4,8 +4,9 @@ import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, child, loopPassed, readResult } from "./shell.mjs";
 import { FOLLOW_ROUNDS, RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesText } from "./epic-rules.mjs";
+import { step } from "./step.mjs";
 
-const { step, title } = T3;
+const { title } = T3;
 const S = Schema;
 
 // How an epic ends once its loops and its board are settled, its disposition and outcome: a loop that did not pass

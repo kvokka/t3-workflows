@@ -6,8 +6,8 @@ import { stat } from "node:fs/promises";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
+import { step } from "./step.mjs";
 
-const { step } = T3;
 const S = Schema;
 
 const EVERY = 60_000; // ms between two looks at what was printed

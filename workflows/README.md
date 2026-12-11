@@ -97,7 +97,8 @@ The run, those it starts and their questions are on the Workflows page of T3. `t
 steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. A run it started is
 a step named after that run, with "Open run". A script that runs for minutes (the full CI, the checks, the start, the
 end-to-end tests and the stop of a stand) has under its step what it prints, once a minute, as `<step>/out-<n>`
-(`lib/live.mjs`). At its end a run writes to `thread`; a program does after every milestone.
+(`lib/live.mjs`). The result of a step is shown as indented text after YAML (`lib/step.mjs`), in T3 and in
+`t3 workflow show`. At its end a run writes to `thread`; a program does after every milestone.
 
 ### Commands on an issue
 
@@ -295,6 +296,9 @@ The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreuti
 ```sh
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
+
+A step is made by `step` and `step.try` of `lib/step.mjs`, never by those of `T3`, or its result shows as one line of
+JSON.
 
 Raise a workflow's `version` when its body changes, also by a change of `lib/` that renames, adds or reorders the
 steps a helper makes (`persist`, `child`, `live`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports

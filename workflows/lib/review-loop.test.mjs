@@ -14,8 +14,8 @@ const sessions = {
   summary: "the summary",
 };
 const steps = {
-  setup: { outcome: "done", value: { base: "b", branch: "main", worktree: "/repo" } },
-  budgets: { outcome: "done", value: { ci: 300, test: 20 } },
+  setup: { value: { base: "b", branch: "main", worktree: "/repo" } },
+  budgets: { value: { ci: 300, test: 20 } },
   til: { reports: [], facts: [], keys: [] },
   faq: [],
   "ci-3": { code: 0, seconds: 1, head: "h", dirty: 0, log: "ci.log", excerpt: "", previous: [] },
@@ -24,7 +24,6 @@ const steps = {
 };
 const { step } = T3;
 T3.step = (name, options, body) => (name in steps ? Effect.succeed(steps[name]) : step(name, options, body));
-T3.step.try = step.try;
 T3.store.transaction = (body) => body;
 T3.ask = () => Effect.sync(() => owner.shift());
 T3.stop = (reason) => Effect.succeed(reason);

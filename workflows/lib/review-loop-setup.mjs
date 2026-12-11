@@ -4,8 +4,9 @@ import { homedir } from "node:os";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { Pending, Sorted, pending, turn } from "./faq.mjs";
 import { bullets, exec, fill, git, numbered, tree } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, agent } = T3;
+const { agent } = T3;
 const S = Schema;
 
 // The place of a run: the thread's worktree or the project's checkout, its branch, and the base the work is reviewed

@@ -15,7 +15,6 @@ const step = (name, _options, body) => Effect.promise(() => {
   steps.add(name);
   return name === cut ? { code: 124, timedOut: true, tail: "time limit" } : body.run();
 });
-step.try = T3.step.try;
 let qa = []; // the checks QA gives
 let loops = {}; // a loop by its step: what it does in the repository, and whether it passes
 const built = [{ id: "b4", key: "p/m4", workflow: "review-loop" }]; // the runs that built the program's milestones

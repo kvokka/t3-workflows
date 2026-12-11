@@ -15,8 +15,9 @@ import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { bare, buildsOf, doors, printed, quoted, scriptOn, standDown, standFor, upOf } from "./program-stack.mjs";
 import { LOOP, LoopResult, bullets, child, fill, git, loopPassed, readResult } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, agent, title } = T3;
+const { agent, title } = T3;
 const S = Schema;
 
 const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };

@@ -7,8 +7,8 @@ import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
 import { bullets, git } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step } = T3;
 const S = Schema;
 
 // The changes of the commit `head` of `to` over `from` on GitHub, once `to` is pushed; null when it has none. The

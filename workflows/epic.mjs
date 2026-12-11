@@ -17,8 +17,9 @@ import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
+import { step } from "./lib/step.mjs";
 
-const { workflow, step, agent, stop, title, subject } = T3;
+const { workflow, agent, stop, title, subject } = T3;
 const S = Schema;
 
 export default workflow(

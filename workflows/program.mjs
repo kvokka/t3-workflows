@@ -23,8 +23,9 @@ import { stopStands } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, resumeOf, tagOf } from "./lib/program-resume.mjs";
 import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { step } from "./lib/step.mjs";
 
-const { workflow, step, stop, title, subject } = T3;
+const { workflow, stop, title, subject } = T3;
 const S = Schema;
 
 // The line a program is named by: the first heading of the file its goal names, else the goal's first line.

@@ -4,8 +4,9 @@
 import { EpicResult } from "./epic-schema.mjs";
 import { EPIC, builtOf, loopBranch } from "./program-keys.mjs";
 import { LOOP, child, fill, git, hasBranch } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, title } = T3;
+const { title } = T3;
 const S = Schema;
 
 // The branch `name` of a milestone checked out in the root's worktree `path`: made from the program's `base`, or found

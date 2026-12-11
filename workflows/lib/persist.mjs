@@ -7,6 +7,7 @@
 import { homedir } from "node:os";
 import { questions } from "./github.mjs";
 import { exec } from "./shell.mjs";
+import { step } from "./step.mjs";
 
 const S = Schema;
 const LAST = 3; // the last messages of a dead session the next one gets
@@ -48,7 +49,7 @@ export const persist = (name, start, tell) =>
   Effect.gen(function* () {
     let result = yield* start(name, "");
     for (let n = 1; result.outcome === "failed"; n++) {
-      const died = yield* T3.step(`${name}/died-${n}`, { returns: S.String }, deathOf(result));
+      const died = yield* step(`${name}/died-${n}`, { returns: S.String }, deathOf(result));
       const word = tooLarge(result.reason)
         ? yield* stuck(`${name}/too-large-${n}`, tell, {
             title: `A brief is too large · ${tell.who}`,

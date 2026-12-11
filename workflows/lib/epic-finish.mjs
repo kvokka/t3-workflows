@@ -5,8 +5,9 @@ import { comment, marker, mergeOrder, pullRequest, push, sign } from "./github.m
 import { bullets, fill, git, notify, numbered, resultOf } from "./shell.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
+import { step, toText } from "./step.mjs";
 
-const { step, agent } = T3;
+const { agent } = T3;
 const S = Schema;
 
 // `ctx` holds the run's values as they are when it ends.
@@ -124,5 +125,5 @@ export const finishOf = (ctx, disposition, outcome) =>
         bullets(repos.map((r) => `${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`)) +
         `\n\n${summary ?? ""}`,
     );
-    return { outcome, disposition, summary, branch, repos }; // T3 shows the first in the row of the run
+    return { outcome, disposition, summary, branch, repos: toText(repos) }; // T3 shows the first in the row of the run
   });

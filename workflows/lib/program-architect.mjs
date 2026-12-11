@@ -8,8 +8,9 @@ import { persist } from "./persist.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Milestone } from "./program-keys.mjs";
 import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, agent } = T3;
+const { agent } = T3;
 const S = Schema;
 
 const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner

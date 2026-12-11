@@ -29,22 +29,23 @@ globalThis.Effect = {
   andThen: (one, next) => flatMap(one, () => next),
   as: (one, value) => map(one, () => value),
   asVoid: (one) => map(one, () => undefined),
+  orDie: (one) => one,
+  catch: (one, f) => effect(() => one.run().catch((error) => f(error).run())),
+  catchDefect: (one) => one, // `catch` above takes both
   orElseSucceed: (one, f) => effect(() => one.run().catch(f)),
 };
 
 globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getOrNull: (o) => o?.value ?? null };
-globalThis.Schema = new Proxy(function () {}, { get: () => Schema, apply: () => Schema });
+// A schema lets everything through, and only `String` is one of a text (lib/step.mjs).
+const coders = { String: { ast: { _tag: "String" } }, encodeEffect: () => succeed, decodeEffect: () => succeed };
+globalThis.Schema = new Proxy(function () {}, { get: (_, name) => coders[name] ?? Schema, apply: () => Schema });
 
 // Tests supply the sessions, runs and owner answers their scenario calls for.
 export const records = new Map();
-const step = (_name, _options, body) => body;
-step.try = (name, options, body) => T3.step(name, options, effect(() => body.run().then(
-  (value) => ({ outcome: "done", value }), (error) => ({ outcome: "failed", reason: error.message }),
-)));
 globalThis.T3 = {
   workflow: (name, options, body) => ({ name, ...options, body }),
   title: () => Effect.void,
-  step,
+  step: (_name, _options, body) => body,
   store: {
     entry: (key) => ({
       get: effect(() => records.has(key) ? { value: records.get(key) } : null),

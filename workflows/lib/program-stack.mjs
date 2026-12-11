@@ -9,8 +9,8 @@ import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { Stand, onStand, scriptsOf, standOf } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step } = T3;
 const S = Schema;
 
 // What the stack scripts keep of the server's environment.

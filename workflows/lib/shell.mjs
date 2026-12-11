@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
+import { step } from "./step.mjs";
 
 const S = Schema;
 const MAX_OUTPUT = 64 << 20;
@@ -73,7 +74,7 @@ export const send = (thread, text) =>
     r.code === 0 ? Effect.void : Effect.fail(new Error(`t3 thread send ${thread} exited ${r.code}: ${r.out.trim()}`)),
   );
 export const notify = (name, thread, text) =>
-  thread ? T3.step.try(name, { returns: S.Void }, send(thread, text)) : Effect.void;
+  thread ? step.try(name, { returns: S.Void }, send(thread, text)) : Effect.void;
 
 export const git = (cwd, ...args) =>
   Effect.flatMap(exec("git", args, cwd), (r) =>
@@ -128,12 +129,12 @@ export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: wo
 export const child = (name, workflow, key, input) =>
   Effect.gen(function* () {
     const { outcome } = yield* T3.invoke(name, { name: workflow, returns: S.Json }, { ...input, waited: true }, { key });
-    const runId = yield* T3.step(
+    const runId = yield* step(
       `${name}/run`,
       { returns: S.String },
       Effect.map(T3.runs({ workflow, keyPrefix: key }), (runs) => runs.find((r) => r.key === key).id),
     );
-    if (outcome === "cancelled") yield* T3.step(`${name}/settled`, { returns: S.Void }, settled(runId));
+    if (outcome === "cancelled") yield* step(`${name}/settled`, { returns: S.Void }, settled(runId));
     return { runId, outcome };
   });
 // T3 tells of a cancelled run at once, while a script of it (the CI) may still work in the folder the next run gets. It
