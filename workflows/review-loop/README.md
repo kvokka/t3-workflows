@@ -27,7 +27,7 @@ flowchart TD
 ## A round
 
 1. **The coder** gets the task, the last review and the reports after it (of the coders a red CI sent back), every
-   answer of the owner, [the FAQ of the repository](#the-traps-of-a-repository) and why the work came back. No
+   answer of the owner, [hints for the task](#temporary-hints) and why the work came back. No
    earlier report or review: the work is in git, and what is left of it in the last review. It runs only the tests
    of what it changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
    test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
@@ -79,31 +79,29 @@ asks the owner: a new session or stop. A session that T3 refuses to start becaus
 size is not started again, since the same brief is refused again: the run tells the owner at once, with T3's error,
 and waits for `stop`.
 
-## The traps of a repository
+## Temporary hints
 
-Sessions fall into the same traps of a repository and its tools, run after run, and none sees what the one before
-paid. The workflow carries over only the traps that repeat (`lib/faq.mjs`):
+A coder or reviewer on either harness can leave a short observation for the next session, including the reviewer
+of the same round. For example, a test filter can succeed without selecting the intended cases. The observation
+names the symptom, what worked, when it applies, the evidence and the tracked files that explain it. Workflow
+shortcomings go in `process`. Hints never change project files, rules or the review gate.
 
-- **A coder reports.** `til` of its result holds the traps it fell into, each with what it cost: `seconds` (a
-  command failed and said what to do), `minutes` (it had to find the cause) or `round` (a red full CI, a round, half
-  an hour and more). No session is shown a report, so a second report of a trap is a second session that fell into
-  it on its own.
-- **A judge sorts, the workflow counts.** At the start of each run on the repository a session on the summarizer's
-  model sorts the reports of the runs before into the facts kept: the same fact, a refinement of it, or a
-  contradiction. It compares texts and checks nothing in the code. A run's report adds 1, 2 or 4 points to its fact
-  by its cost, once per run. A fact that reaches 8 points becomes a line of the FAQ, so no single run makes one. A
-  run whose judge dies leaves its reports for the next run.
-- **Every session gets the FAQ**: its ten lines with the most points, under "What trips sessions here".
-- **A line is retired on purpose**, after 5, 10 or 20 runs on the repository by its cost: only a session that falls
-  into the trap again shows that the line is still needed. One such report brings it back for twice as long. A
-  retired line that nobody falls into for twice its life is forgotten, and so is a fact with no new report in 20
-  runs. A report that contradicts a line takes it out of the FAQ: the fact starts again as what the session found
-  instead.
-
-The facts are in T3's store under `repo-faq/<project>` and the reports that wait for a judge under
-`repo-til/<project>/`: `t3 workflow store list repo-faq/` shows each fact with its state, points and age. Deleting
-`repo-faq/<project>` forgets every fact, the FAQ with them, and starts the clock again; deleting a key of `repo-til/`
-drops reports that no judge has sorted.
+- **Verification.** Only a session with usable `observations` in a clean worktree calls the judge on the
+  summarizer's model. The judge reads the files and applicable rules, rejects guesses, obvious advice and bypasses,
+  merges duplicates and withdraws disproved notes. If the judge fails, its reports stay out of circulation.
+  The workflow checks the evidence again and writes only if the store revision still matches the one judged.
+  A failed lookup or discarded verdict is visible in the run. It does not stop the work.
+- **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. A lesson or withdrawal at the
+  loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
+  next milestone after a merge. A detached checkout shares nothing. The cited files, agent instructions, hooks,
+  system rules, recorded decisions, shared rules of the epic, CI command and owner answers must still match.
+  Editing the system overview alone leaves hints usable unless a hint cites it.
+- **Lifetime.** A transient problem lasts 6 hours. A first observation lasts 48 hours. Fresh evidence from another
+  run gives it 7 days, and further independent confirmations give it 30 days from the latest confirmation. Reading
+  a hint never extends its life. The first lookup of each loop sweeps expired entries across projects.
+- **Selection.** Before each coder and reviewer the workflow matches paths and specific terms against the task.
+  More matches rank first, then independent confirmations and recency. At most three hints fit in 1,400 characters,
+  each with its files, run, reporting step and commit. Check the hint against the current work and rules before use.
 
 ## What blocks a review
 

@@ -2,7 +2,7 @@
 // and the place it works in.
 import { Model } from "./sessions.mjs";
 import { Waited } from "./shell.mjs";
-import { Til } from "./faq.mjs";
+import { Observations } from "./lessons.mjs";
 import { findingFields } from "./findings.mjs";
 import { Answers, Requests } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
@@ -41,7 +41,7 @@ export const CoderResult = S.Struct({
   status: S.Literals(["done", "partial", "blocked"]),
   report: S.String,
   question: S.optional(S.String),
-  til: Til, // the traps it fell into
+  observations: Observations,
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
   requests: S.optional(Requests), // in an epic: everything it still needs from the other repositories
@@ -51,6 +51,7 @@ export const ReviewResult = S.Struct({
   score: S.Number,
   findings: S.Array(S.Struct(findingFields)),
   review: S.String, // what is no finding: the unverified, what waits for the owner, the next steps
+  observations: Observations,
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
 });

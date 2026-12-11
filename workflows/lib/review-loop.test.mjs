@@ -5,19 +5,17 @@ import "./test-runtime.mjs";
 
 const briefs = {}; // name of a session -> its brief
 const owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null]; // the second question is withdrawn
-const blocked = { status: "blocked", question: "Which colour?", report: "", til: [] };
+const blocked = { status: "blocked", question: "Which colour?", report: "", observations: [] };
 const sessions = {
   "coder-1": blocked,
   "coder-2": blocked,
-  "coder-3": { status: "done", report: "", til: [] },
-  "reviewer-3": { score: 5, findings: [{ weight: "blocking", text: "a bug" }], review: "" },
+  "coder-3": { status: "done", report: "", observations: [] },
+  "reviewer-3": { score: 5, findings: [{ weight: "blocking", text: "a bug" }], review: "", observations: [] },
   summary: "the summary",
 };
 const steps = {
   setup: { value: { base: "b", branch: "main", worktree: "/repo" } },
   budgets: { value: { ci: 300, test: 20 } },
-  til: { reports: [], facts: [], keys: [] },
-  faq: [],
   "ci-3": { code: 0, seconds: 1, head: "h", dirty: 0, log: "ci.log", excerpt: "", previous: [] },
   "tree-3": { head: "h", dirty: 0 },
   "end-tree": { head: "h", dirty: 0 },

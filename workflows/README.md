@@ -61,7 +61,7 @@ repositories that have to change.
   give, and merging into the default branch is always theirs.
 - **Git and GitHub hold what lasts**: the code, the interfaces, the rules, the roadmap; on the issues, what was planned,
   merged and left out. A program or an epic is gone on with from there, also in a new T3. T3's store is working memory: the
-  board of requests, the results of runs, the traps of a repository.
+  board of requests, the results of runs, temporary hints for a task.
 
 ## Who decides what
 
@@ -237,7 +237,7 @@ list of pull requests.
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
-| [The traps of a repository](review-loop/README.md#the-traps-of-a-repository); what a `continue` takes over | T3's store, `repo-faq/<project>`, `repo-til/<project>/`; `review-loop/runs/<run id>` |
+| [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/lessons/<project hash>` and `review-loop/runs/<run id>` |
 | The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
@@ -267,7 +267,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | a scout | 30 minutes | the architect is told that its digest is missing |
 | a review of a plan, of a seam | 30 minutes | the run goes on without it and says so |
 | QA | 1 hour | the milestone counts as not checked |
-| a summary; the judge of the traps | 20 minutes | there is no summary; the reports wait for the next run |
+| a summary or the judge of observations | 20 minutes | the loop goes on without the summary or discards the reports |
 | the silence between its turns of a coder, a reviewer, an architect, a scout, a session of a seam, QA | 30 minutes in a loop, 10 in an epic and a program | it is asked for its result |
 | the full CI | [the project's budget](review-loop/README.md#the-budgets-of-time) | it is red |
 | a run a session asked for in `checks` | 1 hour, 3 per session | it is stopped and shown as it is; one too many is not made |

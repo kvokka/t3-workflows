@@ -8,7 +8,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existingWorktree } from "./lib/sessions.mjs";
-import { saveTil } from "./lib/faq.mjs";
+import { lessons } from "./lib/lessons.mjs";
 import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
@@ -20,7 +20,7 @@ import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } fro
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
-import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
+import { placeOf } from "./lib/review-loop-setup.mjs";
 import { step } from "./lib/step.mjs";
 
 const { workflow, agent, title, subject, tags } = T3;
@@ -29,7 +29,7 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 25,
+    version: 26,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -49,7 +49,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
-        readPrompts(new URL("./review-loop/", import.meta.url), ["coder", "reviewer", "summary", "epic", "faq"]),
+        readPrompts(new URL("./review-loop/", import.meta.url), ["coder", "reviewer", "summary", "epic", "judge"]),
       );
 
       // What the sessions are told. All of it is rebuilt on a replay from the stored results of the steps.
@@ -125,9 +125,9 @@ export default workflow(
       const budgets = budgetRead.value;
 
       const workspace = workspaceOf(setup);
-      const faq = yield* trapsOf({ input, workspace, headline, prompts });
-      const session = (name, role, model, timeout, returns, brief) =>
-        agent.try(name, {
+      const { recall, learn } = lessons({ input, run, setup, workspace, headline, prompts, task, answers, ci });
+      const session = (name, role, model, timeout, returns, prompt, context, more) =>
+        Effect.flatMap(recall(name), (hints) => agent.try(name, {
           project: input.project,
           workspace,
           model,
@@ -135,8 +135,8 @@ export default workflow(
           timeout,
           quiet: LOOP_QUIET,
           returns,
-          brief,
-        });
+          brief: fill(prompt, { ...context, hints }) + more,
+        }));
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session died twice, and what they look at.
       const stuckOf = (who) => ({
@@ -192,7 +192,6 @@ export default workflow(
         ciResult: lastCi,
         testBudget: minutes(budgets.test),
         ciBudget: minutes(budgets.ci),
-        faq,
         passScore,
         round,
         rounds: last,
@@ -245,7 +244,7 @@ export default workflow(
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, fill(prompts.coder, { ...told(round), returned }) + more),
+            session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, prompts.coder, { ...told(round), returned }, more),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -257,14 +256,7 @@ export default workflow(
             { returns: S.String },
             Effect.as(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? []), declaredText(c.requests ?? [], c.answers ?? [])),
           );
-        yield* step(
-          `til-${round}`,
-          { returns: S.String },
-          Effect.as(
-            saveTil(input.project, `${run.id}/coder-${round}`, c.til),
-            bullets(c.til.map((t) => `(${t.cost}) ${t.fact}`)) || "the coder learned nothing to save",
-          ),
-        );
+        yield* learn(`coder-${round}`, c.observations);
         if (c.status === "blocked" && c.question) {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -300,11 +292,10 @@ export default workflow(
         const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const brief = fill(prompts.reviewer, told(round));
         const reviewed = yield* persist(
           `reviewer-${round}`,
           (name, more) =>
-            session(name, `reviewer r${round}`, more ? (input.coder ?? CODER) : (input.reviewer ?? REVIEWER), REVIEWER_TIMEOUT, ReviewResult, brief + more),
+            session(name, `reviewer r${round}`, more ? (input.coder ?? CODER) : (input.reviewer ?? REVIEWER), REVIEWER_TIMEOUT, ReviewResult, prompts.reviewer, told(round), more),
           stuckOf(`the reviewer of round ${round}`),
         );
         if (reviewed === null) return yield* end(`the owner ended the run when the reviewer of round ${round} died`, setup);
@@ -313,6 +304,7 @@ export default workflow(
         scores.push(r.score);
         history.push(reviewEntry(round, r));
         wanted = r.checks ?? [];
+        yield* learn(`reviewer-${round}`, r.observations);
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         // What affects the work; a score under `passScore` with none of it is no reason to ask the owner.
