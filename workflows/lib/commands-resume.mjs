@@ -11,9 +11,9 @@ import { LOOP, exec, git } from "./shell.mjs";
 
 const S = Schema;
 
-// `tree`: the unfinished runs, those of `live` and all they wait for: a program's builds, an epic's loops. `paused`:
-// those of them a failed step holds. `retired`: whether T3 no longer has the version of one.
-export const Stuck = S.Struct({ tree: S.Array(S.String), paused: S.Array(S.String), retired: S.Boolean });
+// Of the unfinished runs, those of `live` and all they wait for (a program's builds, an epic's loops): `paused`, those a
+// failed step holds; `retired`, whether T3 no longer has the version of one.
+export const Stuck = S.Struct({ paused: S.Array(S.String), retired: S.Boolean });
 export const stuckOf = ({ workflow, id }, live) =>
   Effect.gen(function* () {
     const others = [...(yield* T3.runs({ workflow: EPIC })), ...(yield* T3.runs({ workflow: LOOP }))].filter((r) => r.endedAt === null);
@@ -22,7 +22,6 @@ export const stuckOf = ({ workflow, id }, live) =>
     const tree = [...new Set([...live, ...[...started, ...under(started.map((r) => `${r.id}/`))].map((r) => r.id)])];
     const known = (yield* listed).filter((r) => tree.includes(r.runId));
     return {
-      tree,
       paused: known.filter((r) => r.status === "paused").map((r) => r.runId),
       retired: known.some((r) => r.retired),
     };

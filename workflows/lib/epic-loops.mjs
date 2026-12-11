@@ -1,8 +1,7 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
-import { child } from "./persist.mjs";
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, loopPassed, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, child, loopPassed, readResult } from "./shell.mjs";
 import { FOLLOW_ROUNDS, RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesText } from "./epic-rules.mjs";
 
@@ -36,12 +35,7 @@ export const loopsOf = (ctx) =>
     const wave = (tag, tasks, rounds) =>
       Effect.gen(function* () {
         rules = yield* readRules(`rules-${tag}`);
-        // The title names the loops running: the runs of their repositories.
-        const running = {};
-        const shown = (repo) => (runId) => {
-          running[repo] = runId;
-          return title(`loops ${tag} · ${Object.entries(running).map(([r, id]) => `${r} ${id}`).join(", ")} · ${headline}`);
-        };
+        yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
             Effect.gen(function* () {
@@ -59,29 +53,20 @@ export const loopsOf = (ctx) =>
                 ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
-              }, {
-                runId: run.id,
-                cwd: repos[repo].path,
-                issue: tickets[repo] ?? issue,
-                thread: input.watcher ?? input.thread,
-                where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
-              }, shown(repo));
+              });
               const stored = yield* step(
                 `loop-${tag}-${repo}/result`,
                 { returns: S.NullOr(LoopResult) },
                 readResult(ran.runId, LoopResult),
               );
-              // A loop that did not end in time (`child` cancelled it) cannot be gone on from: its repository keeps
-              // the run before it, and the epic goes on without it.
-              if (ran.outcome !== "timeout") last[repo] = { runId: ran.runId };
-              last[repo] = { ...last[repo], result: stored, outcome: ran.outcome };
+              last[repo] = { runId: ran.runId, result: stored, outcome: ran.outcome };
             }),
           ),
           { concurrency: "unbounded" },
         );
         const lines = Object.keys(tasks).map((repo) => {
           const { result, outcome, runId } = last[repo];
-          return `## \`${repo}\`: ${result ? `${result.disposition} (${result.outcome})` : `the run ${runId ?? ""} ${outcome} with no result`}\n${result?.summary ?? ""}`;
+          return `## \`${repo}\`: ${result ? `${result.disposition} (${result.outcome})` : `the run ${runId} ${outcome} with no result`}\n${result?.summary ?? ""}`;
         });
         log.push(`# The loops of ${tag}\n\n${lines.join("\n\n")}`);
         return Object.keys(tasks).filter((repo) => !loopPassed(last[repo].result));
@@ -107,7 +92,7 @@ export const loopsOf = (ctx) =>
           const reason = answer.value.reason?.trim();
           open = yield* wave(
             `${tag}-more-${n}`,
-            Object.fromEntries(open.filter((repo) => last[repo].runId).map((repo) => [repo, reason || undefined])),
+            Object.fromEntries(open.map((repo) => [repo, reason || undefined])),
           );
         }
         return true;

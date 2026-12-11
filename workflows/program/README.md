@@ -225,7 +225,8 @@ milestone (`<n>-<k>` of its checks, `<n>` of one brought up for the owner), apar
 and every session get the script's exit code and those paths, with the end of what `stack-e2e` printed and of what a
 script that failed did; of `stack-up` the end of its log only, since its output holds the logins and never leaves the
 server: the owner's question shows it in T3. The issue and the thread get the file path. QA reads `stack-up.out` there
-for its doors.
+for its doors. The run's page shows what `stack-up`, `stack-e2e` and `stack-down` print while they run, of `stack-up`
+its log only.
 
 `stack-build`, `stack-e2e` and `stack-down` run in the root's worktree with the environment of `stack-up`; `stack-build`
 gets the server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
@@ -330,8 +331,8 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   stop costs is the plan made again and the session it cut off.
 - **It refuses to start while a run of the program is under way.** A paused one is resumed instead. One that T3
   [retired](../README.md#changing-the-workflows), of the program or of its milestone's build, never goes on: the new
-  run cancels it, with the run that waits for it, does what their `onEnd` would (the epic's loops cancelled, a stand
-  stopped), and says on the program's issue what it ended and why. While the build of a retired run of the program
+  run cancels it, with the run that waits for it, stops the stand it left up, and says on the program's
+  issue what it ended and why. While the build of a retired run of the program
   still works, it refuses too: wait for that build to end, or cancel it (`t3 workflow cancel <run>`, the run the
   refusal names), then start again. The result of a build that ended so is not taken over: its milestone is planned
   again, with its work.

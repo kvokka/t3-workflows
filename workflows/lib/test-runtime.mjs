@@ -24,6 +24,7 @@ globalThis.Effect = {
   void: succeed(),
   fail: (error) => effect(() => { throw error; }),
   all: (list) => effect(() => Promise.all(list.map((one) => one.run()))),
+  ensuring: (one, last) => effect(() => one.run().finally(() => last.run())),
   tap: (one, f) => flatMap(one, (value) => map(f(value), () => value)),
   andThen: (one, next) => flatMap(one, () => next),
   as: (one, value) => map(one, () => value),

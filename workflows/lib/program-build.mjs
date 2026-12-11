@@ -2,10 +2,8 @@
 // the repositories of the root, or, where the root is the only repository (`loop` of the setup), a review loop of the
 // root, which gets the architect's task as it is, on a branch the program makes for the milestone.
 import { EpicResult } from "./epic-schema.mjs";
-import { child } from "./persist.mjs";
 import { EPIC, builtOf, loopBranch } from "./program-keys.mjs";
-import { epicOf } from "./program-resume.mjs";
-import { LOOP, fill, git, hasBranch } from "./shell.mjs";
+import { LOOP, child, fill, git, hasBranch } from "./shell.mjs";
 
 const { step, title } = T3;
 const S = Schema;
@@ -36,12 +34,13 @@ const branchFor = (path, name, base) =>
 // history. `{ built, stored }`: the run, and its result as an epic's (null when it left none).
 export const buildOf = (c) => (suffix, more, before) =>
   Effect.gen(function* () {
-    const { input, run, id, n, m, branch, issue, ticket, setup, where, milestone, prompts } = c;
+    const { input, id, n, m, branch, ticket, setup, milestone, prompts } = c;
     const key = `${id}/${m}${suffix}`;
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
     const here = setup.loop && !before ? yield* step(`${name}/branch`, { returns: S.String }, branchFor(setup.worktree, loopBranch(key), branch)) : "";
     const task = [milestone.task, more, here].filter(Boolean).join("\n\n");
+    yield* title(`${m} · it is built${suffix ? " again" : ""} · ${milestone.title}`);
     const built = yield* child(
       name,
       workflow,
@@ -61,9 +60,6 @@ export const buildOf = (c) => (suffix, more, before) =>
           : { ...(input.epic ?? {}), root: input.root, task, base: before?.stored.branch ?? branch, worktrees: setup.places, ...(ticket ? { issue: ticket, push: false } : {}) }),
         ...(input.thread ? { watcher: input.thread } : {}),
       },
-      { runId: run.id, cwd: input.root, issue, thread: input.thread, where },
-      (runId) =>
-        Effect.flatMap(step(`${name}/kept`, { returns: S.Void }, Effect.asVoid(epicOf(run.id).set(runId))), () => title(`${m} · ${setup.loop ? "loop" : "epic"} ${runId} · ${milestone.title}`)),
     );
     const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult) }, builtOf({ id: built.runId, workflow, key }, input.root));
     return { built, stored };

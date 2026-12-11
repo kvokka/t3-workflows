@@ -187,10 +187,9 @@ assert.deepEqual(went.at(-1), ["close", "part"]);
 runs = [];
 assert.match((await on("/t3 resume"))[1][2].task, /`epic\/e1`: 1 commits[^]*`epic\/e0`: 1 commits/);
 runs = [run("epic", "e1"), run("epic", "e0", { endedAt: "then" })];
-// One T3 has no version of is ended first, with its loops.
+// One T3 has no version of is ended first.
 Object.assign(runs[0], { endedAt: null, retired: true });
-runs.push(run("review-loop", "l1", { key: "e1/build/api" }));
-assert.deepEqual((await on("/t3 resume")).slice(1, 4).map(([what, id]) => [what, id]), [["cancel", "e1"], ["cancel", "l1"], ["start", "epic"]]);
+assert.deepEqual((await on("/t3 resume")).slice(1, 3).map(([what, id]) => [what, id]), [["cancel", "e1"], ["start", "epic"]]);
 // One that passed has nothing left.
 runs = [run("epic", "e1", { endedAt: "then" })];
 issue.comments.nodes.push(made("## The epic `e1` passed: the loops passed\n\n<!-- t3 epic e1 end -->"));

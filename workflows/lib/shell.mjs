@@ -28,13 +28,15 @@ export const exec = (file, args, cwd) => Effect.promise(async () => {
 // A project's script. Only timeout writes diagnostics to the pipe. The script writes to files so a service it
 // leaves running can inherit stdout and stderr without holding the workflow's pipes open.
 const SCRIPT_SECONDS = 60 * 60;
-export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log } = {}) => Effect.promise(async () => {
+// `prints` hears which files those are before it starts: its log, or its output and its errors apart (lib/live.mjs).
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, prints } = {}) => Effect.promise(async () => {
   const folder = log ? null : await mkdtemp(join(tmpdir(), "t3-script-"));
   try {
     const outputPath = log ?? join(folder, "out");
     const script = log ? 'exec sh -c "$1" "$0" >"$0" 2>&1' : 'exec sh -c "$1" >"$0" 2>"$2"';
     const args = ["--verbose", "--kill-after=10", String(seconds), "sh", "-c", script, outputPath, command];
     if (folder) args.push(join(folder, "err"));
+    prints?.(...(folder ? [outputPath, join(folder, "err")] : [log]));
     const { child, done } = execute("timeout", args, { cwd, env });
     const { error, stderr } = await done;
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
@@ -115,25 +117,30 @@ export const readPrompts = (folder, names) =>
     Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(new URL(`${name}.md`, folder), "utf8")]))),
   );
 
-// A run of another workflow. The engine's `invoke` takes the definition, and a file that imports another workflow's file
-// defines that workflow twice, which T3 refuses: so a workflow of another file is started by its name, in the server
-// (`T3.start` takes the latest version of it); the same key is the same run. The started run gets `parent` in its
-// input and signals its end there (`signalParent` in its `onEnd`): the engine links no run started so to its parent.
-// What it leaves for its parent is in the store (`resultOf`). `child` of lib/persist.mjs starts one and waits for it.
-export const RunEnd = S.Struct({ outcome: S.String, reason: S.NullOr(S.String) });
-export const Parent = S.Struct({ runId: S.String, wait: S.String });
+// Inside a step: a run of another workflow started, and not waited for. The latest version of it is taken, and the same
+// key is the same run. What a run leaves for others is in the store (`resultOf`).
 export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: workflow }, input, { key }), (started) => started.runId);
-export const signalParent = (parent, end) =>
-  parent
-    ? T3.signal({ runId: parent.runId, wait: parent.wait }, { outcome: end.outcome, reason: end.reason ?? null })
-    : Effect.void;
+// Body only: a run of another workflow started and waited for, as the step `name`; `{ runId, outcome }`. T3 shows it in
+// the place of that step, and cancels it with the run that waits. `invoke` takes a definition, and a file that imports
+// another workflow's file defines that workflow twice, which T3 refuses; of the definition it reads the name, the
+// version (none: the latest) and `returns`, so it gets those alone. `waited` tells a review loop that a run waits for it.
+export const child = (name, workflow, key, input) =>
+  Effect.gen(function* () {
+    const { outcome } = yield* T3.invoke(name, { name: workflow, returns: S.Json }, { ...input, waited: true }, { key });
+    const runId = yield* T3.step(
+      `${name}/run`,
+      { returns: S.String },
+      Effect.map(T3.runs({ workflow, keyPrefix: key }), (runs) => runs.find((r) => r.key === key).id),
+    );
+    return { runId, outcome };
+  });
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);
 export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).get, Option.getOrNull);
 // The stand of a program's milestone (the root's stack scripts, the folder and the bare environment they run in), kept
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
 export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) });
 export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
-export const onStand = (stand, command) => runScript(command, stand.cwd, { env: stand.env });
+export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints });
 
 export const LOOP = "review-loop";
 export const LOOP_ROUNDS = 10;

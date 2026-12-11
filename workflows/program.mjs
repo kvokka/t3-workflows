@@ -21,7 +21,7 @@ import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopStands } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
-import { Resume, endStuck, epicOf, resumeOf, tagOf } from "./lib/program-resume.mjs";
+import { Resume, endStuck, resumeOf, tagOf } from "./lib/program-resume.mjs";
 import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 
 const { workflow, step, stop, title, subject } = T3;
@@ -37,26 +37,22 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 28,
+    version: 29,
     payload: Payload,
     asks: { owner: "Question of a program" },
-    // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
-    // tests) is a run of its own, which T3 does not cancel with the program; the stand it brought up goes down; and
-    // the program's issue and `thread` are told what happened and how to go on. An epic tells its own issue.
+    // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
+    // down, and the program's issue and `thread` are told what happened and how to go on. An epic tells its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome !== "cancelled") return;
         const id = input.program ?? end.id.slice(0, 8);
-        // Only the run this one started: an `onEnd` that runs again later must not end the build of a run that went on.
-        const epic = Option.getOrNull(yield* epicOf(end.id).get);
-        if (epic) yield* T3.cancel(epic, `the program run ${end.id} was cancelled`);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopStands(end.id);
         // As in the body: a root where the issue cannot be looked for (one not on GitHub) has none to tell.
         const issue = input.issue ?? (yield* Effect.orElseSucceed(foundIssue(input.root, marker("program", id)), () => null))?.url;
         const text =
           `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
-          (epic ? `The run ${epic} it waited for is cancelled with it. ` : "") +
+          "The run it waited for, if any, is cancelled with it. " +
           (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${down.said}\n\n`) : "") +
           `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again${issue ? ", on its issue," : ""} and goes on with the work begun.`;
         if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text);
@@ -240,7 +236,7 @@ export default workflow(
               : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`),
         );
       }
-      const build = buildOf({ input, run, id, n, m, branch, issue, ticket, setup, where, milestone, prompts });
+      const build = buildOf({ input, id, n, m, branch, ticket, setup, milestone, prompts });
       const begun = milestone.fresh ? null : resumed?.value.left;
       const first = yield* build("", begun ?? null, null);
       // Checked on its stand, then settled; checked again when the owner says so. What its stands showed, whole and in
@@ -258,6 +254,7 @@ export default workflow(
         "so no epic built it again, and the workflow's plan of it, not the code, needs a look";
       for (let round = 0; ; round++) {
         checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
+        yield* title(`${m} ${milestone.title}`);
         const { built, stored, failed, blocked } = checked;
         fell = failed || blocked !== null; // its build passed, its stand did not
         const passed = stored?.disposition === "passed" && !fell;

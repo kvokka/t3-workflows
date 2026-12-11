@@ -27,10 +27,10 @@ const found = (text) =>
 export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. `timeout`
 // stops it after `seconds` with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, cwd, seconds) =>
+const logged = (command, log, cwd, seconds, prints) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log });
+    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, prints });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 // The budgets of a project where the run works, as mise gives its environment there (`[env]` of its mise.toml).
@@ -78,13 +78,14 @@ export const ciOfProject = (project) =>
       `to t3.json at the root of the repository, or pass "ci" in the input.`,
   ));
 
-// The full CI of a round, `ci` where the run works under its budget, into a log in the folder `logs`.
-export const ciOf = (round, { ci, logs, setup, budgets }) =>
+// The full CI of a round, `ci` where the run works under its budget, into a log in the folder `logs`, which `prints`
+// hears of (lib/live.mjs).
+export const ciOf = (round, { ci, logs, setup, budgets, prints }) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => mkdir(logs, { recursive: true }));
     const folder = yield* Effect.promise(() => mkdtemp(join(logs, `ci-${round}-`)));
     const previous = [];
-    const once = () => logged(ci, join(folder, `${previous.length + 1}.log`), setup.worktree, budgets.ci);
+    const once = () => logged(ci, join(folder, `${previous.length + 1}.log`), setup.worktree, budgets.ci, prints);
     const clean = (yield* tree(setup.worktree)).dirty === 0;
     let r = yield* once();
     // What the CI fixed in tracked files (a linter's own fixes) is committed for it, and the CI runs once more on
@@ -102,7 +103,7 @@ export const ciOf = (round, { ci, logs, setup, budgets }) =>
   });
 
 // The runs the sessions of a round asked for, one by one, each into a log of its own in the folder `logs`.
-export const checksOf = (round, runs, { logs, setup }) =>
+export const checksOf = (round, runs, { logs, setup, prints }) =>
   Effect.gen(function* () {
     const ran = [];
     for (const [i, k] of runs.entries()) {
@@ -111,7 +112,7 @@ export const checksOf = (round, runs, { logs, setup }) =>
         continue;
       }
       const log = join(logs, `check-${round}-${i + 1}.log`);
-      const r = yield* logged(k.command, log, setup.worktree, CHECK_SECONDS);
+      const r = yield* logged(k.command, log, setup.worktree, CHECK_SECONDS, prints);
       ran.push({ ...k, ...r, excerpt: yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 3000) });
     }
     return ran;

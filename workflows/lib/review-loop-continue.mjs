@@ -29,9 +29,8 @@ export const inherit = (runId) =>
     if (shown.code !== 0) return yield* Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`));
     const { run } = JSON.parse(shown.stdout);
     if (run.workflow !== LOOP) return yield* Effect.fail(new Error(`run ${runId} is a run of ${run.workflow}`));
-    // A run writes its result before its `onEnd` signals the parent, and shows as ended only after that.
     const result = yield* readResult(runId, LoopResult);
-    if (result === null && !["completed", "stopped", "cancelled", "skipped"].includes(run.status))
+    if (!["completed", "stopped", "cancelled", "skipped"].includes(run.status))
       return yield* Effect.fail(new Error(`run ${runId} is ${run.status}: continue it once it has ended`));
     const ended = result?.outcome ?? run.detail ?? run.status;
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;

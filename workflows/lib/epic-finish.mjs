@@ -124,5 +124,5 @@ export const finishOf = (ctx, disposition, outcome) =>
         bullets(repos.map((r) => `${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`)) +
         `\n\n${summary ?? ""}`,
     );
-    return { disposition, outcome, branch, repos, summary };
+    return { outcome, disposition, summary, branch, repos }; // T3 shows the first in the row of the run
   });

@@ -9,7 +9,7 @@
 import { ARCHITECT, QUIET, existingWorktree } from "./lib/sessions.mjs";
 import { Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { LOOP, bullets, fill, loopPassed, readPrompts, send, signalParent } from "./lib/shell.mjs";
+import { bullets, fill, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Digest, Payload, Place, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { seamFiles, seamLines } from "./lib/epic-text.mjs";
@@ -24,29 +24,23 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 24,
+    version: 25,
     payload: Payload,
     asks: { owner: "Question of an epic" },
-    // A cancelled run cleans up after itself: the loops are runs of their own, which T3 does not cancel with the epic;
-    // and the issue says how the run ended and closes the issues it made, the thread hears of it.
+    // A cancelled run, whose loops T3 cancels with it: the issue says how the run ended and closes the issues it made,
+    // the thread hears of it.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        if (end.outcome === "cancelled") {
-          for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${end.id}/` }))
-            if (loop.endedAt === null) yield* T3.cancel(loop.id, `the epic run ${end.id} was cancelled`);
-          const stood = (yield* T3.runs({ workflow: "epic" })).find((r) => r.id === end.id)?.title;
-          const text =
-            `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
-            (stood ? ` It stood at: ${stood}.` : "") +
-            `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
-            "The issues it made for its repositories are closed.";
-          yield* signalParent(input.parent, end);
-          if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "ended"), madeBy("epic", end.id), text);
-          // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
-          if (input.thread) yield* send(input.thread, text);
-          return;
-        }
-        yield* signalParent(input.parent, end);
+        if (end.outcome !== "cancelled") return;
+        const stood = (yield* T3.runs({ workflow: "epic" })).find((r) => r.id === end.id)?.title;
+        const text =
+          `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
+          (stood ? ` It stood at: ${stood}.` : "") +
+          `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
+          "The issues it made for its repositories are closed.";
+        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "ended"), madeBy("epic", end.id), text);
+        // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
+        if (input.thread) yield* send(input.thread, text);
       }),
   },
   (input, run) =>

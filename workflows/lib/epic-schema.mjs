@@ -1,7 +1,6 @@
 // What an epic runs with and gives back: the models of its sessions, its limits and budgets of time, its payload,
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
 import { Model } from "./sessions.mjs";
-import { Parent } from "./shell.mjs";
 
 const S = Schema;
 
@@ -34,7 +33,6 @@ export const Payload = S.Struct({
   summarizer: S.optional(Model),
   planReviewers: S.optional(S.Array(Model)), // an empty list: the plan gets no review
   seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
-  parent: S.optional(Parent), // the run that waits for the end of this one
 });
 
 // epic.json, with the paths made absolute.
