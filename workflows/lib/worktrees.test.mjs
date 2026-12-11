@@ -9,16 +9,17 @@ import { mock } from "node:test";
 import "./test-runtime.mjs";
 
 const { configOf, worktreeOf } = await import("./epic-repos.mjs");
+const { rulesOf, rulesText, topicsOf } = await import("./epic-rules.mjs");
 const { setupOf } = await import("./program-places.mjs");
 
 const tmp = mkdtempSync(join(os.tmpdir(), "worktree-setup-"));
-const root = join(tmp, "product");
+const root = join(tmp, "o", "product");
 const config = (value) => writeFileSync(join(root, "epic.json"), JSON.stringify(value));
 const git = (path, ...args) => execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 try {
   mock.method(os, "homedir", () => tmp);
   syncBuiltinESMExports();
-  mkdirSync(root);
+  mkdirSync(root, { recursive: true });
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "core.hooksPath", "/dev/null");
   writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [
@@ -38,7 +39,7 @@ try {
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head }
-      : { worktree: path, roadmap: "docs/roadmap.md", repos: {}, places: { root: path }, loop: {} };
+      : { worktree: path, roadmap: "engineering/roadmap.md", repos: {}, places: { root: path }, loop: {} };
     assert.deepEqual(await prepare(), result);
     git(root, "worktree", "lock", "--reason", "owner", path);
     assert.deepEqual(await prepare(), result);
@@ -60,11 +61,28 @@ try {
   assert.deepEqual(kept.loop, { ci: "./ci" });
   assert.equal(kept.roadmap, "plan.md");
 
+  // Only the root worktree holds the system map, shared rules and topics as the architect left them.
+  const system = join(kept.worktree, "engineering", "system");
+  mkdirSync(join(system, "rules"), { recursive: true });
+  writeFileSync(join(system, "rules.md"), "shared rule");
+  writeFileSync(join(system, "overview.md"), "area map");
+  writeFileSync(join(system, "rules", "checks.md"), "When: editing CI\ncheck details");
+  const stand = join(system, "rules", "stand.md");
+  writeFileSync(stand, "stand details");
+  await assert.rejects(topicsOf(kept.worktree).run(), /stand.md has no line "When:/);
+  writeFileSync(stand, "When: running the system\nstand details");
+  assert.deepEqual((await topicsOf(kept.worktree).run()).map((t) => t.name), ["checks", "stand"]);
+  const task = rulesText(await rulesOf(kept.worktree).run(), ["checks"], kept.worktree);
+  assert.match(task, /shared rule[^]*area map[^]*check details/);
+  assert.ok(task.includes(kept.worktree));
+  assert.match(task, /engineering\/system\/rules\/stand.md[^]*running the system/);
+  assert.doesNotMatch(task, /stand details/);
+
   config({ repos: { alias: { path: "." } } });
   await assert.rejects(setupOf(root, "program/test").run(), /the name "root" and the path "\." go together/);
   config({ repos: { api: { path: "../other/product" } } });
   await assert.rejects(configOf(root).run(), /root .*product\) and api .*other\/product\) share the worktree folder/);
-  const api = join(tmp, "api");
+  const api = join(tmp, "o", "api");
   mkdirSync(api);
   git(api, "init", "-q");
   config({ repos: { service: { path: "../api" }, billing: { path: "../payments/api" } } });

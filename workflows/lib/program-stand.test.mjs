@@ -3,7 +3,7 @@
 // `node lib/program-stand.test.mjs`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { records } from "./test-runtime.mjs";
@@ -15,13 +15,17 @@ const step = (name, _options, body) => Effect.promise(() => {
   steps.add(name);
   return name === cut ? { code: 124, timedOut: true, tail: "time limit" } : body.run();
 });
+let brief;
 let qa = []; // the checks QA gives
 let loops = {}; // a loop by its step: what it does in the repository, and whether it passes
 const built = [{ id: "b4", key: "p/m4", workflow: "review-loop" }]; // the runs that built the program's milestones
 let started = {}; // the input each was started with
 Object.assign(T3, {
   step,
-  agent: { try: () => Effect.sync(() => ({ outcome: "done", value: { checks: qa, report: "" } })) },
+  agent: { try: (_, session) => Effect.sync(() => {
+    brief = session.brief;
+    return { outcome: "done", value: { checks: qa, report: "" } };
+  }) },
   runs: ({ workflow }) => Effect.succeed(built.filter((r) => r.workflow === workflow).reverse()),
   start: ({ name: workflow }, input, { key }) =>
     Effect.sync(() => {
@@ -44,12 +48,15 @@ assert.equal(verdictOf(states("pass", "blocked", "fail")), "fail");
 assert.equal(verdictOf(states("pass", "blocked")), "blocked");
 assert.equal(verdictOf([]), "blocked");
 
-const root = mkdtempSync(join(tmpdir(), "program-stand-"));
+const tmp = mkdtempSync(join(tmpdir(), "program-stand-"));
+const root = join(tmp, "o", "product");
+mkdirSync(root, { recursive: true });
+const qaPrompt = readFileSync(new URL("../program/qa.md", import.meta.url), "utf8");
 const home = mkdtempSync(join(tmpdir(), "program-home-")); // where the program's worktrees go
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (file, text) => (writeFileSync(join(root, file), text), git("add", "-A"), git("commit", "-qm", file), git("rev-parse", "HEAD"));
 const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries(all).map(([name, command]) => ({ name, command })) }));
-const id = root.split("-").at(-1); // names the files the stands leave in the temporary folder
+const id = tmp.split("-").at(-1); // names the files the stands leave in the temporary folder
 // A run's context for milestone `n`, its branch checked out with the stack scripts `all`, and the build it ended with.
 const run = (n, milestone, all) => {
   steps = new Set();
@@ -57,8 +64,8 @@ const run = (n, milestone, all) => {
   git("switch", "-q", "program/p");
   git("switch", "-qc", `milestone/${id}-m${n}`);
   const head = scripts({ ...all, m: `${n}` });
-  const prompts = { qa: "", e2e: "", "e2e-red": "", "stand-red": "" };
-  const c = { input: { root }, run: { id: `run${n}` }, id: "p", n, m: `m${n}`, headline: "h", issue: null, ticket: null, setup: { places: { root }, repos: {} }, milestone: { title: "t", task: "", ...milestone }, prompts, shows: [], heads: [] };
+  const prompts = { qa: qaPrompt, e2e: "", "e2e-red": "", "stand-red": "" };
+  const c = { input: { root }, run: { id: `run${n}` }, id: "p", branch: "program/p", n, m: `m${n}`, headline: "h", issue: null, ticket: null, setup: { places: { root }, repos: {} }, milestone: { title: "t", task: "", ...milestone }, prompts, shows: [], heads: [] };
   return { c, stored: { disposition: "passed", outcome: "built", branch: `milestone/${id}-m${n}`, repos: [{ repo: "root", path: root, worktree: root, head }], summary: "" } };
 };
 const check = ({ c, stored }, build) => checkOf(c, { runId: "b" }, stored, build).run();
@@ -116,8 +123,16 @@ try {
   const asked = [];
   const settled = async (n, checks) => {
     at = run(n, { qa: true }, { "stack-up": "true", "stack-down": n === 4 ? "exit 3" : "true" });
+    if (n === 5) {
+      const api = join(tmp, "o", "api");
+      git("clone", "-q", "-b", "program/p", root, api);
+      at.c.setup.places.api = api;
+    }
     qa = checks;
     end = await check({ ...at, stored: { ...at.stored, rest: "a part" } });
+    assert.ok(brief.includes("program/p..HEAD"));
+    assert.ok(brief.includes(root));
+    if (n === 5) assert.ok(brief.includes(at.c.setup.places.api));
     return settle({
       ...at.c, branch: "program/p", read: {}, where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
       blocked: end.blocked, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
@@ -166,7 +181,7 @@ try {
     assert.deepEqual(Object.keys(started), Object.keys(loops));
   }
 } finally {
-  rmSync(root, { recursive: true });
+  rmSync(tmp, { recursive: true });
   rmSync(home, { recursive: true });
   for (const n of [3, 4, 5, 6, 7, 8, 9]) {
     const left = join(tmpdir(), `stand-${id}-m${n}`);

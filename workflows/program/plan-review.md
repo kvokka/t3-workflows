@@ -25,17 +25,16 @@ last to read it before it is built on. You change nothing and commit nothing.
   left open, or makes a full CI fit its budget of time, is judged by whether it removes what holds the program
   back. A task that builds on something the code does not have, or that the code already does, is a defect: say
   what is there.
+  A missing guide for working behaviour can itself be unfinished work.
 - **Size**: at most about 12,000 changed lines of code (added and removed, tests included; generated files such as
   lock files not counted), what the loop builds in a few rounds, and nothing cuts a task that is larger: it is the
   most costly defect. Name what to cut, and which first part works end to end. A task far below that while the
   roadmap's next step would fit is a defect too: name what to take in.
-- **Criteria**: numbered, each one outcome as a user or a caller checks it, and each such that an acceptance test in
-  the repository's own process can hold it; together they cover the task. A criterion its test would pass while
-  the behaviour does not hold is a defect: where the code gives the test a double (a cloud, a neighbour, a clock),
-  say what the double would not see and what must be seen instead. So is one that asks again for what a merged
-  milestone built, that checks the process instead of the running system (a CI that runs elsewhere, a push), that only
-  waiting for a timer of the system would show, that needs a test on the system brought up or on a tool outside
-  the repository, and a task that asks for an end-to-end test or for a document walking the criteria by hand.
+- **Criteria**. Numbered outcomes cover the task, including any change to reader instructions. For behaviour,
+  require an acceptance scenario in the repository's own process. Show where a double could mask a failure.
+  Reject duplicate checks of earlier work, waits for real timers, tests on a stand or external tools, end-to-end
+  tests and manual acceptance walks in the build task. Keep hosted CI and publishing out of milestone criteria
+  unless the owner explicitly requested a release.
 - **How it is built**: the task says what the system does, not files or steps, and gives the order of its parts
   where they lean on each other. An order that cannot be built piece by piece, a part that contradicts another, or
   a way named in the task that the code shows will not work is a defect: say what the code shows.
@@ -49,7 +48,8 @@ last to read it before it is built on. You change nothing and commit nothing.
 - **The stand**: QA is asked for exactly when the milestone gives a user something new to see or do through a door
   of the product, on what the acceptance tests replace by a double; end-to-end tests only where the owner asked
   for them, and the fewest that show it.
-- **Against the project**: no contradiction of the repository's documents or the owner's recorded decisions.
+- **Against the project**: read the goal file when named and check the owner's decisions. Preserve required
+  PR and release checks, the planning input, open questions and outstanding criteria.
 
 A milestone that goes on with work begun (the report below says so) keeps its whole task: that work is merged
 nowhere, the loop reviews it with what it adds, and a criterion it already meets is no defect. What is built is

@@ -37,7 +37,7 @@ export const readConfig = (root, required) =>
       repos[name] = { ...repo, path, about: repo.about ?? "" };
     }
     if (required && Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
-    return { repos, roadmap: config.roadmap ?? "docs/roadmap.md" };
+    return { repos, roadmap: config.roadmap ?? "engineering/roadmap.md" };
   });
 
 export const configOf = (root) => Effect.map(readConfig(root, true), ({ repos }) => ({ repos }));

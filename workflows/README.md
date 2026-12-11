@@ -70,8 +70,9 @@ repositories that have to change.
 | What the milestone is; what the roadmap says | the program's architect |
 | The criteria, which repositories change, what each reaches, where the seams are | the epic's architect |
 | The criteria of a milestone in a root that is the only repository | the program's architect, in the milestone's task |
-| What all repositories share (rules, the map, the glossary, the criteria of the system) | the epic's architect, in the root's worktree |
-| How a feature works | the repository that owns it, in its own documents |
+| Shared rules, the map and glossary | the epic's architect, in the root's `engineering/system/` |
+| What changes for readers | the architect in each task, or the coder for a standalone loop |
+| [Published instructions](review-loop/README.md#published-text) | the owning loop's writer edits, the coder verifies and commits, the reviewer checks the reader's path |
 | The root's own code (the stack scripts, a shared check) | the root's loop |
 | The shape of an interface | the repository that serves it |
 | How a repository builds its part | its loop: its coder and reviewer |

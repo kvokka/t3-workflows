@@ -16,7 +16,7 @@ the worktrees of the others are yours to read.
 
 ## What you build
 
-Only the seam, as code this repository's loop builds on: not the feature behind it.
+Build only the interface. Leave published instructions to the repository's loop and its writer.
 
 - **Serving it**: the interface as the repository defines its interfaces (routes with their request and response
   types, a schema, an OpenAPI document, exported types), with its version from this first commit, with handlers

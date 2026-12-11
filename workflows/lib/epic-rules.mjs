@@ -1,4 +1,4 @@
-// The rules of the system that reach the sessions of an epic: the root's `docs/system/`, as the skill project-bootstrap
+// The rules of the system that reach the sessions of an epic: the root's `engineering/system/`, as the skill project-bootstrap
 // lays it out.
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,8 +8,8 @@ const S = Schema;
 
 // The rules of the system, read in the root's worktree: the files that hold for every task, and the topics, each for the
 // tasks its line `When:` names. A root may keep none.
-const ALWAYS = ["docs/system/rules.md", "docs/system/overview.md"];
-export const TOPICS = "docs/system/rules";
+const ALWAYS = ["engineering/system/rules.md", "engineering/system/overview.md"];
+export const TOPICS = "engineering/system/rules";
 export const SystemRules = S.Struct({
   always: S.Array(S.Struct({ file: S.String, text: S.String })),
   topics: S.Array(S.Struct({ name: S.String, file: S.String, when: S.String, text: S.String })),

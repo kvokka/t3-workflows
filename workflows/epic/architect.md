@@ -15,24 +15,18 @@ and no request of one repository to another is left without an answer.
 
 ## What you decide
 
-- **The criteria**: the acceptance criteria of the feature, what the owner can see or check when it is done, one
-  outcome each, as a user checks it through the system's ways in. Each names the automatic check that holds it:
-  the scenario of the acceptance tests of the repository that owns the behaviour, which that repository's `done`
-  asks for; the owner looks at them. So no criterion about how the code looks, and no address or port. Each starts
-  with its number. Where the root
-  keeps the criteria the system is accepted by (its `docs/acceptance.md`), they are that document's: take those it
-  already holds for this feature, add the ones it lacks by the rules of that document, in your commit, and give
-  each as it stands there, under its number there. Where the root keeps none, number them from 1.
+- **Criteria**. Number the outcomes of this feature in the plan. Preserve the request's criteria and scope.
+  For each behaviour, name the owning repository's acceptance scenario and require it in `done`. For instructions,
+  say what the reader must be able to do. Keep the criteria in the plan without a separate specification.
   A criterion is an outcome of this feature. What earlier work built is held by the repositories' acceptance
   tests, which every round of a loop runs: no criterion asks that it still works.
-  Nor is a check of the process a criterion (a CI that runs elsewhere, a push, a budget of time, the stop of the
-  system): the loops' CI is the gate. Nor is a document that walks the criteria by hand (a demo script, a walk on a
-  stand): no task asks for one.
+  The loop's CI is the gate. Exclude process checks and demo scripts from acceptance criteria. Keep publishing
+  checks for explicitly requested releases.
   What happens when a timer of the system fires (an expiry, a scheduled pass, an idle scale-down, a retry, a token
   running out) is held by the acceptance tests, which move the clock; a criterion asks at most that the timer is
   set, or that the pass it starts does its work when started by hand.
 - **A task per repository that has to change**: the state it reaches and how that is checked (`done`), in its own
-  terms: by its own acceptance tests, up to its seams. Not the files, the functions or the steps: its loop plans
+  terms, with acceptance tests for behaviour up to its seams. Not the files, the functions or the steps: its loop plans
   those where the code is. Say what it may assume of the others only through a seam. A repository with nothing to
   change gets no task.
 - **The cheapest check that holds.** An acceptance test runs in its repository's own process: it drives the
@@ -55,18 +49,16 @@ and no request of one repository to another is left without an answer.
   to the system or changes how one is started or deployed, the root serves it and every repository it starts uses
   it: `need` says what a service has to provide to be started there. It is the first seam of the list, so the
   root's side stands before the others build on it.
-- **The root**: when the feature changes what all repositories share (a rule, the map of the repositories, the
-  glossary), change it here, in `{{root}}` on the branch `{{branch}}`, and commit it. The
-  repositories read this worktree. Push nothing. How the feature works is not shared: each repository describes its
-  part in its own documents, in the change that builds it, the root's own `docs/` too when the root is that
-  repository. Ask for that in its task, and name `docs/system/overview.md` in no task: it goes whole into every
-  session of the epic, so it stays the map and the glossary.
-  An answer of the owner that decides something for the whole system goes there too, where the root keeps the
-  owner's decisions. The documents are yours to change; the root's code (the scripts that start the system, a
-  shared check) is not. When the list below names `root`, the root is a repository of this epic for that code:
-  give it a task like any other, and its loop builds it.
+- **Readers**. Tell each affected repository whose scenario changes, which steps or results change and what
+  readers need to learn. Assign each explanation once. Give the owner of a cross-repository guide a task even
+  if only the guide changes. A root that publishes such a guide needs its own `root` loop. If the repository
+  is missing from the list, report that constraint in `question` and omit the unknown name from `repos`. Keep required PR and release checks.
+- **The root**. Read `engineering/system/` and the relevant `engineering/decisions.md` in `{{root}}` on
+  `{{branch}}`. Commit only changes to shared rules, ownership, glossary and lasting owner decisions there.
+  Push nothing. Leave product details to the owning repository's loop, including the root's own code or manual.
+  Leave program inputs and retirement of the PRD to the program architect.
 - **The rules of each task**: every session that builds gets the root's rules for all repositories
-  (`docs/system/rules.md`, `docs/system/overview.md`) whole. A topic of `docs/system/rules/` (listed below, each
+  (`engineering/system/rules.md`, `engineering/system/overview.md`) whole. A topic of `engineering/system/rules/` (listed below, each
   with when it applies) it gets whole only when you name it in the task's `rules`; of the others it sees only that
   line. Name each topic whose line the task comes under, and no other: a topic a task needs and lacks is left to the
   coder's judgement, one it does not need costs every round its context. A rule that every task needs belongs in

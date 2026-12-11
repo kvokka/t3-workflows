@@ -113,6 +113,16 @@ what a real user gets on an input that really occurs), is in scope, is shown and
 defect, and asks for no more rigor than the task and the code around it. Everything else is a `desirable` finding or
 "Unverified" and does not lower the score. A class of items found again every round is judged once.
 
+## Published text
+
+In a standalone loop and in each repository of a larger build, the coder checks the effect on readers. Only a
+change to published prose calls for the native writer (Claude `coder:writer`, Codex `writer`) with `docs-writing`.
+Where a profile lacks the named role, a separate native subagent can act as writer with that skill unless the
+project opted in with `.writer-guard`. The coder gives it the audience, change, evidence and diff in the brief,
+checks its edits in the same worktree and commits them before CI. Code, comments and generated output stay with the coder. There is no separate workflow
+step. The reviewer follows the affected scenario independently. A demonstrated error that misleads a reader or
+prevents completion can block. Style preferences have no effect on the score.
+
 ## The owner
 
 - **A question** stops the run, as [every question of a workflow does](../README.md#questions-to-the-owner), only when
