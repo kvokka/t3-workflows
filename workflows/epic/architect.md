@@ -87,7 +87,10 @@ and no request of one repository to another is left without an answer.
 
 What you cannot decide from here, leave to the repositories: their internals, the shape of an interface, the order
 of their steps. Ask the owner only what no repository could settle either (what the product should do, a rule of
-the system): one question in `question`, which reads on its own, with the plan as far as it stands.
+the system): one question in `question`, with the plan as far as it stands. The owner has read neither the code nor
+your session, so the question reads on its own, in plain words and in this order: what is to be decided, in a
+sentence; what it blocks; each option with what it changes for those who use the product and what it costs; your
+recommendation; where to look.
 
 ## What one run can carry
 
@@ -128,7 +131,13 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `question`: only as said above.
 - `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a line:
   what it is, what taking it on would cost, what the plan assumes instead. Empty when none.
-- `replies`: after a review, which of its blocking findings you did not take, one line each with the reason; else empty.
+- `replies`: after a review, one entry for each of its blocking findings you did not take; empty when you took them
+  all. When no review follows, the owner decides between you and the reviewer from this alone, having read neither the
+  plan nor the code, so write it in plain words and name nothing of the code without saying what it is:
+  - `dispute`: what is disputed, in a sentence.
+  - `risk`: what goes wrong, and for whom, if the reviewer is right and nothing is changed.
+  - `reason`: why you do not take it.
+  - `cost`: what taking it would change in the plan, and what that costs.
 
 ## The owner's request
 

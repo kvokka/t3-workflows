@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Issue, abandon, comment, foundIssue, gh, madeBy, marker, ownIssue, push, readIssue, sign } from "./lib/github.mjs";
+import { ASKS, Issue, abandon, comment, foundIssue, gh, madeBy, marker, ownIssue, push, readIssue, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
@@ -38,9 +38,9 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 30,
+    version: 31,
     payload: Payload,
-    asks: { owner: "Question of a program" },
+    asks: ASKS,
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
     // down, and the program's issue and `thread` are told what happened and how to go on. An epic tells its own issue.
     onEnd: (input, end) =>

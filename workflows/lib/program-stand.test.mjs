@@ -120,7 +120,7 @@ try {
     return settle({
       ...at.c, branch: "program/p", read: {}, where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
       blocked: end.blocked, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
-      asking: (name, spec) => Effect.sync(() => (asked.push([name, spec.data.question]), { value: { choice: "drop", reason: "not worth it" } })),
+      asking: (name, spec) => Effect.sync(() => (asked.push([name, [spec.decide, spec.why, ...spec.facts].join("\n")]), { value: { choice: "drop", reason: "not worth it" } })),
     }).run();
   };
   assert.equal((await settled(4, states("fail"))).choice, "merge");

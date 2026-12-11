@@ -11,7 +11,7 @@ import { existingWorktree } from "./lib/sessions.mjs";
 import { saveTil } from "./lib/faq.mjs";
 import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
-import { comment, marker, questions } from "./lib/github.mjs";
+import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LOOP, LOOP_ROUNDS, Tree, bullets, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER, CODER_TIMEOUT, CoderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
@@ -29,9 +29,9 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 23,
+    version: 24,
     payload: Payload,
-    asks: { owner: "Question of a review loop" },
+    asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
     onEnd: (input, end) =>
       Effect.gen(function* () {
@@ -136,6 +136,7 @@ export default workflow(
           returns,
           brief,
         });
+      const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session died twice, and what they look at.
       const stuckOf = (who) => ({
         runId: run.id,
@@ -143,19 +144,9 @@ export default workflow(
         cwd: setup.worktree,
         issue: input.issue,
         thread: input.watcher ?? input.thread,
-        where: `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`,
+        where,
       });
       const asking = questions(setup.worktree, input.issue, run.id, input);
-      const askOwner = (name, who, text) =>
-        asking(name, {
-          title: `Question of ${who} · ${headline}`, // the question itself is the data, shown whole
-          kind: "owner",
-          data: { question: text },
-          choices: [
-            { value: "answer", description: "Your answer is the reason; a new coder round follows it.", requireReason: true },
-            { value: "stop", description: "End the run. The branch keeps the work." },
-          ],
-        });
 
       let returned = inherited
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +
@@ -213,7 +204,18 @@ export default workflow(
       // the run.
       const answered = (name, round, who, asked) =>
         Effect.gen(function* () {
-          const answer = yield* askOwner(name, who, asked);
+          const answer = yield* asking(name, {
+            title: `Question of ${who} · ${headline}`,
+            kind: "question",
+            decide: `${who[0].toUpperCase()}${who.slice(1)} of round ${round} needs your decision`,
+            why: "the work cannot go on without it, and what does not depend on it is done.",
+            facts: [asked],
+            folded: { "What was done in this round": history.at(-1), "Where the work is": where },
+            choices: [
+              { value: "answer", description: "Your answer is the reason; a new coder round follows it.", requireReason: true },
+              { value: "stop", description: "End the run. The branch keeps the work." },
+            ],
+          });
           if (Option.isSome(answer) && answer.value.choice === "stop") return false;
           const text = Option.isSome(answer)
             ? answer.value.reason
@@ -313,8 +315,9 @@ export default workflow(
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         // What affects the work; a score under `passScore` with none of it is no reason to ask the owner.
+        const blocking = weighing(r.findings, "blocking");
         const left = [
-          weighing(r.findings, "blocking").length > 0 && "the review holds blocking findings",
+          blocking.length > 0 && "the review holds blocking findings",
           ciRun.code !== 0 && `the full CI is red`,
           now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
           now.dirty > 0 && `${now.dirty} paths are not committed`,
@@ -346,13 +349,14 @@ export default workflow(
         if (next === "ask") {
           const decision = yield* asking(`stall-${round}`, {
             title: `The score stalls · ${headline}`,
-            kind: "owner",
-            data: {
-              question:
-                `The reviews of the last ${PATIENCE} rounds gave ${scores.slice(-PATIENCE).join(", ")} of 10, no gain of ` +
-                `${MIN_GAIN} over the best before (${Math.max(...scores.slice(0, -PATIENCE))}), and what affects the work is ` +
-                `left: ${left.join("; ")}. The last review:\n\n${history.at(-1)}`,
-            },
+            kind: "work",
+            decide: "Take the work with the faults below, give it more rounds, or end the run?",
+            why:
+              `the last ${PATIENCE} reviews gave ${scores.slice(-PATIENCE).join(", ")} of 10, against ` +
+              `${Math.max(...scores.slice(0, -PATIENCE))} at best before: more rounds may bring it no further. It is round ${round} of ${last}.`,
+            // The first of `left` only says that there are blocking findings: here they are told themselves.
+            facts: [`## What is left\n\n${bullets([...blocking, ...left.slice(blocking.length > 0 ? 1 : 0)])}`],
+            folded: { "The whole last review": history.at(-1), "Where the work is": where },
             choices: [
               { value: "accept", description: "Take the work as it is: the run ends, and its summary lists what is left." },
               { value: "more", description: `Go on; asked again after ${PATIENCE} more reviews. A reason goes to the next coder.` },

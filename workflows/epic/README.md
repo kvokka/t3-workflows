@@ -107,11 +107,12 @@ flowchart TD
    the architect's thread gets the findings and plans again, and `replies` says which of the blocking ones it did not
    take and why; the next review sees both. Two reviews at most (`PLAN_REVIEWS`); one without a blocking finding ends
    them, and the draft after the last one is not reviewed again. A blocking finding the architect refuses with no
-   review to follow stands: the owner is asked, with the finding, the reply and the plan, and approves, answers or
-   stops. One it took, however often it was found, asks no one. The desirable findings of the last review ask no one:
-   they stand under each repository's task and under the plan on the issue. A reviewer that gives no result, and a
-   review in which none did, which is no review, are named under the plan, in the run's log and before the owner, and
-   the run goes on. While a long review runs, the architect's thread is kept warm (`lib/plan-review.mjs`).
+   review to follow stands: the owner is asked, with what is disputed, the risk, the reason and the cost as the
+   architect gives them, and approves, answers or stops. One it took, however often it was found, asks no one. The
+   desirable findings of the last review ask no one: they stand under each repository's task and under the plan on
+   the issue. A reviewer that gives no result, and a review in which none did, which is no review, are named under
+   the plan, in the run's log and before the owner, and the run goes on. While a long review runs, the architect's
+   thread is kept warm (`lib/plan-review.mjs`).
 4. **Seams.** See below.
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.

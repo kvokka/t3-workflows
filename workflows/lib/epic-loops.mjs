@@ -1,7 +1,7 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, child, loopPassed, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, child, loopPassed, readResult } from "./shell.mjs";
 import { FOLLOW_ROUNDS, RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesText } from "./epic-rules.mjs";
 import { step } from "./step.mjs";
@@ -77,16 +77,21 @@ export const loopsOf = (ctx) =>
       Effect.gen(function* () {
         let open = failed;
         for (let n = 1; open.length > 0; n++) {
-          const answer = yield* owner(
-            "Loops of an epic did not pass",
-            `${open.map((repo) => `\`${repo}\`: ${last[repo].result?.outcome ?? last[repo].outcome}`).join("\n")}\n\n` +
-              open.map((repo) => last[repo].result?.summary ?? "").join("\n\n"),
-            [
+          const answer = yield* owner({
+            title: "Loops of an epic did not pass",
+            kind: "work",
+            decide: `Give ${open.map((repo) => `\`${repo}\``).join(", ")} more rounds, go on with the work as it is, or end the epic?`,
+            why: "the loops of these repositories ended, and no review of their work passed.",
+            facts: [
+              `## How each ended\n\n${bullets(open.map((repo) => `\`${repo}\`: ${last[repo].result?.outcome ?? last[repo].outcome}. Its work is in ${places[repo].path}`))}`,
+              ...open.map((repo) => last[repo].result?.summary && `## What \`${repo}\` has and lacks\n\n${last[repo].result.summary}`),
+            ],
+            choices: [
               { value: "more", description: "More rounds for them; a reason goes to their coders as your follow-up." },
-              { value: "go on", description: "Go on with the epic as they are." },
+              { value: "go on", description: "Go on as they are. The epic ends as failed if they still have not passed." },
               { value: "stop", description: "End the run. The branches keep the work." },
             ],
-          );
+          });
           const choice = Option.isSome(answer) ? answer.value.choice : "go on";
           if (choice === "stop") return false;
           if (choice === "go on") return true;

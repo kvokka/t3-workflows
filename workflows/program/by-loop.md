@@ -15,5 +15,11 @@ judges the work against it.
 - A milestone its stand sends back goes on in the same loop, told what the stand showed: you plan no repair of it.
 - Before the loop starts, reviewers may read your task against the goal, the roadmap and the code, twice at most.
   When a finding blocks, the review comes back to you in this thread: take what holds, revise the task and the
-  roadmap, and give your whole result again, with `replies`: which of the blocking findings you did not take, one
-  line each, with the reason. When you took them all, or there were none, leave `replies` out.
+  roadmap, and give your whole result again, with `replies`.
+- `replies`: one entry for each blocking finding of the review you did not take; empty when you took them all.
+  When no review follows, the owner decides between you and the reviewer from this alone, having read neither the plan
+  nor the code, so write it in plain words and name nothing of the code without saying what it is:
+  - `dispute`: what is disputed, in a sentence.
+  - `risk`: what goes wrong, and for whom, if the reviewer is right and nothing is changed.
+  - `reason`: why you do not take it.
+  - `cost`: what taking it would change in the plan, and what that costs.

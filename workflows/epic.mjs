@@ -7,7 +7,7 @@
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
 import { ARCHITECT, QUIET, existingWorktree } from "./lib/sessions.mjs";
-import { Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
+import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
 import { bullets, fill, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Digest, Payload, Place, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
@@ -25,9 +25,9 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 26,
+    version: 27,
     payload: Payload,
-    asks: { owner: "Question of an epic" },
+    asks: ASKS,
     // A cancelled run, whose loops T3 cancels with it: the issue says how the run ended and closes the issues it made,
     // the thread hears of it.
     onEnd: (input, end) =>
@@ -94,8 +94,7 @@ export default workflow(
         return yield* stop(reason);
       });
       const asking = questions(input.root, issue, run.id, input);
-      const owner = (what, text, choices) =>
-        asking(`owner-${++asked}`, { title: `${what} · ${headline}`, kind: "owner", data: { question: text }, choices });
+      const owner = (question) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` });
 
       const config = yield* step.try("config", { returns: Config }, configOf(input.root));
       if (config.outcome === "failed") return yield* end(config.reason);

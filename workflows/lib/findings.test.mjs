@@ -24,12 +24,14 @@ const dead = { outcome: "failed", reason: "the provider is down" };
 const review = (...findings) => done({ findings: findings.map(([weight, text]) => ({ weight, text })) });
 const task = { title: "T", criteria: [], repos: [{ repo: "web", task: "build it", done: "it runs", rules: [] }], seams: [], root: "" };
 const answer = { choice: "approve" };
+const refused = (reason) => [{ dispute: "a check", risk: "it breaks", reason, cost: "a day" }];
+const textOf = ({ facts, folded }) => [...facts, ...Object.values(folded)].join("\n");
 
 // The plan of an epic by the results of its sessions: `{ plan, outline, questions }`.
 const epic = async (results) => {
   sessions = results;
   asked = [];
-  const owner = (what, text) => (asked.push({ what, text }), Effect.succeed({ value: answer }));
+  const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
   const ctx = { input: { planReviewers: [{}, {}] }, run: { id: "r" }, id: "findings-test", prompts: { architect: "", "plan-review": "" }, places: { root: { path: "/r" } }, names: ["web"], about: () => "", owner, log: [] };
   const result = await planOf(ctx).run();
   return { ...result, log: ctx.log };
@@ -38,7 +40,7 @@ const epic = async (results) => {
 const milestone = (results) => {
   sessions = results;
   asked = [];
-  const asking = (name, spec) => (asked.push({ what: spec.title, text: spec.data.question }), Effect.succeed({ value: answer }));
+  const asking = (name, question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
   return architect({ input: { goal: "g", epic: { planReviewers: [{}, {}] } }, run: { id: "findings-test" }, n: 1, headline: "h", setup: { loop: {}, repos: {} }, prompts: { milestone: "", "plan-review": "" }, where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: assert.fail }).run();
 };
 
@@ -53,16 +55,16 @@ const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no
 await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done(task) });
 assert.equal(asked.length, 0);
 // Refused by the architect after it, it goes to the owner with the reply and the plan.
-await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done({ ...task, replies: "it has one" }) });
-assert.match(asked[0].text, /no check.*it has one.*build it/s);
+await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done({ ...task, replies: refused("it has one") }) });
+assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
 
 // A review without a result is no review: it is said, and the run goes on, unless the architect refused what stood before.
 got = await epic({ "plan-1": done(task), "plan-1-review-1": dead, "plan-1-review-2": dead });
 assert.equal(asked.length, 0);
 assert.match(got.log[0], /Review 1 of the plan did not take place.*the provider is down/);
 assert.match(got.outline, /did not take place/);
-await epic({ ...twice, "plan-2": done({ ...task, replies: "it has one" }), "plan-2-review-1": dead, "plan-2-review-2": dead });
-assert.match(asked[0].text, /no seam.*it has one.*Review 2 of the plan did not take place/s);
+await epic({ ...twice, "plan-2": done({ ...task, replies: refused("it has one") }), "plan-2-review-1": dead, "plan-2-review-2": dead });
+assert.match(asked[0], /Review 2 of the plan did not take place.*it has one.*no seam/s);
 
 // A milestone's task the same way: its task carries what is left, its note the reviewer that gave nothing.
 const first = { done: false, title: "M", task: "the task", note: "n" };
@@ -71,8 +73,8 @@ assert.equal(asked.length, 0);
 assert.match(m.task, /^the task\n\n.*a comma/s);
 assert.match(m.note, /^n\n\n.*went without a reviewer.*reviewer 2: the provider is down/s);
 const block = review(["blocking", "cannot be built"]);
-m = await milestone({ "milestone-1": done(first), "milestone-1-review-1": block, "milestone-1-review-2": review(), "milestone-2": done(first), "milestone-2-review-1": block, "milestone-2-review-2": review(), "milestone-3": done({ ...first, replies: "it can" }) });
-assert.match(asked[0].text, /cannot be built.*it can.*the task.*the pull requests/s);
+m = await milestone({ "milestone-1": done(first), "milestone-1-review-1": block, "milestone-1-review-2": review(), "milestone-2": done(first), "milestone-2-review-1": block, "milestone-2-review-2": review(), "milestone-3": done({ ...first, replies: refused("it can") }) });
+assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
 // After a review of a round that does not pass: with nothing left that affects the work, no one is asked.

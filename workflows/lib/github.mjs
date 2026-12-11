@@ -4,7 +4,7 @@
 // A step may run twice. Each write first looks for what it would make
 // (an issue or a comment by the marker in its body, a pull request by its branch, a relation by reading it) and makes
 // only what is missing.
-import { exec, git, notify } from "./shell.mjs";
+import { bullets, exec, git, notify } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;
@@ -135,17 +135,32 @@ export const comment = (cwd, issue, mark, body) =>
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 
-// The issue and the watching thread get the public question. Only the T3 ask gets the stand's addresses and logins.
-export const questions = (cwd, issue, runId, { watcher, thread }) => (name, spec, private_ = "") =>
+// The kinds of questions, which T3 lists them by: what the owner is to do. Every workflow declares them all, as T3 has
+// one label per kind for all workflows.
+export const ASKS = { question: "An agent asks", plan: "Plan to approve", work: "Work to accept", stuck: "Run is stuck" };
+
+// A question to the owner holds what they decide by, in this order: `decide`, what is to be decided, which reads on its
+// own; `why` the run does not decide it, as a sentence; `facts`, what speaks for and against each choice; and `folded`,
+// by its heading, what they may look up (a plan, a summary, folders). An empty one is left out. Of the `data` of a
+// question T3 shows `body` alone, and of a choice's description two lines, about 80 characters. `kind` is one of `ASKS`.
+// The issue and the watching thread get the public question. Only the T3 ask gets `private_`, the stand's addresses and logins.
+export const questions = (cwd, issue, runId, { watcher, thread }) => (name, { title, kind, choices, decide, why, facts = [], folded = {} }, private_ = "") =>
   Effect.gen(function* () {
-    const text =
-      `## ${spec.title}\n\nThe run ${runId} waits for the owner.\n\n${spec.data.question}\n\n` +
-      `Answer it in T3, or \`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"<choice>","reason":"<text>"}'\` ` +
-      `with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}.`;
+    const join = (...parts) => parts.filter(Boolean).join("\n\n");
+    const head = join(`**${decide}**`, `Why you are asked: ${why}`, ...facts);
+    const more = Object.entries(folded).map(([what, text]) => text && `<details>\n<summary>${what}</summary>\n\n${text.trim()}\n\n</details>`);
+    const text = (note) =>
+      join(
+        `## ${title}`,
+        head,
+        `**The choices**\n\n${bullets(choices.map((c) => `\`${c.value}\`: ${c.description}`))}`,
+        `The run ${runId} waits. Answer it in T3, or \`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"<choice>","reason":"<text>"}'\`.${note}`,
+        ...more,
+      );
     if (issue)
-      yield* step.try(`gh-${name}`, { returns: S.String }, comment(cwd, issue, marker("ask", runId, name), `${text} A comment here does not answer it.`));
-    yield* notify(`notify-${name}`, watcher ?? thread, text);
-    return yield* T3.ask(name, private_ ? { ...spec, data: { ...spec.data, question: `${spec.data.question}\n\n${private_}` } } : spec);
+      yield* step.try(`gh-${name}`, { returns: S.String }, comment(cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it.")));
+    yield* notify(`notify-${name}`, watcher ?? thread, text(""));
+    return yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
   });
 
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker,
