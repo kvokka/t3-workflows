@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
-import { findingFields, findingsText, weighing } from "./findings.mjs";
+import { findingFields, findingsText, repliesText, weighing } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
 import { step } from "./step.mjs";
 
@@ -32,17 +32,38 @@ const foundBy = (reviews, reviewed, before) => {
     missing: failed ? [...before.missing, `⚠️ Review ${reviewed} of the plan ${how} (${failed}).`] : before.missing,
   };
 };
-// Once the reviews are spent, what the owner is asked when the architect refuses a blocking finding in `replies`: all
-// it had to answer, with the reply. "" when it took them all, one found before too: its last draft is not reviewed
-// again, and there is nothing for the owner to decide.
-export const faultsOf = ({ findings }, replies) => {
-  const blocking = weighing(findings, "blocking");
-  if (blocking.length === 0 || !replies?.trim()) return "";
-  return (
-    "The reviews of the plan are spent, and what its reviewers hold to make the work wrong, unsafe or impossible still " +
-    "stands: the task may not be doable as stated, or the plan may be bad.\n\n" +
-    `What the last review found:\n${bullets(blocking)}\n\nThe architect's reply, with the plan below:\n${replies.trim()}`
-  );
+// The question to the owner about a plan whose reviews are spent, for `questions` of lib/github.mjs; null when there is
+// none. It is asked when the architect refuses a blocking finding in `replies`, or else to `approve` each plan; a plan
+// whose architect took every finding, one found before too, is not reviewed again, and leaves nothing to decide.
+// `about`: what the plan is, in short; `plan`: the whole of it; `stop`: what ending the run leaves.
+export const planQuestion = ({ found, replies, approve, about, plan, stop }) => {
+  const blocking = weighing(found.findings, "blocking");
+  const disputed = blocking.length > 0 && replies?.length > 0;
+  if (!disputed && !approve) return null;
+  return {
+    kind: "plan",
+    ...(disputed
+      ? {
+          title: "The architect and the plan's reviewers disagree",
+          decide: "Who is right in what is disputed below: the architect, or the reviewers?",
+          why:
+            "the reviewers hold that the work would be wrong, unsafe or impossible as it is planned. The architect refuses " +
+            "to change that, and the plan gets no further review. Nothing is built until you answer.",
+          facts: [about, `## What is disputed, as the architect puts it\n\n${repliesText(replies)}`],
+          folded: { "The blocking findings in the reviewers' words, those the architect took among them": bullets(blocking), "The whole plan": plan },
+        }
+      : {
+          title: "A plan to approve",
+          decide: "Is this what is to be built?",
+          why: "the run was started to have each plan approved (`approvePlan`). Nothing is built until you answer.",
+          facts: [about, `## The whole plan\n\n${plan}`],
+        }),
+    choices: [
+      { value: "approve", description: disputed ? "The architect is right: build it as planned." : "Build it as planned." },
+      { value: "answer", description: `${disputed ? "The reviewers are right" : "Change it"}: say in the reason what to change; it is planned again.`, requireReason: true },
+      { value: "stop", description: stop },
+    ],
+  };
 };
 // The findings without weight for the work, for the tasks the plan gives and for the owner; "" when there are none.
 export const remarksOf = ({ findings }) => {
@@ -106,7 +127,7 @@ export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, foun
         earlier: `Review ${reviewed}:\n\n${text}`,
         said:
           `(the plan's reviewers, not the owner) Review ${reviewed} of ${PLAN_REVIEWS} of your plan found:\n\n${text}\n\n` +
-          "Of the blocking ones take what holds; each you do not take goes into `replies`, one line with the reason, and " +
+          "Of the blocking ones take what holds; each you do not take goes into `replies`, for the owner to decide, and " +
           "nothing else does. The desirable ones are yours to take or leave without a word.",
       },
     };

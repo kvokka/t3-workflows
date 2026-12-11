@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { persist } from "./persist.mjs";
-import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
+import { repliesText } from "./findings.mjs";
+import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
@@ -99,7 +100,7 @@ export const planOf = (ctx) =>
       // A plan with an open question waits for the owner's answer before it is reviewed.
       if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
-        if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
+        if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
         const review = yield* reviewOf({
           name: `plan-${n}`,
           run,
@@ -133,23 +134,36 @@ export const planOf = (ctx) =>
       }
       const remarks = remarksOf(found);
       const shown = [text, remarks, ...found.missing].filter(Boolean).join("\n\n");
-      const faults = draft.question ? "" : faultsOf(found, draft.replies);
-      if (draft.question || faults || input.approvePlan) {
-        const answer = yield* owner(
-          draft.question ? "Question of the architect" : faults ? "A fault stands in the plan of an epic" : "The plan of an epic",
-          draft.question ? `${draft.question}\n\nThe plan so far:\n\n${shown}` : [faults, shown].filter(Boolean).join("\n\n"),
-          [
-            ...(draft.question ? [] : [{ value: "approve", description: "Run the plan as it is." }]),
-            { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
-            { value: "stop", description: "End the run." },
-          ],
-        );
+      const stopping = "End the run. The root's branch keeps what the architect committed.";
+      const question = draft.question
+        ? {
+            title: "Question of the architect",
+            kind: "question",
+            decide: "The architect of the epic needs your decision",
+            why: "no repository can settle it, and the plan depends on it. Nothing is built until you answer.",
+            facts: [draft.question],
+            folded: { "The plan so far": shown },
+            choices: [
+              { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
+              { value: "stop", description: stopping },
+            ],
+          }
+        : planQuestion({
+            found,
+            replies: draft.replies,
+            approve: input.approvePlan,
+            about: [`## ${draft.title}`, bullets(draft.repos.map((r) => `\`${r.repo}\`: ${r.done}`)), ...found.missing].join("\n\n"),
+            plan: shown,
+            stop: stopping,
+          });
+      if (question) {
+        const answer = yield* owner(question);
         // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.
         const choice = Option.isSome(answer) ? answer.value.choice : draft.question ? "answer" : "approve";
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         if (choice === "answer") {
           // The owner has spoken on what stood: the next plan is not held to it again.
-          if (faults) found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
+          found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
           said = Option.isSome(answer)
             ? `The owner answered: ${answer.value.reason}`
             : "The owner left it unanswered: decide it yourself and say what you chose.";

@@ -2,6 +2,7 @@
 // architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
 import { Model } from "./sessions.mjs";
 import { EpicResult } from "./epic-schema.mjs";
+import { Replies } from "./findings.mjs";
 import { LOOP, LoopResult, loopPassed, readResult } from "./shell.mjs";
 
 const S = Schema;
@@ -84,7 +85,7 @@ export const Milestone = S.Struct({
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
-  replies: S.optional(S.String), // which of the reviewers' blocking findings it did not take, and why
+  replies: Replies,
 });
 // How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step.
 export const Ran = S.Struct({ said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String });

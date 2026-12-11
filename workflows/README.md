@@ -161,6 +161,11 @@ A question is under "Needs you" on that page, and the run posts it on its issue,
 of its input, else its `thread`. The owner answers in T3, or with the command the message holds. A comment on the
 issue answers nothing.
 
+Every question is laid out by `questions` of `lib/github.mjs`, for an owner who has followed nothing: what is to be
+decided, why they are asked, what speaks for and against each choice, and folded under it what they may look up (the
+plan, a summary, the folders). T3 lists it by what they are to do (`ASKS` there): an agent asks, a plan to approve, work
+to accept, a run that is stuck.
+
 ```sh
 t3 workflow questions                                        # every open question: the run, its name, its text
 t3 workflow signal --run <run> --wait <name> '{"choice":"<choice>","reason":"<text>"}'
@@ -186,7 +191,7 @@ A question has no deadline: a run waits for its answer, and so does the run that
 |---|---|---|
 | `paused` | a step of the run failed, the start of another run (`<step>/start`) among them; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `/t3 resume` on its [issue](#commands-on-an-issue) or `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
 | `"retired": true` in `t3 workflow list --json`, or "Version … is not registered" from `resume` | the server [restarted without its version](#changing-the-workflows); the run never goes on | A program, also when it is its milestone's build: start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program). A loop of your own: cancel it, then [`continue`](review-loop/README.md#continue). An epic of your own: [go on from it](epic/README.md#going-on-after-an-epic) |
-| "A run is stuck" on the issue, "cannot go on by itself" in the thread | a session died twice, or T3 refused a brief as too large | Read the reason, repair its cause (a provider's limit, a login) and answer `again`. A brief that is too large: `stop`, and start with a shorter task |
+| "A session died twice" or "A brief is too large", listed as "Run is stuck" | a session died twice, or T3 refused a brief as too large | Read the reason, repair its cause (a provider's limit, a login) and answer `again`. A brief that is too large: `stop`, and start with a shorter task |
 | a question | the run waits for it, without a limit | Answer it, or withdraw it to leave it to the run |
 | "⛔ Not checked" in a milestone's report | its build passed, its stand could not be looked at | Read in the same line what became of its work. Merged: the next milestone repairs it and has it checked, and only what no agent can give (an access, a budget, a tool of the host), which the report names, is yours. Dropped, on your word: it is not in the program, and its work stays on the branch named |
 | "❌ Not done" in a milestone's report | its stand showed the task not done, or its build did not pass and you were asked | The same: merged, the next milestone repairs it; dropped, its work is left on its branch |

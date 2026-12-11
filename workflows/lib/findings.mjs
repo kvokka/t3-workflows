@@ -6,6 +6,14 @@ const S = Schema;
 
 // `blocking`: left as it is, it makes the work wrong, unsafe or impossible; `desirable`: the work holds without it.
 export const findingFields = { weight: S.Literals(["blocking", "desirable"]), text: S.String };
+// Of the blocking findings of a plan's review those its architect does not take, each told so that the owner, who read
+// neither the plan nor the code, can decide it: what is disputed, what goes wrong if the reviewer is right, why the
+// architect does not take it, and what taking it would change.
+export const Replies = S.optional(S.Array(S.Struct({ dispute: S.String, risk: S.String, reason: S.String, cost: S.String })));
+export const repliesText = (replies) =>
+  replies
+    .map((r, i) => `### ${i + 1}. ${r.dispute}\n\n- **If the reviewer is right:** ${r.risk}\n- **Why the architect refuses:** ${r.reason}\n- **What taking it would change:** ${r.cost}`)
+    .join("\n\n");
 export const weighing = (findings, weight) => findings.filter((f) => f.weight === weight).map((f) => f.text);
 export const findingsText = (findings) =>
   `Blocking:\n${bullets(weighing(findings, "blocking")) || "(none)"}\n\nDesirable:\n${bullets(weighing(findings, "desirable")) || "(none)"}`;

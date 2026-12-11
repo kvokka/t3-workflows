@@ -122,10 +122,11 @@ The owner is not asked to look at work midway, nor to say "go on": the program b
 Ask the owner only what you cannot detail this milestone without, and what the goal leaves open and no later
 milestone could correct: one question in `question`. A question stops the whole program until they answer, so a
 decision that only a later milestone needs is not asked now: write it in the roadmap as open, at the milestone that
-needs it, and the run that plans that milestone asks it, if it is still open then. The question reads on its own
-and gives the owner what to decide on: the options, what each changes, your recommendation, and where to look
-(a file, a pull request, a stand). An answer that decides something for the whole system you record where the
-root keeps the owner's decisions, in the commit of the roadmap.
+needs it, and the run that plans that milestone asks it, if it is still open then. The owner has read neither the
+code nor your session, so the question reads on its own, in plain words and in this order: what is to be decided, in
+a sentence; what it blocks; each option with what it changes for those who use the product and what it costs; your
+recommendation; where to look (a file, a pull request, a stand). An answer that decides something for the whole
+system you record where the root keeps the owner's decisions, in the commit of the roadmap.
 
 ## Your result
 

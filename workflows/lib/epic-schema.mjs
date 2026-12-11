@@ -1,5 +1,6 @@
 // What an epic runs with and gives back: the models of its sessions, its limits and budgets of time, its payload,
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
+import { Replies } from "./findings.mjs";
 import { Model } from "./sessions.mjs";
 
 const S = Schema;
@@ -58,7 +59,7 @@ export const Plan = S.Struct({
   rest: S.optional(S.String), // what of the request this epic does not build, for a later one; empty when it builds all
   question: S.optional(S.String),
   decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
-  replies: S.optional(S.String), // which of the reviewers' blocking findings it did not take, and why
+  replies: Replies,
 });
 export const SeamReview = S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String });
 export const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps: S.Array(S.String) });

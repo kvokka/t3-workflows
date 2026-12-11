@@ -292,10 +292,10 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
   pull request lists the program's milestones and says "Closes" for each issue of its repository that a merged
   milestone closed (the milestone's issue in the root, a repository's issue in its own), so GitHub links them; the
   issues are closed already, the word only links them.
-- **A question to the owner** names the program's issue; the architect's its pull requests too. That of a milestone to
-  merge opens with what is decided and why (it did not pass, with its outcome, its stand could not be checked, or the
-  owner asked to see it), and has the pull requests, the milestone's issue and its diff over `program/<id>` (its
-  branch is pushed for that) next to its stand; the summary of its build, a report, follows under its own heading.
+- **A question to the owner** is laid out [as every one is](../README.md#questions-to-the-owner); the architect's has the
+  program's pull requests too. That of a milestone to merge says why it is asked (it did not pass, with its outcome, its
+  stand could not be checked, or the owner asked to see it), and has what its stand showed, the milestone's issue and
+  its diff over `program/<id>` (its branch is pushed for that).
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
   to date: ready when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
 - **What closes the program's issue.** The owner, or their merge of the program's pull request when the

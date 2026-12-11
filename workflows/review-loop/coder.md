@@ -56,8 +56,10 @@ to the next coder only when the CI sends the work back before a review. Nothing 
 - What you may decide, decide, and say so in your report. The owner is asked only when the work cannot go on
   without them: a decision of the product or the design that no choice of yours can settle, or something only the
   owner can give (a secret, an access). Finish the work that does not depend on it, then return `blocked` with one
-  question in `question`. It reads on its own: the issue, what it blocks, the options. The workflow stops the run
-  for the owner, and the answer goes to the next coder.
+  question in `question`. The owner has read neither the code nor your session, so the question reads on its own, in
+  plain words and in this order: what is to be decided, in a sentence; what it blocks; each option with what it
+  changes for those who use the product and what it costs; your recommendation; where to look. The workflow stops the
+  run for the owner, and the answer goes to the next coder.
 - What the work needs only after this run is no question either: a commit of a neighbour published, a push or a
   merge, a step the owner does by hand for the published work (an access, the value of a secret a later stage
   reads). Nothing is published while you work, so no round can close it: build against what is there, finish with

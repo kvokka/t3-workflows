@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { ARCHITECT, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
-import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, faultsOf, remarksOf, reviewOf } from "./plan-review.mjs";
+import { repliesText } from "./findings.mjs";
+import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Milestone } from "./program-keys.mjs";
 import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
 import { step } from "./step.mjs";
@@ -46,6 +47,11 @@ export const architect = (c) =>
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     let found = UNREVIEWED;
     const answers = []; // what the owner answered the architect in T3 on this milestone, for the reviewers
+    // Where the program stands, at the end of a question; `pulls`: its pull requests.
+    const standing = (pulls) => ({
+      "Where the program stands": `${where}${pulls}` + (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
+    });
+    const stopping = "End the program here. Its branches keep the work.";
     const sessions = PLANS + (reviewers.length > 0 ? PLAN_REVIEWS : 0); // and one per review that sends the task back
     for (let k = 1; k <= sessions && milestone === null; k++) {
       const planned = yield* persist(
@@ -87,15 +93,14 @@ export const architect = (c) =>
         const pulls = yield* publish(`ask-milestone-${k}`, false);
         const answer = yield* asking(`owner-milestone-${k}`, {
           title: `Question of the architect · ${headline}`,
-          kind: "owner",
-          data: {
-            question:
-              `${planned.value.question}\n\n${where}${pulls}` +
-              (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
-          },
+          kind: "question",
+          decide: `The architect of milestone ${n} needs your decision`,
+          why: "the milestone cannot be planned without it, and no later one could correct a wrong guess. Nothing is built until you answer.",
+          facts: [planned.value.question],
+          folded: standing(pulls),
           choices: [
             { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
-            { value: "stop", description: "End the program here. Its branches keep the work." },
+            { value: "stop", description: stopping },
           ],
         });
         if (Option.isSome(answer) && answer.value.choice === "stop") return yield* end(`the owner ended the program. ${where}`);
@@ -106,7 +111,7 @@ export const architect = (c) =>
       const draft = planned.value;
       if (reviewed < PLAN_REVIEWS && reviewers.length > 0 && !draft.done && !draft.stop) {
         reviewed++;
-        if (draft.replies) earlier += `\n\nThe architect's replies:\n${draft.replies}`;
+        if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
         const review = yield* reviewOf({
           name: `milestone-${k}`,
           run,
@@ -151,32 +156,32 @@ export const architect = (c) =>
       }
       // What the reviewers left goes with the task to its builders, and with it onto the milestone's issue.
       const task = [draft.task, remarksOf(found)].filter(Boolean).join("\n\n");
-      const faults = faultsOf(found, draft.replies);
-      // A fault that stands, or `approvePlan` of the epics' input, in a root that is the only repository: no epic puts a
-      // plan before the owner there, and the milestone's task is the plan its loop builds.
-      if (setup.loop && (faults || input.epic?.approvePlan) && !draft.done && !draft.stop) {
+      // The architect's dispute with its reviewers, or `approvePlan` of the epics' input, in a root that is the only
+      // repository: no epic puts a plan before the owner there, and the milestone's task is the plan its loop builds.
+      const question =
+        setup.loop && !draft.done && !draft.stop
+          ? planQuestion({
+              found,
+              replies: draft.replies,
+              approve: input.epic?.approvePlan,
+              about: [`## Milestone ${n}: ${draft.title}`, draft.note.trim(), ...found.missing].filter(Boolean).join("\n\n"),
+              plan: task,
+              stop: stopping,
+            })
+          : null;
+      if (question) {
         const pulls = yield* publish(`ask-plan-${k}`, false);
         const answer = yield* asking(`owner-plan-${k}`, {
-          title: `${faults ? "A fault stands in the plan" : "The plan"} of milestone ${n} · ${headline}`,
-          kind: "owner",
-          data: {
-            question:
-              [faults, draft.title, task, ...found.missing, where].filter(Boolean).join("\n\n") +
-              pulls +
-              (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
-          },
-          choices: [
-            { value: "approve", description: "Build the milestone as planned." },
-            { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
-            { value: "stop", description: "End the program here. Its branches keep the work." },
-          ],
+          ...question,
+          title: `${question.title}: milestone ${n} · ${headline}`,
+          folded: { ...question.folded, ...standing(pulls) },
         });
         // A question withdrawn unanswered: the plan stands approved, as an epic's does.
         const choice = Option.isSome(answer) ? answer.value.choice : "approve";
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
         if (choice === "answer") {
           // The owner has spoken on what stood: the next plan is not held to it again.
-          if (faults) found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
+          found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
           said = `The owner answered: ${answer.value.reason}`;
           answers.push(`- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${draft.task}\n</plan>\n  answered: ${answer.value.reason}`);
           continue;

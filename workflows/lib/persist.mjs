@@ -53,14 +53,19 @@ export const persist = (name, start, tell) =>
       const word = tooLarge(result.reason)
         ? yield* stuck(`${name}/too-large-${n}`, tell, {
             title: `A brief is too large · ${tell.who}`,
-            why: `T3 refused to start ${tell.who}, as its brief is too large, and refuses the same brief again: ${result.reason}`,
+            decide: `End the run: ${tell.who} cannot be started`,
+            why: "its brief is over T3's limit of size, and T3 refuses the same brief each time. A new run needs a shorter task.",
+            fact: `What T3 said: ${result.reason}`,
             choices: [{ value: "stop", description: "End the run. The branch keeps the work." }],
           })
         : n > 1
           ? yield* stuck(`${name}/stuck-${n - 1}`, tell, {
               title: `A session died twice · ${tell.who}`,
-              why: `${tell.who} died twice in a row, the last time: ${died}`,
-              again: "start a new session (told why this one died)",
+              decide: `Start ${tell.who} again, or end the run?`,
+              why:
+                "its session died twice in a row, so the run does not try by itself. A cause outside the run (a provider's limit, " +
+                "a login) is yours to repair before you answer `again`.",
+              fact: `## How the last one died\n\n${died}`,
               choices: [
                 { value: "again", description: "Start a new session, told why the last one died; a reason goes to it." },
                 { value: "stop", description: "End the run. The branch keeps the work." },
@@ -73,17 +78,11 @@ export const persist = (name, start, tell) =>
     return result;
   });
 
-// The owner told on the issue and in the watching thread that the run cannot go on by itself (`why`), then asked with
-// `choices`, `again` among them unless they are only `stop` (`again`: what it does, as a clause): null to end the run,
-// else the owner's reason for going on ("" for none).
-const stuck = (name, { runId, cwd, issue, thread, where }, { title, why, again, choices }) =>
+// The owner told on the issue and in the watching thread that the run cannot go on by itself, then asked: null to end
+// the run, else the owner's reason for going on ("" for none).
+const stuck = (name, { runId, cwd, issue, thread, where }, { fact, ...question }) =>
   Effect.gen(function* () {
-    const end = choices.some((c) => c.value === "stop")
-      ? "Choose `stop` to end the run."
-      : `To end the run, cancel it (\`t3 workflow cancel ${runId}\`).`;
-    const question = `${why}\n\n${where}\n\n` + (again ? `Choose \`again\` to ${again}. ` : "") + end;
-    const asking = questions(cwd, issue, runId, { thread });
-    const answer = yield* asking(name, { title, kind: "owner", data: { question }, choices });
+    const answer = yield* questions(cwd, issue, runId, { thread })(name, { ...question, kind: "stuck", facts: [fact, `## Where the work is\n\n${where}`] });
     // A question withdrawn unanswered goes on: the next failure asks again.
     if (Option.isNone(answer)) return "";
     return answer.value.choice === "stop" ? null : (answer.value.reason?.trim() ?? "");

@@ -47,7 +47,7 @@ export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : 
 // checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, fell, blocked, round, shown, shows, outcome, publish, status, asking, end } = c;
+    const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, fell, blocked, round, shown, shows, heads, outcome, publish, status, asking, end } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
@@ -69,47 +69,56 @@ export const settle = (c) =>
         }
       const drafts = yield* publish(`ask-${at}`, false);
       yield* status(`gh-review-${at}`, ticket, "In review");
-      const material = [
-        up === null
-          ? "No stand: the root's t3.json has no script named stack-up."
-          : up.code === 0
-            ? `The stand is up until you answer. ${printed(stand, "stack-up")} Its output holds the addresses and the logins.`
-            : // What a stand of the checks printed is below, in what it showed.
-              `The stand did not start (\`${stand.up}\` exited ${up.code})` + (shown ? "." : `:\n\n${up.tail}\n\n${printed(stand, "stack-up")}`),
-        stored.rest ? `## What its epic left out of the milestone\n\n${stored.rest}` : "",
-        shows.length ? `## What its stand showed\n\n${seen()}` : "",
-        `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`))}`,
-        diffs.length ? `What merging it adds to ${branch}:\n${diffs.join("\n")}` : "",
-        ticket ? `The milestone on GitHub: ${ticket}` : "",
-        issue ? `The program on GitHub: ${issue}${drafts}` : `The program is not on GitHub: ${read.reason}`,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
       // The addresses and the logins of the stand, for the owner to try it: in T3 only, never on GitHub.
       const doors = up?.code === 0 ? (yield* step(`doors-${at}`, { returns: S.String }, doorsOf(stand))).trim() : "";
       const answer = yield* asking(`owner-merge-${at}`, {
         title: `Milestone ${n} ${passed ? "passed" : blocked ? "could not be checked" : "did not pass"} · ${headline}`,
-        kind: "owner",
-        // The decision comes first: the summary below it is a report, and read alone it asks nothing.
-        data: {
-          question:
-            (blocked
-              ? `Milestone ${n} could not be checked: ${blocked}, which is no fault of its work (below: what was missing). ` +
-                `Check it again once that is there, merge it into ${branch} unchecked, drop it, or stop the program?`
-              : `${passed ? `Milestone ${n} passed, and you asked to see it` : `Milestone ${n} did not pass (${outcome})`}: ` +
-                `${fell ? "check it again once you repaired the cause, " : ""}` +
-                // The question names the choices it gives: a build that left no commit has no merge.
-                `${stored.repos.length ? `merge it into ${branch}, drop it` : "it left no commit to merge: drop it"}, or stop the program?`) +
-            (fell ? ` The stand of milestone ${n - 1} did not hold its work either, and this one was to repair that: two in a row are yours to decide on.` : "") +
-            ` The program waits for your answer.\n\n` +
-            `${milestone.title}\n\n${material}\n\n## The summary of its build\n\n${stored.summary ?? "(none)"}`,
+        kind: "work",
+        // The question names the choices it gives: a build that left no commit has no merge.
+        decide:
+          (fell ? `Check milestone ${n} again once ${blocked ? "what was missing is there" : "you repaired the cause"}, ` : "") +
+          (stored.repos.length ? `${fell ? "merge" : "Merge"} ${fell ? "it" : `milestone ${n}`} into ${branch}, drop it` : "It left no commit to merge: drop it") +
+          ", or stop the program?",
+        why:
+          (blocked
+            ? `milestone ${n} could not be checked: ${blocked}, which is no fault of its work.`
+            : passed
+              ? `milestone ${n} passed, and you asked to see it.`
+              : `milestone ${n} did not pass (${outcome}).`) +
+          (fell ? ` The stand of milestone ${n - 1} did not hold its work either, and this one was to repair that: two in a row are yours to decide on.` : "") +
+          " The program waits for your answer.",
+        facts: [
+          `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
+          shows.length && `## What its stand showed\n\n${fell ? seen() : bullets(heads)}`,
+          fell && `The cause is repaired on this machine, or by your commits on ${stored.branch}. After \`again\` the work is checked, and nothing is built anew before that.`,
+          stored.rest && `## What its epic left out of the milestone\n\n${stored.rest}`,
+          stored.brief?.owner.length && `## What it needs of you\n\n${bullets(stored.brief.owner)}`,
+          `## Look at it yourself\n\n` +
+            [
+              up === null
+                ? "No stand: the root's t3.json has no script named stack-up."
+                : up.code === 0
+                  ? `The stand is up until you answer. ${printed(stand, "stack-up")} Its output holds the addresses and the logins.`
+                  : `The stand did not start (\`${stand.up}\` exited ${up.code})` + (shown ? "." : `:\n\n${up.tail}\n\n${printed(stand, "stack-up")}`),
+              diffs.length && `What merging it adds to ${branch}:\n${diffs.join("\n")}`,
+              ticket && `The milestone on GitHub: ${ticket}`,
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+        ],
+        folded: {
+          ...(fell ? {} : { "What its stand showed, whole": seen() }),
+          "The summary of its build": stored.brief && stored.summary,
+          "Where the work is":
+            `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`))}\n\n` +
+            (issue ? `The program on GitHub: ${issue}${drafts}` : `The program is not on GitHub: ${read.reason}`),
         },
         choices: [
-          ...(fell ? [{ value: "again", description: `The cause is repaired, on this machine or in your commits on ${stored.branch}: bring the stand up and check the work once more. Nothing is built again before that.` }] : []),
+          ...(fell ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] : []),
           // A build that ended before it had a commit (its outcome says why) has nothing to take in.
-          ...(stored.repos.length ? [{ value: "merge", description: "Take it into the program's branches as it is; a reason goes to the architect of the next milestone." }] : []),
-          { value: "drop", description: "Leave it out: the next milestone starts without it. A reason goes to the architect." },
-          { value: "stop", description: "End the program here. The milestone's branch keeps its work, and a new run of the program goes on with it, your commits there included." },
+          ...(stored.repos.length ? [{ value: "merge", description: "Take it as it is. A reason goes to the next milestone's architect." }] : []),
+          { value: "drop", description: "The next milestone starts without it. A reason goes to its architect." },
+          { value: "stop", description: "End the program. The branch keeps the work; a new run goes on with it." },
         ],
       }, doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
       // A question withdrawn unanswered ends the program: merging is the owner's word.
