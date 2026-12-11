@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { records } from "./test-runtime.mjs";
 
-const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // where the root of the repository is looked for
+const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // the worktrees of the epics go there
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 const { execFile, execFileSync } = childProcess;
 let issue, said, runs, calls;
@@ -42,10 +42,14 @@ Object.assign(T3, {
 });
 
 const { default: command } = await import("../github-comment.mjs");
+const { ROOTS } = await import("./connected.mjs");
+const root = join(home, "shop");
+ROOTS.clear();
+ROOTS.set("o/shop", root);
 const { programBody } = await import("./program-issue.mjs");
 
-const URL = "https://github.com/umum-ai/sandcastle/issues/28";
-const asked = (body, { login = "kvokka", action = "created", repo = "umum-ai/sandcastle" } = {}) => ({
+const URL = "https://github.com/o/shop/issues/1";
+const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } = {}) => ({
   headers: { "x-github-event": "issue_comment" },
   body: JSON.stringify({ action, comment: { id: 7, body, user: { login } }, repository: { full_name: repo } }),
 });
@@ -69,7 +73,7 @@ await assert.rejects(on("/t3 program", { action: "edited" }), /skipped/);
 await assert.rejects(on("/t3 program", { repo: "o/r" }), /skipped/);
 await assert.rejects(on("please stop"), /skipped/);
 await assert.rejects(on("/t3 stop!", { truth: { user: { login: "stranger" } } }), /skipped/);
-await assert.rejects(on("/t3 program", { truth: { html_url: "https://github.com/umum-ai/sandcastle/pull/3#issuecomment-7" } }), /skipped/);
+await assert.rejects(on("/t3 program", { truth: { html_url: "https://github.com/o/shop/pull/3#issuecomment-7" } }), /skipped/);
 assert.deepEqual(calls, []);
 
 // An issue of the owner is the goal of a new program; the reply carries the marker a later command finds it by.
@@ -83,19 +87,19 @@ issue = at(made("Sell things.", false), [made("<!-- t3 program 99999999 m1 plan 
 assert.equal((await on("/t3 program"))[1][2].program, undefined);
 
 // The program's own issue, its body edited in a browser: it goes on with its goal.
-issue = at(made(`${programBody("docs/PRD.md\nwith care", "program/3d52c6a8")}\n\n<!-- t3 program 3d52c6a8 -->`.replaceAll("\n", "\r\n")));
+issue = at(made(`${programBody("docs/PRD.md\nwith care", "program/a1b2c3d4")}\n\n<!-- t3 program a1b2c3d4 -->`.replaceAll("\n", "\r\n")));
 for (const go of ["/t3 resume", "/t3 Continue"])
-  assert.deepEqual({ ...(await on(go)).find(([what]) => what === "start")[2], root: "" }, { root: "", issue: URL, goal: "docs/PRD.md\nwith care", program: "3d52c6a8" });
-assert.match(replies()[0], /program `3d52c6a8` goes on/);
+  assert.deepEqual({ ...(await on(go)).find(([what]) => what === "start")[2], root: "" }, { root: "", issue: URL, goal: "docs/PRD.md\nwith care", program: "a1b2c3d4" });
+assert.match(replies()[0], /program `a1b2c3d4` goes on/);
 for (const start of ["/t3 epic", "/t3 program"]) {
   await on(start);
-  assert.match(replies()[0], /belongs to the program `3d52c6a8`/);
+  assert.match(replies()[0], /belongs to the program `a1b2c3d4`/);
 }
 await on("/t3 stop");
 assert.match(replies()[0], /Nothing runs/);
 
 // A stop waits for the milestone; a shouted one does not. Both find the run by the program's tag, ended runs left out.
-runs = [run("program", "r2", { tags: ["program-3d52c6a8"] }), run("program", "r1", { tags: ["program-3d52c6a8"], endedAt: "then" }), run("program", "other")];
+runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1", { tags: ["program-a1b2c3d4"], endedAt: "then" }), run("program", "other")];
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
   assert.deepEqual((await on(soft)).map(([what]) => what), ["seen", "reply"]);
   assert.deepEqual([...records], [["program-stops/r2", `${URL}#issuecomment-7`]]);
@@ -107,7 +111,7 @@ for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
 // A resume wakes what a failed step holds, however deep, and nothing of another program; with nothing failed it only
 // takes a stop back. A run without its version is left to the program's new run.
 const deep = [
-  run("epic", "e1", { key: "3d52c6a8/m4" }),
+  run("epic", "e1", { key: "a1b2c3d4/m4" }),
   run("review-loop", "l1", { key: "e1/build/api", status: "paused" }),
   run("review-loop", "l2", { key: "e2/build/api", status: "paused" }),
 ];
@@ -123,18 +127,18 @@ records.delete = deleted;
 assert.deepEqual(unstopped, ["program-stops/r2"]);
 assert.match(replies()[0], /under way and no step of it failed: it goes on/);
 top.retired = true;
-assert.equal((await on("/t3 resume"))[1][2].program, "3d52c6a8");
+assert.equal((await on("/t3 resume"))[1][2].program, "a1b2c3d4");
 top.retired = false;
 runs = runs.filter((r) => !deep.includes(r));
 // So a stop does from the issue of a milestone, and from one the milestone's epic made.
-issue = at(made("Milestone 4\n\n<!-- t3 program 3d52c6a8 m4 -->"), [made("<!-- t3 epic e1 plan -->")]);
+issue = at(made("Milestone 4\n\n<!-- t3 program a1b2c3d4 m4 -->"), [made("<!-- t3 epic e1 plan -->")]);
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
 runs[0].endedAt = "then";
 await on("/t3 resume");
 assert.match(replies()[0], /on its own issue/);
 runs[0].endedAt = null;
 issue = at(made("<!-- t3 epic e1 root -->"));
-runs.push(run("epic", "e1", { key: "3d52c6a8/m4" }));
+runs.push(run("epic", "e1", { key: "a1b2c3d4/m4" }));
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
 
 // An epic of its own: the newest of the issue, which no second one joins and which starts nothing after it.
@@ -153,10 +157,9 @@ assert.match(replies()[0], /under way and no step of it failed\. /);
 
 // An ended epic: a new one gets the issue and the work of every epic before it, in each repository, what was not
 // committed too; the issues of the last are closed.
-const root = join(home, "proj/work/sandcastle");
 const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
-for (const path of [root, join(home, "proj/work/api")]) {
+for (const path of [root, join(home, "api")]) {
   mkdirSync(path, { recursive: true });
   git(path, "init", "-qb", "main");
   writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"}}}');
@@ -164,7 +167,7 @@ for (const path of [root, join(home, "proj/work/api")]) {
   git(path, "commit", "-qm", "start");
 }
 const api = join(home, ".t3/worktrees/api/epic-e1");
-git(join(home, "proj/work/api"), "worktree", "add", "-qb", "epic/e1", api);
+git(join(home, "api"), "worktree", "add", "-qb", "epic/e1", api);
 git(api, "commit", "-qm", "half", "--allow-empty");
 writeFileSync(join(api, "open"), "not committed");
 git(root, "switch", "-qc", "epic/e0");
