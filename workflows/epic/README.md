@@ -221,7 +221,7 @@ leaves branches. With it:
 What an epic built stays on `epic/<id>` in each repository, whatever ended it. `/t3 resume` on its issue goes on with it
 ([Commands on an issue](../README.md#commands-on-an-issue)): a new epic with the defaults of the input gets the issue and,
 under it, the work that every epic before it on the issue left: the branches, a stash of what was not committed, the
-last review of each loop (`leftOf` of `lib/program-left.mjs`). A retired epic is cancelled first, with its loops; the
+last review of each loop as far as T3 still has it (`leftOf` of `lib/program-left.mjs`). A retired epic is cancelled first, with its loops; the
 sub-issues of the epic before are closed, and its pull requests stay for you to close. The rest of this section is the
 way by hand: for an epic without an issue, for other input, or to go on with one repository alone. The epic of a
 program's milestone is not gone on from here: [its program does](../program/README.md#going-on-with-a-program).

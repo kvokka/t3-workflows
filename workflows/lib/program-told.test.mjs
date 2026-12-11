@@ -1,0 +1,86 @@
+// A program gone on with in a new T3: no run, no store, and of its repository only what was pushed. GitHub alone says
+// where it stands (lib/program-told.mjs, `resumeOf` of lib/program-resume.mjs): `node lib/program-told.test.mjs`.
+import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { mock } from "node:test";
+import { records } from "./test-runtime.mjs";
+
+const tmp = mkdtempSync(join(tmpdir(), "program-told-"));
+process.env.HOME = join(tmp, "home");
+const { execFile, execFileSync } = childProcess;
+const ISSUE = "https://github.com/o/shop/issues/1";
+let milestones, comments;
+mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "git") return execFile(file, args, options, done);
+  assert.equal(file, "gh");
+  if (args[0] === "api") return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
+  assert.deepEqual([args[1], args.at(-1)], ["view", "comments"]);
+  done(null, JSON.stringify({ comments: comments[args[2]] ?? [] }), "");
+});
+syncBuiltinESMExports();
+T3.runs = () => Effect.succeed([]);
+const { resumeOf } = await import("./program-resume.mjs");
+const { settledAt } = await import("./program-told.mjs");
+
+const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const ours = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
+const milestone = (n, state = "CLOSED", stateReason = "COMPLETED") => ({ url: `${ISSUE}${n}`, title: `Milestone ${n}: a step`, body: `The task.\n\n<!-- t3 program aaaa m${n} -->`, state, stateReason });
+
+try {
+  // Another machine built the program and an epic of its second milestone, and pushed both.
+  const [origin, old, root] = ["origin", "old", "shop"].map((name) => join(tmp, name));
+  git(tmp, "init", "-q", "--bare", "-b", "main", origin);
+  git(tmp, "clone", "-q", origin, old);
+  git(old, "commit", "-qm", "start", "--allow-empty");
+  git(old, "push", "-q", "origin", "HEAD:main");
+  for (const branch of ["program/aaaa", "epic/e2"]) {
+    git(old, "switch", "-qc", branch);
+    git(old, "commit", "-qm", branch, "--allow-empty");
+    git(old, "push", "-q", "origin", branch);
+  }
+  git(tmp, "clone", "-q", "--single-branch", "-b", "main", origin, root);
+  const goesOn = () => resumeOf("aaaa", "program/aaaa", root, undefined, ISSUE, []).run();
+
+  // A merged milestone is followed by the next one, which hears what became of it; a word of a passer-by is none.
+  milestones = [milestone(1)];
+  comments = {
+    [`${ISSUE}1`]: [
+      ours("Merged into `program/aaaa`:\n\n- `root` at 1\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n<!-- t3 program aaaa m1 closed -->"),
+      ours("Dropped\n\n<!-- t3 program aaaa m1 closed -->", false),
+    ],
+    [ISSUE]: [ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
+  };
+  records.set("program/aaaa/m1", "merged"); // T3's store is not asked
+  const next = await goesOn();
+  assert.deepEqual([next.milestone, next.attempt, next.before], [2, 1, { issue: `${ISSUE}1`, rest: "the cart" }]);
+  assert.match(next.report, /^Milestone 1: a step: merged\.[^]*issues\/11[^]*The owner said: go on[^]*the cart[^]*It sells\.$/);
+  assert.equal(git(root, "rev-parse", "program/aaaa"), git(origin, "rev-parse", "program/aaaa"));
+  assert.equal((await settledAt(root, ISSUE, "aaaa", 1).run()).fell, true);
+
+  // One that is open is planned again, with the work that was pushed and after the attempts GitHub knows.
+  milestones.push(milestone(2, "OPEN", null));
+  comments[`${ISSUE}2`] = [ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"), ours("<!-- t3 epic e2 plan -->")];
+  const again = await goesOn();
+  assert.deepEqual([again.milestone, again.attempt, again.again.ticket, again.again.epic], [2, 3, `${ISSUE}2`, "e2"]);
+  assert.match(again.left, /the branch `epic\/e2`: 1 commits/);
+  assert.match(again.report, /T3 no longer holds the run[^]*## The milestone before it\n\nMilestone 1/);
+  // Its worktrees may be gone with T3's folder.
+  rmSync(join(tmp, "home"), { recursive: true });
+  assert.equal((await goesOn()).milestone, 2);
+  assert.equal(git(join(tmp, "home/.t3/worktrees", basename(root), "program-aaaa"), "rev-parse", "--abbrev-ref", "HEAD"), "program/aaaa");
+
+  // Dropped, or closed by hand, it is settled too, and fell on no stand.
+  milestones[1] = milestone(2, "CLOSED", "NOT_PLANNED");
+  assert.deepEqual(await settledAt(root, ISSUE, "aaaa", 2).run(), { fell: false, report: `Milestone 2: a step: dropped. Its issue, whose comments hold its plan, what its builds came to and what its stand showed: ${ISSUE}2\n\n(closed by hand)`, before: null });
+
+  // No answer of the remote is no word that it has no work.
+  git(root, "remote", "set-url", "origin", join(tmp, "gone"));
+  await assert.rejects(resumeOf("bbbb", "program/bbbb", root, undefined, ISSUE, []).run(), /git ls-remote/);
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+console.log("ok");

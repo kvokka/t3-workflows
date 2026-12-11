@@ -1,11 +1,13 @@
 // What a run that goes on with a program reads and ends first (program.mjs): the program's runs and their tag, the
 // runs that cannot go on, and where the program stands.
 import { homedir } from "node:os";
-import { foundIssue, marker } from "./github.mjs";
-import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, settledOf } from "./program-keys.mjs";
+import { readConfig } from "./epic-repos.mjs";
+import { ownComments } from "./github.mjs";
+import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, branchOf, builtOf, newestFirst } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
-import { setupOf } from "./program-places.mjs";
+import { recover, setupOf } from "./program-places.mjs";
 import { stopStands } from "./program-stack.mjs";
+import { epicsIn, milestonesOf, settledAt } from "./program-told.mjs";
 import { LOOP, bullets, exec } from "./shell.mjs";
 
 const S = Schema;
@@ -74,10 +76,10 @@ export const endStuck = (id, self) =>
     return ended;
   });
 
-// Where a program stands, for a run that goes on with it. A milestone that is settled is followed by the next one. One
-// that is not (its build stopped, failed or was cancelled) is planned again under its number and on its issue, by a
-// build of the key `<id>/m<n>.<attempt>`, which goes on with the work begun (`left`: lib/program-left.mjs); `again`
-// names what the attempt before left on GitHub, for the run to close.
+// Where a program stands, for a run that goes on with it: by GitHub, or by T3 when the program is not there. A milestone
+// that is settled is followed by the next one. One that is not (its build stopped, failed or was cancelled) is planned
+// again under its number and on its issue, by a build of the key `<id>/m<n>.<attempt>`, which goes on with the work
+// begun (`left`: lib/program-left.mjs); `again` names what the attempt before left on GitHub, for the run to close.
 export const Resume = S.Struct({
   milestone: S.Number,
   attempt: S.Number,
@@ -88,24 +90,41 @@ export const Resume = S.Struct({
 });
 export const resumeOf = (id, branch, root, base, issue, ended) =>
   Effect.gen(function* () {
-    const epics = yield* milestoneEpics(id);
-    if (epics.length === 0) return { milestone: 1, attempt: 1, report: null, again: null };
-    const last = epics[0];
-    const { n, attempt } = attemptOf(last.key);
-    const settled = Option.getOrNull(yield* settledOf(id, n).get);
+    const { repos } = yield* readConfig(root, false);
+    const paths = [...new Set([root, ...Object.values(repos).map((repo) => repo.path)])];
+    for (const path of paths) yield* recover(path, [branch]);
+    const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
+    const runs = yield* milestoneEpics(id);
+    const n = Math.max(0, ...(issue ? milestones.map((m) => m.n) : runs.map((r) => attemptOf(r.key).n)));
+    if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
+    const settled = yield* settledAt(root, issue, id, n);
     if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, again: null };
-    const epic = yield* builtOf(last, root);
-    const by = last.workflow === LOOP ? "loop" : "epic";
-    // A review loop's result names no issue: the milestone's is found by its marker.
-    const ticket = epic?.issue ?? (issue ? ((yield* foundIssue(root, marker("program", id, `m${n}`)))?.url ?? null) : null);
+
+    const ticket = milestones.find((m) => m.n === n)?.url ?? null;
+    const said = ticket ? yield* ownComments(root, ticket) : [];
+    // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
+    // branches a review loop gets.
+    const known = runs.filter((r) => attemptOf(r.key).n === n);
+    const tried = said.flatMap((body) => new RegExp(`<!-- t3 program ${id} m${n}\\.(\\d+) `).exec(body)?.[1] ?? []);
+    const attempt = Math.max(1, ...known.map((r) => attemptOf(r.key).attempt), ...tried.map(Number));
+    const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
+    const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}` })).reverse();
+    const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
+    for (const path of paths) yield* recover(path, builds.map(branchOf));
+
+    const last = known[0] ?? told[0];
+    const epic = known[0] ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;
+    const by = last?.workflow === LOOP ? "loop" : "epic";
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. It is not merged: its work stays on ${epic.branch}`
-      : `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`;
+      : known[0]
+        ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`
+        : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}. Nothing of it is merged`;
     // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
     const { places } = yield* setupOf(root, branch, base);
-    const left = yield* leftOf(places, branch, epics.filter((r) => attemptOf(r.key).n === n));
+    const left = yield* leftOf(places, branch, builds);
     // The milestone before this one, as the first attempt was told of it.
-    const prior = Option.getOrNull(yield* settledOf(id, n - 1).get);
+    const prior = yield* settledAt(root, issue, id, n - 1);
     return {
       milestone: n,
       attempt: attempt + 1,
@@ -119,7 +138,7 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
         (prior ? `\n\n## The milestone before it\n\n${prior.report}` : ""),
       before: prior?.before ?? null,
-      again: ticket ? { ticket, epic: last.id, how } : null,
+      again: ticket ? { ticket, epic: last?.id ?? "", how } : null,
       left,
     };
   });

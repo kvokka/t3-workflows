@@ -314,6 +314,11 @@ and to `thread` what happened and how to go on, and what was built stays.
 cancelled or lost a run to a restart of T3. The id is in the program's issue: the name of its branch, `program/<id>`,
 and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 
+- **GitHub says where the program stands** (`lib/program-told.mjs`): the milestones are the sub-issues of its issue, a
+  closed one is settled, and the comment that closed it says how and what it left out. What T3 remembers of the runs
+  adds to it and is not needed, so a new T3 goes on too, with what was pushed: a branch the checkout lacks is taken from
+  `origin`. A milestone's branch that was never pushed, and what was not committed, are on the machine alone. Only a
+  program that is not on GitHub goes on by T3's store.
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
   number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before
   ended, and the issues that attempt made are closed as not planned. Either way its architect gets the report of the
