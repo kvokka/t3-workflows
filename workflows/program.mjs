@@ -38,7 +38,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 32,
+    version: 33,
     payload: Payload,
     asks: ASKS,
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
@@ -244,7 +244,7 @@ export default workflow(
       // a line each, is gathered in `shows` and `heads`.
       const shows = [];
       const heads = [];
-      const qa = { input, run, id, n, m, headline, issue, setup, milestone, ticket, prompts, shows, heads };
+      const qa = { input, run, id, n, m, branch, headline, issue, setup, milestone, ticket, prompts, shows, heads };
       let checked = { ...first, next: undefined };
       // `verdict` leads the owner's report, the whole milestone in a word: loops that passed are no "passed" of a
       // milestone its stand failed or could not check.

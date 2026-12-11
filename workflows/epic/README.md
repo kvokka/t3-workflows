@@ -19,7 +19,7 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
       "coder": { "instanceId": "codex-coder", "model": "gpt-6.2-sol", "options": [{ "id": "reasoningEffort", "value": "high" }] }
     }
   },
-  "roadmap": "docs/roadmap.md"
+  "roadmap": "engineering/roadmap.md"
 }
 ```
 
@@ -29,7 +29,7 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
 | `repos.<name>.about` | one line the architect and the neighbours read |
 | `repos.<name>.coder`, `.reviewer` | that repository's own agents, as `{instanceId, model, options}` of a T3 provider instance: a repository may work on another harness than its neighbours |
 | `repos.<name>.ci` | its full CI, in place of the script named `ci` of its `t3.json` |
-| `roadmap` | the roadmap file of `program`; default `docs/roadmap.md` |
+| `roadmap` | the roadmap file of `program`; default `engineering/roadmap.md` |
 
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
 `review-loop` takes it.
@@ -37,25 +37,25 @@ The root and every repository are T3 projects. A repository's full CI is the scr
 An epic needs `epic.json`. [A program](../program/README.md) does not: without it, or with one that names only
 `root`, the root is the only repository.
 
-The root may name itself, as `root` with the path `.`: it is then a repository of the epic like the others, for the
-code it holds (the stack scripts, a shared check), with a scout, a task and a loop of its own, in the root's
-worktree. Without that only the architect changes the root, its documents, and no loop reviews what it commits.
+Include the root as `root` with path `.` when it owns stack scripts, shared checks or a published guide. It then
+gets a scout and can take a task in its own loop. Outside a loop the architect commits only shared rules,
+the map, glossary and owner decisions.
 
 ### The rules of the system
 
-What binds every repository is the root's, in `docs/system/` (as the skill `project-bootstrap` lays it out), and
+What binds every repository is the root's, in `engineering/system/` (as the skill `project-bootstrap` lays it out), and
 reaches the sessions that build in their prompts, not at their choice:
 
 | File | Who gets it |
 |---|---|
-| `docs/system/rules.md`, `docs/system/overview.md` | every session of a seam, its reviewer, and every coder and reviewer of a loop: whole |
-| `docs/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
+| `engineering/system/rules.md`, `engineering/system/overview.md` | every session of a seam, its reviewer, and every coder and reviewer of a loop: whole |
+| `engineering/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
 
 The architect gets the list of topics and names those of each task; the plan's reviewers check that. A topic the plan
 names and the root lacks sends the plan back; a topic without its `When:` line ends the run with that reason. The run
 reads the files in the root's worktree before the seams and before each wave of loops, so what the architect commits
-there, at the plan, reaches the next sessions. In a root without `docs/system/` the sessions are told that it keeps no
-shared rules. What is the root's alone stays in its own `docs/agents/` and goes to no other repository. Since
+there, at the plan, reaches the next sessions. In a root without `engineering/system/` the sessions are told that it keeps no
+shared rules. What is the root's alone stays in its own `engineering/` and goes to no other repository. Since
 `rules.md` and `overview.md` go whole into every session, the prompts keep them small: the architect, the plan's
 reviewers, the milestone's architect and every loop are told that how a feature works goes into the documents of the
 repository that owns it.
@@ -85,10 +85,9 @@ flowchart TD
    whether the repository is involved and a digest: what it is, what of the feature lands there, what it needs from
    the others and serves to them, what is unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what
-   the owner can check when the feature is done, each naming the acceptance scenario that holds it), a task and a
-   "done when" per repository that has to change, and the seams. Where the root keeps the criteria the system is
-   accepted by (`docs/acceptance.md`), the architect adds the feature's criteria there, and the run uses them under
-   the numbers they have there: it gives a criterion no number of its own. What the feature changes for all
+   the owner can check, numbered in the plan), a task and a "done when" per affected repository, and the seams.
+   Each task names the impact on readers. Behaviour has acceptance scenarios, and instructions have a reader
+   outcome. The repository that publishes a guide owns its update. What the feature changes for all
    repositories (a rule, the map, the glossary) it commits in the root's worktree, which the others read: the root
    goes first without any queue. Each task names the topics of the [rules of the system](#the-rules-of-the-system) it
    comes under. A question that no repository could settle either goes to the owner, and the same thread of the
@@ -181,7 +180,7 @@ stateDiagram-v2
 - **A request is declared state, not an event.** Every round the coder returns the whole list of what its
   repository still needs. A request it leaves out is withdrawn. So a later session cannot forget what
   an earlier one asked, and a request that is no longer needed goes away by itself. The reviewer checks that each
-  request kept is needed by the code.
+  request kept is needed by the code or the reader's task.
 - **Every round sees the board**: the requests to its repository with its answers, and its own with theirs. A
   repository that is still working picks a request up in its next round.
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or

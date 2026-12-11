@@ -87,9 +87,9 @@ issue = at(made("Sell things.", false), [made("<!-- t3 program 99999999 m1 plan 
 assert.equal((await on("/t3 program"))[1][2].program, undefined);
 
 // The program's own issue, its body edited in a browser: it goes on with its goal.
-issue = at(made(`${programBody("docs/PRD.md\nwith care", "program/a1b2c3d4")}\n\n<!-- t3 program a1b2c3d4 -->`.replaceAll("\n", "\r\n")));
+issue = at(made(`${programBody("PRD.md\nwith care", "program/a1b2c3d4")}\n\n<!-- t3 program a1b2c3d4 -->`.replaceAll("\n", "\r\n")));
 for (const go of ["/t3 resume", "/t3 Continue"])
-  assert.deepEqual({ ...(await on(go)).find(([what]) => what === "start")[2], root: "" }, { root: "", issue: URL, goal: "docs/PRD.md\nwith care", program: "a1b2c3d4" });
+  assert.deepEqual({ ...(await on(go)).find(([what]) => what === "start")[2], root: "" }, { root: "", issue: URL, goal: "PRD.md\nwith care", program: "a1b2c3d4" });
 assert.match(replies()[0], /program `a1b2c3d4` goes on/);
 for (const start of ["/t3 epic", "/t3 program"]) {
   await on(start);

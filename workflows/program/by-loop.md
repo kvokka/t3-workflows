@@ -4,8 +4,8 @@ The root is the only repository, so one review loop builds the milestone in it. 
 loop: its coder and its reviewer get `task` as you write it, the coder plans how to build it, and the reviewer
 judges the work against it.
 
-- `task` therefore carries what the work is accepted by: the criteria, numbered, each a behaviour a user or a
-  caller can check, and each such that an acceptance test in the repository's own process can hold it. A criterion
+- Number the criteria in `task`. For instructions, say what a reader must be able to do. For behaviour, give
+  an outcome an acceptance test in the repository's own process can hold. A criterion
   that a test passes while the behaviour does not hold (its double would not see the failure) is none: say what
   must be seen. Name no test and no file: the tests are the coder's to write, by the repository's rules.
 - Where the parts of the work lean on each other, give the order to build them in. The edge cases the goal names

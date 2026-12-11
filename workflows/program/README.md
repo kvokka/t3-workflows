@@ -37,14 +37,17 @@ flowchart TD
   ended, and details only the next milestone: a part that works end to end, sized to one build: at most about 12,000
   changed lines per repository, tests included, and not far below it. The one after a milestone that did not pass
   closes what it left open. One run is one milestone: it starts the next run and ends, so each journal stays short.
-- **The first milestone is the skeleton**: every repository running together through `stack-up`, on the thinnest
+- **A new product starts with the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
-- **The memory between milestones is the roadmap**, a file of the root that the architect commits: the goal, links to
-  the owner's decisions that bound the work ahead (their text is in the root's record of decisions, once), the owner's
-  directions to the program still in force, each with what ends it, the milestones done as one line each, what still
-  holds for the work ahead, the milestones ahead as a short list. Every architect is a new session that reads all of
-  it, so it grows with what is open, not with the milestones done: the architect removes a line once it is no longer
-  true or the code says it, and what a milestone built is in its issue.
+- **The current plan** lives in `engineering/roadmap.md` by default. The architect commits outstanding work,
+  open questions, live constraints and owner directions with their end conditions. It links to the goal and
+  `engineering/decisions.md`. Completed work leaves the plan. Git and issues keep the history.
+- **A PRD is planning input.** Keep it through every milestone, interruption and retry. Each task says how the
+  reader's scenario changes. Before declaring success the architect checks each criterion against the merged
+  documentation or tests in the owning repositories. Missing evidence goes back into the plan. Behaviour needs
+  tests. The final planning commit preserves unresolved questions in `engineering/assumptions.md`, removes the
+  temporary PRD and its pointers, and clears the program's work from the roadmap. The final note names the
+  evidence and the source commit. A run interrupted at that commit can read the goal from its parent.
 - **A milestone is no release.** What an earlier milestone wrote (a format, stored data, a binary) binds no later
   one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
   guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
@@ -78,7 +81,7 @@ with no epic between:
   approves it, answers (the architect plans again) or stops.
 - A loop that did not pass in its rounds goes to the owner like any milestone whose build did not pass, and gets no
   more rounds from that question: a stop and `"program": "<id>"` plan it again and go on with its work.
-- The rules of the system (`docs/system/`) reach the loop's sessions by the repository's own pointer, not in
+- The rules of the system (`engineering/system/`) reach the loop's sessions by the repository's own pointer, not in
   their prompt: only an epic puts them there.
 
 In both:
@@ -122,7 +125,9 @@ In both:
   passed and the end-to-end tests named ran green, QA looks at the same stand. QA, a cheap session, goes once through
   each door the milestone's task opens, the one a user goes through: a page in the browser, a command of the product's
   CLI, a call of its API or MCP server, a script the stand named. Its doors are what `stack-up` printed, which it
-  reads from the stand's file; it uses no other login, goes behind the product nowhere (no console of a cloud, no tool
+  reads from the stand's file. For a scenario with changed instructions it follows those steps in the same check,
+  reading the page from the milestone's worktrees. No extra stand or regression tour runs for documentation.
+  QA uses no other login, goes behind the product nowhere (no console of a cloud, no tool
   of a provider), walks no earlier work unless the task names it to be checked again, provokes no fault and waits for
   no timer: the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without
   looking for why, and keeps a file of evidence for it: a picture, or what it sent and what came back, logins masked.

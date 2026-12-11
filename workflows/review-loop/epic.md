@@ -10,13 +10,13 @@ each by its own review loop. The task below names the other repositories, their 
 - What you need from another repository and cannot do without is a request. The coder returns in `requests` the
   whole list of what this repository still needs, every round: `id` (a short name of yours, the same while the
   request stands), `to` (the repository), `need` (what it must do, checkable from its side) and `why` (where your
-  code needs it, `file:line`). A request left out of the list is withdrawn, so repeat what still stands and drop
-  what your code no longer needs. Go on with the work that does not depend on it.
+  code or reader instructions need it, `file:line`). A request left out of the list is withdrawn, so repeat what still stands and drop
+  what your task no longer needs. Go on with the work that does not depend on it.
 - A request to this repository is yours to answer in `answers`: `from`, `id`, `status` and `note`. `done` once it
   is built and committed, the note saying what the neighbour gets and where (`file`, commit); `refused` with the
   reason and what the neighbour can do instead. An answer stays; a request with no answer keeps the loop from
   passing.
-- The reviewer checks that each request this repository keeps is needed by its code, and that each answer is true.
+- The reviewer checks that each request this repository keeps is needed by its task, and that each answer is true.
 - No loop pushes: the epic publishes every branch at its end. What holds only once a neighbour's commit is
   on the remote cannot be shown in any round. The coder builds it against the neighbour's worktree and names the
   commit it leans on; the reviewer checks it there and does not send it back.

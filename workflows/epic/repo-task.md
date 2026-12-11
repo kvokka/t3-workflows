@@ -18,9 +18,8 @@ that a change deserves one, and why nothing cheaper shows it.
 
 Done when: {{done}}
 
-How to build it is yours to plan: the architect of the epic saw this repository only from above. What this part
-changes in how the product works is described in this repository's own documents, by its rules of documentation,
-never in the system's `docs/system/`: that holds the map, the shared rules and the glossary.
+Plan the implementation here. Update the instructions this repository owns. Request any change a neighbour
+owns through the board. Leave the system map and the program's planning inputs to their architects.
 
 ## The seams
 

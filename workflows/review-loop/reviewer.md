@@ -31,6 +31,11 @@ finds smaller things, so an item blocks only when it is worth that.
   no harness that hooks into or stops other processes (`LD_PRELOAD`, interposed libc calls, `ptrace`, `SIGSTOP`):
   the provider's safety filter ends a session that writes one, and the review is lost.
 - Red CI or an uncommitted tree is no reason to refuse the review: review the code and say what comes next.
+- Independently follow the affected scenario as a reader, starting at the README, book landing page or skill.
+  Check prerequisites, commands, examples and results against the diff and available evidence, including instructions the change left
+  untouched. Stay within the task's test limits. For a blocking defect cite the step, what actually happens and
+  why a reader would fail, act unsafely or get the wrong result. Missing guidance can have the same effect.
+  Preferences about wording, layout or tone never lower the score.
 - Check that the coder's report is true, and that each blocking item of the last review is closed. Below are the
   last review and the reports after it; the reviews before it are not shown: what they asked is in it.
 - When an earlier review exists, review what changed since it (the commits of the last report) and check its items.
@@ -43,7 +48,7 @@ An item blocks only when all of these hold:
 
 - It affects the work: left as it is, the work is wrong, unsafe or not finished, a criterion is held by no check, the
   design cannot carry the task, or a decision of the owner or a rule of the system or the repository is broken in
-  what the code does. A slip that changes nothing of what the work does or of what checks it (a wording, a name, a
+  what the code does or the reader is told to do. A slip that changes nothing of what the work does or of what checks it (a stylistic preference, a name, a
   comment, the form of a document) does not block, also where a rule speaks of it.
 - It breaks something named: a "done when" criterion or a rule of the task, a rule of the repository, or what a
   real user gets on an input that really occurs. The item names it in a `Breaks:` line; an item that cannot name
@@ -56,7 +61,7 @@ An item blocks only when all of these hold:
 - It is one defect with one fix, and checkable.
 - Its fix asks for no more rigor than the task and the rest of the code have.
 
-Everything else does not block: it is a `desirable` finding, one line each, or you leave it out. Style, wording, a
+Everything else does not block: it is a `desirable` finding, one line each, or you leave it out. Style, equivalent wording, a
 further edge case of something that works, a harder test for a check that has one, never block.
 
 A slow test blocks like any defect when this round added or changed it, unless the task names that test: one over the limit of a test, one that

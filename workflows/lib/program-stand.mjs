@@ -268,7 +268,16 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: QaResult,
-          brief: fill(prompts.qa, { task: milestone.task, summary: stored.summary ?? "(none)", stack: doors(stand), evidence: folder, quiet: QUIET, timeout: SESSION_TIMEOUT }),
+          brief: fill(prompts.qa, {
+            task: milestone.task,
+            summary: stored.summary ?? "(none)",
+            branch: c.branch,
+            places: bullets(Object.entries(c.setup.places).map(([name, path]) => `\`${name}\`: \`${path}\``)),
+            stack: doors(stand),
+            evidence: folder,
+            quiet: QUIET,
+            timeout: SESSION_TIMEOUT,
+          }),
         });
         // A QA that gave no result looked at nothing: the stand was not checked.
         const verdict = checked.outcome === "done" ? verdictOf(checked.value.checks) : "blocked";
