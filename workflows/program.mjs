@@ -36,7 +36,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 26,
+    version: 27,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
@@ -337,7 +337,7 @@ export default workflow(
               }),
         ),
       );
-      if (next === null) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 program\` on its issue goes on with it. ${where}`);
+      if (next === null) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 resume\` on its issue goes on with it. ${where}`);
       yield* tell("notify", `"${milestone.title}"\n\n${short}${pulls}${more}\n\nThe next milestone is the run ${next}. ${where}`);
       return { program: id, milestone: n, choice, next };
     }),

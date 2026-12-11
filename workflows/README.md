@@ -105,13 +105,25 @@ the whole comment:
 
 | Comment | What it does |
 |---|---|
-| `/t3 program` | starts a `program` with the issue's title and body as its goal; on the issue of a program that ended, goes on with that program. The program itself sees whether the root is the only repository and takes loops or epics accordingly |
+| `/t3 program` | starts a `program` with the issue's title and body as its goal. The program itself sees whether the root is the only repository and takes loops or epics accordingly |
 | `/t3 epic` | starts an `epic` on the issue, in a root whose `epic.json` names its repositories |
 | `/t3 stop` | the program ends once its milestone is merged or dropped; a question of that milestone still waits for its answer. An epic or a review loop of its own starts nothing after it, so it only goes on to its end |
 | `/t3 stop!`, `/t3 STOP`, with any number of `!` | cancels what runs, at once |
+| `/t3 resume`, `/t3 continue` | goes on with what was started on the issue and stopped or failed |
 
-- **Nothing names an epic or a run.** The issue does: a program builds one milestone at a time, and a command to stop on
-  the issue of a milestone, or on one its epic made in the root, is for the program. A start goes on the program's own issue.
+What a resume does depends on what it finds (`lib/commands-resume.mjs`):
+
+| On the issue | Then |
+|---|---|
+| a run that a failed step holds (`paused`), or one that a run there waits for, such as a loop of its epic | the step runs again, as by `t3 workflow resume` |
+| a program or an epic under way, with nothing failed | nothing starts; a `/t3 stop` that has not ended the program yet is taken back |
+| a program that ended, was cancelled or is retired | a new run [goes on with the program](program/README.md#going-on-with-a-program) |
+| an epic that ended or was cancelled without passing, or is retired | a new epic [goes on with its work](epic/README.md#going-on-after-an-epic) |
+| an epic that passed; a review loop that ended | nothing: the reply says so |
+
+- **Nothing names an epic or a run.** The issue does: a program builds one milestone at a time, and a command to stop, or
+  to run a failed step again, on the issue of a milestone, or on one its epic made in the root, is for the program. What
+  starts a new run goes on the program's or the epic's own issue.
 - **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
   the request. On a pull request, or edited into an older comment, a command does nothing.
 - **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
@@ -172,7 +184,7 @@ milestone) is cancelled once that one has waited [7 days](#limits), an open ques
 
 | What you see | What it is | What to do |
 |---|---|---|
-| `paused` | a step of the run failed; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
+| `paused` | a step of the run failed; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `/t3 resume` on its [issue](#commands-on-an-issue) or `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
 | `"retired": true` in `t3 workflow list --json`, or "Version … is not registered" from `resume` | the server [restarted without its version](#changing-the-workflows); the run never goes on | A program, also when it is its milestone's build: start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program). A loop of your own: cancel it, then [`continue`](review-loop/README.md#continue). An epic of your own: [go on from it](epic/README.md#going-on-after-an-epic) |
 | "A run is stuck" on the issue, "cannot go on by itself" in the thread | a session died twice, T3 refused a brief as too large, or a run could not be started | Read the reason, repair its cause (a provider's limit, a login) and answer `again`. A brief that is too large: `stop`, and start with a shorter task |
 | a question | the run waits for it; under another run, as long as that one waits: [7 days](#limits) at most | Answer it, or withdraw it to leave it to the run |

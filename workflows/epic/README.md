@@ -218,9 +218,13 @@ leaves branches. With it:
 
 ## Going on after an epic
 
-An epic has no `continue`. What it built stays on `epic/<id>` in each repository, whatever ended it, and going on with
-it is a procedure by hand. The epic of a program's milestone is not gone on from here: [its program
-does](../program/README.md#going-on-with-a-program).
+What an epic built stays on `epic/<id>` in each repository, whatever ended it. `/t3 resume` on its issue goes on with it
+([Commands on an issue](../README.md#commands-on-an-issue)): a new epic with the defaults of the input gets the issue and,
+under it, the work that every epic before it on the issue left: the branches, a stash of what was not committed, the
+last review of each loop (`leftOf` of `lib/program-left.mjs`). A retired epic is cancelled first, with its loops; the
+sub-issues of the epic before are closed, and its pull requests stay for you to close. The rest of this section is the
+way by hand: for an epic without an issue, for other input, or to go on with one repository alone. The epic of a
+program's milestone is not gone on from here: [its program does](../program/README.md#going-on-with-a-program).
 
 - **A cancelled epic** ends its loops, says on its issue and to `thread` why and where it stood, closes as not planned
   the open sub-issues it made, and pushes nothing. The issue it was given stays open.
@@ -264,11 +268,8 @@ open: the pull request takes the commits in and is yours to mark ready. A cancel
 it what is begun (a program writes that for its own milestones, in `lib/program-left.mjs`). So:
 
 - Commit in each worktree what a session had not committed.
-- Give a `task` that holds the whole feature and, under it, the work begun: per repository the branch `epic/<id>` and
-  the commit it started from. Say in it that each of those repositories gets a task, whose first session that writes
-  code merges that branch into the new one before anything else (in a root without a task, the architect does), and
-  that the loops review the whole. The "Who reads it" and "Who takes it over" of `lib/program-left.mjs` are words to
-  take.
+- Give a `task` that holds the whole feature and, under it, the work begun, in the words of `lib/program-left.mjs`, with
+  the branch `epic/<id>` of each repository.
 - With the same `issue`, give the `task` all the same, since the issue's body does not say what is begun, and give
   `push: false` and `base` again where the ended epic had them. The new epic makes its own sub-issues and pull requests.
 

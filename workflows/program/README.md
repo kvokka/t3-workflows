@@ -309,10 +309,10 @@ issue](../README.md#commands-on-an-issue)). To stop it midway, cancel the run of
 `t3 workflow cancel <run> --reason "<why>"`): it ends its build, the loops and the stand, says on the program's issue
 and to `thread` what happened and how to go on, and what was built stays.
 
-A run given `"program": "<id>"`, with the same `root` and `goal` and the program's `issue`, goes on with a program
-that reached its limit of milestones, stopped, was cancelled or lost a run to a restart of T3. The id is in the
-program's issue: the name of its branch, `program/<id>`, and the marker `<!-- t3 program <id> -->` of its body and of
-each run's comment.
+`/t3 resume` on the program's issue goes on with it. So does a run given `"program": "<id>"`, with the same
+`root` and `goal` and the program's `issue`. Either takes a program that reached its limit of milestones, stopped, was
+cancelled or lost a run to a restart of T3. The id is in the program's issue: the name of its branch, `program/<id>`,
+and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
   number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before

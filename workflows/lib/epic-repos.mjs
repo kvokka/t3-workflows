@@ -44,12 +44,14 @@ export const configOf = (root) => Effect.map(readConfig(root, true), ({ repos })
 
 const setupLock = "T3 worktree setup";
 
+// shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
+export const worktreePath = (repo, branch) => join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
+
 // Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,
 // so even a stop before the first script leaves the setup pending. Only the setup that took this lock releases it.
-// shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
 export const prepareWorktree = (repo, branch, base, place) =>
   Effect.gen(function* () {
-    const path = place ?? join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
+    const path = place ?? worktreePath(repo, branch);
     const listed = (yield* git(repo, "worktree", "list", "--porcelain", "-z")).split("\0\0")
       .find((entry) => entry.startsWith(`worktree ${path}\0`));
     if (place !== undefined && !listed) return null;

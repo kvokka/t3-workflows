@@ -2,16 +2,21 @@
 import { prepareWorktree, readConfig } from "./epic-repos.mjs";
 import { git } from "./shell.mjs";
 
+// What is uncommitted in `path`, on the branch `on`, in a stash named after it, where `leftOf` of lib/program-left.mjs
+// finds it. Added first: git stashes no conflict a stopped session left open.
+export const shelve = (path, on) =>
+  Effect.gen(function* () {
+    if ((yield* git(path, "status", "--porcelain")) === "") return;
+    yield* git(path, "add", "--all");
+    yield* git(path, "stash", "push", "--message", `left on ${on}`);
+  });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
-// a stash named after its branch, not into the next one. Added first: git stashes no conflict a stopped session left open.
+// a stash, not into the next one.
 export const home = (path, branch) =>
   Effect.gen(function* () {
     const on = yield* git(path, "rev-parse", "--abbrev-ref", "HEAD");
     if (on === branch) return;
-    if ((yield* git(path, "status", "--porcelain")) !== "") {
-      yield* git(path, "add", "--all");
-      yield* git(path, "stash", "push", "--message", `left on ${on}`);
-    }
+    yield* shelve(path, on);
     yield* git(path, "switch", branch);
   });
 
