@@ -25,12 +25,14 @@ const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
 writeFileSync(file(".t3/userdata/logs/relay-client.ndjson"), tunnel("0".repeat(16)) + tunnel("a".repeat(16)));
 script("t3", `case "$1" in workflow) echo '[{"workflow":"github-comment","path":"/api/hooks/wf-github-comment.github/secret"}]';; *) echo '{"relayUrl":"${origin}/"}';; esac`);
 script("gh", `case "$*" in *--method*) echo "$*" >> ${home}/calls; cat >> ${home}/calls;; *) cat ${home}/hooks;; esac`);
+// The script has a repository of the test in place of those connected.
+writeFileSync(file("roots.mjs"), `import { ROOTS } from ${JSON.stringify(new URL("./connected.mjs", import.meta.url).href)};\nROOTS.clear();\nROOTS.set("o/shop", "/none");\n`);
 
 const connect = async (hooks) => {
   writeFileSync(file("calls"), "");
   writeFileSync(file("hooks"), JSON.stringify(hooks));
   const env = { ...process.env, HOME: home, PATH: `${file("bin")}:${process.env.PATH}` };
-  const { stdout } = await promisify(execFile)(process.execPath, [new URL("./connect-hooks.mjs", import.meta.url).pathname], { env });
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", file("roots.mjs"), new URL("./connect-hooks.mjs", import.meta.url).pathname], { env });
   assert.doesNotMatch(stdout, /secret/);
   const [args, hook] = readFileSync(file("calls"), "utf8").trim().split("\n");
   return { stdout, args, hook: JSON.parse(hook) };
@@ -40,11 +42,11 @@ try {
   const url = `${origin}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret`;
   const made = await connect([other]);
   assert.equal(calls.length, 2);
-  assert.match(made.args, /--method POST repos\/umum-ai\/sandcastle\/hooks --input -/);
+  assert.match(made.args, /--method POST repos\/o\/shop\/hooks --input -/);
   assert.deepEqual(made.hook, { active: true, events: ["issue_comment"], config: { url, content_type: "json" } });
   // The address of a server that is gone is replaced, and no other webhook is touched.
   const moved = await connect([other, { id: 2, config: { url: "https://relay.t3.codes/v1/hooks/old/wf-github-comment.github/old" } }]);
-  assert.match(moved.args, /--method PATCH repos\/umum-ai\/sandcastle\/hooks\/2 /);
+  assert.match(moved.args, /--method PATCH repos\/o\/shop\/hooks\/2 /);
   assert.equal(moved.hook.config.url, url);
   assert.match(moved.stdout, /in place of an older address/);
 } finally {

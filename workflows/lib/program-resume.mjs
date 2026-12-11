@@ -12,7 +12,7 @@ const S = Schema;
 
 // The runs of T3 as the CLI lists them: only it says a run's version, and which runs T3 no longer has the version of
 // (`retired`).
-const listed = Effect.flatMap(exec("t3", ["workflow", "list", "--json"], homedir()), (r) =>
+export const listed = Effect.flatMap(exec("t3", ["workflow", "list", "--json"], homedir()), (r) =>
   r.code === 0 ? Effect.succeed(JSON.parse(r.stdout)) : Effect.fail(new Error(`t3 workflow list: ${r.out.trim()}`)),
 );
 // The runs that built the program's milestones: epics, and the review loops of a root that is the only repository. A

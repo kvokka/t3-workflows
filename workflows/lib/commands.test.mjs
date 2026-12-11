@@ -2,15 +2,27 @@
 // `node lib/commands.test.mjs`.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mock } from "node:test";
 import { records } from "./test-runtime.mjs";
 
+const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // the worktrees of the epics go there
+process.on("exit", () => rmSync(home, { recursive: true, force: true }));
+const { execFile, execFileSync } = childProcess;
 let issue, said, runs, calls;
 const replies = () => calls.filter(([what]) => what === "reply").map(([, body]) => body);
-mock.method(childProcess, "execFile", (file, args, _, done) => {
-  assert.equal(file, "gh");
+mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "git") return execFile(file, args, options, done);
   const line = args.join(" ");
+  if (line === "workflow list --json") return done(null, JSON.stringify(runs.map((r) => ({ runId: r.id, status: "waiting", ...r }))), "");
+  if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
+  assert.equal(file, "gh");
+  if (line.endsWith("--json subIssues")) return done(null, '{"subIssues":{"nodes":[{"url":"part"}]}}', "");
+  if (line.endsWith("--json body,state")) return done(null, '{"state":"OPEN","body":"<!-- t3 epic e1 api -->"}', "");
+  if (line.startsWith("issue close")) return calls.push(["close", args[2]]), done(null, "", "");
   if (line.startsWith("api repos/")) return done(null, JSON.stringify(said), "");
   if (line.includes("addReaction")) return calls.push(["seen"]), done(null, "{}", "");
   if (line.startsWith("api graphql")) return done(null, JSON.stringify({ data: { resource: issue } }), "");
@@ -24,23 +36,27 @@ Object.assign(T3, {
   webhook: (name, options) => ({ name, ...options }),
   subject: () => Effect.void,
   skip: (reason) => later(() => { throw new Error(`skipped: ${reason}`); }),
-  runs: ({ workflow }) => later(() => runs.filter((r) => r.workflow === workflow)),
+  runs: ({ workflow, keyPrefix = "" }) => later(() => runs.filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix))),
   cancel: (id) => later(() => void calls.push(["cancel", id])),
   start: ({ name }, input) => later(() => (calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
 });
 
 const { default: command } = await import("../github-comment.mjs");
+const { ROOTS } = await import("./connected.mjs");
+const root = join(home, "shop");
+ROOTS.clear();
+ROOTS.set("o/shop", root);
 const { programBody } = await import("./program-issue.mjs");
 
-const URL = "https://github.com/umum-ai/sandcastle/issues/28";
-const asked = (body, { login = "kvokka", action = "created", repo = "umum-ai/sandcastle" } = {}) => ({
+const URL = "https://github.com/o/shop/issues/1";
+const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } = {}) => ({
   headers: { "x-github-event": "issue_comment" },
   body: JSON.stringify({ action, comment: { id: 7, body, user: { login } }, repository: { full_name: repo } }),
 });
 // What the workflow does on the comment `body`; `truth` is what GitHub has in place of what the request says.
-const on = async (body, { truth = {}, ...request } = {}) => {
+const on = async (body, { truth = {}, keep = false, ...request } = {}) => {
   calls = [];
-  records.clear();
+  if (!keep) records.clear();
   said = { node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" }, ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
   return calls;
@@ -57,7 +73,7 @@ await assert.rejects(on("/t3 program", { action: "edited" }), /skipped/);
 await assert.rejects(on("/t3 program", { repo: "o/r" }), /skipped/);
 await assert.rejects(on("please stop"), /skipped/);
 await assert.rejects(on("/t3 stop!", { truth: { user: { login: "stranger" } } }), /skipped/);
-await assert.rejects(on("/t3 program", { truth: { html_url: "https://github.com/umum-ai/sandcastle/pull/3#issuecomment-7" } }), /skipped/);
+await assert.rejects(on("/t3 program", { truth: { html_url: "https://github.com/o/shop/pull/3#issuecomment-7" } }), /skipped/);
 assert.deepEqual(calls, []);
 
 // An issue of the owner is the goal of a new program; the reply carries the marker a later command finds it by.
@@ -71,15 +87,19 @@ issue = at(made("Sell things.", false), [made("<!-- t3 program 99999999 m1 plan 
 assert.equal((await on("/t3 program"))[1][2].program, undefined);
 
 // The program's own issue, its body edited in a browser: it goes on with its goal.
-issue = at(made(`${programBody("docs/PRD.md\nwith care", "program/3d52c6a8")}\n\n<!-- t3 program 3d52c6a8 -->`.replaceAll("\n", "\r\n")));
-assert.deepEqual({ ...(await on("/t3 program"))[1][2], root: "" }, { root: "", issue: URL, goal: "docs/PRD.md\nwith care", program: "3d52c6a8" });
-await on("/t3 epic");
-assert.match(replies()[0], /belongs to the program `3d52c6a8`/);
+issue = at(made(`${programBody("docs/PRD.md\nwith care", "program/a1b2c3d4")}\n\n<!-- t3 program a1b2c3d4 -->`.replaceAll("\n", "\r\n")));
+for (const go of ["/t3 resume", "/t3 Continue"])
+  assert.deepEqual({ ...(await on(go)).find(([what]) => what === "start")[2], root: "" }, { root: "", issue: URL, goal: "docs/PRD.md\nwith care", program: "a1b2c3d4" });
+assert.match(replies()[0], /program `a1b2c3d4` goes on/);
+for (const start of ["/t3 epic", "/t3 program"]) {
+  await on(start);
+  assert.match(replies()[0], /belongs to the program `a1b2c3d4`/);
+}
 await on("/t3 stop");
 assert.match(replies()[0], /Nothing runs/);
 
 // A stop waits for the milestone; a shouted one does not. Both find the run by the program's tag, ended runs left out.
-runs = [run("program", "r2", { tags: ["program-3d52c6a8"] }), run("program", "r1", { tags: ["program-3d52c6a8"], endedAt: "then" }), run("program", "other")];
+runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1", { tags: ["program-a1b2c3d4"], endedAt: "then" }), run("program", "other")];
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
   assert.deepEqual((await on(soft)).map(([what]) => what), ["seen", "reply"]);
   assert.deepEqual([...records], [["program-stops/r2", `${URL}#issuecomment-7`]]);
@@ -88,13 +108,37 @@ for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
   assert.deepEqual(await on(hard), [["seen"], ["cancel", "r2"]]);
   assert.equal(records.size, 0);
 }
-// So it does from the issue of a milestone, and from one the milestone's epic made.
-issue = at(made("Milestone 4\n\n<!-- t3 program 3d52c6a8 m4 -->"), [made("<!-- t3 epic e1 plan -->")]);
+// A resume wakes what a failed step holds, however deep, and nothing of another program; with nothing failed it only
+// takes a stop back. A run without its version is left to the program's new run.
+const deep = [
+  run("epic", "e1", { key: "a1b2c3d4/m4" }),
+  run("review-loop", "l1", { key: "e1/build/api", status: "paused" }),
+  run("review-loop", "l2", { key: "e2/build/api", status: "paused" }),
+];
+const [top] = runs;
+runs.push(...deep);
+assert.deepEqual((await on("/t3 resume")).slice(0, 2), [["seen"], ["wake", "l1"]]);
+deep[1].status = "waiting";
+const deleted = records.delete.bind(records);
+const unstopped = [];
+records.delete = (key) => (unstopped.push(key), deleted(key));
+await on("/t3 resume");
+records.delete = deleted;
+assert.deepEqual(unstopped, ["program-stops/r2"]);
+assert.match(replies()[0], /under way and no step of it failed: it goes on/);
+top.retired = true;
+assert.equal((await on("/t3 resume"))[1][2].program, "a1b2c3d4");
+top.retired = false;
+runs = runs.filter((r) => !deep.includes(r));
+// So a stop does from the issue of a milestone, and from one the milestone's epic made.
+issue = at(made("Milestone 4\n\n<!-- t3 program a1b2c3d4 m4 -->"), [made("<!-- t3 epic e1 plan -->")]);
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
-await on("/t3 program");
-assert.match(replies()[0], /on the program's own issue/);
+runs[0].endedAt = "then";
+await on("/t3 resume");
+assert.match(replies()[0], /on its own issue/);
+runs[0].endedAt = null;
 issue = at(made("<!-- t3 epic e1 root -->"));
-runs.push(run("epic", "e1", { key: "3d52c6a8/m4" }));
+runs.push(run("epic", "e1", { key: "a1b2c3d4/m4" }));
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
 
 // An epic of its own: the newest of the issue, which no second one joins and which starts nothing after it.
@@ -108,8 +152,56 @@ await on("/t3 stop");
 assert.match(replies()[0], /goes on to its end/);
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "e1"]]);
 
+await on("/t3 resume");
+assert.match(replies()[0], /under way and no step of it failed\. /);
+
+// An ended epic: a new one gets the issue and the work of every epic before it, in each repository, what was not
+// committed too; the issues of the last are closed.
+const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
+for (const path of [root, join(home, "api")]) {
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-qb", "main");
+  writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"}}}');
+  git(path, "add", "-A");
+  git(path, "commit", "-qm", "start");
+}
+const api = join(home, ".t3/worktrees/api/epic-e1");
+git(join(home, "api"), "worktree", "add", "-qb", "epic/e1", api);
+git(api, "commit", "-qm", "half", "--allow-empty");
+writeFileSync(join(api, "open"), "not committed");
+git(root, "switch", "-qc", "epic/e0");
+git(root, "commit", "-qm", "docs", "--allow-empty");
+git(root, "switch", "-q", "main");
+runs[0].endedAt = "then";
+const went = await on("/t3 resume");
+const [, [, again, { task, ...rest }]] = went;
+assert.equal(again, "epic");
+assert.deepEqual(rest, { root, issue: URL });
+assert.match(task, /^A shop\n\nFeature\n\n## The work already begun/);
+assert.match(task, /- `api`[^]*`epic\/e1`: 1 commits[^]*what was not committed on `epic\/e1`[^]*- `root`[^]*`epic\/e0`: 1 commits/);
+assert.equal(git(api, "status", "--porcelain"), "");
+assert.match(replies()[0], /goes on with the work of the epic `e1`[^]*<!-- t3 epic abcdef0123456789 started/);
+assert.deepEqual(went.at(-1), ["close", "part"]);
+// One T3 has no version of is ended first, with its loops.
+Object.assign(runs[0], { endedAt: null, retired: true });
+runs.push(run("review-loop", "l1", { key: "e1/build/api" }));
+assert.deepEqual((await on("/t3 resume")).slice(1, 4).map(([what, id]) => [what, id]), [["cancel", "e1"], ["cancel", "l1"], ["start", "epic"]]);
+// One that passed has nothing left.
+runs = [run("epic", "e1", { endedAt: "then" })];
+records.set("run-results/e1", { disposition: "passed" });
+await on("/t3 resume", { keep: true });
+assert.match(replies()[0], /passed: nothing/);
+// The issue of one repository of an epic is not the epic's; nothing is nobody's.
+issue = at(made("<!-- t3 epic e1 api -->"));
+await on("/t3 resume");
+assert.match(replies()[0], /belongs to the epic `e1`/);
+issue = at(made("New", false));
+await on("/t3 resume");
+assert.match(replies()[0], /Nothing was started/);
+
 // What is no command gets the list of them.
-for (const odd of ["/t3", "/t3 program now", "/t3 program!", "/t3 start"]) {
+for (const odd of ["/t3", "/t3 program now", "/t3 program!", "/t3 resume!", "/t3 start"]) {
   await on(odd);
   assert.match(replies()[0], /The commands/);
   assert.equal(calls.length, 2);

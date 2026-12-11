@@ -95,7 +95,8 @@ Nothing is merged into the default branch. An epic leaves the branch `epic/<id>`
 repository it changed, in worktrees under `~/.t3/worktrees/` (gone again once it passed and its branches are on
 GitHub); a program leaves `program/<id>` in every repository, with one worktree each, where its milestones were built.
 What the user writes in a comment on a program's issue reaches the architect of its next milestone, except a command:
-`/t3 program`, `/t3 epic`, `/t3 stop` (after the milestone) and `/t3 stop!` (now) are carried out by the workflow
+`/t3 program`, `/t3 epic`, `/t3 stop` (after the milestone), `/t3 stop!` (now) and `/t3 resume` (a program or an epic that
+stopped or failed goes on) are carried out by the workflow
 `github-comment` ("Commands on an issue" in `~/.t3/workflows/README.md`). When a command gets no 👀, or a repository is
 to take commands, run `node ~/.t3/workflows/lib/connect-hooks.mjs`: it makes this T3 server the one that answers the
 webhooks of the repositories in `lib/connected.mjs` there, whatever server did before, and says what is missing.

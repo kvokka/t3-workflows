@@ -1,13 +1,15 @@
 // github-comment: a command of the owner, written as a comment on a GitHub issue. `/t3 program` and `/t3 epic` start
-// the workflow of that name on the issue, `/t3 stop` and `/t3 stop!` end what runs there. No model reads a comment.
+// the workflow of that name on the issue, `/t3 stop` and `/t3 stop!` end what runs there, `/t3 resume` goes on with it.
+// No model reads a comment.
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
 import { Comment, commandOf, readAsked, readComment } from "./lib/commands.mjs";
+import { Stuck, begunBy, stuckOf, wake } from "./lib/commands-resume.mjs";
 import { ROOTS } from "./lib/connected.mjs";
-import { comment, isCommand, markRead, marker } from "./lib/github.mjs";
+import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM, stopOf } from "./lib/program-keys.mjs";
 import { tagOf } from "./lib/program-resume.mjs";
-import { startRun } from "./lib/shell.mjs";
+import { LOOP, startRun } from "./lib/shell.mjs";
 
 const { workflow, webhook, WebhookRequest, step, skip, title, subject } = T3;
 const S = Schema;
@@ -15,33 +17,35 @@ const S = Schema;
 const OWNERS = ["kvokka"]; // the logins on GitHub whose commands are carried out
 
 const USAGE =
-  "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now).";
+  "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now), `/t3 resume` (what stopped or failed goes on).";
 
 // What the issue's comments and body say was started on it: a program by its id, else an epic or a review loop by its
-// run's; `milestone`: the issue is of one of the program's milestones. `live`: its runs that have not ended.
+// run's; `part`: the issue is of a milestone of the program, or of a repository of the epic. `live`: its runs that have
+// not ended; `epics`: every epic started on the issue.
 const Asked = S.Struct({
   goal: S.String,
-  found: S.NullOr(S.Struct({ workflow: S.String, id: S.String, milestone: S.Boolean })),
+  found: S.NullOr(S.Struct({ workflow: S.String, id: S.String, part: S.Boolean })),
   live: S.Array(S.String),
+  epics: S.Array(S.String),
 });
 const askedOf = (root, url) =>
   Effect.gen(function* () {
-    const { goal, found } = yield* readAsked(root, url);
-    if (!found) return { goal, found, live: [] };
+    const { goal, found, epics } = yield* readAsked(root, url);
+    if (!found) return { goal, found, live: [], epics };
     const runs = yield* T3.runs({ workflow: found.workflow });
     // An epic that builds a milestone is its program's: the command is for the program.
     const [, program] = (found.workflow === EPIC && /^([0-9a-f]{8})\/m\d/.exec(runs.find((r) => r.id === found.id)?.key)) || [];
-    const of = program ? { workflow: PROGRAM, id: program, milestone: true } : found;
+    const of = program ? { workflow: PROGRAM, id: program, part: true } : found;
     const all = program ? yield* T3.runs({ workflow: PROGRAM }) : runs;
     // A program's first run is found by its id before it has its tag.
     const live = all.filter((r) => r.endedAt === null && (r.id.startsWith(of.id) || r.tags.includes(tagOf(of.id))));
-    return { goal, found: of, live: live.map((r) => r.id) };
+    return { goal, found: of, live: live.map((r) => r.id), epics };
   });
 
 export default workflow(
   "github-comment",
   {
-    version: 1,
+    version: 2,
     payload: WebhookRequest,
     // One run per comment, however often GitHub sends it.
     triggers: [
@@ -79,7 +83,7 @@ export default workflow(
       const reply = (text, mark = marker("command", run.id)) => step("reply", { returns: S.String }, comment(root, said.issue, mark, text));
       if (!command) return yield* reply(USAGE);
 
-      const { goal, found, live } = yield* step("issue", { returns: Asked }, askedOf(root, said.issue));
+      const { goal, found, live, epics } = yield* step("issue", { returns: Asked }, askedOf(root, said.issue));
       const ofProgram = found?.workflow === PROGRAM;
       if (command === "stop" || command === "stop!") {
         if (live.length === 0) return yield* reply("Nothing runs on this issue.");
@@ -88,17 +92,48 @@ export default workflow(
           return yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`)))));
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
         yield* step("stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).set(said.url)))));
-        return yield* reply(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 program\` goes on with it after its end.`);
+        return yield* reply(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 resume\` lets it go on.`);
       }
 
-      if (ofProgram && (found.milestone || command === EPIC))
-        return yield* reply(`This issue belongs to the program \`${found.id}\`: \`/t3 program\` on the program's own issue goes on with it.`);
-      // A program under way refuses a second run itself, and ends first what cannot go on.
-      if (live.length > 0 && !ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
-      const input = { root, issue: said.issue, ...(command === PROGRAM ? { goal, ...(ofProgram ? { program: found.id } : {}) } : {}) };
-      const started = yield* step("start", { returns: S.String }, startRun(command, `github/${said.node}`, input));
+      const going = command === "resume";
+      const elsewhere = `This issue belongs to the ${found?.workflow} \`${found?.id}\`: \`/t3 resume\` on its own issue goes on with it.`;
+      let task; // of an epic that goes on with the work of those before it
+      if (going) {
+        if (!found) return yield* reply("Nothing was started on this issue: `/t3 program` or `/t3 epic` starts it.");
+        const stuck = yield* step("stuck", { returns: Stuck }, stuckOf(found, live));
+        // A run T3 has no version of never goes on: a new one takes its place.
+        if (live.length > 0 && !stuck.retired) {
+          if (ofProgram) yield* step("no-stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).delete))));
+          if (stuck.paused.length === 0)
+            return yield* reply(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
+          yield* step("wake", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.paused.map(wake))));
+          return yield* reply(`▶️ The step that failed runs again: ${stuck.paused.map((id) => `\`t3 workflow show ${id}\``).join(", ")} says which.`);
+        }
+        if (found.part) return yield* reply(elsewhere);
+        if (found.workflow === LOOP) return yield* reply(`A review loop goes on from T3: a new run with \`"continue": "${found.id}"\`.`);
+        if (stuck.passed) return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
+        if (found.workflow === EPIC) {
+          yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
+          const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics));
+          task = [goal, begun].filter(Boolean).join("\n\n");
+        }
+      }
+      if (ofProgram && !going) return yield* reply(elsewhere);
+      if (live.length > 0 && !going) return yield* reply(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
+      const name = going ? found.workflow : command;
+      const input = { root, issue: said.issue, ...(name === PROGRAM ? { goal } : {}), ...(ofProgram ? { program: found.id } : {}), ...(task ? { task } : {}) };
+      // A program ends first what cannot go on of it.
+      const started = yield* step("start", { returns: S.String }, startRun(name, `github/${said.node}`, input));
       // The marker is how a later command finds the run.
-      const id = ofProgram ? found.id : command === PROGRAM ? started.slice(0, 8) : started;
-      return yield* reply(`▶️ The ${command} \`${id}\` ${ofProgram ? "goes on" : "started"}: the run \`${started}\`.`, marker(command, id, "started", started));
+      const id = ofProgram ? found.id : name === PROGRAM ? started.slice(0, 8) : started;
+      const mark = marker(name, id, "started", started);
+      const text = `▶️ The ${name} \`${id}\` ${ofProgram ? "goes on" : "started"}: the run \`${started}\`.`;
+      if (!task) return yield* reply(text, mark);
+      // The new epic makes issues of its own: those of the one before are closed with the same word.
+      return yield* step(
+        "reply",
+        { returns: S.Array(S.String) },
+        abandon(root, said.issue, mark, madeBy(EPIC, found.id), `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`),
+      );
     }),
 );

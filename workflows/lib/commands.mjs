@@ -11,7 +11,8 @@ export const commandOf = (body) => {
   const [, word = "", bang] = /^\/t3\s+([a-z]+)(!*)$/i.exec(body.trim()) ?? [];
   const name = word.toLowerCase();
   if (name === "stop") return bang || word === "STOP" ? "stop!" : "stop";
-  return !bang && [PROGRAM, EPIC].includes(name) ? name : null;
+  if (bang) return null;
+  return name === "continue" ? "resume" : [PROGRAM, EPIC, "resume"].includes(name) ? name : null;
 };
 
 // The comment `id` of `repo` as GitHub has it; `issue` is null on a pull request.
@@ -25,17 +26,19 @@ export const readComment = (cwd, repo, id) =>
 
 // What was started on an issue, by the markers the runs leave: its body says it for good (an issue a run made), else
 // the newest comment that has one. Only what our own login wrote counts: anyone may write a marker.
-const MADE = /<!-- t3 (program|epic|review-loop) ([0-9a-f]+)(?: (m\d+))?/;
+const MADE = /<!-- t3 (program|epic|review-loop) ([0-9a-f]+)(?: (\w\S*))?/;
 export const foundIn = ({ viewerDidAuthor, body, comments }) => {
   const made = viewerDidAuthor ? MADE.exec(body) : null;
   const [, workflow, id] = made ?? comments.nodes.filter((c) => c.viewerDidAuthor).map((c) => MADE.exec(c.body)).findLast(Boolean) ?? [];
-  return workflow ? { workflow, id, milestone: Boolean(made?.[3]) } : null;
+  return workflow ? { workflow, id, part: Boolean(made?.[3]) } : null;
 };
 const ASKED =
   "query($url: URI!) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(last: 100) { nodes { body viewerDidAuthor } } } } }";
+// `epics`: every epic started on the issue.
 // shortcut: among the 100 newest comments; page once a run leaves no comment among them.
 export const readAsked = (cwd, url) =>
   Effect.map(gh(cwd, "api", "graphql", "-f", `query=${ASKED}`, "-f", `url=${url}`), (text) => {
     const issue = JSON.parse(text).data.resource;
-    return { goal: goalOf(issue), found: foundIn(issue) };
+    const epics = issue.comments.nodes.filter((c) => c.viewerDidAuthor).flatMap((c) => /<!-- t3 epic ([0-9a-f]+)/.exec(c.body)?.[1] ?? []);
+    return { goal: goalOf(issue), found: foundIn(issue), epics: [...new Set(epics)] };
   });
