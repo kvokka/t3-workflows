@@ -61,7 +61,8 @@ repositories that have to change.
   root.
 - **A run goes on by itself.** The owner is asked only when a failure is proven or the work needs what only they can
   give, and merging into the default branch is always theirs.
-- **Git holds what lasts**: the code, the interfaces, the rules, the roadmap. T3's store is working memory: the
+- **Git and GitHub hold what lasts**: the code, the interfaces, the rules, the roadmap; on the issues, what was planned,
+  merged and left out. A program or an epic is gone on with from there, also in a new T3. T3's store is working memory: the
   board of requests, the results of runs, the traps of a repository.
 
 ## Who decides what
@@ -214,7 +215,8 @@ GitHub is reached through `gh`, run in each repository's own checkout, which is 
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
 relation before it writes. An `issue` that cannot be read ends an epic or a program. A sub-issue that cannot be made
 pauses them, and so does an epic's plan that cannot be posted; a program's comment on its plan that fails stands in the
-journal alone, and the milestone is built. A push or a pull request that fails stops nothing: its reason stands in the
+journal alone, and the milestone is built. The issue of a milestone that cannot be closed pauses the program: it is the
+record that the milestone is settled. A push or a pull request that fails stops nothing: its reason stands in the
 list of pull requests.
 
 ## Where things are
@@ -226,7 +228,7 @@ list of pull requests.
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` |
-| A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | T3's store, `program/<id>/m<n>` |
+| A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: the run it waits for; each stand until its `stack-down` exits 0 | T3's store, `program-epics/<run id>`; `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [The traps of a repository](review-loop/README.md#the-traps-of-a-repository); what a `continue` takes over | T3's store, `repo-faq/<project>`, `repo-til/<project>/`; `review-loop/runs/<run id>` |

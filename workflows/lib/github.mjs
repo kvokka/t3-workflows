@@ -40,6 +40,13 @@ export const ownIssue = (cwd, mark, title, body) =>
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
+// The same, whole: what each says and whether it is closed.
+const PARTS = "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url title body state stateReason } } } } }";
+export const partsOf = (cwd, issue) =>
+  Effect.map(json(cwd, "api", "graphql", "-f", `query=${PARTS}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
+// The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
+export const ownComments = (cwd, issue) =>
+  Effect.map(json(cwd, "issue", "view", issue, "--json", "comments"), (r) => r.comments.filter((c) => c.viewerDidAuthor).map((c) => c.body));
 // The sub-issues of `issue` closed as completed, and theirs, in any repository: a program's merged milestones and
 // their repositories' issues. A pull request links an issue only by a closing keyword, and links a closed one too.
 const DONE =

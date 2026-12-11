@@ -54,9 +54,9 @@ const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } =
   body: JSON.stringify({ action, comment: { id: 7, body, user: { login } }, repository: { full_name: repo } }),
 });
 // What the workflow does on the comment `body`; `truth` is what GitHub has in place of what the request says.
-const on = async (body, { truth = {}, keep = false, ...request } = {}) => {
+const on = async (body, { truth = {}, ...request } = {}) => {
   calls = [];
-  if (!keep) records.clear();
+  records.clear();
   said = { node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" }, ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
   return calls;
@@ -183,14 +183,18 @@ assert.match(task, /- `api`[^]*`epic\/e1`: 1 commits[^]*what was not committed o
 assert.equal(git(api, "status", "--porcelain"), "");
 assert.match(replies()[0], /goes on with the work of the epic `e1`[^]*<!-- t3 epic abcdef0123456789 started/);
 assert.deepEqual(went.at(-1), ["close", "part"]);
+// So it does in a new T3, which knows none of the runs.
+runs = [];
+assert.match((await on("/t3 resume"))[1][2].task, /`epic\/e1`: 1 commits[^]*`epic\/e0`: 1 commits/);
+runs = [run("epic", "e1"), run("epic", "e0", { endedAt: "then" })];
 // One T3 has no version of is ended first, with its loops.
 Object.assign(runs[0], { endedAt: null, retired: true });
 runs.push(run("review-loop", "l1", { key: "e1/build/api" }));
 assert.deepEqual((await on("/t3 resume")).slice(1, 4).map(([what, id]) => [what, id]), [["cancel", "e1"], ["cancel", "l1"], ["start", "epic"]]);
 // One that passed has nothing left.
 runs = [run("epic", "e1", { endedAt: "then" })];
-records.set("run-results/e1", { disposition: "passed" });
-await on("/t3 resume", { keep: true });
+issue.comments.nodes.push(made("## The epic `e1` passed: the loops passed\n\n<!-- t3 epic e1 end -->"));
+await on("/t3 resume");
 assert.match(replies()[0], /passed: nothing/);
 // The issue of one repository of an epic is not the epic's; nothing is nobody's.
 issue = at(made("<!-- t3 epic e1 api -->"));

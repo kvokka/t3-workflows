@@ -39,7 +39,8 @@ export const leftOf = (places, branch, epics) =>
     for (const epic of epics)
       for (const loop of epic.workflow === LOOP ? [epic] : yield* T3.runs({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
         const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
-        const kept = Option.getOrNull(yield* T3.store.entry(keptKey(loop.id), Kept).get);
+        // T3's memory of a loop is of use and no more: one that is gone or that this code cannot read holds nothing back.
+        const kept = yield* Effect.orElseSucceed(Effect.map(T3.store.entry(keptKey(loop.id), Kept).get, Option.getOrNull), () => null);
         if (kept?.history.length) stood[repo] ??= sinceReview(kept.history).slice(0, SAID);
       }
     const reviews = Object.entries(stood).map(([repo, said]) => `\n\n### Where the loop of \`${repo}\` stood\n\n<stood>\n${said}\n</stood>`).join("");

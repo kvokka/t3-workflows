@@ -20,6 +20,7 @@ import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopStands } from "./lib/program-stack.mjs";
+import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, epicOf, resumeOf, tagOf } from "./lib/program-resume.mjs";
 import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 
@@ -36,7 +37,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 27,
+    version: 28,
     payload: Payload,
     asks: { owner: "Question of a program" },
     // A cancelled run cleans up after itself: the run it waits for (the milestone's build, the loop of its end-to-end
@@ -262,9 +263,9 @@ export default workflow(
         const passed = stored?.disposition === "passed" && !fell;
         verdict = passed ? "✅ **Done**" : blocked ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
-          ? `${stored.outcome}${failed ? "; its stand showed the task not done" + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
+          ? `${stored.outcome}${failed ? FAILED + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
           : `its run ${built.runId} ${built.outcome} with no result`;
-        outcome = stored ? `${failed ? "not done" : blocked ? "not checked" : stored.disposition}: ${said}` : said;
+        outcome = stored ? `${failed ? "not done: " : blocked ? UNCHECKED : `${stored.disposition}: `}${said}` : said;
         settled = yield* settle({
           ...qa,
           branch,

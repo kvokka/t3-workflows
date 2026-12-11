@@ -24,7 +24,8 @@ export const newestFirst = (runs) =>
   });
 // A milestone whose epic built a part: its issue, and what it left for a later milestone.
 export const Before = S.Struct({ issue: S.String, rest: S.String });
-// A milestone that is merged or dropped is settled: the program goes on with the next one. `fell`: its build passed and
+// A milestone that is merged or dropped is settled; the store says so of a program that is not on GitHub
+// (`settledAt` of lib/program-told.mjs reads either): the program goes on with the next one. `fell`: its build passed and
 // its stand failed or could not be checked; the next one that ends so too goes to the owner. `report` and `before` are
 // what the next milestone gets of it, from the run that settled it and from one that goes on with the program alike.
 const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
