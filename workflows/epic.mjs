@@ -25,7 +25,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 25,
+    version: 26,
     payload: Payload,
     asks: { owner: "Question of an epic" },
     // A cancelled run, whose loops T3 cancels with it: the issue says how the run ended and closes the issues it made,

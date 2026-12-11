@@ -21,7 +21,7 @@ const { reviewEntry } = await import("./review-loop-history.mjs");
 
 const done = (value) => ({ outcome: "done", thread: "t", value });
 const dead = { outcome: "failed", reason: "the provider is down" };
-const review = (...findings) => done({ findings: findings.map(([weight, text, again = false]) => ({ weight, text, again })) });
+const review = (...findings) => done({ findings: findings.map(([weight, text]) => ({ weight, text })) });
 const task = { title: "T", criteria: [], repos: [{ repo: "web", task: "build it", done: "it runs", rules: [] }], seams: [], root: "" };
 const answer = { choice: "approve" };
 
@@ -48,15 +48,11 @@ assert.equal(asked.length, 0);
 assert.match(got.plan.repos[0].task, /^build it\n\n.*a comma/s);
 assert.match(got.outline, /a comma/);
 
-// A blocking one costs a session; taken by the architect after the last review, it stops nothing.
+// A blocking one costs a session; taken by the architect after the last review, it stops nothing, found twice or not.
 const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no seam"]), "plan-1-review-2": review(), "plan-2": done(task) };
-await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done(task) });
+await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done(task) });
 assert.equal(asked.length, 0);
-// Held by the last review again, or refused by the architect after it, it goes to the owner with the reply and the plan.
-await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam", true], ["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done(task) });
-assert.equal(asked.length, 1);
-assert.match(asked[0].text, /no seam.*build it/s);
-assert.ok(!asked[0].text.includes("no check"));
+// Refused by the architect after it, it goes to the owner with the reply and the plan.
 await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-2-review-2": review(), "plan-3": done({ ...task, replies: "it has one" }) });
 assert.match(asked[0].text, /no check.*it has one.*build it/s);
 
@@ -74,9 +70,9 @@ let m = await milestone({ "milestone-1": done(first), "milestone-1-review-1": re
 assert.equal(asked.length, 0);
 assert.match(m.task, /^the task\n\n.*a comma/s);
 assert.match(m.note, /^n\n\n.*went without a reviewer.*reviewer 2: the provider is down/s);
-const block = review(["blocking", "cannot be built", true]);
-m = await milestone({ "milestone-1": done(first), "milestone-1-review-1": block, "milestone-1-review-2": review(), "milestone-2": done(first), "milestone-2-review-1": block, "milestone-2-review-2": review(), "milestone-3": done(first) });
-assert.match(asked[0].text, /cannot be built.*the task.*the pull requests/s);
+const block = review(["blocking", "cannot be built"]);
+m = await milestone({ "milestone-1": done(first), "milestone-1-review-1": block, "milestone-1-review-2": review(), "milestone-2": done(first), "milestone-2-review-1": block, "milestone-2-review-2": review(), "milestone-3": done({ ...first, replies: "it can" }) });
+assert.match(asked[0].text, /cannot be built.*it can.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
 // After a review of a round that does not pass: with nothing left that affects the work, no one is asked.
