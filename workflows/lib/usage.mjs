@@ -5,7 +5,7 @@
 //
 // A plain node script, not imported by T3: a workflow runs it with `exec`, and a change needs no restart. It reads
 // T3's own database, not an API: the footer names the T3 version it ran on, for when an update moves the tables.
-// A run's children are those with its id as `parent.runId` of their input (`child` in lib/persist.mjs); a session's
+// A run's children are those T3 links to it (`child` in lib/shell.mjs); a session's
 // tokens are T3's count of each of its turns, with the size of its context at the turn's last call. Its context is
 // T3's record of each call, kept for a day or two; a subagent of Claude Code has no count in T3, so its tokens and
 // its calls are read from Claude's own transcript.
@@ -38,7 +38,7 @@ const size = (c) => c.input_tokens + (c.cache_read_input_tokens ?? 0) + (c.cache
 const tree = (db, runId) => {
   const runs = [{ id: runId, label: db.prepare("SELECT workflow FROM workflow_runs WHERE run_id = ?").get(runId)?.workflow }];
   if (!runs[0].label) throw new Error(`no run ${runId}`);
-  const children = db.prepare("SELECT run_id, workflow, idempotency_key FROM workflow_runs WHERE json_extract(input_json, '$.parent.runId') = ?");
+  const children = db.prepare("SELECT run_id, workflow, idempotency_key FROM workflow_runs WHERE parent_run_id = ?");
   for (const run of runs) {
     for (const c of children.all(run.id)) {
       // A loop's key is `<epic run>/<wave>/<repo>`: the part after its parent tells the loops of one epic apart.

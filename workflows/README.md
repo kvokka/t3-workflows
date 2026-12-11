@@ -30,13 +30,11 @@ flowchart TD
   loop -.->|"its end and result"| program
 ```
 
-A workflow of another file is started by its name, in the server (`T3.start`; `startRun` in `lib/shell.mjs`, `child` in
-`lib/persist.mjs`): the engine's `invoke` takes the definition, and a file that imports another workflow's file defines
-that workflow twice, which T3 refuses. An epic or a loop that another run waits for gets `parent` in its input, signals
-its end there from its `onEnd`, and leaves its result in T3's store; the next run of a program, which nobody waits for,
-gets none. T3 does not link a run started so to the one that started it, so a run that waits puts the started run's id
-in its own title meanwhile: a program `m<n> · epic <run id> · <milestone>` (`loop`, `e2e` or `stand` for a review
-loop), an epic `loops <wave> · <repository> <run id>, … · <task>`.
+A workflow of another file is started by its name, since a file that imports another workflow's file defines that
+workflow twice, which T3 refuses. A run that waits for the one it starts does it through `child` (`lib/shell.mjs`): T3
+links the two, shows the started run in the place of the step that waits, with what it does right now, and cancels it
+with the run that waits. It leaves its result in T3's store. The next run of a program, which nobody waits for, is
+started by `startRun` and is on its own.
 
 ## The idea
 
@@ -96,8 +94,11 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 The run, those it starts and their questions are on the Workflows page of T3. `t3 workflow show <run>` prints its
-steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. At its end a run
-writes to `thread`; a program does after every milestone.
+steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. A run it started is
+a step named after that run, with "Open run". A script that runs for minutes (the full CI, the checks, the start, the
+end-to-end tests and the stop of a stand) has under its step what it prints, once a minute, as `<step>/out-<n>`
+(`lib/live.mjs`). The result of a step is shown as indented text after YAML (`lib/step.mjs`), in T3 and in
+`t3 workflow show`. At its end a run writes to `thread`; a program does after every milestone.
 
 ### Commands on an issue
 
@@ -166,8 +167,7 @@ t3 workflow signal --run <run> --wait <name> '{"choice":"<choice>","reason":"<te
 t3 workflow withdraw --run <run> --wait <name>               # close it unanswered: the run goes on as below
 ```
 
-A question has no deadline of its own. But a run that another one waits for (a loop of an epic, the build of a
-milestone) is cancelled once that one has waited [7 days](#limits), an open question or not. Withdrawn:
+A question has no deadline: a run waits for its answer, and so does the run that waits for that one. Withdrawn:
 
 | Question | Its name | Withdrawn unanswered |
 |---|---|---|
@@ -179,16 +179,15 @@ milestone) is cancelled once that one has waited [7 days](#limits), an open ques
 | a milestone to merge | `owner-merge-<n>`, then `owner-merge-<n>-again<round>` | the program ends, the milestone not merged |
 | a session died twice | `<step>/stuck-<k>` | a new session starts |
 | a brief is too large | `<step>/too-large-<k>` | T3 refuses it again, and the question comes back: only `stop` ends it |
-| a run cannot be started | `<step>/stuck-<k>` | the start is tried again |
 
 ### What you see, and what to do
 
 | What you see | What it is | What to do |
 |---|---|---|
-| `paused` | a step of the run failed; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `/t3 resume` on its [issue](#commands-on-an-issue) or `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
+| `paused` | a step of the run failed, the start of another run (`<step>/start`) among them; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `/t3 resume` on its [issue](#commands-on-an-issue) or `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
 | `"retired": true` in `t3 workflow list --json`, or "Version … is not registered" from `resume` | the server [restarted without its version](#changing-the-workflows); the run never goes on | A program, also when it is its milestone's build: start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program). A loop of your own: cancel it, then [`continue`](review-loop/README.md#continue). An epic of your own: [go on from it](epic/README.md#going-on-after-an-epic) |
-| "A run is stuck" on the issue, "cannot go on by itself" in the thread | a session died twice, T3 refused a brief as too large, or a run could not be started | Read the reason, repair its cause (a provider's limit, a login) and answer `again`. A brief that is too large: `stop`, and start with a shorter task |
-| a question | the run waits for it; under another run, as long as that one waits: [7 days](#limits) at most | Answer it, or withdraw it to leave it to the run |
+| "A run is stuck" on the issue, "cannot go on by itself" in the thread | a session died twice, or T3 refused a brief as too large | Read the reason, repair its cause (a provider's limit, a login) and answer `again`. A brief that is too large: `stop`, and start with a shorter task |
+| a question | the run waits for it, without a limit | Answer it, or withdraw it to leave it to the run |
 | "⛔ Not checked" in a milestone's report | its build passed, its stand could not be looked at | Read in the same line what became of its work. Merged: the next milestone repairs it and has it checked, and only what no agent can give (an access, a budget, a tool of the host), which the report names, is yours. Dropped, on your word: it is not in the program, and its work stays on the branch named |
 | "❌ Not done" in a milestone's report | its stand showed the task not done, or its build did not pass and you were asked | The same: merged, the next milestone repairs it; dropped, its work is left on its branch |
 | the question of a milestone whose stand did not hold it | the second in a row, so the agents could not repair it | Repair the cause, on the machine or in commits on the milestone's branch, and answer `again`; or merge, drop, stop |
@@ -229,7 +228,7 @@ list of pull requests.
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
 | The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
-| For a program's cancel: the run it waits for; each stand until its `stack-down` exits 0 | T3's store, `program-epics/<run id>`; `stands/<run id>/<EPIC_ID>` |
+| For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [The traps of a repository](review-loop/README.md#the-traps-of-a-repository); what a `continue` takes over | T3's store, `repo-faq/<project>`, `repo-til/<project>/`; `review-loop/runs/<run id>` |
 | The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |
@@ -266,7 +265,6 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | the full CI | [the project's budget](review-loop/README.md#the-budgets-of-time) | it is red |
 | a run a session asked for in `checks` | 1 hour, 3 per session | it is stopped and shown as it is; one too many is not made |
 | a script of the stand, a `runOnWorktreeCreate` script | 1 hour each | its process group is stopped. Worktree setup stays pending. A stand whose start or end-to-end tests ran out of time counts as not checked |
-| a run that another waits for | 7 days | it is cancelled: a loop of an epic did not pass, a milestone's build ends the program |
 
 | What is counted | At most | Then |
 |---|---|---|
@@ -299,8 +297,11 @@ The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreuti
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
 
+A step is made by `step` and `step.try` of `lib/step.mjs`, never by those of `T3`, or its result shows as one line of
+JSON.
+
 Raise a workflow's `version` when its body changes, also by a change of `lib/` that renames, adds or reorders the
-steps a helper makes (`persist`, `child`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports
+steps a helper makes (`persist`, `child`, `live`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports
 it.
 
 A change waits until no run is unfinished, since T3 reloads a file by itself as it is applied, one of `lib/` too. Under

@@ -13,28 +13,29 @@ import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
-import { LOOP, LOOP_ROUNDS, Tree, bullets, fill, readPrompts, send, signalParent, tree } from "./lib/shell.mjs";
+import { LOOP, LOOP_ROUNDS, Tree, bullets, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER, CODER_TIMEOUT, CoderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, CI_FIXES, CI_RETURNS, Checked, Ci, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MIN_GAIN, PATIENCE, coderEntry, reviewEntry, sinceReview, stalled } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
+import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
 import { placeOf, trapsOf } from "./lib/review-loop-setup.mjs";
+import { step } from "./lib/step.mjs";
 
-const { workflow, step, agent, title, subject } = T3;
+const { workflow, agent, title, subject } = T3;
 const S = Schema;
 
 export default workflow(
   LOOP,
   {
-    version: 22,
+    version: 23,
     payload: Payload,
     asks: { owner: "Question of a review loop" },
-    // A loop of an epic is told by its epic. One of its own that is cancelled says so on its issue and to its thread.
+    // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        yield* signalParent(input.parent, end);
-        if (end.outcome !== "cancelled" || input.parent) return;
+        if (end.outcome !== "cancelled" || input.waited) return;
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
         if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
@@ -105,7 +106,7 @@ export default workflow(
         task = input.task ? `${inherited.task}\n\n## The ${whose} follow-up\n\n${input.task}` : inherited.task;
       }
       if (!task.trim()) return yield* end(`the input has no "task"`);
-      headline = task.trim().split("\n")[0].slice(0, 70);
+      headline = task.trim().split("\n")[0].replace(/^#+ /, "").slice(0, 70);
 
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited));
       if (placed.outcome === "failed") return yield* end(placed.reason);
@@ -266,10 +267,10 @@ export default workflow(
           return yield* end("the owner ended the run", setup);
         }
 
-        const ciRun = yield* step(
+        const ciRun = yield* live(
           `ci-${round}`,
           { returns: Ci },
-          ciOf(round, { ci, logs, setup, budgets }),
+          (prints) => ciOf(round, { ci, logs, setup, budgets, prints }),
         );
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
         // shortcut: not beside the CI, which may commit a linter's fixes and shares the folder's build and ports;
@@ -279,10 +280,10 @@ export default workflow(
         const checked =
           runs.length === 0
             ? []
-            : yield* step(
+            : yield* live(
                 `checks-${round}`,
                 { returns: S.Array(Checked) },
-                checksOf(round, runs, { logs, setup }),
+                (prints) => checksOf(round, runs, { logs, setup, prints }),
               );
         lastCi = ciText(ciRun) + (checked.length > 0 ? `\n\n## Checks requested by the sessions${checksText(checked)}` : "");
         if (ciRun.code !== 0 && redCi < CI_RETURNS) {
@@ -322,12 +323,13 @@ export default workflow(
         const short = [r.score < passScore && `the score ${r.score}/10 is under ${passScore}`, ...left].filter(Boolean);
         const done = (disposition, outcome) =>
           Effect.map(finish(outcome, setup, disposition, r.score), (summary) => ({
+            outcome, // T3 shows the first in the row of the run
+            summary,
+            score: r.score,
+            rounds: round,
             branch: setup.branch,
             worktree: setup.worktree,
             head: now.head,
-            score: r.score,
-            rounds: round,
-            summary,
           }));
         if (short.length === 0) return yield* done("passed", `passed: the review of round ${round} gave ${r.score}/10`);
         returned =

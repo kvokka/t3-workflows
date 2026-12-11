@@ -10,8 +10,9 @@ import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/git
 import { EPIC, PROGRAM, stopOf } from "./lib/program-keys.mjs";
 import { tagOf } from "./lib/program-resume.mjs";
 import { LOOP, startRun } from "./lib/shell.mjs";
+import { step } from "./lib/step.mjs";
 
-const { workflow, webhook, WebhookRequest, step, skip, title, subject } = T3;
+const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
 const S = Schema;
 
 const OWNERS = ["kvokka"]; // the logins on GitHub whose commands are carried out
@@ -47,7 +48,7 @@ const askedOf = (root, url) =>
 export default workflow(
   "github-comment",
   {
-    version: 3,
+    version: 4,
     payload: WebhookRequest,
     // One run per comment, however often GitHub sends it.
     triggers: [
@@ -115,7 +116,7 @@ export default workflow(
         if (found.workflow === LOOP) return yield* reply(`A review loop goes on from T3: a new run with \`"continue": "${found.id}"\`.`);
         if (passed) return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
         if (found.workflow === EPIC) {
-          yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
+          yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
           const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics));
           task = [goal, begun].filter(Boolean).join("\n\n");
         }

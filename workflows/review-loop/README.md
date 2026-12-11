@@ -183,7 +183,7 @@ committed is committed or stashed first too, since a run starts from a clean tre
 
 ## As a part of an epic or a program
 
-Both give it `worktree`, `parent`, whose run it signals from `onEnd` at its end, `issue` and `watcher`. An epic gives
+Both give it `worktree`, `waited`, `issue` and `watcher`. An epic gives
 it `epic` too: its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
@@ -205,6 +205,6 @@ no answer. See [Requests](../epic/README.md#requests).
 | `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
 | `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |
 | `watcher` | `thread` | the thread that gets them too: the one above, when an epic or a program starts the run |
-| `parent`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `parent` by an epic or a program, `epic` by an epic |
+| `waited`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `waited` by an epic or a program, whose word on a cancel it leaves to them, `epic` by an epic |
 
 How long its sessions and its other steps may run is in [Limits](../README.md#limits).

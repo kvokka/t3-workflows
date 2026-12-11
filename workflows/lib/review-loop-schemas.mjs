@@ -4,7 +4,6 @@ import { Model } from "./sessions.mjs";
 import { Til } from "./faq.mjs";
 import { findingFields } from "./findings.mjs";
 import { Answers, Requests } from "./requests.mjs";
-import { Parent } from "./shell.mjs";
 import { Check } from "./review-loop-ci.mjs";
 
 const S = Schema;
@@ -23,7 +22,7 @@ export const Payload = S.Struct({
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
   // the epic and the repository this run is its part for; `rules`: the rules of the system it works under, as the epic gives them
   epic: S.optional(S.Struct({ id: S.String, repo: S.String, rules: S.optional(S.String) })),
-  parent: S.optional(Parent), // the run that waits for the end of this one
+  waited: S.optional(S.Boolean), // another run waits for this one (`child` of lib/shell.mjs)
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
   watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
   task: S.optional(S.String), // the task; with `continue`, the owner's follow-up to the task of that run

@@ -1,15 +1,13 @@
 // What keeps a run from stopping silently where it cannot go on by itself: T3 tells no one of a paused run, nor of a
-// question a run waits on.
-// - An agent session that dies. The engine starts a dead session once more by itself with the same brief, and a plain
-//   `agent` that dies again pauses the run without a word to anyone. So a workflow starts its sessions through
-//   `persist`: the next session is told why the last one died, and when that one dies too, the owner is told on the
-//   issue and in the thread that watches the run, and asked. A session that T3 refuses to start, its brief too large,
-//   is not started again with the same brief: the owner is told and asked at once.
-// - A run of another workflow that cannot be started (`child`): a failed step would pause the run, so the owner is told
-//   and asked as well.
+// question a run waits on. The engine starts an agent session that died once more by itself with the same brief, and a
+// plain `agent` that dies again pauses the run without a word to anyone. So a workflow starts its sessions through
+// `persist`: the next session is told why the last one died, and when that one dies too, the owner is told on the
+// issue and in the thread that watches the run, and asked. A session that T3 refuses to start, its brief too large, is
+// not started again with the same brief: the owner is told and asked at once.
 import { homedir } from "node:os";
 import { questions } from "./github.mjs";
-import { RunEnd, exec, startRun } from "./shell.mjs";
+import { exec } from "./shell.mjs";
+import { step } from "./step.mjs";
 
 const S = Schema;
 const LAST = 3; // the last messages of a dead session the next one gets
@@ -51,7 +49,7 @@ export const persist = (name, start, tell) =>
   Effect.gen(function* () {
     let result = yield* start(name, "");
     for (let n = 1; result.outcome === "failed"; n++) {
-      const died = yield* T3.step(`${name}/died-${n}`, { returns: S.String }, deathOf(result));
+      const died = yield* step(`${name}/died-${n}`, { returns: S.String }, deathOf(result));
       const word = tooLarge(result.reason)
         ? yield* stuck(`${name}/too-large-${n}`, tell, {
             title: `A brief is too large · ${tell.who}`,
@@ -89,30 +87,4 @@ const stuck = (name, { runId, cwd, issue, thread, where }, { title, why, again, 
     // A question withdrawn unanswered goes on: the next failure asks again.
     if (Option.isNone(answer)) return "";
     return answer.value.choice === "stop" ? null : (answer.value.reason?.trim() ?? "");
-  });
-
-// Body only: a run of another workflow started (`startRun`) and waited for; `{ runId, outcome }`, the outcome
-// "timeout" when it has not ended within seven days, and the run is then cancelled: whoever goes on with the work starts
-// a run of their own. `started` gets the started run's id before the wait. A start that fails is told to the owner
-// (`tell` as of `persist`), who starts it again or cancels the run. `tell.runId` is also the parent the started run
-// signals.
-export const child = (name, workflow, key, input, tell, started) =>
-  Effect.gen(function* () {
-    let runId = null;
-    for (let n = 1; runId === null; n++) {
-      const tried = yield* T3.step.try(n === 1 ? `${name}/start` : `${name}/start-${n}`, { returns: S.String }, startRun(workflow, key, { ...input, parent: { runId: tell.runId, wait: name } }));
-      if (tried.outcome === "done") runId = tried.value;
-      else
-        yield* stuck(`${name}/stuck-${n}`, tell, {
-          title: `A run cannot be started · ${workflow}`,
-          why: `its run of ${workflow} (key ${key}) cannot be started: ${tried.reason}`,
-          again: "start it again, once its cause is fixed",
-          choices: [{ value: "again", description: "Start the run again: its cause is fixed." }],
-        });
-    }
-    yield* started(runId);
-    const ended = yield* T3.wait(name, { returns: RunEnd, timeout: "7 days" });
-    if (Option.isSome(ended)) return { runId, outcome: ended.value.outcome };
-    yield* T3.step.try(`${name}/cancel`, { returns: S.Void }, Effect.asVoid(T3.cancel(runId, `the run ${tell.runId} waited for it no longer`)));
-    return { runId, outcome: "timeout" };
   });

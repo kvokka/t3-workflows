@@ -17,9 +17,8 @@ mock.method(childProcess, "execFile", (file, args, { cwd }, done) => {
 syncBuiltinESMExports();
 
 const journal = [];
-const tryStep = T3.step.try;
-T3.step.try = (name, options, body) => Effect.map(tryStep(name, options, body), (result) => {
-  journal.push([name, result.outcome, result.reason]);
+T3.step = (name, _options, body) => Effect.map(body, (result) => {
+  journal.push(result.failed ? [name, "failed", result.failed] : [name, "done"]);
   return result;
 });
 T3.ask = (name, spec) => {
@@ -62,5 +61,5 @@ t3Code = 0;
 const failed = () => Effect.succeed({ outcome: "failed", reason: "Message exceeds 100 characters" });
 const tell = { runId: "run", who: "coder", cwd: "/repo", issue: "issue", thread: "watch", where: "/repo" };
 assert.equal(await persist("build", failed, tell).run(), null);
-assert.deepEqual(journal.map(([, outcome]) => outcome), ["failed", "done", "ask"]);
+assert.deepEqual(journal.map(([, outcome]) => outcome), ["done", "failed", "done", "ask"]);
 assert.match(calls.at(-1).args[3], /Message exceeds 100 characters/);

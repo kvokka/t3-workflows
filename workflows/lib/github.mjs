@@ -5,6 +5,7 @@
 // (an issue or a comment by the marker in its body, a pull request by its branch, a relation by reading it) and makes
 // only what is missing.
 import { exec, git, notify } from "./shell.mjs";
+import { step } from "./step.mjs";
 
 const S = Schema;
 const LIMIT = 60_000; // GitHub refuses a body over 65536 characters
@@ -142,7 +143,7 @@ export const questions = (cwd, issue, runId, { watcher, thread }) => (name, spec
       `Answer it in T3, or \`t3 workflow signal --run ${runId} --wait ${name} '{"choice":"<choice>","reason":"<text>"}'\` ` +
       `with the choice ${spec.choices.map((c) => `\`${c.value}\``).join(", ")}.`;
     if (issue)
-      yield* T3.step.try(`gh-${name}`, { returns: S.String }, comment(cwd, issue, marker("ask", runId, name), `${text} A comment here does not answer it.`));
+      yield* step.try(`gh-${name}`, { returns: S.String }, comment(cwd, issue, marker("ask", runId, name), `${text} A comment here does not answer it.`));
     yield* notify(`notify-${name}`, watcher ?? thread, text);
     return yield* T3.ask(name, private_ ? { ...spec, data: { ...spec.data, question: `${spec.data.question}\n\n${private_}` } } : spec);
   });

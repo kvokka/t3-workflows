@@ -2,8 +2,9 @@
 // run's result in the store.
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { LoopResult, Tree, fill, notify, resultOf, tree } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, agent, stop } = T3;
+const { agent, stop } = T3;
 const S = Schema;
 
 // `finish` and `end` of a run. `state` gives its task, headline and last result of the CI as they stand when the run

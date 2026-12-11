@@ -25,13 +25,10 @@ const milestoneEpics = (id) =>
     return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
   });
 export const tagOf = (id) => `program-${id}`; // every run of a program carries it
-// The run a run of the program started last and waits for (its milestone's build, the loop of its end-to-end tests),
-// for its `onEnd`: a cancel ends that one and no other.
-export const epicOf = (runId) => T3.store.entry(`program-epics/${runId}`, S.String);
 
 // What a run that goes on with a program ends first: a run of the program or of its milestone's build that T3 has no version of
 // any more never goes on, so it is cancelled with the run that waits for it, and what its `onEnd` would do (T3 runs
-// none without the version) is done here: its loops cancelled, its stand stopped. What it ended, and why, for the
+// none without the version) is done here: its stand stopped. What it ended, and why, for the
 // owner. Refused while any other run of the program is under way.
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
@@ -66,8 +63,6 @@ export const endStuck = (id, self) =>
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
       if (of(r).retired) {
-        for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
-          if (loop.endedAt === null) yield* T3.cancel(loop.id, `the run ${r.id} that started it cannot go on: ${reason}`);
         const down = yield* stopStands(r.id);
         if (down) line += `; ${down.said}`;
       }

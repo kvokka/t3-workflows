@@ -228,16 +228,14 @@ program's milestone is not gone on from here: [its program does](../program/READ
 
 - **A cancelled epic** ends its loops, says on its issue and to `thread` why and where it stood, closes as not planned
   the open sub-issues it made, and pushes nothing. The issue it was given stays open.
-- **One that T3 [retired](../README.md#changing-the-workflows)** does none of that. Read the ids of its loops before you
-  cancel anything, since `t3 workflow list` does not show which epic a loop belongs to:
+- **One that T3 [retired](../README.md#changing-the-workflows)** does none of that but the first: cancel it, and T3
+  cancels its loops with it.
 
-  ```sh
-  t3 workflow show <epic run> --json | jq -r '.steps[] | select(.name | test("^loop-.*/start(-[0-9]+)?$"))
-    | select(.result.outcome == "done") | "\(.name) \(.result.value)"'
-  ```
+The loops of an epic are on its page in T3. The last one of a repository, for what follows:
 
-  Each line is a start that succeeded (`loop-<wave>-<repository>/start`, or `/start-2` and on where the first one
-  failed) and the run it started. Cancel the epic, then each of those loops that has not ended.
+```sh
+t3 workflow show <epic run> --json | jq -r '.steps[] | select(.name | test("^loop-.*/start$")) | "\(.name) \(.result)"'
+```
 
 Keep the issue the epic was given: what goes on with the work needs it, and when the root alone has a task it is that
 task's issue and there are no sub-issues. The sub-issues an epic made carry `<!-- t3 epic <epic run> <repository> -->`

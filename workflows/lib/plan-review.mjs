@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { findingFields, findingsText, weighing } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
+import { step } from "./step.mjs";
 
-const { step, agent } = T3;
+const { agent } = T3;
 const S = Schema;
 
 // Each draft is read by every one of them, in parallel, on two harnesses.
