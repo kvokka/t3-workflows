@@ -1,5 +1,6 @@
 // The rules of the system that reach the sessions of an epic: the root's `engineering/system/`, as the skill project-bootstrap
 // lays it out.
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { bullets } from "./shell.mjs";
@@ -8,7 +9,8 @@ const S = Schema;
 
 // The rules of the system, read in the root's worktree: the files that hold for every task, and the topics, each for the
 // tasks its line `When:` names. A root may keep none.
-const ALWAYS = ["engineering/system/rules.md", "engineering/system/overview.md"];
+const OVERVIEW = "engineering/system/overview.md";
+const ALWAYS = ["engineering/system/rules.md", OVERVIEW];
 export const TOPICS = "engineering/system/rules";
 export const SystemRules = S.Struct({
   always: S.Array(S.Struct({ file: S.String, text: S.String })),
@@ -38,6 +40,12 @@ export const rulesOf = (root) =>
     },
     catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
   });
+// Even topics shown only by their When line bind the work. Only the overview is informational.
+export const rulesStamp = ({ always, topics }) => {
+  const files = [...always.filter((r) => r.file !== OVERVIEW), ...topics];
+  return createHash("sha256").update(JSON.stringify(files.map(({ file, text }) => [file, text]))).digest("hex");
+};
+
 // The topics alone, for the plan, which names them and reads none of the text.
 export const Topics = S.Array(S.Struct({ name: S.String, file: S.String, when: S.String }));
 export const topicsOf = (root) => Effect.map(rulesOf(root), (r) => r.topics.map(({ name, file, when }) => ({ name, file, when })));

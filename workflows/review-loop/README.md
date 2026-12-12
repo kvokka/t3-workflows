@@ -90,18 +90,21 @@ shortcomings go in `process`. Hints never change project files, rules or the rev
   summarizer's model. The judge reads the files and applicable rules, rejects guesses, obvious advice and bypasses,
   merges duplicates and withdraws disproved notes. If the judge fails, its reports stay out of circulation.
   The workflow checks the evidence again and writes only if the store revision still matches the one judged.
+  A verdict that changes no notes leaves that revision alone, so a concurrent withdrawal can still take effect.
   A failed lookup or discarded verdict is visible in the run. It does not stop the work.
 - **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. A lesson or withdrawal at the
   loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
   next milestone after a merge. A detached checkout shares nothing. The cited files, agent instructions, hooks,
   system rules, recorded decisions, shared rules of the epic, CI command and owner answers must still match.
+  The loop checks the full text of every shared topic in the root worktree, including those listed only by their
+  `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
   Editing the system overview alone leaves hints usable unless a hint cites it.
 - **Lifetime.** A transient problem lasts 6 hours. A first observation lasts 48 hours. Fresh evidence from another
   run gives it 7 days, and further independent confirmations give it 30 days from the latest confirmation. Reading
   a hint never extends its life. The first lookup of each loop sweeps expired entries across projects.
 - **Selection.** Before each coder and reviewer the workflow matches paths and specific terms against the task.
-  More matches rank first, then independent confirmations and recency. At most three hints fit in 1,400 characters,
-  each with its files, run, reporting step and commit. Check the hint against the current work and rules before use.
+  More matches rank first, then independent confirmations and recency. At most three hints fit in 1,400 characters.
+  Each names its files, run, successful session step and commit. Check the hint against the current work and rules before use.
 
 ## What blocks a review
 
