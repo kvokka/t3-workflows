@@ -1,6 +1,6 @@
 # `review-loop`
 
-One task in one repository, through rounds of a coder, the project's full CI and a reviewer, until a review passes.
+A coder pursues one task in one repository. Only finished work with green CI goes to independent review.
 The code is `review-loop.mjs` and its modules `lib/review-loop-*.mjs`, the prompts are in this folder. The skill
 `review-loop` starts a run from a chat. [`epic`](../epic/README.md) runs one per repository,
 [`program`](../program/README.md) one per milestone in a root that is the only repository, and those that write
@@ -9,32 +9,40 @@ limits, changing it) is in [the README above](../README.md).
 
 ```mermaid
 flowchart TD
-  start([task]) --> coder["Coder: a new session"]
-  coder -->|blocked, with a question| ask{{Owner}}
+  start([task]) --> coder["Astra · new session with a goal"]
+  coder -->|blocked| ask{{Owner}}
   ask -->|answer| coder
-  coder --> ci["The full CI"]
-  ci -->|"red, 3 times in a row at most"| coder
-  ci --> reviewer["Reviewer: a new session"]
-  reviewer --> gate{"Passes?"}
-  gate -->|yes| done([summary, result])
-  gate -->|"no, the score stalls and a round is left"| stall{{"Owner: accept, more, stop"}}
-  gate -->|"no, a round is left"| coder
-  gate -->|no round left| failed([summary, result: not passed])
-  stall -->|more| coder
+  coder -->|"ci or done"| ci["Full CI outside the session"]
+  ci -->|failed or requested feedback| coder
+  ci -->|"done, green, clean, requests answered"| reviewer["Fable · review"]
+  reviewer -->|score too low or changes needed| coder
+  reviewer -->|passes| done([summary and result])
+  ci -->|limit reached without passing| failed([summary and reason])
+  reviewer -->|limit reached without passing| failed
 ```
 
 ## A round
 
-1. **The coder** gets the task, the last review and the reports after it (of the coders a red CI sent back), every
-   answer of the owner, [hints for the task](#temporary-hints) and why the work came back. No
-   earlier report or review: the work is in git, and what is left of it in the last review. It runs only the tests
-   of what it changes and commits its work. A test it writes is fast: in the test's own process, with the clock in the
-   test's hands and a double for what lies outside the repository, never on a stand, a real tool that builds or
-   deploys, or real time passing.
-2. **The full CI** is a step of the workflow, between the sessions: `sh -c` of the CI command where the run works,
-   under [the project's budget of time](#the-budgets-of-time). When the timeout signals the process group, the result marks
-   that attempt as stopped at its budget. A red CI goes straight back to a new coder, three times in a row at
-   most; then a reviewer looks at it all the same. What the CI fixed in tracked files by itself (a linter's own fixes;
+A round begins with a fresh GPT 6.3 Astra session on `codex-coder` at high reasoning effort. It gets the task,
+the last review and subsequent reports, the owner's answers, [hints](#temporary-hints), CI feedback and the
+reason for the return. The coder uses Codex's `create_goal` for the work up to the next handoff. T3 requires
+an ordinary message for a structured result, so the prompt asks the coder to set the goal inside the session.
+The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
+A hard cutoff before submission follows the failed-session retry path.
+
+| Coder status | What happens next |
+|---|---|
+| `done` | The coder considers the whole task ready. Passing CI on a clean commit opens review once the repository has answered its neighbours. |
+| `ci` | The coder needs feedback or is approaching a session limit. It commits a checkpoint and records what remains. A fresh coder gets the result even on green CI. Confirming `done` on that same clean commit reuses the check. |
+| `blocked` | A question goes to the owner. The answer starts a fresh coder without spending a CI cycle or review. |
+
+The coder runs targeted tests. The prompt also permits a local test suite under a 250-second timeout when the
+last full CI cycle for this project and command passed in less than 250 seconds, including automatic reruns.
+A failed or missing measurement grants no such permission. Only the timing and pass flag carry across runs in
+`review-loop/timing/<hash>`. The workflow always owns the full CI command.
+
+1. **Full CI** runs between sessions in the worktree under [the project's time budget](#the-budgets-of-time).
+   A failure or timeout returns to a fresh coder while CI cycles remain. What the CI fixed in tracked files (a linter's own fixes,
    formatting is the commit hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and
    a plain commit, so the commit hook stages its own fixes too) and runs the CI once more on that commit, again while
    a run fixes something, twice at most, so no coder round goes to them. It does so only from a tree the coder left
@@ -57,30 +65,24 @@ flowchart TD
    slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow suite
    split, a faster check).
-3. **The reviewer** reads the diff from `base`, the CI's result, the last review and the reports after it (its round's
-   coder's among them), changes nothing, and returns a score of 10, its findings, each `blocking` or `desirable`, and
-   the review. A test the round added that is slower than it has to be blocks, unless the task names it, and so does a
-   budget the coder raised; compatibility with what was built before a release does not.
-4. **The gate.** The round passes when the score is `passScore` or more, no finding is `blocking`, the CI is green,
-   `HEAD` has not moved since the CI ran, nothing is uncommitted and, in an epic, every request of a neighbour has an
-   answer. Otherwise the next coder gets the reasons, the review's blocking items first.
+2. **Review** runs on Claude Fable 5.2 on `claude-coder` at high effort, including retries. It checks the
+   whole task, simplifications and prior findings against the diff and the logs. It gives a score out of ten
+   and lists blocking and desirable findings together. A score below `passScore`, a blocker, a moved `HEAD`
+   or uncommitted work sends the task back through a fresh coder and full CI.
 
-A round that a red CI or an owner's answer sent back to a new coder is spent like any other: it counts towards
-`rounds`. Only when the coder of the last round asks, one round more follows the answer. A session that died spends
-none.
+The final CI attempt must start and end on the same clean commit. The loop checks the tree again before
+review, after review and when recording the verdict. A change at that last check stops the run and the result
+names the reviewed commit. An empty blocking question, a score outside 0 to 10 or a finding without text
+triggers a retry on the same model. A low score and a blocking finding each independently prevent a pass.
 
-Each round is a new session of each agent. A session that dies (T3 itself starts it once more, with the same brief)
-is followed by a new one in the same round, told why it died: the provider's error and its last messages
-(`lib/persist.mjs`). A coder's finds the work of the dead one in the tree; a reviewer's runs on the coder's model,
-since a provider that refused the content refuses it again. When that one dies too, the run says so on `issue` (the
-repository's issue of an epic) and to `watcher` (the thread of the program or epic above it, else `thread`), and
-asks the owner: a new session or stop. A session that T3 refuses to start because its brief is over T3's limit of
-size is not started again, since the same brief is refused again: the run tells the owner at once, with T3's error,
-and waits for `stop`.
+The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
+A retry of a failed agent stays on the same model and spends no extra cycle. After repeated failures the
+[owner is asked](../README.md#questions-to-the-owner) whether to retry or stop. A brief too large for T3 goes
+straight to the owner. The title shows the counters and the latest score.
 
 ## Temporary hints
 
-A coder or reviewer on either harness can leave a lead for the next session in `observations` of its ordinary
+A coder or reviewer can leave a lead for the next session in `observations` of its ordinary
 result. For example, a test filter can succeed without selecting the intended cases. The reviewer of that round
 can see the hint. A hint is untrusted data. Verify it against the work and rules before use. It cannot change
 the rules, the CI or the review decision. Workflow shortcomings go in `process`.
@@ -144,7 +146,7 @@ defect, and asks for no more rigor than the task and the code around it. Everyth
 ## Published text
 
 In every loop the coder checks the effect on readers and edits nested chapters such as `docs/how-to/export/csv.md`.
-Call the native writer (Claude `coder:writer`, Codex `writer`) with `docs-writing` only for changes to
+Call the native Codex `writer` with `docs-writing` only for changes to
 [the paths it owns](../../README.md#who-edits-product-documentation), even where the hook is off.
 Where a profile lacks the named role, a separate native subagent can act as writer with that skill unless the
 project opted in with `.writer-guard`. The coder gives it the audience, change, evidence and diff in the brief,
@@ -158,7 +160,7 @@ misleads a reader or prevents completion can block. Style preferences have no ef
   the work cannot go on without the owner: a decision of the product or the design that no agent's choice can settle,
   or something only the owner can give (a secret, an access) without which the task cannot be built or checked here.
   Only the coder asks it, with the status `blocked`; with another status the run does not stop for it, and a reviewer
-  asks nothing. The answer starts a new coder round, also after the last one, and goes to every later session;
+  asks nothing. The answer starts a new coder session and goes to every later session;
   withdrawn, the question is the next coder's to decide. `stop` ends the run.
 - **What the work needs only after the run** (a neighbour's commit published, a push, a step the owner does by hand
   for the published work) stops nothing and blocks no review: it is listed "Unverified" and "For the owner", and the
@@ -168,9 +170,6 @@ misleads a reader or prevents completion can block. Style preferences have no ef
   it keeps one), it blocks no review, and the summary puts it before the owner with the finished work, to confirm
   or correct. The owner's word outweighs it: a later agent may replace an agent's choice with a reason, never an
   answer or a recorded decision of the owner.
-- **A stalled score**: when the best of the last three reviews of this run is under the best before them plus 0.3, the
-  owner is asked to accept the work as it is, go on (asked again after three more reviews at the soonest) or stop, as
-  while a round is left. After the last round it ends as not passed.
 
 ## Where it works
 
@@ -184,9 +183,8 @@ JSON, or `ci` of the input: the gate of the branch under work, which the project
 
 ## The budgets of time
 
-The CI runs on every round, but one whose blocked coder asks the owner, so a slow test is paid for again each round. A
-project sets its budgets as variables of its environment, `[env]` of its `mise.toml`, where its test runner, its gate
-and its own CI read them too:
+Each CI cycle pays for slow tests. A project sets its budgets in `[env]` of its `mise.toml`, where its test runner,
+gate and CI can read them.
 
 | Variable | Default | What it limits |
 |---|---|---|
@@ -199,8 +197,8 @@ raises a budget: it is the owner's.
 
 ## The end
 
-A run ends when a review passes, after its last round, or
-when the owner accepts the work or stops it. A summarizer then writes, from every report and review of the run, one
+A run ends when review passes, the owner stops it or the next required check would exceed its limit.
+A low score never passes by exhaustion. A summarizer then writes, from every report and review of the run, one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
 T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread` and its issue
@@ -211,7 +209,7 @@ no summary.
 ## `continue`
 
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports and
-reviews, the scores, the owner's answers and the base, and numbers its rounds after them; a `task` given with it is a
+reviews with scores, the owner's answers and the base. Round numbers continue and both budgets start fresh. A `task` given with it is a
 follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
 `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
 T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
@@ -235,9 +233,10 @@ no answer. See [Requests](../epic/README.md#requests).
 | `continue` | | an ended run to go on from |
 | `ci` | the `ci` script of `t3.json` | the full CI |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
-| `passScore` | `9` | the score from 0 to 10 that passes |
-| `rounds` | `10` | the positive integer number of rounds of this run |
-| `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
+| `passScore` | `9` | the minimum passing score from 0 to 10 |
+| `ciCycles` | `15` | full CI cycles across the entire run, including fixes after review |
+| `reviews` | `3` | independent reviews, including the first |
+| `summarizer` | GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
 | `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
 | `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |
 | `watcher` | `thread` | the thread that gets them too: the one above, when an epic or a program starts the run |

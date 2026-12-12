@@ -1,15 +1,15 @@
-// What review-loop.mjs runs on: the agents it starts by default and their time, its input, the results of its sessions
+// What review-loop.mjs runs on: the agents it starts and their time, its input, the results of its sessions
 // and the place it works in.
 import { Model } from "./sessions.mjs";
-import { Waited } from "./shell.mjs";
+import { Waited, loopFields } from "./shell.mjs";
 import { findingFields } from "./findings.mjs";
 import { Answers, Requests } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
 
 const S = Schema;
 
-export const CODER = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-export const REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
+export const CODER = { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] };
+export const REVIEWER = { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] };
 
 export const CODER_TIMEOUT = "2 hours";
 export const REVIEWER_TIMEOUT = "1 hour";
@@ -29,10 +29,7 @@ export const Payload = S.Struct({
   continue: S.optional(S.String), // an ended run of review-loop to go on from
   ci: S.optional(S.String), // the full CI, `sh -c` where the run works; default: the script named `ci` of t3.json
   base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
-  passScore: S.optional(S.Number), // default 9
-  rounds: S.optional(S.Number), // default LOOP_ROUNDS
-  coder: S.optional(Model),
-  reviewer: S.optional(Model),
+  ...loopFields,
   summarizer: S.optional(Model),
 });
 
@@ -48,7 +45,7 @@ const Observations = S.Array(S.Struct({
 }));
 
 export const CoderResult = S.Struct({
-  status: S.Literals(["done", "partial", "blocked"]),
+  status: S.Literals(["done", "ci", "blocked"]),
   report: S.String,
   question: S.optional(S.String),
   observations: Observations,

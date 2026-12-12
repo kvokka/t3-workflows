@@ -3,7 +3,7 @@
 // root, which gets the architect's task as it is, on a branch the program makes for the milestone.
 import { EpicResult } from "./epic-schema.mjs";
 import { EPIC, builtOf, loopBranch } from "./program-keys.mjs";
-import { LOOP, child, fill, git, hasBranch } from "./shell.mjs";
+import { LOOP, loopLimits, child, fill, git, hasBranch } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const { title } = T3;
@@ -53,8 +53,7 @@ export const buildOf = (c) => (suffix, more, before) =>
               project: input.root,
               worktree: setup.worktree,
               ...setup.loop,
-              ...(input.epic?.rounds ? { rounds: input.epic.rounds } : {}),
-              ...(input.epic?.passScore ? { passScore: input.epic.passScore } : {}),
+              ...loopLimits(input.epic),
               // The whole milestone is reviewed, the work begun before included: from the program's branch.
               ...(before ? { continue: before.built.runId, task: more } : { base: branch, task: fill(prompts.task, { title: milestone.title, n, task }) }),
               ...(ticket ? { issue: ticket } : {}),

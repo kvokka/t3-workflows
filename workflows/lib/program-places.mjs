@@ -46,7 +46,7 @@ export const setupOf = (root, branch, base) =>
     const config = yield* readConfig(root, false);
     const repos = Object.fromEntries(Object.entries(config.repos).map(([name, repo]) => [name, repo.path]));
     const alone = Object.keys(repos).every((name) => name === "root");
-    const { ci, coder, reviewer } = config.repos.root ?? {};
+    const { ci } = config.repos.root ?? {};
     const places = {};
     for (const [name, path] of Object.entries({ ...repos, root })) {
       places[name] = yield* prepareWorktree(path, branch, base);
@@ -57,6 +57,6 @@ export const setupOf = (root, branch, base) =>
       roadmap: config.roadmap,
       repos,
       places,
-      ...(alone ? { loop: { ...(ci && { ci }), ...(coder && { coder }), ...(reviewer && { reviewer }) } } : {}),
+      ...(alone ? { loop: ci ? { ci } : {} } : {}),
     };
   });

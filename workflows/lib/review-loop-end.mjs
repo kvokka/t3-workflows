@@ -11,20 +11,21 @@ const S = Schema;
 // ends; `history` and `answers` grow in place.
 export const ending = ({ input, run, prompts, keep, workspaceOf, history, answers, state }) => {
   // The end of every run: a summary of the whole task, for `thread` and the run's result.
-  const finish = (outcome, setup, disposition = "stopped", score = null, checked = null) =>
+  const finish = (outcome, setup, reviewedHead) =>
     Effect.gen(function* () {
-      const { task, headline, lastCi } = state();
+      const { task, headline, lastCi, score } = state();
       let summary = null;
       let where = "";
       let head = null;
+      let disposition = "stopped";
       if (setup) {
         yield* keep("end");
         const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
-        if (checked && (at.head !== checked.head || at.dirty !== checked.dirty)) {
-          disposition = "stopped";
-          outcome = `not passed: the tree changed after the gate (${checked.head} to ${at.head}, ${checked.dirty} to ${at.dirty} uncommitted paths)`;
+        head = reviewedHead ?? at.head;
+        if (reviewedHead) {
+          if (at.head === reviewedHead && !at.dirty) disposition = "passed";
+          else outcome = `not passed: the tree changed after the gate (${reviewedHead} to ${at.head}, ${at.dirty} uncommitted paths)`;
         }
-        head = checked?.head ?? at.head;
         where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
         const summed = yield* agent.try("summary", {
           project: input.project,
@@ -35,7 +36,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           brief: fill(prompts.summary, {
             outcome,
             ...setup,
-            head: at.head,
+            head,
             task,
             answers: answers.join("\n\n") || "(none)",
             history: history.join("\n\n") || "(none)",
@@ -62,7 +63,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           }),
         ),
       );
-      return { summary, outcome, head };
+      return { outcome, summary, head };
     });
   const end = (reason, setup) =>
     Effect.flatMap(finish(reason, setup), () =>

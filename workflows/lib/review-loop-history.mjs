@@ -1,17 +1,6 @@
-// The history of review-loop.mjs: its entries for the reports and reviews of the rounds, what a session is shown of it,
-// and when the scores of the reviews stall.
+// Reports and reviews in the run history and the brief of each session.
 import { findingsText } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
-
-// The score stalls when the best of the last PATIENCE reviews of this run is under the best before them plus MIN_GAIN:
-// a score that wobbles at one level (8.7, 8.9, 8.8) is no progress.
-export const PATIENCE = 3;
-export const MIN_GAIN = 0.3;
-// `since`: the reviews up to it are only the measure; the last PATIENCE must all come after it.
-export const stalled = (scores, since) =>
-  scores.length - since >= PATIENCE &&
-  scores.length > PATIENCE &&
-  Math.max(...scores.slice(-PATIENCE)) < Math.max(...scores.slice(0, -PATIENCE)) + MIN_GAIN;
 
 // What a session says the workflow failed to give it stays in the history, for the summary.
 const lacked = (process) => (process?.length ? `\nThe process lacked:\n${bullets(process)}` : "");

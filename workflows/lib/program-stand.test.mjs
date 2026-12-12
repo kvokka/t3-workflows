@@ -96,11 +96,14 @@ try {
     "e2e-write-3-2": () => true,
   };
   at = run(3, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
+  at.c.input.epic = { ciCycles: 6, reviews: 2, passScore: 9.5 };
   let builds = 0;
   end = await check(at, (_, __, last) => Effect.sync(() => (builds++, last)));
   assert.equal(builds, 1);
   assert.ok(!steps.has("e2e-3-1-again"));
   assert.equal(started["e2e-write-3-2"].base, before);
+  for (const { ciCycles, reviews, passScore } of Object.values(started))
+    assert.deepEqual({ ciCycles, reviews, passScore }, at.c.input.epic);
   assert.deepEqual([end.failed, end.blocked], [false, null]);
 
   // The stand's record goes only when the stand stopped, and one that did not is told.

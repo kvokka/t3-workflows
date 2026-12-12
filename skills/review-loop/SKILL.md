@@ -5,11 +5,11 @@ description: Use when the user asks to run, start or send a task to the review l
 
 # review-loop
 
-The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) takes one task through rounds of a coder, the project's
-full CI and a reviewer until a review gives the pass score. It works where this thread works, in its worktree or else
-in the project's checkout, on the branch checked out there, and reports to this thread. It asks the owner only what no
-agent can settle, and whether to accept the work, go on or stop when the score stalls with a round left and something
-left that affects the work. `~/.t3/workflows/review-loop/README.md` describes it, `~/.t3/workflows/README.md` what to
+The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) gives the task to a coder with a goal.
+Full CI runs outside the session. Only finished work with green CI goes to review. A fresh coder gets CI
+feedback or review findings. The run works on the checked-out branch in this thread's worktree or project
+checkout and reports to this thread. It asks the owner for decisions that block the work.
+`~/.t3/workflows/review-loop/README.md` describes it, `~/.t3/workflows/README.md` what to
 do when a run does not go on. You start the run; you do not do the task.
 
 ## Where it runs
@@ -63,7 +63,7 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 ## More rounds
 
 A run is never extended: a new run with `"continue": "<run id>"` goes on from an ended one, with its task, reports,
-reviews, the owner's answers and base, and numbers its rounds after them. A `task` given with it is the owner's
+reviews, the owner's answers and base, and fresh limits on CI and reviews. A `task` given with it is the owner's
 follow-up, added to the old task; leave it out for more rounds of the same task. The run refuses to start while the
 run it continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow
 resume <run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not
@@ -73,16 +73,15 @@ left. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this threa
 ```sh
 t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
   --input "$(jq -n --arg project "<project root>" --arg thread "$T3CODE_THREAD_ID" --arg continue "<run id>" \
-    --argjson rounds 5 '{$project, $thread, $continue, $rounds}')"
+    '{$project, $thread, $continue}')"
 ```
 
-The other fields of the input (`ci`, `base`, `passScore`, the models) are in "The input" of
+The other fields of the input (`ci`, `base`, `passScore`, `ciCycles`, `reviews`, `summarizer`) are in "The input" of
 `~/.t3/workflows/review-loop/README.md`: pass what the user asks for.
 
 ## The end
 
-A run ends when a review passes, after its last round, when the score stalls and nothing that affects the work is left
-(it takes the work as it is, and the summary says so), or when the owner accepts the work or stops the run. A
+The run ends when a review passes, the next check would exceed the CI or review limit, or the owner stops it. A
 summarizer then writes one summary of the whole task: what is done, what stays open, what the owner decided, what
 comes next. The run sends it to this thread: give it to the user. Nothing is pushed or merged. A cancelled run sends
 no summary, only that it was cancelled, and why; one that could not be set up, only the reason.

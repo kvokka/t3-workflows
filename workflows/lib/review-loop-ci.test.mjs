@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test-runtime.mjs";
 
-const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
+const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, durationOf, suiteRule } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
-const worktree = join(root, "o", "project");
+const worktree = join(root, "o", "repo");
 const logs = join(root, "logs");
 const options = { logs, setup: { worktree }, budgets: { ci: 30 } };
 const git = (...args) => execFileSync("git", args, { cwd: worktree, stdio: "pipe" });
@@ -48,6 +48,9 @@ try {
   assert.equal(result.code, 0);
   assert.equal(result.stable, true);
   assert.equal(result.head, git("rev-parse", "HEAD").toString().trim());
+  const total = durationOf({ ...result, seconds: 100, previous: [{ seconds: 150 }] });
+  assert.equal(total.seconds, 250);
+  assert.match(suiteRule(total), /targeted tests only/);
   assert.equal(readFileSync(result.log, "utf8"), "test passed\n");
 
   const before = git("rev-parse", "HEAD").toString().trim();
@@ -76,7 +79,7 @@ try {
 
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
   tool("timeout", 'echo "timeout: sending signal TERM" >&2; exit 124');
-  const stopped = await ciOf(2, { ...options, ci: "true" }).run();
+  const stopped = await ciOf(4, { ...options, ci: "true" }).run();
   assert.equal(stopped.timedOut, true);
 } finally {
   process.env.PATH = path;

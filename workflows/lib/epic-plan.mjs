@@ -6,7 +6,7 @@ import { QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
-import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
+import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { seamLines } from "./epic-text.mjs";
@@ -27,7 +27,7 @@ export const planOf = (ctx) =>
     let said = "(nothing yet)";
     let planner = null;
     const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
-    const rounds = input.rounds ?? LOOP_ROUNDS;
+    const { ciCycles, reviews: loopReviews } = loopLimits(input);
     let reviewed = 0; // the rounds of review the plan had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     let found = UNREVIEWED;
@@ -49,7 +49,8 @@ export const planOf = (ctx) =>
                     digests: scouted,
                     root: places.root.path,
                     branch,
-                    rounds,
+                    ciCycles,
+                    loopReviews,
                     topics,
                     timeout: SESSION_TIMEOUT,
                     quiet: QUIET,
@@ -117,7 +118,8 @@ export const planOf = (ctx) =>
             plan: text,
             root: places.root.path,
             branch,
-            rounds,
+            ciCycles,
+            loopReviews,
             topics,
             timeout: SESSION_TIMEOUT,
             review: reviewed,

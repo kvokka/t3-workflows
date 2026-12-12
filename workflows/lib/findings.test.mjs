@@ -16,7 +16,6 @@ T3.signal = () => Effect.void;
 T3.step = () => Effect.succeed({ value: [] });
 const { planOf } = await import("./epic-plan.mjs");
 const { architect } = await import("./program-architect.mjs");
-const { afterReview } = await import("./findings.mjs");
 const { reviewEntry } = await import("./review-loop-history.mjs");
 
 const done = (value) => ({ outcome: "done", thread: "t", value });
@@ -77,11 +76,5 @@ m = await milestone({ "milestone-1": done(first), "milestone-1-review-1": block,
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
-// After a review of a round that does not pass: with nothing left that affects the work, no one is asked.
-assert.equal(afterReview([], false, true), "ask");
-assert.equal(afterReview([], true, false), "more");
-assert.equal(afterReview([], false, false), "more");
-assert.equal(afterReview(["red"], false, true), "ask");
-assert.equal(afterReview(["red"], true, true), "more");
 assert.match(reviewEntry(3, { score: 8, findings: [{ weight: "desirable", text: "a comma" }], review: "" }), /^### Round 3, review: 8\/10\nBlocking:\n\(none\)\n\nDesirable:\n- a comma/);
 console.log("ok");

@@ -17,6 +17,3 @@ export const repliesText = (replies) =>
 export const weighing = (findings, weight) => findings.filter((f) => f.weight === weight).map((f) => f.text);
 export const findingsText = (findings) =>
   `Blocking:\n${bullets(weighing(findings, "blocking")) || "(none)"}\n\nDesirable:\n${bullets(weighing(findings, "desirable")) || "(none)"}`;
-// What follows a round of a review loop that does not pass, by what is `left` that affects the work, whether its round is the `last` and
-// whether the score `stalls`: the work taken as it is, the owner asked, or a round more, where one is left.
-export const afterReview = (left, last, stalls) => (stalls && !last ? "ask" : "more");

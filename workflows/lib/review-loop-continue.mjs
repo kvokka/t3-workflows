@@ -11,7 +11,6 @@ const keptFields = {
   base: S.String,
   history: S.Array(S.String),
   answers: S.Array(S.String),
-  scores: S.Array(S.Number), // the scores of its reviews and of the runs it continued, oldest first
   round: S.Number, // the last round it reached
 };
 export const Kept = S.Struct(keptFields);

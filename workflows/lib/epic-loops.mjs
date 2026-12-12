@@ -1,8 +1,8 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, bullets, child, loopPassed, readResult } from "./shell.mjs";
-import { FOLLOW_ROUNDS, RECONCILES } from "./epic-schema.mjs";
+import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, readResult } from "./shell.mjs";
+import { RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesStamp, rulesText } from "./epic-rules.mjs";
 import { step } from "./step.mjs";
 
@@ -33,7 +33,7 @@ export const loopsOf = (ctx) =>
     const givenTo = (...names) => [...new Set(plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules))];
     const rulesFor = (...names) => rulesText(rules, givenTo(...names), places.root.path);
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
-    const wave = (tag, tasks, rounds) =>
+    const wave = (tag, tasks) =>
       Effect.gen(function* () {
         rules = yield* readRules(`rules-${tag}`);
         const stamp = rulesStamp(rules);
@@ -48,11 +48,8 @@ export const loopsOf = (ctx) =>
                 epic: { id, repo, rules: rulesFor(repo), rulesRoot: places.root.path, rulesStamp: stamp },
                 task,
                 ...(before ? { continue: before } : { base: places[repo].base }),
-                ...(rounds ? { rounds } : {}),
-                ...(input.passScore ? { passScore: input.passScore } : {}),
+                ...loopLimits(input),
                 ...(repos[repo].ci ? { ci: repos[repo].ci } : {}),
-                ...(repos[repo].coder ? { coder: repos[repo].coder } : {}),
-                ...(repos[repo].reviewer ? { reviewer: repos[repo].reviewer } : {}),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
               });
@@ -120,7 +117,6 @@ export const loopsOf = (ctx) =>
                     `round under "The epic": build each or refuse it with the reason, and answer it.`,
                 ]),
               ),
-              FOLLOW_ROUNDS,
             );
           const given = yield* step(`board-${tag}-${k}-answered`, { returns: Board }, board(id));
           const acting = working.filter((repo) => unseen(given, repo).length > 0);
@@ -134,7 +130,6 @@ export const loopsOf = (ctx) =>
                     `build on what each \`done\` gives, and do without what was \`refused\`.`,
                 ]),
               ),
-              FOLLOW_ROUNDS,
             );
           if (owing.length === 0 && acting.length === 0) return;
         }

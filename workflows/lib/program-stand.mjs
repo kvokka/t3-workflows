@@ -14,7 +14,7 @@ import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { bare, buildsOf, doors, printed, quoted, scriptOn, standDown, standFor, upOf } from "./program-stack.mjs";
-import { LOOP, LoopResult, bullets, child, fill, git, loopPassed, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, child, fill, git, loopLimits, loopPassed, readResult } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const { agent, title } = T3;
@@ -22,7 +22,6 @@ const S = Schema;
 
 const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
 const REWORKS = 2; // builds of a milestone again after its stand showed its task not done
-const FIX_ROUNDS = 4; // the rounds of a loop that repairs what failed on the stand: a test, its start
 // A script cut short, or one that lacked an access, a budget or a tool of the host, gave no verdict on the work.
 const unchecked = (r) => r.timedOut || r.code === 75;
 const State = S.Literals(["pass", "fail", "blocked"]);
@@ -51,7 +50,7 @@ const loopOf = (c, stored, name, { base: from, ...input }, about) =>
       name,
       LOOP,
       `${run.id}/${name}`,
-      { project: c.input.root, worktree: root, base, ...input, ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}) },
+      { project: c.input.root, worktree: root, base, ...loopLimits(c.input.epic), ...input, ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}) },
     );
     const result = yield* step(
       `${name}/result`,
@@ -187,7 +186,6 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           stored,
           `stand-fix-${tag}`,
           {
-            rounds: FIX_ROUNDS,
             task: fill(prompts["stand-red"], {
               up: stand.up,
               code: up.code,
@@ -231,7 +229,6 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           const head = rootHead(stored);
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, {
             continue: writer.runId,
-            rounds: FIX_ROUNDS,
             task: fill(prompts["e2e-red"], {
               run: names.map(quoted).join(" "),
               bare: bare(stand),
