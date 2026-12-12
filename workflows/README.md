@@ -301,7 +301,8 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 The rules of a change are in the `AGENTS.md` of the dotfiles repository, "T3 Code". The prompts are the `.md` files of
 a workflow's folder, read at the start of each run.
 
-Use code for anything it can reliably determine, compute, check, transform or carry out. An agent is for judgement.
+Look first for a feature of T3 or the harness. Use deterministic code where it is reliable and cheap to maintain.
+Call an agent for judgement or when automation would be too expensive to build or maintain.
 Before adding a call, check whether an existing step, a function or a field in the structured result of a session
 already doing the work will do. Keep bookkeeping, routing, counting, deduplication, expiry and metrics in code.
 

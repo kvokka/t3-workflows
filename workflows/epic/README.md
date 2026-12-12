@@ -16,7 +16,7 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
     "web": {
       "path": "../web",
       "about": "The web application",
-      "coder": { "instanceId": "codex-coder", "model": "gpt-6.2-sol", "options": [{ "id": "reasoningEffort", "value": "high" }] }
+      "coder": { "instanceId": "codex-coder", "model": "gpt-6.3-astra", "options": [{ "id": "reasoningEffort", "value": "high" }] }
     }
   },
   "roadmap": "engineering/roadmap.md"
@@ -101,7 +101,7 @@ flowchart TD
    larger (`rest` names what it left out). It adds no obligation the request does not state: one it holds to be needed
    it leaves out and lists in `decisions`, shown "For the owner, left out of the plan".
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes to
-   `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.2 on `codex-coder`, both on high), in parallel, in the
+   `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.3 on `codex-coder`, both on high), in parallel, in the
    root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the tasks, a
    spend that a free tool would spare, the seams, and that the plan takes on no obligation the request does not state.
    Each finding is `blocking` (what is built would be wrong, unsafe or not finished) or `desirable`. On a blocking one
@@ -293,5 +293,5 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
 | `architect`, `scout`, `seam`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
-| `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.2 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
+| `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.3 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
 | `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |

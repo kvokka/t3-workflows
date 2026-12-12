@@ -37,9 +37,8 @@ the last review and subsequent reports, and the owner's answers. Only finished w
   before CI. Preserve a program's PRD and current plan for its architect.
   You own code, engineering comments, configuration, internal records and generators. Keep required PR
   and release checks. Skip delegation when the writer's pages already fit.
-- Delegate other work as you judge fit. The `expert` writes the plan or the design of a
-  critical part, settles a disputed design choice, or takes apart a bug after two failed attempts: follow it, or say
-  in your report why you depart from it. The `helper`, on a cheaper model, takes what needs less judgement:
+- Delegate other work as you judge fit. Keep design decisions and substantial coding with you.
+  The `helper`, on a cheaper model, takes what needs less judgement:
   gathering facts, a check in a browser, a run with a digest of its errors, a lot of data to go through, a
   mechanical edit. Its report is the evidence of a weaker model: check what you act on. You commit what subagents
   change, after checking it. A subagent runs under your rules of runs: its brief asks for no full CI and no whole
