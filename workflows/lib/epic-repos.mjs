@@ -17,11 +17,13 @@ export const readConfig = (root, required) =>
             `as {"repos": {"<name>": {"path": "<folder, relative to the root>", "about": "<what it is>"}}}.`,
         ),
     });
-    const config = JSON.parse(text);
+    const { repos: entries = {}, roadmap } = JSON.parse(text);
+    if (!entries || typeof entries !== "object" || Array.isArray(entries))
+      return yield* Effect.fail(new Error("epic.json: repos must be an object keyed by repository name"));
     const repos = {};
     const rootPath = resolve(root);
     const folders = new Map([[basename(rootPath), `root (${rootPath})`]]);
-    for (const [name, repo] of Object.entries(config.repos ?? {})) {
+    for (const [name, repo] of Object.entries(entries)) {
       if (!/^[a-z0-9][a-z0-9_-]*$/.test(name))
         return yield* Effect.fail(new Error(`epic.json: "${name}" is no name of a repository (a-z, 0-9, - and _)`));
       const path = resolve(root, repo.path);
@@ -37,7 +39,7 @@ export const readConfig = (root, required) =>
       repos[name] = { ...repo, path, about: repo.about ?? "" };
     }
     if (required && Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
-    return { repos, roadmap: config.roadmap ?? "engineering/roadmap.md" };
+    return { repos, roadmap: roadmap ?? "engineering/roadmap.md" };
   });
 
 export const configOf = (root) => Effect.map(readConfig(root, true), ({ repos }) => ({ repos }));
