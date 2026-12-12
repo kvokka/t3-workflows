@@ -8,7 +8,7 @@ import { fakeStep, records } from "./test-runtime.mjs";
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const project = join(root, "o", "paint");
 mkdirSync(project, { recursive: true });
-writeFileSync(join(project, "t3.json"), '{"scripts":[{"name":"ci","command":"check"}]}');
+const writeGate = (command) => writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
 const blocked = { status: "blocked", question: "Which colour?", report: "", observations: [] };
 const done = { status: "done", report: "ready", observations: [] };
 const feedback = { ...done, status: "ci", report: "check the palette" };
@@ -40,10 +40,12 @@ T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
     : { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] });
   assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
-  return { outcome: "done", value: sessions[name] };
+  const session = sessions[name];
+  return { outcome: "done", value: typeof session === "function" ? session() : session };
 }) };
 const loop = (await import("../review-loop.mjs")).default;
 const run = (agents, results = {}, input = {}) => {
+  writeGate("check");
   briefs = {};
   calls = [];
   sessions = agents;
@@ -57,12 +59,18 @@ const run = (agents, results = {}, input = {}) => {
 };
 
 try {
-  const ready = { "coder-1": done, "reviewer-1": pass };
-  await run(ready, { "gate-1": { value: { ci: "new gate" } } });
+  // The coder edits the candidate after setup. Let the loop read the resulting project file.
+  const changeGate = (command) => () => {
+    writeGate(command);
+    return done;
+  };
+  await run({ "coder-1": changeGate("new gate"), "reviewer-1": pass });
+  assert.match(briefs["coder-1"], /`check`/);
   assert.match(briefs["reviewer-1"], /new gate/);
-  await run(ready, { "gate-1": { failed: "invalid project gate" } }, { ci: "one-off" });
+  await run({ "coder-1": changeGate(""), "reviewer-1": pass }, {}, { ci: "one-off" });
   assert.match(briefs["reviewer-1"], /one-off/);
-  assert.match(await run({ "coder-1": done }, { "gate-1": { failed: "invalid project gate" } }, { ciCycles: 1 }), /invalid project gate/);
+  assert.match(await run({ "coder-1": changeGate("") }, {}, { ciCycles: 1 }), /t3\.json:.*nonblank command/);
+  assert.deepEqual(calls, ["coder-1", "summary"]);
   owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
   const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
