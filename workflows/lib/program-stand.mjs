@@ -58,12 +58,13 @@ const loopOf = (c, stored, name, { base: from, ...input }, about) =>
       readResult(loop.runId, LoopResult),
     );
     const head = yield* step(`${name}/head`, { returns: S.String }, git(root, "rev-parse", "HEAD"));
+    const passed = loopPassed(result) && result.head === head;
     return {
       runId: loop.runId,
       base,
-      passed: loopPassed(result),
-      said: result ? `${result.outcome}\n\n${result.summary ?? ""}`.trim() : `its run ${loop.runId} ${loop.outcome} with no result`,
-      stored: { ...stored, repos: stored.repos.map((r) => (r.repo === "root" ? { ...r, head } : r)) },
+      passed,
+      said: result ? `${result.outcome}\n\n${result.summary ?? ""}${loopPassed(result) && !passed ? `\n\nThe reviewed head ${result.head} differs from the worktree HEAD ${head}.` : ""}`.trim() : `its run ${loop.runId} ${loop.outcome} with no result`,
+      stored: { ...stored, disposition: passed ? stored.disposition : "stopped", repos: stored.repos.map((r) => (r.repo === "root" ? { ...r, head } : r)) },
     };
   });
 
@@ -148,7 +149,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
               comment(input.root, ticket, marker("program", id, m, `${what.toLowerCase()}-${k + 1}`), `## ${what} ${k + 1} of milestone ${n}: ${verdict}\n\n${text}`),
             );
         });
-      const stand = yield* standFor(c, stored, tag);
+      let stand = yield* standFor(c, stored, tag);
       // The builds start now and are not waited for: the stand's start finds them done, or waits for the rest.
       const asked = stand && looked ? yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, buildsOf(stand)) : null;
       if (asked && asked.code !== 0) yield* told("Builds", "⚠️ not asked for ahead", `\`stack-build\` exited ${asked.code}, so the stand's start asks for them itself:\n\n${asked.tail}\n\n${printed(stand, "stack-build")}`);
@@ -166,8 +167,9 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         stored = writer.stored;
         if (!writer.passed) {
           yield* told("E2E", "❌ the tests were not written", `The loop that writes them did not pass: ${writer.said}`);
-          return done(null, true);
+          return done(null, false);
         }
+        stand = yield* standFor(c, stored, `${tag}-written`);
       }
       if (!looked) return done(null, false);
       if (stand === null) {
@@ -200,8 +202,15 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         stored = fixed.stored;
         text += `\n\nThe loop that repairs the start, given that failure: ${fixed.said}`;
         const moved = rootHead(stored) !== head;
-        if (fixed.passed && moved) {
-          yield* standDown(c, `${tag}-red`);
+        if (!fixed.passed) {
+          yield* told("Stand", "❌ its repair did not pass", text);
+          return done({ stand, up }, false);
+        }
+        if (moved) {
+          const down = yield* standDown(c, `${tag}-red`);
+          if (down) return done({ stand, up }, false, "the old stand could not be stopped");
+          stand = yield* standFor(c, stored, `${tag}-fixed`);
+          if (stand === null) return done({ stand: null, up: null }, false, "the root has no script `stack-up` to bring its stand up");
           up = yield* upOf(c, stand, `${tag}-again`);
           text += `\n\nStarted again from its commit: ${start(up)}`;
         } else if (fixed.passed) {
@@ -239,7 +248,11 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           stored = fixed.stored;
           fix = `\n\nThe loop that wrote the tests, given the failure: ${fixed.said}`;
           const moved = rootHead(stored) !== head;
-          if (fixed.passed || moved) writer = fixed;
+          writer = fixed;
+          if (!fixed.passed) {
+            yield* told("E2E", "❌ its repair did not pass", `${tests.tail}${fix}`);
+            return done(shown, false);
+          }
           // Only a test that changed runs again, its change reviewed: the system on the stand is the one that failed it.
           if (fixed.passed && moved) tests = yield* live(`e2e-${tag}-again`, { returns: Ran }, (prints) => scriptOn(stand, "stack-e2e", names, prints));
         }

@@ -272,6 +272,10 @@ starts outlives it.
   reads says so. A cause no code gives it leaves unchanged and reports: the milestone then counts as not checked. When
   the loop passed and moved the root, what the failed start left is stopped and `stack-up` runs once more; a start
   that still fails counts as above. The loop is no build of the milestone again.
+- A loop that writes or repairs tests or repairs the stand must pass at the worktree HEAD it reports. If it stops or
+  its reported head differs, its work stays on the milestone branch for the owner to decide; it is not treated as a
+  stand failure to merge automatically. After a repair, the old stand is stopped with its own command before the
+  commands are read again for a new start.
 - `stack-down` stops the stand and exits 0 once it is gone. One that exits otherwise, or a root that has none, leaves
   the stand up, which the run says on the milestone's issue and in its report. The run keeps the stand's record and
   tries again at its next stop, and a cancel does.

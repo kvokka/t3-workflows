@@ -257,7 +257,7 @@ export default workflow(
         checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
         yield* title(`${m} ${milestone.title}`);
         const { built, stored, failed, blocked } = checked;
-        fell = failed || blocked !== null; // its build passed, its stand did not
+        fell = stored?.disposition === "passed" && (failed || blocked !== null); // its build passed, its stand did not
         const passed = stored?.disposition === "passed" && !fell;
         verdict = passed ? "✅ **Done**" : blocked ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
