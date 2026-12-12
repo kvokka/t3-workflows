@@ -1,63 +1,92 @@
-// A session offers evidence. Only a judge in its worktree can turn that into a hint for a later session.
+// Short-lived leads for the next session. A matching file or quotation says nothing about the truth of the advice.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { rulesOf, rulesStamp } from "./epic-rules.mjs";
-import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
-import { exec, fill, git } from "./shell.mjs";
+import { exec, git } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;
 const HOUR = 3600000;
-const SHORT = 6 * HOUR;
-const observation = { symptom: S.String, action: S.String, when: S.String, evidence: S.String, files: S.Array(S.String) };
-export const Observations = S.Array(S.Struct(observation));
-const Verdict = S.Struct({
-  withdraw: S.Array(S.Number),
-  keep: S.Array(S.Struct({ report: S.Number, matches: S.Number, terms: S.Array(S.String), temporary: S.Boolean })),
-});
+const LIMIT = 48;
 const origin = { head: S.String, branch: S.String };
+const hint = { id: S.String, when: S.String, symptom: S.String, action: S.String, files: S.Array(S.String), source: S.String };
 const Note = S.Struct({
-  ...observation, terms: S.Array(S.String), source: S.String, runs: S.Array(S.String),
-  ...origin, withdrawn: S.Array(S.Struct(origin)), stamp: S.String, at: S.Number, expires: S.Number,
+  ...hint, ...origin, policy: S.String, stamp: S.String, run: S.String, proof: S.String,
+  at: S.Number, transient: S.Boolean, expires: S.Number,
+  confirmations: S.Array(S.Struct({ ...origin, run: S.String, proof: S.String, at: S.Number, expires: S.Number })),
+  withdrawn: S.Array(S.Struct(origin)),
 });
-const Book = S.Struct({ revision: S.String, changed: S.Number, notes: S.Array(Note) });
-const Snapshot = S.Struct({
-  revision: S.String, notes: S.Array(Note), head: S.String, at: S.Number,
-  reports: S.Array(S.Struct({ ...observation, stamp: S.String })),
-});
-
+const Book = S.Struct({ revision: S.String, notes: S.Array(Note) });
+const Lookup = S.Struct({ shown: S.Number, invalidated: S.Number, hints: S.Array(S.Struct(hint)) });
+const Counts = S.Record(S.String, S.Number);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
-const prefix = "review-loop/lessons/";
-const empty = { revision: "", changed: 0, notes: [] };
+const prefix = "review-loop/hints/";
 const book = (ctx) => T3.store.entry(prefix + digest(ctx.input.project), Book);
-const read = (entry) => Effect.map(entry.get, (row) => Option.getOrNull(row) ?? empty);
-const replace = (entry, notes) => entry.set({ revision: randomUUID(), changed: Date.now(), notes });
+const read = (entry) => Effect.map(entry.get, (row) => Option.getOrNull(row) ?? { revision: "", notes: [] });
+const replace = (entry, notes) => entry.set({ revision: randomUUID(), notes });
 
-// Also collect abandoned branches. Keep an empty revision until any judge that saw an absent key has timed out.
-const sweep = () => T3.store.transaction(Effect.gen(function* () {
+// The journal owns the counts. Bridge only the gap between a store commit and its acknowledgement.
+// The loop writes serially, so only its last write can still be waiting for acknowledgement.
+const receipt = (id) => T3.store.entry(`review-loop/receipt/${id}`, S.Struct({ name: S.String, counts: Counts }));
+export const clearReceipt = (id) => receipt(id).delete;
+const once = (run, name, prepare) => step.try(name, { returns: Counts }, Effect.gen(function* () {
+  const last = receipt(run.id);
+  const previous = Option.getOrNull(yield* last.get);
+  if (previous?.name === name) return previous.counts;
+  const write = yield* prepare;
+  return yield* T3.store.transaction(Effect.gen(function* () {
+    const current = Option.getOrNull(yield* last.get);
+    if (current?.name === name) return current.counts;
+    const counts = yield* write;
+    yield* last.set({ name, counts });
+    return counts;
+  }));
+}));
+
+const sweep = Effect.gen(function* () {
   const now = Date.now();
+  let expiredUnused = 0;
   for (const { key, value } of yield* T3.store.entries(prefix, Book)) {
     const entry = T3.store.entry(key, Book);
     const notes = value.notes.filter((n) => n.expires > now);
-    if (!notes.length && value.changed + SHORT <= now) yield* entry.delete;
+    expiredUnused += value.notes.filter((n) => n.expires <= now && !n.confirmations.length && !n.withdrawn.length).length;
+    if (!notes.length) yield* entry.delete;
     else if (notes.length !== value.notes.length) yield* replace(entry, notes);
   }
-}));
+  return { expiredUnused };
+});
 
-const line = (s, max) => s.trim().length > 0 && s.length <= max && !/[\x00-\x1f<>]/.test(s);
-const valid = (n) => line(n.symptom, 120) && line(n.action, 160) && line(n.when, 100) && line(n.evidence, 200) &&
-  n.files.length > 0 && n.files.length <= 4 &&
-  n.files.every((f) => line(f, 140) && !f.split("/").some((p) => ["", ".", "..", ".git"].includes(p)));
+const normalize = (s) => s.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+const key = (n) => JSON.stringify([normalize(n.symptom), normalize(n.when), n.files]);
+const line = (s, max) => typeof s === "string" && s.length <= max && !!s.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/u.test(s);
+const path = (f) => line(f, 140) && !/[\\:]/.test(f) &&
+  f.split("/").every((p) => p.trim() === p && !["", ".", "..", ".git"].includes(p.toLowerCase()));
+const valid = (r, session) => {
+  if (!r || !line(r.evidence, 200)) return false;
+  if (r.kind !== "offer") return ["confirm", "withdraw"].includes(r.kind) && session?.ids.has(r.id) &&
+    (r.kind === "withdraw" || !session.shared.includes(normalize(r.evidence))) &&
+    [r.symptom, r.when, r.action, r.files, r.transient].every((v) => v === undefined);
+  return r.id === undefined && typeof r.transient === "boolean" && line(r.symptom, 120) && line(r.when, 100) &&
+    line(r.action, 160) && Array.isArray(r.files) && r.files.length > 0 && r.files.length <= 4 && r.files.every(path);
+};
 
-// Hash what the judge can read, including unstaged edits. Never open a path outside the worktree.
-const fingerprint = async (root, name) => {
-  const path = join(root, name);
+// Read only regular files under the worktree. Only the hash of a matching line goes into the store.
+const fingerprint = async (root, name, evidence) => {
+  const file = join(root, name);
   try {
-    if (await realpath(path) !== path) return null;
-    const info = await stat(path);
+    if (await realpath(file) !== file) return null;
+    const info = await stat(file);
     if (!info.isFile() || info.size > 2 ** 22) return null;
-    return digest(await readFile(path));
+    const data = await readFile(file);
+    const proofs = new Set();
+    if (evidence.size && !data.includes(0)) {
+      for (const row of data.toString().split("\n")) {
+        const text = row.trim();
+        if (text.length >= 12 && evidence.has(text)) proofs.add(text);
+      }
+    }
+    return { hash: digest(data), proofs };
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -68,6 +97,31 @@ const rules = [
   "engineering/system/rules.md", "engineering/system/rules/**",
   "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
+
+// A base commit alone carries nothing to another branch. Later commits carry evidence and withdrawals
+// only to their descendants. A clone missing a possible withdrawal must not revive the hint.
+const scoped = (setup, head, notes) => Effect.gen(function* () {
+  const commits = new Set(notes.flatMap((n) => [n, ...n.confirmations, ...n.withdrawn].map((o) => o.head)));
+  commits.delete(head);
+  const present = commits.size ? yield* git(setup.worktree, "rev-list", "--no-walk", "--ignore-missing", "--no-abbrev-commit", ...commits, "--") : "";
+  const known = new Set([head, ...present.split("\n")]);
+  const ancestors = new Set([head]);
+  for (const commit of commits) {
+    if (!known.has(commit)) continue;
+    const check = yield* exec("git", ["merge-base", "--is-ancestor", commit, head], setup.worktree);
+    if (check.code === 0) ancestors.add(commit);
+    else if (check.code !== 1) return yield* Effect.fail(new Error(check.out));
+  }
+  const branch = (o) => !o.branch || o.branch === setup.branch;
+  const here = (o) => branch(o) && ancestors.has(o.head);
+  return notes.filter(here).map((n) => {
+    const confirmations = n.confirmations.filter(here);
+    const withdrawn = n.withdrawn.some((w) => branch(w) && (!known.has(w.head) || here(w)));
+    const expires = Math.max(n.at + (n.transient ? 6 : 48) * HOUR, ...confirmations.map((c) => c.expires));
+    return { n, confirmations, withdrawn, expires, recent: confirmations.at(-1)?.at ?? n.at };
+  });
+});
+
 const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(function* () {
   const cwd = setup.worktree;
   if ((yield* git(cwd, "rev-parse", "--abbrev-ref", "HEAD")) !== setup.branch)
@@ -77,35 +131,19 @@ const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(fu
     return yield* Effect.fail(new Error("The worktree belongs to another project"));
   const head = yield* git(cwd, "rev-parse", "HEAD");
   if (reports.length && (yield* git(cwd, "status", "--porcelain")))
-    return { head, at: Date.now(), notes: [], reports: [] };
-  // At the loop's base there is no commit of the work for another branch to inherit.
-  // A later commit carries both observations and withdrawals to its descendants.
-  const commits = new Set(notes.flatMap((n) => [n.head, ...n.withdrawn.map((w) => w.head)]));
-  commits.delete(head);
-  const present = commits.size ? yield* git(cwd, "rev-list", "--no-walk", "--ignore-missing", "--no-abbrev-commit", ...commits, "--") : "";
-  const known = new Set([head, ...present.split("\n")]);
-  const ancestors = new Set([head]);
-  for (const commit of commits) {
-    if (!known.has(commit)) continue;
-    const check = yield* exec("git", ["merge-base", "--is-ancestor", commit, head], cwd);
-    if (check.code === 0) ancestors.add(commit);
-    else if (check.code !== 1) return yield* Effect.fail(new Error(check.out));
-  }
-  // A missing source cannot establish ancestry. A missing withdrawal must not revive its hint.
-  const onBranch = (o) => !o.branch || o.branch === setup.branch;
-  const visible = notes.filter((n) => onBranch(n) && ancestors.has(n.head) &&
-    !n.withdrawn.some((w) => onBranch(w) && (ancestors.has(w.head) || !known.has(w.head))));
-  if (!visible.length && !reports.length) return { head, at: Date.now(), notes: [], reports: [] };
-  const files = [...new Set([...visible, ...reports].flatMap((n) => n.files))];
-  const tracked = (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0");
+    return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
+  const visible = yield* scoped(setup, head, notes);
+  const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
+  const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
   const paths = (yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...rules))
     .split("\0").filter(Boolean).sort();
+  const evidence = new Set(reports.map((r) => r.evidence.trim()));
   const hashes = yield* Effect.tryPromise({
     try: async () => {
       const root = await realpath(cwd);
       const map = new Map();
       for (const name of new Set([...paths, ...files.filter((f) => tracked.includes(f))]))
-        map.set(name, await fingerprint(root, name));
+        map.set(name, await fingerprint(root, name, evidence));
       return map;
     },
     catch: (error) => error,
@@ -114,118 +152,141 @@ const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(fu
   const shared = input.epic?.rulesStamp;
   if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== shared)
     return yield* Effect.fail(new Error("The shared rules changed during this wave"));
-  const policy = digest(JSON.stringify([shared, answers, ci, paths.map((f) => [f, hashes.get(f)])]));
-  const stamp = (n) => n.files.every((f) => hashes.get(f))
-    ? digest(JSON.stringify([policy, n.files.map((f) => [f, hashes.get(f)])])) : "";
+  const policy = digest(JSON.stringify([shared, answers, ci, paths.map((f) => [f, hashes.get(f).hash])]));
+  const stamp = (files) => files.every((f) => hashes.get(f))
+    ? digest(JSON.stringify(files.map((f) => [f, hashes.get(f).hash]))) : "";
   const at = Date.now();
+  const applicable = visible.filter((v) => v.expires > at && v.n.policy === policy);
+  const proofOf = (files, text) => {
+    const proof = digest(normalize(text));
+    return files.some((f) => hashes.get(f)?.proofs.has(text.trim())) ? proof : null;
+  };
   return {
-    at, head, notes: visible.filter((n) => n.expires > at && n.stamp === stamp(n)),
-    reports: reports.map((r) => ({ ...r, stamp: stamp(r) })).filter((r) => r.stamp),
+    head, at, policy, stamp, proofOf,
+    matching: applicable.filter(({ n }) => n.stamp === stamp(n.files)),
+    changed: applicable.filter(({ n, withdrawn }) => !withdrawn && n.stamp !== stamp(n.files)),
   };
 });
 
-// No transaction spans git, file reads or a session. A concurrent writer wins over a stale snapshot.
-const snapshot = (ctx, reports) => Effect.gen(function* () {
+const words = (s) => normalize(s).match(/[\p{L}\p{N}_./:-]+/gu)?.map((w) => w.replace(/[.:]+$/, "")) ?? [];
+const generic = new Set("the and for that with from when this are use run code test tests fix files file task check".split(" "));
+const hits = (n, query) => {
+  const terms = words(`${n.symptom} ${n.when} ${n.action}`).filter((w) => w.length >= 3 && w.length <= 64 && !generic.has(w));
+  return new Set([...terms, ...n.files.map(normalize)].filter((w) => query.has(w))).size;
+};
+const eligible = (v, run) => !v.withdrawn && (v.n.run === run.id || v.confirmations.length > 0);
+const textOf = (hints) => hints.map((h) => JSON.stringify(h)).join("\n") || "(none)";
+const lookup = (ctx) => Effect.gen(function* () {
+  const none = { shown: 0, invalidated: 0, hints: [] };
+  if (ctx.setup.branch === "HEAD") return none;
   const entry = book(ctx);
   const before = yield* read(entry);
-  if (!before.notes.length && !reports.length) return { revision: before.revision, head: "", at: Date.now(), notes: [], reports };
-  const checked = yield* inspect(ctx, before.notes, reports);
-  if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Lessons changed during lookup"));
-  return { ...checked, revision: before.revision };
+  if (!before.notes.length) return none;
+  const { matching, changed } = yield* inspect(ctx, before.notes, []);
+  if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during lookup"));
+  const query = new Set(words(ctx.task));
+  const relevant = (v) => eligible(v, ctx.run) && hits(v.n, query);
+  const ranked = matching.filter((v) => eligible(v, ctx.run)).map((v) => ({ ...v, hits: hits(v.n, query) }))
+    .filter((v) => v.hits).sort((a, b) => b.hits - a.hits || b.confirmations.length - a.confirmations.length || b.recent - a.recent);
+  const hints = [];
+  // Sibling branches can bring the same key together on a merge.
+  const seen = new Set(matching.filter((v) => v.withdrawn).map((v) => key(v.n)));
+  for (const { n } of ranked) {
+    if (seen.has(key(n))) continue;
+    seen.add(key(n));
+    const { id, when, symptom, action, files, source } = n;
+    const row = { id, when, symptom, action, files, source };
+    if (textOf([...hints, row]).length <= 1400) hints.push(row);
+    if (hints.length === 3) break;
+  }
+  return { shown: hints.length, invalidated: changed.filter(relevant).length, hints };
 });
 
-const hints = (notes, task) => {
-  const words = new Set(task.toLowerCase().match(/[\p{L}\p{N}_./:-]+/gu)?.map((w) => w.replace(/[.:]+$/, "")) ?? []);
-  const ranked = notes.map((n) => ({
-    n, hits: new Set([...n.terms, ...n.files].map((s) => s.toLowerCase()).filter((s) => words.has(s))).size,
-  })).filter((r) => r.hits).sort((a, b) => b.hits - a.hits || b.n.runs.length - a.n.runs.length || b.n.at - a.n.at);
-  let text = "";
-  for (const { n } of ranked.slice(0, 3)) {
-    const row = JSON.stringify({ when: n.when, symptom: n.symptom, action: n.action, files: n.files, source: n.source });
-    if (text.length + row.length + 1 <= 1400) text += row + "\n";
-  }
-  return text.trim() || "(none)";
-};
-
-const update = (current, taken, verdict, { run, setup }, name) => {
-  const here = { head: taken.head, branch: taken.head === setup.base ? setup.branch : "" };
-  const removed = new Set(verdict.withdraw);
-  const used = new Set();
+const update = ({ run, setup }, name, notes, checked, reports, counts) => {
+  const { at, head, policy, stamp, proofOf, matching, changed: invalidated } = checked;
+  const here = { head, branch: head === setup.base ? setup.branch : "" };
   const added = [];
-  for (const { report, matches, terms, temporary } of verdict.keep) {
-    const item = taken.reports[report - 1];
-    const old = taken.notes[matches - 1];
-    if (!item || used.has(report) || (matches && (!old || removed.has(matches) || old.runs.includes(run.id)))) continue;
-    if (old?.evidence === item.evidence) continue;
-    const duplicate = (n) => n.symptom === item.symptom && n.when === item.when;
-    if (added.some(duplicate) || taken.notes.some((n, i) => n !== old && !removed.has(i + 1) && duplicate(n))) continue;
-    if (terms.length > 5 || terms.some((t) => !line(t, 64) || t.length < 3 || /\s/.test(t))) continue;
-    const runs = [...(old?.runs ?? []), run.id];
-    const hours = runs.length === 1 ? 48 : runs.length === 2 ? 7 * 24 : 30 * 24;
-    const at = taken.at;
-    added.push({
-      ...item, terms, runs, at, ...here, withdrawn: [], expires: at + (temporary ? SHORT : hours * HOUR),
-      source: `${run.id}/${name}/${report}@${taken.head.slice(0, 12)}`,
-    });
-    used.add(report);
-    removed.add(matches);
+  const changed = new Map();
+  const keys = new Set(matching.map(({ n }) => key(n)));
+  // A withdrawal wins even when the same result also offers or confirms that hint.
+  for (const r of reports.toSorted((a, b) => Number(b.kind === "withdraw") - Number(a.kind === "withdraw"))) {
+    if (r.kind === "offer") {
+      const { when, symptom, action, files, transient } = r;
+      const proof = proofOf(files, r.evidence);
+      if (!proof || !stamp(files) || keys.has(key(r))) continue;
+      const source = `${run.id}/${name}/${r.index}@${head.slice(0, 12)}`;
+      added.push({
+        id: digest(source).slice(0, 16), source, ...here, when, symptom, action, files, transient, proof,
+        policy, stamp: stamp(files), run: run.id, at, expires: at + (transient ? 6 : 48) * HOUR,
+        confirmations: [], withdrawn: [],
+      });
+      keys.add(key(r));
+    } else {
+      // A coder can disprove a hint by changing its file. Restoring that file must not restore the hint.
+      const candidates = r.kind === "withdraw" ? [...matching, ...invalidated] : matching;
+      const view = candidates.find((v) => v.n.id === r.id && eligible(v, run));
+      if (!view || changed.has(r.id)) continue;
+      const { n, confirmations } = view;
+      if (r.kind === "withdraw") {
+        changed.set(n.id, { ...n, withdrawn: [...n.withdrawn, here] });
+        counts.withdrawn++;
+      } else {
+        const proof = proofOf(n.files, r.evidence);
+        if (!proof || proof === n.proof || n.confirmations.some((c) => c.proof === proof || c.run === run.id) ||
+            n.confirmations.length >= LIMIT) continue;
+        // The next session can corroborate a first report. Only another run earns a longer lifetime.
+        if (n.run === run.id && (confirmations.length || n.source.startsWith(`${run.id}/${name}/`))) continue;
+        const days = confirmations.some((c) => c.run !== n.run) ? 30 : 7;
+        const expires = n.transient || n.run === run.id ? view.expires : at + days * 24 * HOUR;
+        const confirmation = { ...here, run: run.id, proof, at, expires };
+        changed.set(n.id, { ...n, expires: Math.max(n.expires, expires), confirmations: [...n.confirmations, confirmation] });
+        counts.confirmed++;
+      }
+    }
+    counts.accepted++;
+    counts.rejected--;
   }
-  const retired = new Set(taken.notes.filter((_, i) => removed.has(i + 1)).map((n) => n.source));
-  if (!added.length && !retired.size) return current.notes;
-  const rest = current.notes.flatMap((n) => {
-    if (!retired.has(n.source)) return [n];
-    if (n.head === here.head && (!here.branch || n.branch === here.branch)) return [];
-    return [{ ...n, withdrawn: [...n.withdrawn, here] }];
-  });
-  return [...added, ...rest].slice(0, 48);
+  if (!counts.accepted) return notes;
+  return [...added, ...changed.values(), ...notes.filter((n) => !changed.has(n.id))].slice(0, LIMIT);
 };
 
-const publish = (ctx, taken, verdict, name) => Effect.gen(function* () {
+const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
+  const counts = { proposed: observations.length, accepted: 0, rejected: observations.length, confirmed: 0, withdrawn: 0 };
+  const reports = observations.slice(0, 3).flatMap((r, i) => valid(r, session)
+    ? [{ ...r, index: i + 1, files: r.files && [...new Set(r.files)].sort() }] : []);
+  if (!reports.length || ctx.setup.branch === "HEAD") return Effect.succeed(counts);
   const entry = book(ctx);
-  const checked = yield* inspect(ctx, taken.notes, taken.reports);
-  if (checked.head !== taken.head || checked.at >= taken.at + SHORT || checked.notes.length !== taken.notes.length ||
-      checked.reports.length !== taken.reports.length || checked.reports.some((r, i) => r.stamp !== taken.reports[i].stamp))
-    return "Discarded the verdict because its evidence changed or expired";
-  return yield* T3.store.transaction(Effect.gen(function* () {
+  const before = yield* read(entry);
+  const taken = yield* inspect(ctx, before.notes, reports);
+  const checked = yield* inspect(ctx, before.notes, reports);
+  const paths = [...before.notes, ...reports].flatMap((n) => n.files ?? []);
+  if (checked.head !== taken.head || checked.policy !== taken.policy || paths.some((f) => checked.stamp([f]) !== taken.stamp([f])))
+    return yield* Effect.fail(new Error("The evidence changed during the lookup"));
+  return Effect.gen(function* () {
     const current = yield* read(entry);
-    if (current.revision !== taken.revision) return "Discarded a superseded verdict";
-    const notes = update(current, taken, verdict, ctx, name);
+    if (current.revision !== before.revision) return { ...counts, conflict: 1 };
+    const notes = update(ctx, name, current.notes, checked, reports, counts);
     if (notes !== current.notes) yield* replace(entry, notes);
-    return `${notes.length} lessons in this project`;
-  }));
+    return counts;
+  });
 });
 
 export const lessons = (ctx) => {
-  const { input, setup, task, prompts, workspace, headline, answers, ci } = ctx;
   let first = true;
+  let session;
   const recall = (name) => Effect.gen(function* () {
-    const collect = first;
+    if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep));
     first = false;
-    const result = yield* step.try(`hints-${name}`, { returns: S.String }, Effect.gen(function* () {
-      if (collect) yield* sweep();
-      if (setup.branch === "HEAD") return "(none)";
-      return hints((yield* snapshot(ctx, [])).notes, task);
-    }));
-    return result.outcome === "done" ? result.value : "(none)";
+    const result = yield* step.try(`hints-${name}`, { returns: Lookup }, lookup(ctx));
+    const hints = result.outcome === "done" ? result.value.hints : [];
+    session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
+    return textOf(hints);
   });
-  const learn = (name, observations) => Effect.gen(function* () {
-    const reports = observations.filter(valid).slice(0, 3);
-    if (!reports.length || setup.branch === "HEAD") return;
-    const result = yield* step.try(`evidence-${name}`, { returns: Snapshot }, snapshot(ctx, reports));
-    if (result.outcome !== "done" || !result.value.reports.length) return;
-    const taken = result.value;
-    const rows = (items) => items.map(({ symptom, action, when, evidence, files }, i) =>
-      JSON.stringify({ id: i + 1, symptom, action, when, evidence, files })).join("\n");
-    const judge = yield* T3.agent.try(`judge-${name}`, {
-      project: input.project, workspace, title: `${headline} · lessons`, model: input.summarizer ?? SUMMARIZER,
-      timeout: SUMMARY_TIMEOUT, returns: Verdict,
-      brief: fill(prompts.judge, {
-        reports: rows(taken.reports), notes: rows(taken.notes) || "(none)", rules: input.epic?.rules ?? "",
-        answers: answers.join("\n"), task, ci,
-      }),
-    });
-    if (judge.outcome === "done")
-      yield* step.try(`lessons-${name}`, { returns: S.String }, publish(ctx, taken, judge.value, name));
+  const learn = (name, observations, brief) => Effect.gen(function* () {
+    if (!observations.length) return;
+    // Check both the brief and the unescaped values of the JSON strings it displays.
+    const seen = session?.name === name ? { ids: session.ids, shared: normalize([brief, ...session.fields].join("\n")) } : null;
+    yield* once(ctx.run, `lessons-${name}`, prepare(ctx, name, observations, seen));
   });
   return { recall, learn };
 };

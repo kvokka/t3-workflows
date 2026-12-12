@@ -8,7 +8,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existingWorktree } from "./lib/sessions.mjs";
-import { lessons } from "./lib/lessons.mjs";
+import { lessons, clearReceipt } from "./lib/lessons.mjs";
 import { afterReview, weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, markSeen, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
@@ -29,12 +29,13 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 27,
+    version: 28,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
     onEnd: (input, end) =>
       Effect.gen(function* () {
+        yield* clearReceipt(end.id);
         if (end.outcome !== "cancelled" || input.waited) return;
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
         if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
@@ -49,7 +50,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
-        readPrompts(new URL("./review-loop/", import.meta.url), ["coder", "reviewer", "summary", "epic", "judge"]),
+        readPrompts(new URL("./review-loop/", import.meta.url), ["coder", "reviewer", "summary", "epic"]),
       );
 
       // What the sessions are told. All of it is rebuilt on a replay from the stored results of the steps.
@@ -125,10 +126,11 @@ export default workflow(
       const budgets = budgetRead.value;
 
       const workspace = workspaceOf(setup);
-      const { recall, learn } = lessons({ input, run, setup, workspace, headline, prompts, task, answers, ci });
+      const { recall, learn } = lessons({ input, run, setup, task, answers, ci });
       const session = (name, role, model, timeout, returns, prompt, context, more) =>
         Effect.gen(function* () {
           const hints = yield* recall(name);
+          const brief = fill(prompt, { ...context, hints }) + more;
           const result = yield* agent.try(name, {
             project: input.project,
             workspace,
@@ -137,9 +139,9 @@ export default workflow(
             timeout,
             quiet: LOOP_QUIET,
             returns,
-            brief: fill(prompt, { ...context, hints }) + more,
+            brief,
           });
-          return { ...result, name };
+          return { ...result, name, brief };
         });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session died twice, and what they look at.
@@ -260,7 +262,7 @@ export default workflow(
             { returns: S.String },
             Effect.as(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? []), declaredText(c.requests ?? [], c.answers ?? [])),
           );
-        yield* learn(coded.name, c.observations);
+        yield* learn(coded.name, c.observations, coded.brief);
         if (c.status === "blocked" && c.question) {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -308,7 +310,7 @@ export default workflow(
         scores.push(r.score);
         history.push(reviewEntry(round, r));
         wanted = r.checks ?? [];
-        yield* learn(reviewed.name, r.observations);
+        yield* learn(reviewed.name, r.observations, reviewed.brief);
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         // What affects the work; a score under `passScore` with none of it is no reason to ask the owner.

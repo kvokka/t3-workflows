@@ -1,5 +1,4 @@
-// The tokens a run of a workflow spent, with the runs it started, and the size of each session's context, as markdown
-// tables:
+// The hint counts, tokens and context of a run and the runs it started, as Markdown tables.
 //
 //   node ~/.t3/workflows/lib/usage.mjs <runId>
 //
@@ -14,6 +13,7 @@ import { globSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fromText } from "./step.mjs";
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 const COLUMNS = ["input", "cache read", "cache write", "rewrite", "output", "reasoning"];
@@ -36,14 +36,15 @@ const size = (c) => c.input_tokens + (c.cache_read_input_tokens ?? 0) + (c.cache
 
 // The run `runId` and every run under it, each with its label.
 const tree = (db, runId) => {
-  const runs = [{ id: runId, label: db.prepare("SELECT workflow FROM workflow_runs WHERE run_id = ?").get(runId)?.workflow }];
-  if (!runs[0].label) throw new Error(`no run ${runId}`);
+  const workflow = db.prepare("SELECT workflow FROM workflow_runs WHERE run_id = ?").get(runId)?.workflow;
+  const runs = [{ id: runId, workflow, label: workflow }];
+  if (!workflow) throw new Error(`no run ${runId}`);
   const children = db.prepare("SELECT run_id, workflow, idempotency_key FROM workflow_runs WHERE json_extract(input_json, '$.waited.run') = ?");
   for (const run of runs) {
     for (const c of children.all(run.id)) {
       // A loop's key is `<epic run>/<wave>/<repo>`: the part after its parent tells the loops of one epic apart.
       const tail = c.idempotency_key.startsWith(`${run.id}/`) ? ` ${c.idempotency_key.slice(run.id.length + 1)}` : "";
-      runs.push({ id: c.run_id, label: `${c.workflow}${tail}` });
+      runs.push({ id: c.run_id, workflow: c.workflow, label: `${c.workflow}${tail}` });
     }
   }
   return runs;
@@ -216,9 +217,71 @@ export const contextMarkdown = (rows) => {
   ].join("\n");
 };
 
+// Read each named step once, regardless of its attempts. The expiry sweep covers unrelated projects.
+// Only the numeric fields below may reach GitHub. The hints themselves and errors stay in T3.
+const fields = ["proposed", "accepted", "rejected", "shown", "confirmed", "withdrawn", "invalidated"];
+const lookup = ["shown", "invalidated"];
+const observed = fields.filter((k) => !lookup.includes(k));
+const empty = () => Object.fromEntries(fields.map((field) => [field, 0]));
+const countsOf = ({ status, result_json }, keys) => {
+  if (status !== "completed") return null;
+  try {
+    const text = JSON.parse(result_json)?.value;
+    const counts = typeof text === "string" && fromText(text);
+    return keys.every((k) => Number.isSafeInteger(counts?.[k]) && counts[k] >= 0) ? counts : null;
+  } catch {
+    // A result that cannot be decoded counts as missing in the report.
+    return null;
+  }
+};
+export const tilMarkdown = (db, runId) => {
+  const steps = db.prepare(`SELECT name, status, result_json FROM workflow_steps
+    WHERE run_id = ? AND kind = 'step' AND (name GLOB 'hints-*' OR name GLOB 'lessons-*')`);
+  const roles = { coder: empty(), reviewer: empty() };
+  const total = empty();
+  let missing = 0;
+  let found = false;
+  for (const run of tree(db, runId)) {
+    if (run.workflow !== "review-loop") continue;
+    for (const step of steps.all(run.id)) {
+      const session = /^(hints|lessons)-(coder|reviewer)-\d+(?:-again(?:-\d+)?)?$/.exec(step.name);
+      if (!session) continue;
+      found = true;
+      const [, kind, role] = session;
+      const keys = kind === "hints" ? lookup : observed;
+      const counts = countsOf(step, keys);
+      if (!counts) {
+        missing++;
+        continue;
+      }
+      for (const k of keys) {
+        roles[role][k] += counts[k];
+        total[k] += counts[k];
+      }
+    }
+  }
+  if (!found) return "";
+  const added = total.accepted - total.confirmed - total.withdrawn;
+  return [
+    `<details><summary>TIL · ${added} new · ${total.shown} shown · ${total.confirmed} confirmed${missing ? " · partial" : ""}</summary>`,
+    "",
+    "| Activity | Coder | Reviewer | Total |",
+    "| --- | ---: | ---: | ---: |",
+    ...fields.map((k) => `| ${k} | ${roles.coder[k]} | ${roles.reviewer[k]} | **${total[k]}** |`),
+    "",
+    "Accepted includes new hints, confirmations and withdrawals. Shown counts appearances in briefs. " +
+      "Confirmed counts reported use with fresh evidence. Invalidated counts matches withheld because cited files changed.",
+    ...(missing ? ["", `Partial counts. Steps with missing or failed results: ${missing}.`] : []),
+    "",
+    "</details>",
+  ].join("\n");
+};
+
 if (import.meta.main) {
   const [runId, file = join(homedir(), ".t3/userdata/statev2.sqlite")] = process.argv.slice(2);
   const db = new DatabaseSync(file, { readOnly: true });
+  const til = tilMarkdown(db, runId);
+  if (til) console.log(til + "\n");
   console.log(markdown(usage(db, runId), execFileSync("t3", ["--version"], { encoding: "utf8" }).trim()));
   console.log(`\n${contextMarkdown(contexts(db, runId))}`);
 }

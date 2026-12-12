@@ -4,18 +4,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { contextMarkdown, contexts, markdown, usage } from "./usage.mjs";
+import { toText } from "./step.mjs";
+import { contextMarkdown, contexts, markdown, tilMarkdown, usage } from "./usage.mjs";
 
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
-  CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT);
+  CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT, status TEXT, result_json TEXT, PRIMARY KEY (run_id, name));
   CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);
   CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
 const run = (id, workflow, key, parent = null) => db.prepare("INSERT INTO workflow_runs VALUES (?, ?, ?, ?)").run(id, workflow, key, JSON.stringify(parent ? { waited: { run: parent, tag: "m1" } } : {}));
 // A step starts turn `ordinal` of its thread; `context` is the size of the context at a turn's last call.
 const step = (runId, name, thread, ordinal = 1) =>
-  db.prepare("INSERT INTO workflow_steps VALUES (?, ?, 'agent', ?, ?)").run(runId, name, thread, `run:thread:${thread}:ordinal:${ordinal}`);
+  db.prepare("INSERT INTO workflow_steps (run_id, name, kind, thread_id, turn_id) VALUES (?, ?, 'agent', ?, ?)").run(runId, name, thread, `run:thread:${thread}:ordinal:${ordinal}`);
 const turn = (thread, ordinal, u, context) =>
   db
     .prepare("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?, ?, ?)")
@@ -44,7 +45,7 @@ step("l", "coder-2-again", "t3");
 step("other", "coder-1", "t4");
 // The planner's rounds share a thread, and the second took two turns: its first wrote again a context its cache lost.
 step("l", "code-1", "t5", 1);
-step("l", "lessons-1", "t5", 2);
+step("l", "reviewer-1", "t5", 2);
 turn("t1", 1, u("opus", 100, 60, 30, 5));
 turn("t2", 1, u("opus", 2000, 1500, 400, 50));
 turn("t3", 1, u("opus", 1000, 900, 0, 10, "partial"));
@@ -63,13 +64,13 @@ assert.deepEqual(got.rows.get("program · milestone\topus"), [10, 60, 30, 0, 5, 
 assert.deepEqual(got.totals.get("opus"), [210, 2460, 430, 0, 65, 3, 0]);
 // Each turn of a shared thread is counted once, for its own step; `rewrite` is what a turn wrote beyond its growth.
 assert.deepEqual(got.rows.get("review-loop build/root · code\topus (5m cache)"), [100, 0, 900, 0, 10, 1, 0]);
-assert.deepEqual(got.rows.get("review-loop build/root · lessons\topus (5m cache)"), [50, 1200, 1250, 950, 10, 2, 1]);
+assert.deepEqual(got.rows.get("review-loop build/root · reviewer\topus (5m cache)"), [50, 1200, 1250, 950, 10, 2, 1]);
 assert.equal(got.missing, 3);
 // A turn whose count names no model is a row of its own.
 assert.deepEqual(got.rows.get("review-loop build/root · coder\t—"), [10, 0, 0, 0, 1, 1, 0]);
 const text = markdown(got, "t3 v0");
 assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 400 \| 0 \| 60 \| 2 \|/);
-assert.match(text, /\| review-loop build\/root · lessons \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
+assert.match(text, /\| review-loop build\/root · reviewer \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
 assert.match(text, /3 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
 assert.throws(() => usage(db, "none"), /no run none/);
 // A provider that reports no cache counters has read and written none: all its input is uncached.
@@ -126,7 +127,7 @@ rmSync(projects, { recursive: true });
 const row = (label) => sessions.find((r) => r.label === label);
 // A shared thread's calls go to the step whose turn they are in; a session T3 no longer keeps has no size.
 assert.deepEqual(row("review-loop build/root · code-1"), { label: "review-loop build/root · code-1", model: "opus", start: 500, peak: 1000, window: 1e6, compactions: 0 });
-assert.deepEqual(row("review-loop build/root · lessons-1"), { label: "review-loop build/root · lessons-1", model: "opus", start: 1100, peak: 1300, window: 1e6, compactions: 1 });
+assert.deepEqual(row("review-loop build/root · reviewer-1"), { label: "review-loop build/root · reviewer-1", model: "opus", start: 1100, peak: 1300, window: 1e6, compactions: 1 });
 assert.equal(row("review-loop build/root · coder-2-again").start, undefined);
 // Subagents follow their session.
 assert.deepEqual(
@@ -139,8 +140,42 @@ assert.equal(row("↳ codex").start, undefined);
 // A run nobody started under the program has no rows.
 assert.equal(sessions.length, 8);
 const table = contextMarkdown(sessions);
-assert.match(table, /\| review-loop build\/root · lessons-1 \| opus \| 1k \| 1k \/ 1\.00M \| 1 \|/);
+assert.match(table, /\| review-loop build\/root · reviewer-1 \| opus \| 1k \| 1k \/ 1\.00M \| 1 \|/);
 assert.match(table, /\| ↳ tests \\\| docs \| sonnet \| 300 \| 700 \/ 1\.00M \| 1 \|/);
 assert.match(table, /\| ↳ walk \| haiku \| 200 \| 600 \| 1 \|/);
 assert.match(table, /\| review-loop build\/root · coder-2-again \| — \| — \| — \| 0 \|/);
+
+// A run of the program includes both an epic's loops and its own stand work. Only the counters are public.
+assert.equal(tilMarkdown(db, "p"), "");
+run("stand", "review-loop", "p/e2e-write-1", "p");
+const journal = (id, name, result, status = "completed") =>
+  db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', ?, ?)")
+    .run(id, name, status, JSON.stringify(result));
+const counts = (id, name, value) => journal(id, name, { value: toText(value) });
+const offers = { proposed: 3, accepted: 2, rejected: 1, confirmed: 0, withdrawn: 0 };
+counts("other", "lessons-coder-1", offers);
+counts("e", "lessons-coder-1", offers);
+counts("l", "expire-hints", { expiredUnused: 999 });
+counts("l", "lessons-coder-1", offers);
+counts("l", "hints-reviewer-1-again", { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] });
+counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
+counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
+const til = tilMarkdown(db, "p");
+assert.match(til, /^<details><summary>TIL · 2 new · 3 shown · 1 confirmed<\/summary>/);
+assert.ok(til.includes("| Activity | Coder | Reviewer | Total |"));
+assert.ok(til.includes("| proposed | 3 | 3 | **6** |"));
+assert.ok(til.includes("| accepted | 2 | 2 | **4** |"));
+assert.ok(til.includes("| rejected | 1 | 1 | **2** |"));
+assert.ok(til.includes("| shown | 1 | 2 | **3** |"));
+assert.ok(til.includes("| confirmed | 0 | 1 | **1** |"));
+assert.ok(til.includes("| withdrawn | 0 | 1 | **1** |"));
+assert.ok(til.includes("| invalidated | 2 | 0 | **2** |"));
+assert.doesNotMatch(til, /private|999|partial/);
+journal("stand", "lessons-coder-2-again-2", { failed: "private error" });
+journal("stand", "hints-reviewer-2", null, "failed");
+counts("l", "lessons-coder-2", { ...offers, accepted: "private" });
+const partial = tilMarkdown(db, "p");
+assert.match(partial, /1 confirmed · partial/);
+assert.match(partial, /missing or failed results: 3/);
+assert.doesNotMatch(partial, /private/);
 console.log("ok");
