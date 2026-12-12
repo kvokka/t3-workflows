@@ -3,7 +3,7 @@
 import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, bullets, child, loopPassed, readResult } from "./shell.mjs";
 import { FOLLOW_ROUNDS, RECONCILES } from "./epic-schema.mjs";
-import { SystemRules, rulesOf, rulesText } from "./epic-rules.mjs";
+import { SystemRules, rulesOf, rulesStamp, rulesText } from "./epic-rules.mjs";
 import { step } from "./step.mjs";
 
 const { title } = T3;
@@ -36,6 +36,7 @@ export const loopsOf = (ctx) =>
     const wave = (tag, tasks, rounds) =>
       Effect.gen(function* () {
         rules = yield* readRules(`rules-${tag}`);
+        const stamp = rulesStamp(rules);
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
@@ -44,7 +45,7 @@ export const loopsOf = (ctx) =>
               const ran = yield* child({ run: run.id, tag: input.waited?.tag ?? branch }, `loop-${tag}-${repo}`, LOOP, `${run.id}/${tag}/${repo}`, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
-                epic: { id, repo, rules: rulesFor(repo) },
+                epic: { id, repo, rules: rulesFor(repo), rulesRoot: places.root.path, rulesStamp: stamp },
                 task,
                 ...(before ? { continue: before } : { base: places[repo].base }),
                 ...(rounds ? { rounds } : {}),

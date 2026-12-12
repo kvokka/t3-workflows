@@ -29,7 +29,7 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 26,
+    version: 27,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -127,16 +127,20 @@ export default workflow(
       const workspace = workspaceOf(setup);
       const { recall, learn } = lessons({ input, run, setup, workspace, headline, prompts, task, answers, ci });
       const session = (name, role, model, timeout, returns, prompt, context, more) =>
-        Effect.flatMap(recall(name), (hints) => agent.try(name, {
-          project: input.project,
-          workspace,
-          model,
-          title: `${headline} · ${role}`,
-          timeout,
-          quiet: LOOP_QUIET,
-          returns,
-          brief: fill(prompt, { ...context, hints }) + more,
-        }));
+        Effect.gen(function* () {
+          const hints = yield* recall(name);
+          const result = yield* agent.try(name, {
+            project: input.project,
+            workspace,
+            model,
+            title: `${headline} · ${role}`,
+            timeout,
+            quiet: LOOP_QUIET,
+            returns,
+            brief: fill(prompt, { ...context, hints }) + more,
+          });
+          return { ...result, name };
+        });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session died twice, and what they look at.
       const stuckOf = (who) => ({
@@ -182,7 +186,7 @@ export default workflow(
       const epicOf = (rows) =>
         fill(prompts.epic, {
           repo: input.epic.repo,
-          rules: input.epic.rules ?? "(none: the root of the system keeps no shared rules)",
+          rules: input.epic.rules,
           ...boardText(rows, input.epic.repo),
         });
       const told = (round) => ({
@@ -256,7 +260,7 @@ export default workflow(
             { returns: S.String },
             Effect.as(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? []), declaredText(c.requests ?? [], c.answers ?? [])),
           );
-        yield* learn(`coder-${round}`, c.observations);
+        yield* learn(coded.name, c.observations);
         if (c.status === "blocked" && c.question) {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -304,7 +308,7 @@ export default workflow(
         scores.push(r.score);
         history.push(reviewEntry(round, r));
         wanted = r.checks ?? [];
-        yield* learn(`reviewer-${round}`, r.observations);
+        yield* learn(reviewed.name, r.observations);
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         // What affects the work; a score under `passScore` with none of it is no reason to ask the owner.

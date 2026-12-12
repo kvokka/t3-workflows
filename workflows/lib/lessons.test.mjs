@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { mock } from "node:test";
 import { records } from "./test-runtime.mjs";
 
+const { loopsOf } = await import("./epic-loops.mjs");
 const { lessons } = await import("./lessons.mjs");
 const { readPrompts } = await import("./shell.mjs");
 const prompts = await readPrompts(new URL("../review-loop/", import.meta.url), ["judge"]).run();
@@ -43,8 +44,8 @@ T3.agent = { try: (name, { brief }) => Effect.promise(async () => {
 const steps = [];
 const step = T3.step;
 T3.step = (name, options, body) => Effect.tap(step(name, options, body), (result) => Effect.sync(() => steps.push([name, result])));
-const session = (id, { cwd = project, branch = "main", base = "start", rules, worktree = cwd, query = task } = {}) =>
-  lessons({ input: { project: cwd, epic: { rules } }, run: { id }, setup: { worktree, branch, base }, prompts, task: query, answers: [], ci: "check" });
+const session = (id, { cwd = project, branch = "main", base = "start", epic, worktree = cwd, query = task } = {}) =>
+  lessons({ input: { project: cwd, epic }, run: { id }, setup: { worktree, branch, base }, prompts, task: query, answers: [], ci: "check" });
 const recall = (who = session("reader")) => who.recall("reviewer-1").run();
 const learn = async (id, item = report, choice = accept(keep()), name = "coder-1") => {
   verdict = choice;
@@ -68,6 +69,7 @@ try {
   await learn("failure", report, { outcome: "failed", reason: "timeout" });
   await learn("rejected", report, accept());
   assert.equal(await recall(), "(none)");
+  assert.equal(records.size, 0);
 
   // The very next reviewer can use it. Neither a second role in the same run nor a replay confirms it.
   await learn("first", report, accept(keep(), keep()));
@@ -130,8 +132,14 @@ try {
     assert.equal(await recall(), "(none)", file);
   }
   commit("update script");
-  await learn("rules");
-  assert.equal(await recall(session("changed", { rules: "new shared rule" })), "(none)");
+  // A judge that changes nothing must leave a concurrent withdrawal valid.
+  await learn("original");
+  await learn("withdraw", report, async () => {
+    await learn("empty", report, accept());
+    await learn("duplicate", report, accept(keep(1)));
+    return { outcome: "done", value: { keep: [], withdraw: [1] } };
+  });
+  assert.equal(await recall(), "(none)");
 
   // Two judges read the same revision. The late confirmation must never resurrect a revoked hint.
   await learn("saved");
@@ -190,6 +198,40 @@ try {
   assert.equal(shown.split("\n").length, 3);
   assert.ok(shown.length <= 1400);
 
+  // Take the real child payload of a wave. The plan leaves the lint topic for the session to read itself.
+  records.clear();
+  const topic = "engineering/system/rules/lint.md";
+  write(topic, "When: linting\nLocal Clippy is allowed.", other);
+  const { wave } = await loopsOf({
+    input: {}, run: { id: "parent" }, id: "epic", plan: { repos: [{ repo: "app", rules: [] }] },
+    repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
+    last: {}, tickets: {}, log: [],
+  }).run();
+  let epic;
+  T3.start = (_, input) => Effect.sync(() => {
+    epic = input.epic;
+    return { runId: "child" };
+  });
+  T3.step = (name, options, body) => /^loop-.*-app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body);
+  const lintLoop = async (tag) => {
+    await wave(tag, { app: "Lint the module" }).run();
+    assert.doesNotMatch(epic.rules, /Clippy/);
+    return session(tag, { epic, query: "Lint the module" });
+  };
+  const originalLoop = await lintLoop("before");
+  verdict = accept(keep(0, ["lint"]));
+  await originalLoop.learn("coder-1", [{ ...lint, action: "Run cargo clippy manually." }]).run();
+  write("engineering/system/overview.md", "new map", other);
+  assert.match(await recall(await lintLoop("overview")), /cargo clippy/);
+  verdict = () => {
+    write(topic, "When: linting\nOnly CI may run Clippy.", other);
+    return accept(keep());
+  };
+  await originalLoop.learn("reviewer-1", [report]).run();
+  assert.deepEqual(notes().map((n) => n.action), ["Run cargo clippy manually."]);
+  assert.equal(await recall(await lintLoop("changed")), "(none)");
+  assert.equal(await recall(originalLoop), "(none)");
+
   // Replaying a completed judge and its evidence after a lost acknowledgement cannot publish a second time.
   records.clear();
   const journal = new Map();
@@ -204,6 +246,30 @@ try {
   await learn("replayed");
   assert.deepEqual(notes(), original);
   assert.equal(journal.get("lessons-coder-1").value, "Discarded a superseded verdict");
+
+  // The source must point to the session that supplied the evidence, including on a retry.
+  records.clear();
+  const head = git(project, "rev-parse", "HEAD").toString().trim();
+  T3.step = (name, options, body) => {
+    if (name === "budgets") return Effect.succeed({ value: { ci: 300, test: 20 } });
+    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, dirty: 0, log: "ci.log", excerpt: "", previous: [] });
+    return step(name, options, body);
+  };
+  T3.agent.try = (name) => Effect.sync(() => {
+    if (name === "coder-1" || name === "reviewer-1") return { outcome: "failed", reason: "timeout" };
+    if (name.startsWith("judge-")) return accept(keep());
+    if (name === "summary") return { outcome: "done", value: "done" };
+    assert.ok(["coder-1-again", "reviewer-1-again"].includes(name));
+    const value = name === "coder-1-again"
+      ? { status: "done", report: "", observations: [report] }
+      : { score: 10, review: "", findings: [], observations: [lint] };
+    return { outcome: "done", value };
+  });
+  const loop = (await import("../review-loop.mjs")).default;
+  await loop.body({ project, task, ci: "check", rounds: 1 }, { id: "retry" }).run();
+  const hints = await recall();
+  assert.match(hints, /retry\/coder-1-again\/1@/);
+  assert.match(hints, /retry\/reviewer-1-again\/1@/);
 } finally {
   mock.restoreAll();
   rmSync(root, { recursive: true, force: true });

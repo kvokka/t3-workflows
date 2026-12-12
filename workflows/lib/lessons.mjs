@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { rulesOf, rulesStamp } from "./epic-rules.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { exec, fill, git } from "./shell.mjs";
 import { step } from "./step.mjs";
@@ -104,7 +105,9 @@ const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(fu
     catch: (error) => error,
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
-  const shared = input.epic?.rules?.replace(/<rules file="[^"]*\/system\/overview\.md">[^]*?<\/rules>/g, "").trim();
+  const shared = input.epic?.rulesStamp;
+  if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== shared)
+    return yield* Effect.fail(new Error("The shared rules changed during this wave"));
   const policy = digest(JSON.stringify([shared, answers, ci, paths.map((f) => [f, hashes.get(f)])]));
   const stamp = (n) => n.files.every((f) => hashes.get(f))
     ? digest(JSON.stringify([policy, n.files.map((f) => [f, hashes.get(f)])])) : "";
@@ -162,6 +165,7 @@ const update = (current, taken, verdict, { run, setup }, name) => {
     removed.add(matches);
   }
   const retired = new Set(taken.notes.filter((_, i) => removed.has(i + 1)).map((n) => n.source));
+  if (!added.length && !retired.size) return current.notes;
   const rest = current.notes.flatMap((n) => {
     if (!retired.has(n.source)) return [n];
     if (n.head === here.head && (!here.branch || n.branch === here.branch)) return [];
@@ -180,7 +184,7 @@ const publish = (ctx, taken, verdict, name) => Effect.gen(function* () {
     const current = yield* read(entry);
     if (current.revision !== taken.revision) return "Discarded a superseded verdict";
     const notes = update(current, taken, verdict, ctx, name);
-    yield* replace(entry, notes);
+    if (notes !== current.notes) yield* replace(entry, notes);
     return `${notes.length} lessons in this project`;
   }));
 });
