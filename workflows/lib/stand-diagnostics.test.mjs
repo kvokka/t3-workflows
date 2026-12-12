@@ -14,7 +14,8 @@ function fixture(t) {
   write("t3", `#!/bin/sh
 case "$*" in
   'workflow store list stands/ --json') exec /bin/cat stands ;;
-  'workflow list --json') exec /bin/cat runs ;;
+  'workflow list --limit 500 --json') exec /bin/cat runs ;;
+  'workflow list --limit 500 --before r499 --json') exec /bin/cat older ;;
   *) exit 1 ;;
 esac
 `);
@@ -53,6 +54,17 @@ test("reports the program result, continuations, containers and this stand attem
   assert.doesNotMatch(stdout + stderr, /1-1|unrelated|other-workflow|secret/);
 });
 
+test("a stand and its continuations can lie on opposite sides of a page", (t) => {
+  const { write, run } = fixture(t);
+  const recent = Array.from({ length: 500 }, (_, n) => ({ runId: `r${n}`, workflow: "epic" }));
+  recent[0] = { runId: "current", workflow: "program", status: "running" };
+  write("runs", JSON.stringify(recent));
+  write("older", JSON.stringify([{ runId: "owner", workflow: "program", status: "completed", result: { next: "current" } }]));
+  const { status, stdout, stderr } = run();
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /run owner: completed .+\n +Related program runs: current \(running\)/);
+});
+
 test("distinguishes missing evidence from zero containers and an empty run result", (t) => {
   const { write, run } = fixture(t);
   write("runs", "[]");
@@ -76,7 +88,7 @@ test("empty store skips run history and T3 read failures keep values private", (
   write("runs", "secret invalid JSON");
   const broken = run();
   assert.equal(broken.status, 1);
-  assert.match(broken.stderr, /Could not read t3 workflow list --json/);
+  assert.match(broken.stderr, /Could not read t3 workflow list --limit 500 --json/);
   assert.doesNotMatch(broken.stdout + broken.stderr, /secret/);
   write("stands", "[]");
   const empty = run();

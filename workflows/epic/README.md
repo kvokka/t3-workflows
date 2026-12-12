@@ -174,16 +174,20 @@ stateDiagram-v2
   open --> refused: the repository asked refuses, with a reason
   done --> acted: the asker returns a result after seeing the answer
   refused --> acted: the asker returns a result after seeing the answer
-  acted --> [*]
+  acted --> open: the request changes
+  acted --> [*]: withdrawn
 ```
 
-- **A request is declared state, not an event.** Every round the coder returns the whole list of what its
-  repository still needs. A request it leaves out is withdrawn. So a later session cannot forget what
-  an earlier one asked, and a request that is no longer needed goes away by itself. The reviewer checks that each
-  request kept is needed by the code or the reader's task.
-- **Every round sees the board**: the requests to its repository with its answers, and its own with theirs. A
-  repository that is still working picks a request up in its next round. The workflow records receipt when the
-  coder returns a result. A change to the status or the note makes the answer due again.
+- **The coder returns `requests` every round.** It lists everything its repository still needs. Leaving a request
+  out withdraws it. An explicit `[]` withdraws them all. T3 asks the same session to correct an omitted list or an
+  ambiguous id. Each asker uses a distinct id per request across all neighbours. A reply names both `from` and
+  `id`. The reviewer checks that each request kept is needed by the code or the reader's task.
+- **A reply belongs to the request shown to the coder.** Changing `to`, `need` or `why` opens a fresh request,
+  as does reopening a withdrawn one, even with the same id. A late reply to the old request leaves the new one
+  unanswered. A working repository picks it up in its next round.
+- **The asker acknowledges the answer it saw** when its coder returns a valid result. The board stores each
+  request with its answer, revision and receipt in one atomic update. A change to the answer's status or note
+  changes the revision and clears the receipt. Repeating an unchanged request or answer preserves it.
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an

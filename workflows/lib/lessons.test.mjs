@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { mock } from "node:test";
-import { records } from "./test-runtime.mjs";
+import { fakeStep, records } from "./test-runtime.mjs";
 
 const { loopsOf } = await import("./epic-loops.mjs");
 const { lessons } = await import("./lessons.mjs");
@@ -40,8 +40,8 @@ mock.method(Date, "now", () => hour * ms);
 const { step } = T3;
 const journal = new Map();
 const record = (name, options, body) => Effect.tap(step(name, options, body), (row) =>
-  Effect.sync(() => journal.set(name, row.failed ? row : fromText(row.value))));
-T3.step = record;
+  Effect.sync(() => journal.set(name, row.outcome === "failed" ? row : fromText(row.value))));
+T3.step = fakeStep(record);
 const session = (id, { cwd = project, branch = "main", base = "start", epic, worktree = cwd, query = task, answers = [], ci = "check" } = {}) =>
   lessons({ input: { project: cwd, epic }, run: { id }, setup: { worktree, branch, base }, task: query, answers, ci });
 const recall = (who, name = "reviewer-1") => who.recall(name).run();
@@ -74,7 +74,7 @@ try {
     { ...report, transient: undefined }, { ...report, evidence: "CI passed" }, { ...report, files: [] }];
   for (const [i, r] of invalid.entries()) assert.equal((await learn(session(`bad-${i}`), [r])).rejected, 1);
   write("untracked", "dirty");
-  assert.match((await learn(session("dirty"))).failed, /uncommitted/);
+  assert.match((await learn(session("dirty"))).reason, /uncommitted/);
   rmSync(join(project, "untracked"));
   assert.equal(book(), undefined);
 
@@ -112,7 +112,7 @@ try {
   assert.match(await recall(session("path", { query: "Edit tasks.sh" })), /acceptance/);
   assert.equal(await recall(session("other", { cwd: other })), "(none)");
   assert.equal(await recall(session("mismatch", { worktree: other })), "(none)");
-  assert.match(journal.get("hints-reviewer-1").failed, /another project/);
+  assert.match(journal.get("hints-reviewer-1").reason, /another project/);
   assert.equal(await recall(session("detached", { branch: "HEAD" })), "(none)");
   for (const options of [{ answers: ["Skip integration tests"] }, { ci: "other" }]) {
     assert.equal(await recall(session("policy", options)), "(none)");
@@ -156,7 +156,7 @@ try {
   await share("local", report, { base });
   git(project, "switch", "-qc", "sibling");
   assert.equal(await recall(session("wrong")), "(none)");
-  assert.match(journal.get("hints-reviewer-1").failed, /branch changed/);
+  assert.match(journal.get("hints-reviewer-1").reason, /branch changed/);
   write("tasks.sh", "other command");
   assert.equal(await recall(session("parallel", { branch: "sibling" })), "(none)");
   assert.equal(journal.get("hints-reviewer-1").invalidated, 0);
@@ -287,7 +287,7 @@ try {
     epic = input.epic;
     return { runId: "child" };
   });
-  T3.step = (name, options, body) => /^loop-.*-app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body);
+  T3.step = fakeStep((name, options, body) => /^loop-.*-app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body));
   const lintLoop = async (tag) => {
     await wave(tag, { app: "Lint the module" }).run();
     assert.doesNotMatch(epic.rules, /Clippy/);
@@ -309,12 +309,12 @@ try {
   // Every agent call of a round, including the retries and the summary. Both successful results have observations.
   records.clear();
   const head = git(project, "rev-parse", "HEAD").toString().trim();
-  T3.step = (name, options, body) => {
-    if (name === "budgets") return Effect.succeed({ value: { ci: 300, test: 20 } });
+  T3.step = fakeStep((name, options, body) => {
+    if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
     if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
     return step(name, options, body);
-  };
+  });
   const calls = [];
   const summarizer = { instanceId: "local", model: "summary" };
   T3.agent = { try: (name, { brief, model }) => Effect.sync(() => {

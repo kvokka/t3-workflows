@@ -120,31 +120,48 @@ export const readPrompts = (folder, names) =>
     Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(new URL(`${name}.md`, folder), "utf8")]))),
   );
 
+// T3 lists newest first. A known run can be on any page, even with its key prefix or tag.
+export const runsOf = (filter, until) =>
+  Effect.gen(function* () {
+    const runs = [];
+    const limit = 500;
+    for (;;) {
+      const page = yield* T3.runs({ ...filter, limit, before: runs.at(-1)?.id });
+      runs.push(...page);
+      if (page.length < limit || (until && page.some(until))) return runs;
+    }
+  });
+export const findRun = (filter, match) => Effect.map(runsOf(filter, match), (runs) => runs.find(match));
+
+// Only the CLI gives a run's steps and whether its version is retired.
+export const showRun = (runId) =>
+  Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"], homedir()), (shown) =>
+    shown.code === 0 ? Effect.succeed(JSON.parse(shown.stdout)) : Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`)),
+  );
+
 // Inside a step: a run of another workflow started, and not waited for. The latest version of it is taken, and the same
 // key is the same run. What a run leaves for others is in the store (`resultOf`).
 export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: workflow }, input, { key }), (started) => started.runId);
-// Body only: a run of another workflow started and waited for, as the step `name`; `{ runId, outcome }`. `waited`
-// is the run that waits and the tag the started one gets, by which the filter of T3's list finds it. The started run is
-// a run of its own, with a row in that list: T3 leaves one started by `invoke` out of it, and its button "Open run"
-// opens it only once. So the step itself says what the started run is at (`live`), and cancels it with the run that
-// waits.
+// A waited run keeps its own searchable row and id, including when it stops. The caller uses the id
+// to read its result and wait for cancellation cleanup. The child's tag can differ from its parent's.
 export const Waited = S.Struct({ run: S.String, tag: S.String });
-export const child = (waited, name, workflow, key, input, every = LOOK) =>
+// An epic shares its tag with its loops. A program has its own tag and gives its builds the milestone tag.
+export const child = ({ parentTag, ...waited }, name, workflow, key, input, every = LOOK) =>
   Effect.gen(function* () {
     const runId = yield* step(`${name}/start`, { returns: S.String }, startRun(workflow, key, { ...input, waited }));
-    const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, runId, workflow, key, prints, every), every);
+    const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, prints, every), every);
     if (outcome === "cancelled") yield* step(`${name}/settled`, { returns: S.Void }, settled(runId));
     return { runId, outcome };
   });
 const LOOK = 5000; // ms between two looks at a started run
 const Ended = S.Struct({ title: S.String, outcome: S.String });
 // T3 calls the `onEnd` of a cancelled run only once its steps are over, so the cancel of the started run is done here.
-const endOf = (waiting, runId, workflow, key, prints, every) =>
+const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
   Effect.gen(function* () {
     const said = join(tmpdir(), `t3-run-${runId}`);
     prints(said);
     for (let before; ; ) {
-      const { title, status, detail, endedAt } = (yield* T3.runs({ workflow, keyPrefix: key })).find((r) => r.id === runId);
+      const { title, status, detail, endedAt } = yield* findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
       if (endedAt !== null) {
         yield* Effect.promise(() => rm(said, { force: true }));
         return { title, outcome: status };
@@ -153,7 +170,7 @@ const endOf = (waiting, runId, workflow, key, prints, every) =>
       // After a restart of T3 the step begins anew, and so does its file.
       if (now !== before) yield* Effect.promise(() => writeFile(said, `${now}\n`, { flag: before === undefined ? "w" : "a" }));
       before = now;
-      const cancelled = (yield* T3.runs({ status: "cancelled" })).find((r) => r.id === waiting);
+      const cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
       if (cancelled) yield* T3.cancel(runId, cancelled.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
       yield* Effect.promise(() => delay(every));
     }
@@ -165,9 +182,7 @@ const settled = (runId) =>
   Effect.gen(function* () {
     const began = Date.now() - process.uptime() * 1000;
     for (;;) {
-      const shown = yield* exec("t3", ["workflow", "show", runId, "--json"], homedir());
-      if (shown.code !== 0) return yield* Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`));
-      const { steps } = JSON.parse(shown.stdout);
+      const { steps } = yield* showRun(runId);
       if (steps.some((s) => s.name === "onEnd") || steps.every((s) => Date.parse(s.startedAt) < began)) return;
       yield* Effect.promise(() => delay(5000));
     }

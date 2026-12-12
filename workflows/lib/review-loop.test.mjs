@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { records } from "./test-runtime.mjs";
+import { fakeStep, records } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const project = join(root, "o", "paint");
@@ -22,14 +22,14 @@ T3.ask = () => Effect.sync(() => owner.shift());
 T3.stop = (reason) => Effect.succeed(reason);
 
 let owner, briefs, sessions, steps, calls;
-T3.step = (name, options, body) => {
+T3.step = fakeStep((name, options, body) => {
   if (/^ci-\d+$/.test(name)) calls.push(name);
   if (name in steps) return Effect.succeed(steps[name]);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed(green);
-  if (name.startsWith("hints-")) return Effect.succeed({ value: { hints: [] } });
+  if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { hints: [] } });
   return step(name, options, body);
-};
+});
 T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
   calls.push(name);
   if (name === "summary") return { outcome: "done", value: "the summary" };
@@ -47,8 +47,8 @@ const run = (agents, results = {}, input = {}) => {
   calls = [];
   sessions = agents;
   steps = {
-    setup: { value: { base: "b", branch: "main", worktree: project } },
-    budgets: { value: { ci: 900, test: 20 } },
+    setup: { outcome: "done", value: { base: "b", branch: "main", worktree: project } },
+    budgets: { outcome: "done", value: { ci: 900, test: 20 } },
     "end-tree": clean,
     ...results,
   };
@@ -125,7 +125,7 @@ try {
 
   const pending = { from: "client", to: "paint", id: "swatches", need: "list", why: "selector", answer: null };
   const board = { "board-1": { rows: [] }, "board-save-1": "", "board-gate-1": { rows: [pending] } };
-  assert.match(await run({ "coder-1": done }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "" } }),
+  assert.match(await run({ "coder-1": { ...done, requests: [] } }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "" } }),
     /CI limit reached.*swatches/);
 
   // Opening a round cannot acknowledge an answer. Two malformed handoffs and an owner stop leave it due.
@@ -133,8 +133,8 @@ try {
   const request = { to: "palette", id: "mix", need: "colours", why: "preview" };
   const epic = { id: "art", repo: "paint", rules: "" };
   await declare("art", "paint", [request], [], []).run();
-  await declare("art", "palette", [], [{ from: "paint", id: "mix", status: "done", note: "use blue" }], []).run();
-  const invalid = { ...blocked, question: " " };
+  await declare("art", "palette", [], [{ from: "paint", id: "mix", status: "done", note: "use blue" }], await rows("art").run()).run();
+  const invalid = { ...blocked, question: " ", requests: [request] };
   owner = [{ value: { choice: "stop" } }];
   assert.match(await run({ "coder-1": invalid, "coder-1-again": invalid }, {}, { epic }), /owner ended the run/);
   assert.equal(unseen(await rows("art").run(), "paint").length, 1);
@@ -151,7 +151,7 @@ try {
 
   // A continuation starts with the history of the stopped run but its own CI and review limits.
   const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], history: ["### Round 7, review: 8/10\nfix x"] };
-  const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { value: inherited } },
+  const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { outcome: "done", value: inherited } },
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);
   assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);

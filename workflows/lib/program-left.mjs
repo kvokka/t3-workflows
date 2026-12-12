@@ -4,7 +4,7 @@
 import { branchOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { sinceReview } from "./review-loop-history.mjs";
-import { LOOP, exec, git, hasBranch } from "./shell.mjs";
+import { LOOP, exec, git, hasBranch, runsOf } from "./shell.mjs";
 
 const SAID = 6000; // characters of a loop's last review and the reports after it
 
@@ -37,7 +37,7 @@ export const leftOf = (places, branch, epics) =>
       if (lines.length > 0) found.push(`- \`${repo}\`, in \`${path}\`:\n${lines.join("\n")}`);
     }
     for (const epic of epics)
-      for (const loop of epic.workflow === LOOP ? [epic] : yield* T3.runs({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
+      for (const loop of epic.workflow === LOOP ? [epic] : yield* runsOf({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
         const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
         // T3's memory of a loop is of use and no more: one that is gone or that this code cannot read holds nothing back.
         const kept = yield* Effect.orElseSucceed(Effect.map(T3.store.entry(keptKey(loop.id), Kept).get, Option.getOrNull), () => null);

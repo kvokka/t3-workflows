@@ -15,7 +15,7 @@ T3.agent = { try: (name, options) => Effect.sync(() => {
 // The reviews end before the keeper starts. The plan's steps see no topics of rules.
 T3.wait = () => Effect.succeed({ value: null });
 T3.signal = () => Effect.void;
-T3.step = () => Effect.succeed({ value: [] });
+T3.step.try = () => Effect.succeed({ outcome: "done", value: [] });
 const { planOf } = await import("./epic-plan.mjs");
 const { architect } = await import("./program-architect.mjs");
 const { reviewEntry } = await import("./review-loop-history.mjs");

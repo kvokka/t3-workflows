@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import "./test-runtime.mjs";
 
-const { fromText, toText } = await import("./step.mjs");
+const { fromText, toText, step, READ_RETRY } = await import("./step.mjs");
 
 assert.equal(
   toText({ outcome: "passed: 9/10", body: "# A\n\n  b", repos: [{ repo: "root", pull: null }, { repo: "web", pull: 3 }], log: [] }),
@@ -14,3 +14,38 @@ const texts = ["", " ", "a", " a", "a ", "|", "-", "- a", "a: b", "a:", '"a"', '
 const values = [...texts, 0, -1.5, true, false, null, [], {}, [[]], [["a", ["- b"]], {}], { a: { b: { c: "d\ne" } } }];
 for (const value of [...values, values, ...values.map((v) => [v, v]), ...values.map((v) => ({ a: v, b: v })), Object.fromEntries(texts.map((t, i) => [t, values[i]]))])
   assert.deepEqual(fromText(toText(value)), value, toText(value));
+
+// A fake engine sees the raw failure and owns the retry. The wrapper only encodes successful values.
+const returns = Schema.Struct({ title: Schema.String });
+const retry = { ...READ_RETRY, schedule: "test schedule" };
+const value = { title: "available" };
+const { step: native } = T3;
+const attempts = [];
+const attempt = (body) => Effect.promise(async () => {
+  for (let n = 0; ; n++) {
+    try {
+      attempts.push(n);
+      return await body.run();
+    } catch (cause) {
+      if (n >= retry.times) throw cause;
+    }
+  }
+});
+const engine = (run) => (name, options, body) => {
+  assert.equal(options.retry, name === "write" ? undefined : retry);
+  return run(name, options, options.retry ? attempt(body) : body);
+};
+T3.step = Object.assign(engine(native), { try: engine(native.try) });
+for (const read of [step, step.try]) {
+  const body = Effect.sync(() => {
+    if (attempts.length === 1) throw Error("temporarily unavailable");
+    return value;
+  });
+  const result = await read("read", { returns, retry }, body).run();
+  assert.deepEqual(result, read === step ? value : { outcome: "done", value });
+  assert.deepEqual(attempts.splice(0), [0, 1]);
+}
+const offline = Effect.fail(Error("offline"));
+assert.deepEqual(await step.try("write", { returns }, offline).run(), { outcome: "failed", reason: "offline" });
+assert.deepEqual(await step.try("read", { returns, retry }, offline).run(), { outcome: "failed", reason: "offline" });
+assert.deepEqual(attempts, [0, 1]);

@@ -2,7 +2,7 @@
 
 Run `node ~/.t3/workflows/lib/stand-diagnostics.mjs` on the T3 server with its temporary directory and Docker context.
 
-For each saved stand the report shows its owning program run, the presence of that run's T3 result, and other program
+The report follows every page of `t3 workflow list`. For each saved stand it shows its owning program run, the presence of that run's T3 result, and other program
 runs linked by the program tag or a direct `result.next` reference. A program can stop with an empty result. Read
 the status of the owner and its continuations to see whether work is still underway. A retired run cannot resume.
 

@@ -4,13 +4,12 @@
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
 import { Comment, commandOf, readAsked, readComment } from "./lib/commands.mjs";
-import { Stuck, begunBy, stuckOf, wake } from "./lib/commands-resume.mjs";
+import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
 import { ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
-import { EPIC, PROGRAM, stopOf } from "./lib/program-keys.mjs";
-import { tagOf } from "./lib/program-resume.mjs";
-import { LOOP, startRun } from "./lib/shell.mjs";
-import { step } from "./lib/step.mjs";
+import { EPIC, PROGRAM, stopOf, tagOf } from "./lib/program-keys.mjs";
+import { LOOP, findRun, runsOf, startRun } from "./lib/shell.mjs";
+import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
 const S = Schema;
@@ -35,20 +34,24 @@ const askedOf = (root, url) =>
     const asked = yield* readAsked(root, url);
     const { found } = asked;
     if (!found) return { ...asked, live: [] };
-    const runs = yield* T3.runs({ workflow: found.workflow });
+    const run = found.workflow === PROGRAM ? null : yield* findRun({ workflow: found.workflow }, (r) => r.id === found.id);
     // An epic that builds a milestone is its program's: the command is for the program.
-    const [, program] = (found.workflow === EPIC && /^([0-9a-f]{8})\/m\d/.exec(runs.find((r) => r.id === found.id)?.key)) || [];
+    const [, program] = (found.workflow === EPIC && /^([0-9a-f]{8})\/m\d/.exec(run?.key)) || [];
     const of = program ? { workflow: PROGRAM, id: program, part: true } : found;
-    const all = program ? yield* T3.runs({ workflow: PROGRAM }) : runs;
-    // A program's first run is found by its id before it has its tag.
-    const live = all.filter((r) => r.endedAt === null && (r.id.startsWith(of.id) || r.tags.includes(tagOf(of.id))));
-    return { ...asked, found: of, live: live.map((r) => r.id) };
+    if (of.workflow !== PROGRAM) return { ...asked, live: run?.endedAt === null ? [run.id] : [] };
+    const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(of.id) });
+    // The program id is the prefix of its first run's id, even before that run reaches its tags step.
+    if (!runs.length) {
+      const first = yield* findRun({ workflow: PROGRAM }, (r) => r.id.startsWith(of.id));
+      if (first) runs.push(first);
+    }
+    return { ...asked, found: of, live: runs.filter((r) => r.endedAt === null).map((r) => r.id) };
   });
 
 export default workflow(
   "github-comment",
   {
-    version: 6,
+    version: 7,
     payload: WebhookRequest,
     // One run per comment, however often GitHub sends it.
     triggers: [
@@ -76,7 +79,7 @@ export default workflow(
         return yield* skip("no command of an owner");
       // The request only says where to look: who wrote what is GitHub's word, so a request made up by someone who has
       // the hook's address starts nothing.
-      const said = yield* step("comment", { returns: Comment }, readComment(root, sent.repository.full_name, sent.comment.id));
+      const said = yield* step("comment", { returns: Comment, retry: READ_RETRY }, readComment(root, sent.repository.full_name, sent.comment.id));
       if (!asks(said) || !said.issue) return yield* skip("no command of an owner on an issue");
 
       const command = commandOf(said.body);
@@ -86,7 +89,7 @@ export default workflow(
       const reply = (text, mark = marker("command", run.id)) => step("reply", { returns: S.String }, comment(root, said.issue, mark, text));
       if (!command) return yield* reply(USAGE);
 
-      const { goal, found, live, epics, passed } = yield* step("issue", { returns: Asked }, askedOf(root, said.issue));
+      const { goal, found, live, epics, passed } = yield* step("issue", { returns: Asked, retry: READ_RETRY }, askedOf(root, said.issue));
       const ofProgram = found?.workflow === PROGRAM;
       if (command === "stop" || command === "stop!") {
         if (live.length === 0) return yield* reply("Nothing runs on this issue.");
@@ -95,7 +98,7 @@ export default workflow(
           return yield* step(
             "cancel",
             { returns: S.Void },
-            Effect.flatMap(stuckOf(found, live), ({ tree }) => Effect.asVoid(Effect.all(tree.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`))))),
+            Effect.flatMap(runTree(found, live), (tree) => Effect.asVoid(Effect.all(tree.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`))))),
           );
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
         yield* step("stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).set(said.url)))));
@@ -107,7 +110,7 @@ export default workflow(
       let task; // of an epic that goes on with the work of those before it
       if (going) {
         if (!found) return yield* reply("Nothing was started on this issue: `/t3 program` or `/t3 epic` starts it.");
-        const stuck = yield* step("stuck", { returns: Stuck }, stuckOf(found, live));
+        const stuck = yield* step("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(found, live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
           if (ofProgram) yield* step("no-stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).delete))));

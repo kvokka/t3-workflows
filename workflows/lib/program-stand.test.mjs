@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { records } from "./test-runtime.mjs";
+import { fakeStep, records } from "./test-runtime.mjs";
 
 let steps = new Set(); // the names of a run's steps, each used once
 let cut;
@@ -21,7 +21,7 @@ let loops = {}; // a loop by its step: what it does in the repository, and wheth
 const built = [{ id: "b4", key: "p/m4", workflow: "review-loop" }]; // the runs that built the program's milestones
 let started = {}; // the input each was started with
 Object.assign(T3, {
-  step,
+  step: fakeStep(step),
   agent: { try: (_, session) => Effect.sync(() => {
     brief = session.brief;
     return { outcome: "done", value: { checks: qa, report: "" } };

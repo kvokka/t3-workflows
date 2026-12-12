@@ -12,10 +12,10 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
 import { live } from "./live.mjs";
-import { Ran } from "./program-keys.mjs";
+import { Ran, tagOf } from "./program-keys.mjs";
 import { bare, buildsOf, doors, printed, quoted, scriptOn, standDown, standFor, upOf } from "./program-stack.mjs";
 import { LOOP, LoopResult, Tree, bullets, child, fill, git, loopLimits, loopPassed, readResult, tree } from "./shell.mjs";
-import { step } from "./step.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const { agent, title } = T3;
 const S = Schema;
@@ -61,7 +61,7 @@ const loopOf = (c, stored, name, input, about) =>
     const base = rootHead(stored);
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
     const loop = yield* child(
-      { run: run.id, tag: m },
+      { run: run.id, tag: m, parentTag: tagOf(c.id) },
       name,
       LOOP,
       `${run.id}/${name}`,
@@ -69,7 +69,7 @@ const loopOf = (c, stored, name, input, about) =>
     );
     const result = yield* step(
       `${name}/result`,
-      { returns: S.NullOr(LoopResult) },
+      { returns: S.NullOr(LoopResult), retry: READ_RETRY },
       readResult(loop.runId, LoopResult),
     );
     const { head, dirty } = yield* step(`${name}/head`, { returns: Tree }, tree(root));

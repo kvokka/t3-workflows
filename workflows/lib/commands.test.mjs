@@ -17,7 +17,12 @@ const replies = () => calls.filter(([what]) => what === "reply").map(([, body]) 
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
   const line = args.join(" ");
-  if (line === "workflow list --json") return done(null, JSON.stringify(runs.map((r) => ({ runId: r.id, status: "waiting", ...r }))), "");
+  if (line.startsWith("workflow show ")) {
+    const row = runs.find((r) => r.id === args[2]);
+    assert.ok(row);
+    const { id: runId, key, ...rest } = row;
+    return done(null, JSON.stringify({ run: { runId, status: "waiting", ...rest }, steps: [] }), "");
+  }
   if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
   assert.equal(file, "gh");
   if (line.includes("subIssues(first:")) {
@@ -37,14 +42,21 @@ Object.assign(T3, {
   webhook: (name, options) => ({ name, ...options }),
   subject: () => Effect.void,
   skip: (reason) => later(() => { throw new Error(`skipped: ${reason}`); }),
-  runs: ({ workflow, keyPrefix = "" }) => later(() => runs.filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix))),
+  runs: ({ workflow, keyPrefix = "", tag, before, limit = 500 }) => later(() => {
+    const after = before === undefined ? 0 : runs.findIndex((r) => r.id === before) + 1;
+    if (before !== undefined) assert.ok(after, `invalid cursor ${before}`);
+    return runs.slice(after)
+      .filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix) && (!tag || r.tags.includes(tag)))
+      .slice(0, limit)
+      .map(({ retired, version, ...summary }) => summary);
+  }),
   cancel: (id) => later(() => void calls.push(["cancel", id])),
   start: ({ name }, input) => later(() => (calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
 });
 
 const { default: command } = await import("../github-comment.mjs");
 const { ROOTS } = await import("./connected.mjs");
-const root = join(home, "shop");
+const root = join(home, "o", "shop");
 ROOTS.clear();
 ROOTS.set("o/shop", root);
 const { programBody } = await import("./program-issue.mjs");
@@ -99,6 +111,10 @@ for (const start of ["/t3 epic", "/t3 program"]) {
 await on("/t3 stop");
 assert.match(replies()[0], /Nothing runs/);
 
+// The first run can still be untagged when the next command arrives.
+runs = [run("program", "a1b2c3d4abc")];
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "a1b2c3d4abc"]]);
+
 // A stop waits for the milestone; a shouted one does not. Both find the run by the program's tag, ended runs left out.
 runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1", { tags: ["program-a1b2c3d4"], endedAt: "then" }), run("program", "other")];
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
@@ -130,7 +146,25 @@ assert.match(replies()[0], /under way and no step of it failed: it goes on/);
 top.retired = true;
 assert.equal((await on("/t3 resume"))[1][2].program, "a1b2c3d4");
 top.retired = false;
-runs = runs.filter((r) => !deep.includes(r));
+// Every filtered page is full before the live program, its build and its paused loop.
+const ended = (workflow, fields) => Array.from({ length: 500 }, (_, n) =>
+  run(workflow, `${workflow}-${n}`, { endedAt: "then", ...fields(n) }));
+const recent = [
+  ...ended("program", () => ({ tags: top.tags })),
+  ...ended("epic", (n) => ({ key: `a1b2c3d4/m${n + 5}` })),
+  ...ended("review-loop", (n) => ({ key: `e1/build/${n}` })),
+];
+runs = [...recent, ...runs];
+deep[1].status = "paused";
+assert.deepEqual((await on("/t3 resume")).slice(0, 2), [["seen"], ["wake", "l1"]]);
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"], ["cancel", "l1"]]);
+const { endStuck } = await import("./program-resume.mjs");
+await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way/);
+Object.assign(deep[0], { version: 7, retired: true });
+calls = [];
+assert.match((await endStuck("a1b2c3d4", "new").run())[0], /epic@7/);
+assert.deepEqual(calls, [["cancel", "e1"], ["cancel", "l1"], ["cancel", "r2"]]);
+runs = runs.slice(recent.length).filter((r) => !deep.includes(r));
 // So a stop does from the issue of a milestone, and from one the milestone's epic made.
 issue = at(made("Milestone 4\n\n<!-- t3 program a1b2c3d4 m4 -->"), [made("<!-- t3 epic e1 plan -->")]);
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
@@ -139,7 +173,8 @@ await on("/t3 resume");
 assert.match(replies()[0], /on its own issue/);
 runs[0].endedAt = null;
 // So a stop does from the issue of a milestone, and from one the milestone's epic made, with the epic it waits for.
-runs.push(run("epic", "e1", { key: "a1b2c3d4/m4" }));
+issue = at(made("<!-- t3 epic e1 api -->"));
+runs.push(...recent.filter((r) => r.workflow === "epic"), run("epic", "e1", { key: "a1b2c3d4/m4" }));
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"]]);
 
 // An epic of its own: the newest of the issue, which no second one joins and which starts nothing after it.
@@ -160,7 +195,7 @@ assert.match(replies()[0], /under way and no step of it failed\. /);
 // committed too; the issues of the last are closed.
 const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
-for (const path of [root, join(home, "api")]) {
+for (const path of [root, join(home, "o", "api")]) {
   mkdirSync(path, { recursive: true });
   git(path, "init", "-qb", "main");
   writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"}}}');
@@ -168,7 +203,7 @@ for (const path of [root, join(home, "api")]) {
   git(path, "commit", "-qm", "start");
 }
 const api = join(home, ".t3/worktrees/api/epic-e1");
-git(join(home, "api"), "worktree", "add", "-qb", "epic/e1", api);
+git(join(home, "o", "api"), "worktree", "add", "-qb", "epic/e1", api);
 git(api, "commit", "-qm", "half", "--allow-empty");
 writeFileSync(join(api, "open"), "not committed");
 git(root, "switch", "-qc", "epic/e0");

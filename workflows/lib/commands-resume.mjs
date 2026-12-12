@@ -6,8 +6,8 @@ import { readConfig, worktreePath } from "./epic-repos.mjs";
 import { EPIC, PROGRAM, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { recover, shelve } from "./program-places.mjs";
-import { listed } from "./program-resume.mjs";
-import { LOOP, exec, git } from "./shell.mjs";
+import { milestoneEpics } from "./program-resume.mjs";
+import { LOOP, exec, git, runsOf, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -15,13 +15,21 @@ const S = Schema;
 // run T3 no longer has the version of cancels no more. `paused`: those of them a failed step holds; `retired`: whether
 // T3 no longer has the version of one.
 export const Stuck = S.Struct({ tree: S.Array(S.String), paused: S.Array(S.String), retired: S.Boolean });
-export const stuckOf = ({ workflow, id }, live) =>
+export const runTree = ({ workflow, id }, live) =>
   Effect.gen(function* () {
-    const others = [...(yield* T3.runs({ workflow: EPIC })), ...(yield* T3.runs({ workflow: LOOP }))].filter((r) => r.endedAt === null);
-    const under = (starts) => others.filter((r) => starts.some((start) => r.key.startsWith(start)));
-    const started = under([...live.map((run) => `${run}/`), ...(workflow === PROGRAM ? [`${id}/m`] : [])]);
-    const tree = [...new Set([...live, ...[...started, ...under(started.map((r) => `${r.id}/`))].map((r) => r.id)])];
-    const known = (yield* listed).filter((r) => tree.includes(r.runId));
+    const builds = workflow === PROGRAM ? (yield* milestoneEpics(id)).filter((r) => r.endedAt === null) : [];
+    const tree = new Set([...live, ...builds.map((r) => r.id)]);
+    // A program can have its own stand and e2e loops as well as the loops of its milestone's epic.
+    for (const parent of [...tree])
+      for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${parent}/` }))
+        if (loop.endedAt === null) tree.add(loop.id);
+    return [...tree];
+  });
+export const stuckOf = (found, live) =>
+  Effect.gen(function* () {
+    const tree = yield* runTree(found, live);
+    const known = [];
+    for (const id of tree) known.push((yield* showRun(id)).run);
     return {
       tree,
       paused: known.filter((r) => r.status === "paused").map((r) => r.runId),
