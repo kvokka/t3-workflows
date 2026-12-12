@@ -9,8 +9,10 @@ import { fakeStep } from "./test-runtime.mjs";
 const calls = [];
 let ghCode = 0;
 let t3Code = 0;
+let state = { threadId: "lost", status: "failed", activeRunId: null };
 mock.method(childProcess, "execFile", (file, args, { cwd }, done) => {
   calls.push({ file, args, cwd });
+  if (file === "t3" && args[1] === "show") return done(null, JSON.stringify({ thread: state, error: "PRIVATE-provider", messages: [{ role: "assistant", text: "PRIVATE-answer" }] }), "");
   const code = file === "gh" ? ghCode : t3Code;
   done(code ? { code } : null, '{"data":{"resource":{"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}', code ? "offline" : "");
 });
@@ -62,8 +64,63 @@ assert.deepEqual(journal.map(([name, outcome]) => [name, outcome]), [["owner", "
 journal.length = 0;
 ghCode = 1;
 t3Code = 0;
-const failed = () => Effect.succeed({ outcome: "failed", reason: "Message exceeds 100 characters" });
+const failed = () => Effect.succeed({ outcome: "failed", reason: "Message exceeds 100 characters PRIVATE-brief" });
 const tell = { runId: "run", who: "coder", cwd: "/repo", issue: "issue", thread: "watch", where: "/repo" };
 assert.equal(await persist("build", failed, tell).run(), null);
 assert.deepEqual(journal.map(([, outcome]) => outcome), ["done", "failed", "done", "ask"]);
-assert.match(calls.at(-1).args[3], /Message exceeds 100 characters/);
+assert.match(calls.at(-1).args[3], /Brief too large/);
+assert.doesNotMatch(JSON.stringify(calls.splice(0)), /PRIVATE|Message exceeds/);
+assert.match(journal.at(-1)[2].data.body, /PRIVATE-brief/);
+
+ghCode = 0;
+const thread = { threadId: "lost" };
+const interrupted = "the agent's turn was cut short: disconnected";
+const attempt = async (reason, answer, expected, previous = thread) => {
+  const started = [];
+  let asked;
+  T3.ask = (_, spec) => {
+    asked = spec;
+    return Effect.succeed(answer && { value: { choice: answer, reason: "verified" } });
+  };
+  const result = await persist("coder-1", (name, more, correction) => {
+    started.push({ name, more, correction });
+    return Effect.succeed({ outcome: "failed", reason: reason + " PRIVATE-detail", thread: previous });
+  }, { ...tell, where: "PRIVATE-path", who: "PRIVATE-who" }).run();
+  assert.equal(result, null);
+  assert.deepEqual(started.map((s) => s.name), expected);
+  const publicCalls = calls.splice(0).filter(({ args }) => ["send", "comment"].includes(args[1]));
+  assert.equal(publicCalls.length, 2);
+  for (const { args } of publicCalls) assert.match(args.join(" "), /workflows\?run=run/);
+  assert.doesNotMatch(JSON.stringify([publicCalls, asked.title, asked.choices]), /PRIVATE/);
+  assert.match(asked.data.body, /PRIVATE-detail.*PRIVATE-path/s);
+  if (previous) assert.match(asked.data.body, /PRIVATE-provider.*PRIVATE-answer/s);
+  return started;
+};
+
+for (const reason of [
+  "the agent's turn was stopped: by user", "the agent's turn was stopped: it was not done after 2h",
+  interrupted + "; its turn could not be stopped", "unknown", "the agent could not be started: offline",
+  "the agent's result did not fit: missing field", "the agent did not return a result: none accepted",
+]) await attempt(reason, null, ["coder-1"]);
+await attempt(interrupted, "stop", ["coder-1"], null);
+const failedState = state;
+for (state of [null, { ...state, status: "running" }, { ...state, activeRunId: "other" }, { ...state, status: "interrupted" }])
+  await attempt(interrupted, null, ["coder-1"]);
+state = failedState;
+const [, retry] = await attempt(interrupted, "stop", ["coder-1", "coder-1-again"]);
+assert.match(retry.more, /PRIVATE-provider.*PRIVATE-answer/s);
+assert.equal(retry.correction, undefined);
+
+for (const [reason, correction] of [["the agent's result did not fit: bad score", thread], ["the agent's turn was stopped: by user", undefined]]) {
+  let asks = 0;
+  T3.ask = () => Effect.sync(() => (++asks, { value: { choice: "again", reason: "verified" } }));
+  const result = await persist("agent", (name, more, target) => {
+    if (name === "agent") return Effect.succeed({ outcome: "failed", reason, thread });
+    assert.equal(target, correction);
+    assert.match(more, /verified/);
+    if (target) assert.match(more, /Do not redo/);
+    return Effect.succeed({ outcome: "done" });
+  }, tell).run();
+  assert.equal(asks, 1);
+  assert.equal(result.outcome, "done");
+}

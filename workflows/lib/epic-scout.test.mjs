@@ -44,10 +44,17 @@ try {
   const { default: epic } = await import("../epic.mjs");
   const folder = join(root, "engineering", "system", "rules");
   mkdirSync(folder, { recursive: true });
+  const commit = () => {
+    git("add", "engineering");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "topic");
+  };
   writeFileSync(join(folder, "test.md"), "When:   ");
+  commit();
   await assert.rejects(epic.body({ root, task: "build", worktrees: { root } }, { id: "invalid" }).run(), /When:/);
   assert.deepEqual(calls.splice(0).map(([name]) => name), ["summary"]);
+  await epic.onEnd({}, { id: "invalid", outcome: "stopped" }).run();
   writeFileSync(join(folder, "test.md"), "When: testing");
+  commit();
   await assert.rejects(epic.body({ root, task: "build", ciCycles: 7, reviews: 4, planReviewers: [], worktrees: { root, b: tmp } }, { id: "selection" }).run(), /no worktree/);
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), ["select-1", "select-2", "scout-a", "plan-1", "scout-b", "plan-2"]);
   assert.equal(calls[1][1].thread, "architect");

@@ -22,6 +22,8 @@ const config = (value) => {
 const git = (path, ...args) => execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 try {
   mock.method(os, "homedir", () => tmp);
+  process.env.PATH = `${tmp}:${process.env.PATH}`;
+  writeFileSync(join(tmp, "t3"), "#!/bin/sh\nexit 77\n", { mode: 0o755 });
   syncBuiltinESMExports();
   mkdirSync(root, { recursive: true });
   git(root, "init", "-q", "-b", "main");
@@ -39,7 +41,7 @@ try {
   for (const workflow of ["epic", "program"]) {
     const branch = `${workflow}/test`;
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
-    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, "main") : setupOf(root, branch, "main")).run();
+    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, "main", undefined, { id: workflow }) : setupOf(root, branch, "main", workflow)).run();
     await assert.rejects(prepare(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
@@ -52,7 +54,7 @@ try {
       .some((entry) => entry.startsWith(`worktree ${path}\n`) && entry.endsWith("locked owner")));
     assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     if (workflow === "program") {
-      assert.deepEqual(await worktreeOf(root, "epic/milestone", branch, path).run(), { path, base: head });
+      assert.deepEqual(await worktreeOf(root, "epic/milestone", branch, path, { id: workflow }).run(), { path, base: head });
       assert.equal(git(path, "branch", "--show-current"), "epic/milestone");
       assert.deepEqual(await prepare(), result);
       assert.equal(git(path, "branch", "--show-current"), branch);
@@ -64,7 +66,7 @@ try {
   config({ repos: { root: entry }, roadmap: "plan.md" });
   assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "" } } });
   const base = git(root, "rev-parse", "HEAD");
-  const kept = await setupOf(root, "program/test").run();
+  const kept = await setupOf(root, "program/test", undefined, "program").run();
   assert.equal(kept.loop, true);
   assert.equal(kept.roadmap, "engineering/roadmap.md"); // the branch has its own map
   config({ repos: { root: { ...entry, ci: "./ci" } } });
@@ -72,7 +74,7 @@ try {
   config('{"repos":{"root":{"path":"."},"root":{"path":"."}}}');
   await assert.rejects(configOf(root).run(), /duplicate key/);
   assert.equal((await configOf(root, base).run()).repos.root.path, root);
-  assert.equal((await setupOf(root, "program/test", base).run()).roadmap, "engineering/roadmap.md");
+  assert.equal((await setupOf(root, "program/test", base, "program").run()).roadmap, "engineering/roadmap.md");
   await assert.rejects(configOf(root, head).run(), /no readable epic.json/);
 
   // Only the root worktree holds the system map, shared rules and topics as the architect left them.

@@ -26,12 +26,12 @@ export const planOf = (ctx) =>
     const turn = (tag, returns, brief) => Effect.gen(function* () {
       const session = yield* persist(
         tag,
-        (name, more) => agent.try(name, {
-          ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
+        (name, more, correction) => agent.try(name, {
+          ...(correction || planner ? { thread: correction ?? planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns,
-          brief: brief + more,
+          brief: correction ? more : brief + more,
         }),
         {
           runId: run.id,
@@ -71,7 +71,7 @@ export const planOf = (ctx) =>
             timeout: SESSION_TIMEOUT, quiet: QUIET,
           });
       const draft = yield* turn(`plan-${n}`, Plan, brief);
-      if (!draft) return { stop: "the owner ended the run when the architect died" };
+      if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
       // The architect may add a topic in its commit: the names are checked against the root as it left it.
       const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics, retry: READ_RETRY }, topicsOf(places.root.path));
       if (drafted.outcome === "failed") return { stop: drafted.reason };

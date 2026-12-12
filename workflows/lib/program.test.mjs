@@ -9,6 +9,7 @@ import "./test-runtime.mjs";
 
 // The commands of a cancelled run: `gh` fails, as in a root that is not on GitHub, and `t3` exits `t3Code`.
 const sent = [];
+T3.runs = () => Effect.succeed([]);
 let t3Code = 0;
 mock.method(childProcess, "execFile", (file, args, _, done) => {
   if (file === "t3") sent.push(args);

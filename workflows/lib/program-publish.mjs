@@ -1,5 +1,6 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { worktreePath } from "./epic-repos.mjs";
+import { claim, verifyTree } from "./ownership.mjs";
 import { exec, git, hasBranch } from "./shell.mjs";
 
 const ancestor = (path, from, to) =>
@@ -38,7 +39,7 @@ export const publishHeads = (branch, repos) =>
 
 // Reconcile only by fast-forward. Never move a branch under another checkout or switch the
 // owner's checkout. A program can have local work after the last published milestone.
-export const syncProgram = (path, branch) =>
+export const syncProgram = (path, branch, self) =>
   Effect.gen(function* () {
     yield* git(path, "worktree", "prune");
     const tip = yield* remoteTip(path, branch);
@@ -57,7 +58,11 @@ export const syncProgram = (path, branch) =>
     if (!tree) yield* git(path, "update-ref", ref, tip, local);
     else {
       const cwd = worktreePath(path, branch);
-      if (!tree.startsWith(`worktree ${cwd}\0`) || (yield* git(cwd, "status", "--porcelain")))
+      if (!tree.startsWith(`worktree ${cwd}\0`))
+        return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
+      yield* verifyTree(path, cwd);
+      yield* claim(cwd, { id: self });
+      if ((yield* git(cwd, "branch", "--show-current")) !== branch || (yield* git(cwd, "status", "--porcelain")))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* git(cwd, "merge", "--ff-only", tip);
     }

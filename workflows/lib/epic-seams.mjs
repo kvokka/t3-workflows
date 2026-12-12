@@ -19,22 +19,24 @@ export const seamsOf = (ctx) =>
     // the epic.
     const turn = (sessions) =>
       Effect.flatMap(Effect.all(sessions, { concurrency: "unbounded" }), (done) =>
-        done.includes(null) ? end("the owner ended the run when a session of a seam died") : Effect.succeed(done.map((d) => d.value)),
+        done.includes(null) ? end("the owner ended the run or withdrew the question when a session of a seam gave no result") : Effect.succeed(done.map((d) => d.value)),
       );
     for (const [i, seam] of plan.seams.entries()) {
       const side = (name, repo, role, extra) =>
         persist(
           `seam-${i + 1}-${name}`,
-          (step, more) =>
+          (step, more, correction) =>
             agent.try(step, {
-              project: repos[repo].path,
-              workspace: inRepo(repo),
-              model: repos[repo].coder ?? input.seam ?? SEAM,
-              title: `${headline} · seam ${i + 1} ${repo}`,
+              ...(correction ? { thread: correction } : {
+                project: repos[repo].path,
+                workspace: inRepo(repo),
+                model: repos[repo].coder ?? input.seam ?? SEAM,
+                title: `${headline} · seam ${i + 1} ${repo}`,
+              }),
               timeout: SESSION_TIMEOUT,
               quiet: QUIET,
               returns: Side,
-              brief:
+              brief: correction ? more :
                 fill(prompts.seam, {
                   task,
                   criteria,

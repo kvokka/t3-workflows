@@ -10,11 +10,11 @@ let word = null; // the owner's choice about a session that died twice
 const named = (name, value) => (assert.ok(!steps.includes(name), `two steps are named ${name}`), steps.push(name), Effect.succeed(value));
 const side = { summary: "built", files: [], gaps: [] };
 Object.assign(T3, {
-  step: Object.assign((name) => named(name, "a timeout"), { try: (name) => named(name, { outcome: "done", value: 0 }) }),
+  step: Object.assign((name) => named(name, { dead: true, details: "failed" }), { try: (name) => named(name, { outcome: "done", value: 0 }) }),
   ask: (name) => named(name, { value: { choice: word } }),
   agent: { try: (name, { model }) => {
     models[name] = model;
-    return named(name, answers[name] === null ? { outcome: "failed", reason: "a timeout" } : { outcome: "done", value: { ...side, ...answers[name] } });
+    return named(name, answers[name] === null ? { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } } : { outcome: "done", value: { ...side, ...answers[name] } });
   } },
 });
 const { seamsOf } = await import("./epic-seams.mjs");

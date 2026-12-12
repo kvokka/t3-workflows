@@ -20,6 +20,8 @@ const comments = [];
 let cut = true;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
+  if (file === "t3" && args[2] === "resume")
+    return done(null, JSON.stringify({ run: { status: "paused", endedAt: null }, steps: [] }), "");
   assert.equal(file, "gh");
   if (args[0] === "api") {
     const resource = args.join(" ").includes("comments(first:")
@@ -78,7 +80,7 @@ try {
 
   const fresh = join(tmp, "new", "o", "root");
   for (const repo of ["root", "api"]) git(tmp, "clone", "-q", "--single-branch", origins[repo], join(tmp, "new", "o", repo));
-  const resume = () => resumeOf("aaaa", branch, fresh, undefined, issue, []).run();
+  const resume = (id = "resume") => resumeOf("aaaa", branch, fresh, undefined, issue, [], id).run();
   assert.equal((await resume()).milestone, 1);
   rmSync(hook);
   // A later commit in the first origin must survive replay.
@@ -96,6 +98,8 @@ try {
   git(paths.api, "push", "origin", branch);
   assert.equal((await run()).choice, "merge");
   assert.equal(comments.length, 1);
+  await assert.rejects(resume("competitor"), /belongs to run resume/);
+  assert.equal(git(fresh, "rev-parse", branch), repos[0].head);
   assert.equal((await resume()).milestone, 2);
   assert.equal(git(fresh, "rev-parse", branch), later);
   assert.equal(git(join(fresh, "../api"), "rev-parse", branch), repos[1].head);

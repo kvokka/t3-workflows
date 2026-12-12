@@ -18,11 +18,12 @@ import { milestoneIssue, programBody } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup, stopOf, tagOf } from "./lib/program-keys.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
+import { release } from "./lib/ownership.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopStands } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { bullets, drainLoops, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -39,15 +40,16 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 41,
+    version: 42,
     payload: Payload,
     asks: ASKS,
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
     // down, and the program's issue and `thread` are told what happened and how to go on. An epic tells its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        if (end.outcome !== "cancelled") return;
+        if (end.outcome !== "cancelled") return yield* release(end.id);
         const id = input.program ?? end.id.slice(0, 8);
+        yield* drainLoops(end.id);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopStands(end.id);
         // As in the body: a root where the issue cannot be looked for (one not on GitHub) has none to tell.
@@ -104,7 +106,7 @@ export default workflow(
         stuck?.outcome === "failed"
           ? stuck
           : going
-            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, input.base, issue, stuck.value))
+            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, input.base, issue, stuck.value, run.id))
             : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       if (resumed?.outcome === "failed") {
@@ -165,7 +167,7 @@ export default workflow(
       const { tell, status, publish, land, end, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
-      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base));
+      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = (ctx.setup = placed.value);
       const where =
@@ -330,7 +332,7 @@ export default workflow(
         Effect.flatMap(stopOf(run.id).get, (asked) =>
           Option.isSome(asked)
             ? Effect.succeed(null)
-            : startRun(PROGRAM, `${id}/m${n + 1}`, {
+            : Effect.andThen(release(run.id), startRun(PROGRAM, `${id}/m${n + 1}`, {
                 ...input,
                 ...(issue ? { issue } : {}),
                 program: id,
@@ -338,7 +340,7 @@ export default workflow(
                 milestones: left - 1,
                 report: settled.report,
                 before: settled.before,
-              }),
+              })),
         ),
       );
       if (next === null) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 resume\` on its issue goes on with it. ${where}`);

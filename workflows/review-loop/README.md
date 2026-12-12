@@ -30,7 +30,7 @@ the last review and subsequent reports, the owner's answers, [hints](#temporary-
 reason for the return. The coder uses Codex's `create_goal` for the work up to the next handoff. T3 requires
 an ordinary message for a structured result, so the prompt asks the coder to set the goal inside the session.
 The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
-A hard cutoff before submission follows the failed-session retry path.
+A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
 | Coder status | What happens next |
 |---|---|
@@ -89,12 +89,12 @@ subagents. The workflow runs suites and lint between sessions. Durations belong 
 
 The final CI attempt must start and end on the same clean commit. The loop checks the tree again before
 review, after review and when recording the verdict. A change at that last check stops the run and the result
-names the reviewed commit. An empty blocking question from a coder triggers a retry on the same model.
+names the reviewed commit. T3 asks a coder who submits an empty blocking question to correct it on the same thread.
 
 The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
-A retry of a failed agent stays on the same model and spends no extra cycle. After repeated failures the
-[owner is asked](../README.md#questions-to-the-owner) whether to retry or stop. A brief too large for T3 goes
-straight to the owner. The title shows the counters and the latest score.
+An extra attempt after a confirmed session failure stays on the same model and spends no extra cycle.
+When the [owner is asked](../README.md#questions-to-the-owner) about a failed session, withdrawal stops the loop.
+The title shows the counters and the latest score.
 
 ## Temporary hints
 
@@ -192,7 +192,8 @@ misleads a reader or prevents completion can block. Style preferences have no ef
 ## Where it works
 
 In the place of `thread`, the thread that starts it: its worktree, or else the project's checkout, on the branch
-checked out there. The tree must be clean (an epic's worktree may hold the epic's own work). The run makes no
+checked out there. The folder must be a Git root in the project's repository, on a branch and clean.
+Only a [handoff](../README.md#worktree-ownership) from the epic on its own branch can bring unfinished seam work. The run makes no
 worktree or branch of its own, and pushes and merges nothing. Without `thread` it works in the project's checkout
 and reports to no one.
 
@@ -232,7 +233,11 @@ reviews with scores, the owner's answers and the base. Round numbers continue an
 follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
 `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
 T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
-committed is committed or stashed first too, since a run starts from a clean tree.
+committed is committed or stashed first too, since a standalone run starts from a clean tree.
+
+Use the original worktree on its original branch. The loop checks the real paths of the worktree and
+Git common directory. HEAD must descend from the saved base even if a new `base` is given. Both bases
+must be ancestors of HEAD. Cancellation cleanup finishes before the next loop takes over.
 
 ## As a part of an epic or a program
 

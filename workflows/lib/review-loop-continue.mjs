@@ -1,13 +1,14 @@
 // How a run of review-loop.mjs continues an ended one: what a run keeps in the store for it, and what the new run takes
 // over.
-import { LOOP, LoopResult, readResult, showRun } from "./shell.mjs";
+import { locationFields } from "./review-loop-schemas.mjs";
+import { LOOP, LoopResult, readResult, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
 // What a run keeps in the store for a run that continues it.
 const keptFields = {
   task: S.String,
-  base: S.String,
+  ...locationFields,
   history: S.Array(S.String),
   answers: S.Array(S.String),
   round: S.Number, // the last round it reached
@@ -23,11 +24,11 @@ export const Inherited = S.Struct({
 // What a run that continues the ended run `runId` takes over.
 export const inherit = (runId) =>
   Effect.gen(function* () {
-    const { run } = yield* showRun(runId);
+    const shown = yield* showRun(runId);
+    const { run } = shown;
     if (run.workflow !== LOOP) return yield* Effect.fail(new Error(`run ${runId} is a run of ${run.workflow}`));
+    yield* settled(runId, { shown });
     const result = yield* readResult(runId, LoopResult);
-    if (!["completed", "stopped", "cancelled", "skipped"].includes(run.status))
-      return yield* Effect.fail(new Error(`run ${runId} is ${run.status}: continue it once it has ended`));
     const ended = result?.outcome ?? run.detail ?? run.status;
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
     if (Option.isNone(kept)) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));

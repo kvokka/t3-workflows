@@ -138,7 +138,6 @@ export const child = ({ parentTag, ...waited }, name, workflow, key, input, ever
   Effect.gen(function* () {
     const runId = yield* step(`${name}/start`, { returns: S.String }, startRun(workflow, key, { ...input, waited }));
     const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, prints, every), every);
-    if (outcome === "cancelled") yield* step(`${name}/settled`, { returns: S.Void }, settled(runId));
     return { runId, outcome };
   });
 const LOOK = 5000; // ms between two looks at a started run
@@ -151,6 +150,7 @@ const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
     for (let before; ; ) {
       const { title, status, detail, endedAt } = yield* findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
       if (endedAt !== null) {
+        if (status === "cancelled") yield* settled(runId, { every });
         yield* Effect.promise(() => rm(said, { force: true }));
         return { title, outcome: status };
       }
@@ -163,18 +163,31 @@ const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
       yield* Effect.promise(() => delay(every));
     }
   });
-// T3 tells of a cancelled run at once, while a script of it (the CI) may still work in the folder the next run gets. It
-// starts the run's `onEnd` only when none does, so that is waited for. A run whose version T3 no longer has gets none;
-// the server restarted without it, so no step of it began in this process, and no script of it is left to wait for.
-const settled = (runId) =>
+// Cancellation is visible before scripts drain. T3 starts cleanup after in-flight steps,
+// and can still be retrying an agent interrupt. A retired definition gets no onEnd.
+export const settled = (runId, { every = LOOK, shown } = {}) =>
   Effect.gen(function* () {
     const began = Date.now() - process.uptime() * 1000;
     for (;;) {
-      const { steps } = yield* showRun(runId);
-      if (steps.some((s) => s.name === "onEnd") || steps.every((s) => Date.parse(s.startedAt) < began)) return;
-      yield* Effect.promise(() => delay(5000));
+      const { run, steps } = shown ?? (yield* showRun(runId));
+      shown = undefined;
+      if (["completed", "stopped", "skipped"].includes(run.status)) return;
+      if (run.status !== "cancelled") return yield* Effect.fail(new Error(`Run ${runId} is ${run.status}`));
+      const end = steps.find((s) => s.name === "onEnd");
+      if (end?.status === "failed") return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${runId}`));
+      if (!steps.some((s) => s.kind === "agent" && s.status === "running") &&
+          (end ? end.status === "completed" : steps.every((s) => Date.parse(s.startedAt) < began))) return;
+      yield* Effect.promise(() => delay(every));
     }
   });
+// A cancelled parent may never reach its next step. Look again for children after
+// its last start has drained, including loops already marked cancelled by a stop.
+export const drainLoops = (parent) => Effect.gen(function* () {
+  for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${parent}/` })) {
+    if (loop.endedAt === null) yield* T3.cancel(loop.id, `The run ${parent} that started it ended`);
+    if (loop.endedAt === null || loop.status === "cancelled") yield* settled(loop.id);
+  }
+});
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);
 export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).get, Option.getOrNull);
 // The stand of a program's milestone (the root's stack scripts, the folder and the bare environment they run in), kept

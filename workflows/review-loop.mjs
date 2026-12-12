@@ -11,7 +11,7 @@ import { lessons, clearReceipt } from "./lib/lessons.mjs";
 import { weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
-import { persist } from "./lib/persist.mjs";
+import { missingResult, persist } from "./lib/persist.mjs";
 import { LOOP, Tree, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, reviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, Checked, Ci, Gate, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
@@ -19,37 +19,25 @@ import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
+import { release } from "./lib/ownership.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, agent, title, subject, tags } = T3;
 const S = Schema;
 
-// T3 exposes exhausted corrections only through agent.try's failure reason. A missing verdict
-// ends the loop. Leave crashes and timeouts to persist, which can start a fresh session.
-const reviewAttempt = (result) => {
-  if (result.outcome !== "failed") return result;
-  const { reason } = result;
-  return reason.startsWith("the agent's result did not fit:") || reason.startsWith("the agent did not return a result:")
-    ? { outcome: "invalid" }
-    : result;
-};
-const coderAttempt = (result) =>
-  result.outcome === "done" && result.value.status === "blocked" && !result.value.question?.trim()
-    ? { outcome: "failed", reason: "blocked requires a meaningful question" }
-    : result;
-
 export default workflow(
   LOOP,
   {
-    version: 37,
+    version: 39,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* clearReceipt(end.id);
-        if (end.outcome !== "cancelled" || input.waited) return;
+        if (end.outcome !== "cancelled") return yield* release(end.id);
+        if (input.waited) return;
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
         if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
@@ -83,9 +71,9 @@ export default workflow(
 
       // The agents work in the thread's place: its worktree, or the project's checkout.
       const workspaceOf = (setup) =>
-        setup.worktree === input.project
+        setup.worktree === setup.project
           ? { type: "root" }
-          : existingWorktree(setup.worktree, setup.branch === "HEAD" ? undefined : setup.branch);
+          : existingWorktree(setup.worktree, setup.branch);
       // What a run that continues this one takes over, kept once the run has its place, at the start of each round and
       // at the end.
       const keep = (name) =>
@@ -93,7 +81,7 @@ export default workflow(
           `keep-${name}`,
           { returns: S.Number },
           Effect.map(
-            T3.store.entry(keptKey(run.id), Kept).set({ task, base: setupDone.base, history, answers, round: reached }),
+            T3.store.entry(keptKey(run.id), Kept).set({ task, ...setupDone, history, answers, round: reached }),
             () => reached,
           ),
         );
@@ -127,7 +115,7 @@ export default workflow(
       if (!task.trim()) return yield* end(`the input has no "task"`);
       headline = task.trim().split("\n")[0].replace(/^#+ /, "").slice(0, 70);
 
-      const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited));
+      const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
       setupDone = setup;
@@ -146,24 +134,24 @@ export default workflow(
 
       const workspace = workspaceOf(setup);
       const { recall, learn } = lessons({ input, run, setup, task, answers, ci });
-      const session = (name, role, model, timeout, returns, prompt, context, more, classify) =>
+      const verdict = reviewResult(passScore);
+      const session = (name, role, model, timeout, returns, prompt, context, more, correction) =>
         Effect.gen(function* () {
-          const hints = yield* recall(name);
-          const brief = fill(prompt, { ...context, hints }) + more;
+          const hints = correction ? "" : yield* recall(name);
+          const brief = correction ? more : fill(prompt, { ...context, hints }) + more;
           const result = yield* agent.try(name, {
-            project: input.project,
-            workspace,
-            model,
-            title: `${headline} · ${role}`,
+            ...(correction ? { thread: correction } : { project: input.project, workspace, model, title: `${headline} · ${role}` }),
             timeout,
             quiet: LOOP_QUIET,
             returns,
             brief,
           });
-          return { ...classify(result), name, brief };
+          if (returns === verdict && result.outcome === "failed" && missingResult(result.reason))
+            return { outcome: "invalid", name };
+          return { ...result, name, brief };
         });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
-      // Who is told when a session died twice, and what they look at.
+      // Who is told when a session needs help, and what they look at.
       const stuckOf = (who) => ({
         runId: run.id,
         who,
@@ -255,17 +243,17 @@ export default workflow(
         const board = input.epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(board);
 
-        // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
+        // A confirmed interruption gets another attempt in the same round.
         // The budget plugin warns early enough to checkpoint before expensive context compaction.
         // Full CI can take twenty minutes. Even short suites stay outside sessions because coders
         // repeatedly ran everything when given discretion.
         const coded = yield* persist(
           `coder-${round}`,
-          (name, more) =>
-            session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic, board), prompts.coder, { ...told(round), returned }, more, coderAttempt),
+          (name, more, correction) =>
+            session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic, board), prompts.coder, { ...told(round), returned }, more, correction),
           stuckOf(`the coder of round ${round}`),
         );
-        if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
+        if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
         const c = coded.value;
         history.push(coderEntry(round, c));
         if (input.epic)
@@ -354,11 +342,11 @@ export default workflow(
         yield* title(`${progress()} · ${headline}`);
         const review = yield* persist(
           `reviewer-${round}`,
-          (name, more) =>
-            session(name, `review ${reviewed}/${reviews}`, REVIEWER, REVIEWER_TIMEOUT, reviewResult(passScore), prompts.reviewer, told(round), more, reviewAttempt),
+          (name, more, correction) =>
+            session(name, `review ${reviewed}/${reviews}`, REVIEWER, REVIEWER_TIMEOUT, verdict, prompts.reviewer, told(round), more, correction),
           stuckOf(`the reviewer of round ${round}`),
         );
-        if (review === null) return yield* end(`the owner ended the run when the reviewer of round ${round} died`, setup);
+        if (review === null) return yield* end(`the owner ended the run or withdrew the question when the reviewer of round ${round} gave no result`, setup);
         if (review.outcome === "invalid")
           return yield* end(`not passed: review ${reviewed} gave no valid result after correction (see ${review.name})`, setup);
         const r = review.value;

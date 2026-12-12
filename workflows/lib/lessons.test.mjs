@@ -310,6 +310,7 @@ try {
   records.clear();
   const head = git(project, "rev-parse", "HEAD").toString().trim();
   T3.step = fakeStep((name, options, body) => {
+    if (name.endsWith("/diagnosis-1")) return Effect.succeed({ dead: true, details: "the previous attempt failed" });
     if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
     if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
@@ -320,7 +321,7 @@ try {
   T3.agent = { try: (name, { brief, model }) => Effect.sync(() => {
     calls.push(name);
     if (name.startsWith("reviewer-")) assert.equal(model.model, "claude-fable-5-2");
-    if (name === "coder-1" || name === "reviewer-1") return { outcome: "failed", reason: "timeout" };
+    if (name === "coder-1" || name === "reviewer-1") return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
     if (name === "summary") {
       assert.deepEqual(model, summarizer);
       return { outcome: "done", value: "done" };

@@ -5,6 +5,7 @@
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
 import { Comment, commandOf, readAsked, readComment } from "./lib/commands.mjs";
 import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
+import { release } from "./lib/ownership.mjs";
 import { ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM, stopOf, tagOf } from "./lib/program-keys.mjs";
@@ -53,8 +54,9 @@ const askedOf = (root, url) =>
 export default workflow(
   "github-comment",
   {
-    version: 9,
+    version: 10,
     payload: WebhookRequest,
+    onEnd: (_, end) => release(end.id),
     // One run per comment, however often GitHub sends it.
     triggers: [
       webhook("github", {
@@ -131,7 +133,7 @@ export default workflow(
         settings = read.value;
         if (found.workflow === EPIC) {
           yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
-          const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics, settings.base));
+          const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics, run.id, settings.base));
           if (begun) settings = { ...settings, begun };
         }
       }

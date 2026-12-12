@@ -277,7 +277,8 @@ open: the pull request takes the commits in and is yours to mark ready. A cancel
 **More than that is left:** a new epic. It sees only its `task`, or the title and body of its issue, and nothing tells
 it what is begun (a program writes that for its own milestones, in `lib/program-left.mjs`). So:
 
-- Commit in each worktree what a session had not committed.
+- Wait for cancellation cleanup of the epic and its loops before committing unfinished changes. On the issue,
+  `/t3 resume` waits for those scripts and claims the old trees before stashing unfinished work.
 - Give a `task` that holds the whole feature and, under it, the work begun, in the words of `lib/program-left.mjs`, with
   the branch `epic/<id>` of each repository.
 - With the same `issue`, give the `task` all the same, since the issue's body does not say what is begun, and give
@@ -296,7 +297,7 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
 | `watcher` | `thread` | the thread that hears each question for the owner. A program passes its `thread`, and the epic passes it on to its loops |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from in the root and every repository of `epic.json`. If one lacks it, the epic stops and names the base and repository |
-| `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The epic stops if a supplied folder it needs is absent from that repository's worktree list. A program passes its own worktrees |
+| `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The supplied folder must be a registered clean worktree. The epic checks [ownership](../README.md#worktree-ownership) and uncommitted paths before creating or switching branches. A program lends its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
 | `architect`, `scout` | Opus and Sonnet respectively on `claude-coder`, high | model selections with `instanceId`, `model` and optional `options` |

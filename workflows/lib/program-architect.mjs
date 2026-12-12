@@ -58,10 +58,10 @@ export const architect = (c) =>
     for (let k = 1; k <= sessions && milestone === null; k++) {
       const planned = yield* persist(
         `milestone-${k}`,
-        (name, more) =>
+        (name, more, correction) =>
           agent.try(name, {
-            ...(planner
-              ? { thread: planner }
+            ...(correction || planner
+              ? { thread: correction ?? planner }
               : {
                   project: input.root,
                   workspace,
@@ -71,7 +71,7 @@ export const architect = (c) =>
             timeout: SESSION_TIMEOUT,
             quiet: QUIET,
             returns: Milestone,
-            brief:
+            brief: correction ? more :
               (planner
                 ? `${said}\n\nGive your result again, whole.`
                 : fill(prompts.milestone, {
@@ -89,7 +89,7 @@ export const architect = (c) =>
           }),
         { runId: run.id, who: "the architect of the milestone", cwd: input.root, issue, thread: input.thread, where },
       );
-      if (planned === null) return yield* end(`the owner ended the program when the architect died. ${where}`);
+      if (planned === null) return yield* end(`the owner ended the program or withdrew the question when the architect gave no result. ${where}`);
       planner = planned.thread;
       if (planned.value.question) {
         const pulls = yield* publish(`ask-milestone-${k}`, false);

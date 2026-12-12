@@ -7,7 +7,8 @@ import { EPIC, PROGRAM, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { recover, shelve } from "./program-places.mjs";
 import { milestoneEpics } from "./program-resume.mjs";
-import { LOOP, exec, git, runsOf, showRun } from "./shell.mjs";
+import { claim, verifyTree } from "./ownership.mjs";
+import { LOOP, drainLoops, exec, findRun, git, runsOf, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -44,8 +45,13 @@ export const wake = (run) =>
 
 // The work the epics `ids` of one issue, newest first, left in the repositories of `root`, as the text of a task; null
 // when they left none. The ids are the issue's, not T3's, which may not know the runs. What a session had not committed goes to a stash first, as a stopped milestone's does.
-export const begunBy = (root, ids, base = "HEAD") =>
+export const begunBy = (root, ids, self, base = "HEAD") =>
   Effect.gen(function* () {
+    for (const id of ids) {
+      const previous = yield* findRun({ workflow: EPIC }, (r) => r.id === id);
+      if (previous?.endedAt === null || previous?.status === "cancelled") yield* settled(id);
+      yield* drainLoops(id);
+    }
     const epics = ids.map((id) => ({ id, workflow: EPIC }));
     const { repos } = yield* readConfig(root, true, base);
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
@@ -53,7 +59,10 @@ export const begunBy = (root, ids, base = "HEAD") =>
       yield* recover(path, epics.map(branchOf));
       for (const branch of epics.map(branchOf)) {
         const tree = worktreePath(path, branch);
-        if (existsSync(tree) && (yield* git(tree, "rev-parse", "--abbrev-ref", "HEAD")) === branch) yield* shelve(tree, branch);
+        if (!existsSync(tree)) continue;
+        yield* verifyTree(path, tree);
+        yield* claim(tree, { id: self });
+        if ((yield* git(tree, "branch", "--show-current")) === branch) yield* shelve(tree, branch);
       }
     }
     return yield* leftOf(places, base, epics);

@@ -39,7 +39,7 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
    `git worktree list`, not a worktree you may be in.
 2. **The place.** The run commits on the branch checked out in this thread's worktree, or in the project's checkout
    when this thread has none: `t3_worktree_status` shows which. Say so to the user before you start. The tree must be
-   clean: commit or stash first, with the user's consent. Change nothing in that tree while the run works.
+   clean: commit or stash first, with the user's consent. Leave that tree alone while the run works or is paused.
 3. **The CI.** The workflow runs the script named `ci` of `t3.json` at the top of the worktree the run works in, as
    committed on its branch. When it has none, ask the user for the command of the full CI and offer to add it there:
    `{"scripts": [{"name": "ci", "command": "<command>"}]}`. A command given for this run only goes in the input
@@ -67,7 +67,8 @@ reviews, the owner's answers and base, and fresh limits on CI and reviews. A `ta
 follow-up, added to the old task; leave it out for more rounds of the same task. The run refuses to start while the
 run it continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow
 resume <run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not
-registered. The tree must be clean for it: commit or stash, with the user's consent, what a session that was cut off
+registered. Wait for cancellation cleanup before touching the tree. Use the original worktree and branch,
+with HEAD descended from the original base. The tree must be clean for it: commit or stash, with the user's consent, what a session that was cut off
 left. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 
 ```sh
@@ -78,6 +79,9 @@ t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
 
 The other fields of the input (`ci`, `base`, `passScore`, `ciCycles`, `reviews`, `summarizer`) are in "The input" of
 `~/.t3/workflows/review-loop/README.md`: pass what the user asks for.
+
+For a stuck session, keep the diagnostics inside T3. Only the user can approve `again` after checking
+that the previous session has ended. Withdrawing the question stops the run.
 
 ## The end
 

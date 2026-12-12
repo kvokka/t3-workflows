@@ -228,7 +228,7 @@ try {
   assert.equal(records.get("program/p/m4").fell, true);
   assert.deepEqual(at.c.heads.slice(-1), ["⚠️ The stand 4 did not stop"]);
   // A run that goes on with the program gives its architect what the run that settled the milestone gives the next.
-  const goesOn = () => resumeOf("p", "program/p", root, undefined, null, []).run();
+  const goesOn = () => resumeOf("p", "program/p", root, undefined, null, [], "resume").run();
   let resumed = await goesOn();
   assert.equal(resumed.milestone, 5);
   assert.match(resumed.report, /^Milestone 4, "t": its outcome\. It is merged[^]*left out[^]*a part[^]*What its stand showed:[^]*falls short[^]*did not stop/);
