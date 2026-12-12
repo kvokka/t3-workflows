@@ -1,7 +1,6 @@
 // `T3.step` and `T3.step.try` for every workflow, with a result a person can read on the run's page: T3 prints a string
 // as it is and anything nested as one line of JSON, so a result that is no text is stored as indented text after YAML,
 // and read back from it on a replay. The step's row shows how it begins.
-const S = Schema;
 
 // The text: a key and its value, `- ` before an item, `|` before a text of several lines, two spaces for each level.
 const KEY = /^([\w./][\w./-]*|"(?:[^"\\]|\\.)*"):(?: ([^]*))?$/;
@@ -56,17 +55,17 @@ export const fromText = (text) => unlined(text.split("\n"));
 // A result that is a text stays as it is; null stays null, which T3 shows as nothing.
 const isString = ({ _tag, types }) => _tag === "String" || (_tag === "Union" && types.some(isString));
 const stored = (returns) => {
-  const codec = S.toCodecJson(returns);
+  const codec = Schema.toCodecJson(returns);
   const text = !isString(returns.ast);
   return {
-    write: (value) => Effect.map(S.encodeEffect(codec)(value), (json = null) => (text && json !== null ? toText(json) : json)),
-    read: (json) => Effect.orDie(S.decodeEffect(codec)(text && typeof json === "string" ? fromText(json) : json)),
+    write: (value) => Effect.map(Schema.encodeEffect(codec)(value), (json = null) => (text && json !== null ? toText(json) : json)),
+    read: (json) => Effect.orDie(Schema.decodeEffect(codec)(text && typeof json === "string" ? fromText(json) : json)),
   };
 };
 
 export const step = (name, { returns }, body) => {
   const { write, read } = stored(returns);
-  return Effect.flatMap(T3.step(name, { returns: S.Json }, Effect.flatMap(body, write)), read);
+  return Effect.flatMap(T3.step(name, { returns: Schema.Json }, Effect.flatMap(body, write)), read);
 };
 const reasonOf = (error) => (error?.message ?? String(error)) + (error?.cause === undefined ? "" : `: ${reasonOf(error.cause)}`);
 // As `T3.step.try`, whose row says "outcome: done" of every step: here it says the value, or why there is none.
@@ -74,7 +73,7 @@ step.try = (name, { returns }, body) => {
   const { write, read } = stored(returns);
   const failed = (error) => Effect.succeed({ failed: reasonOf(error) });
   const tried = Effect.catchDefect(Effect.catch(Effect.map(Effect.flatMap(body, write), (value) => ({ value })), failed), failed);
-  return Effect.flatMap(T3.step(name, { returns: S.Json }, tried), (ended) =>
+  return Effect.flatMap(T3.step(name, { returns: Schema.Json }, tried), (ended) =>
     "failed" in ended ? Effect.succeed({ outcome: "failed", reason: ended.failed }) : Effect.map(read(ended.value), (value) => ({ outcome: "done", value })),
   );
 };

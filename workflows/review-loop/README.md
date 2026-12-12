@@ -115,7 +115,13 @@ the rules, the CI or the review decision. Workflow shortcomings go in `process`.
 
 ### Reading the counts
 
-Open the run in T3 or use `t3 workflow show <run>`. Add each named step once. T3 replays its recorded result.
+On a program's main GitHub issue, expand **TIL** beside Tokens and Context in the report of a merged or dropped
+milestone. The table adds up that milestone's loops by role, including work on the stand. New hints are accepted
+observations less confirmations and withdrawals. Counts describe events during the milestone, so a hint can be
+shown more than once. The report marks partial counts when a step failed or its result cannot be read. It omits
+hint text and evidence, and leaves the sweep across projects in T3.
+
+For individual steps, open the run in T3 or use `t3 workflow show <run>`. Add each named step once. T3 replays its recorded result.
 The loop saves the last write's counts with that write in case it has to retry before T3 journals them, and
 drops that receipt when the run ends.
 

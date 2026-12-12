@@ -302,7 +302,7 @@ export default workflow(
           .filter(Boolean)
           .join("\n\n");
       const more = ticket ? `\n\n📎 ${setup.loop ? "What" : "The plan, the whole summary and what"} its stand showed: ${ticket}` : fell ? showed(seen) : "";
-      // With the tokens its sessions spent (lib/usage.mjs); a count that fails leaves the report without them.
+      // Fold the hint counts, tokens and context under the report. If counting fails, the report still goes out.
       if (issue) {
         const tokens = yield* step.try(
           `usage-${n}`,

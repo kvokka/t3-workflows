@@ -4,18 +4,19 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { contextMarkdown, contexts, markdown, usage } from "./usage.mjs";
+import { toText } from "./step.mjs";
+import { contextMarkdown, contexts, markdown, tilMarkdown, usage } from "./usage.mjs";
 
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
-  CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT);
+  CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT, status TEXT, result_json TEXT, PRIMARY KEY (run_id, name));
   CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);
   CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
 const run = (id, workflow, key, parent = null) => db.prepare("INSERT INTO workflow_runs VALUES (?, ?, ?, ?)").run(id, workflow, key, JSON.stringify(parent ? { waited: { run: parent, tag: "m1" } } : {}));
 // A step starts turn `ordinal` of its thread; `context` is the size of the context at a turn's last call.
 const step = (runId, name, thread, ordinal = 1) =>
-  db.prepare("INSERT INTO workflow_steps VALUES (?, ?, 'agent', ?, ?)").run(runId, name, thread, `run:thread:${thread}:ordinal:${ordinal}`);
+  db.prepare("INSERT INTO workflow_steps (run_id, name, kind, thread_id, turn_id) VALUES (?, ?, 'agent', ?, ?)").run(runId, name, thread, `run:thread:${thread}:ordinal:${ordinal}`);
 const turn = (thread, ordinal, u, context) =>
   db
     .prepare("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?, ?, ?)")
@@ -143,4 +144,38 @@ assert.match(table, /\| review-loop build\/root · reviewer-1 \| opus \| 1k \| 1
 assert.match(table, /\| ↳ tests \\\| docs \| sonnet \| 300 \| 700 \/ 1\.00M \| 1 \|/);
 assert.match(table, /\| ↳ walk \| haiku \| 200 \| 600 \| 1 \|/);
 assert.match(table, /\| review-loop build\/root · coder-2-again \| — \| — \| — \| 0 \|/);
+
+// A run of the program includes both an epic's loops and its own stand work. Only the counters are public.
+assert.equal(tilMarkdown(db, "p"), "");
+run("stand", "review-loop", "p/e2e-write-1", "p");
+const journal = (id, name, result, status = "completed") =>
+  db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', ?, ?)")
+    .run(id, name, status, JSON.stringify(result));
+const counts = (id, name, value) => journal(id, name, { value: toText(value) });
+const offers = { proposed: 3, accepted: 2, rejected: 1, confirmed: 0, withdrawn: 0 };
+counts("other", "lessons-coder-1", offers);
+counts("e", "lessons-coder-1", offers);
+counts("l", "expire-hints", { expiredUnused: 999 });
+counts("l", "lessons-coder-1", offers);
+counts("l", "hints-reviewer-1-again", { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] });
+counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
+counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
+const til = tilMarkdown(db, "p");
+assert.match(til, /^<details><summary>TIL · 2 new · 3 shown · 1 confirmed<\/summary>/);
+assert.ok(til.includes("| Activity | Coder | Reviewer | Total |"));
+assert.ok(til.includes("| proposed | 3 | 3 | **6** |"));
+assert.ok(til.includes("| accepted | 2 | 2 | **4** |"));
+assert.ok(til.includes("| rejected | 1 | 1 | **2** |"));
+assert.ok(til.includes("| shown | 1 | 2 | **3** |"));
+assert.ok(til.includes("| confirmed | 0 | 1 | **1** |"));
+assert.ok(til.includes("| withdrawn | 0 | 1 | **1** |"));
+assert.ok(til.includes("| invalidated | 2 | 0 | **2** |"));
+assert.doesNotMatch(til, /private|999|partial/);
+journal("stand", "lessons-coder-2-again-2", { failed: "private error" });
+journal("stand", "hints-reviewer-2", null, "failed");
+counts("l", "lessons-coder-2", { ...offers, accepted: "private" });
+const partial = tilMarkdown(db, "p");
+assert.match(partial, /1 confirmed · partial/);
+assert.match(partial, /missing or failed results: 3/);
+assert.doesNotMatch(partial, /private/);
 console.log("ok");

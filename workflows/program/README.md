@@ -303,9 +303,10 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
   roadmap, or no comment when there is neither; when it ends, the milestone in a word (✅ done, ❌ not done, ⛔ not
   checked) and what was done, what the owner owes (🙋), what was left for a later milestone (🧩) and the pull requests
   (🔀). An epic's plan and whole summary and what the stand showed are on the milestone's issue; a review loop leaves no
-  short head, so the report shows its summary whole. Under the report, folded, are the tokens the milestone's sessions
-  spent and the size of each session's context, with what their columns say; `node ~/.t3/workflows/lib/usage.mjs
-  <runId>` counts any run so by hand.
+  short head, so the report shows its summary whole. Folded under the report are [TIL](../review-loop/README.md#reading-the-counts)
+  for the milestone's review loops, Tokens for what its sessions spent and Context for the size of each session's
+  context. The TIL heading shows new, shown and confirmed hints. Expand it for the counts by role. The text of
+  hints stays out of the table. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for the tables of any run.
 - **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
   it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
   repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A

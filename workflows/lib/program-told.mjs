@@ -22,7 +22,7 @@ export const milestonesOf = (cwd, issue, id) =>
     }),
   );
 
-// What a comment says to a reader: without its marker and the tokens folded under a report.
+// What a comment says to a reader: without its marker and the tables folded under a report.
 const plain = (body = "") => body.split("\n<details")[0].replace(/<!-- t3 [^>]*-->/g, "").trim();
 
 // How milestone `n` was settled, as `settledOf` holds it; null when it is not. A closed issue is a settled milestone,
