@@ -17,6 +17,7 @@ import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
+import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, stop, title, subject, tags } = T3;
@@ -50,7 +51,9 @@ export default workflow(
       const branch = `epic/${id}`;
       const read = input.issue ? yield* step.try("issue", { returns: Issue, retry: READ_RETRY }, readIssue(input.root, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
-      const task = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
+      const request = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
+      if (issue && !input.waited) yield* remember("epic", run.id, run.id, issue, { ...input, task: request });
+      const task = [request, input.begun].filter(Boolean).join("\n\n");
       const headline = task.trim().split("\n")[0].slice(0, 70);
       const architect = input.architect ?? ARCHITECT;
       const prompts = yield* step(

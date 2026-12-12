@@ -1,0 +1,68 @@
+// A run's public detail has no payload. Keep only owner input on the issue, encrypted for
+// the SSH identity of this fnox profile. A new T3 with that identity needs no local state.
+import { execFile } from "node:child_process";
+import { Payload as Epic, epicOptions } from "./epic-schema.mjs";
+import { comment, marker } from "./github.mjs";
+import { Payload as Program } from "./program-keys.mjs";
+import { step } from "./step.mjs";
+
+const fields = (schema, names) => Object.fromEntries(names.map((name) => [name, schema.fields[name]]));
+const options = {
+  program: Schema.Struct(fields(Program, ["goal", "autoMerge", "milestones", "base", "architect", "epic", "qa"])),
+  epic: Schema.Struct({ ...fields(Epic, ["task", "base", "push"]), ...epicOptions }),
+};
+const pick = (source, allowed) => Object.fromEntries(Object.keys(allowed)
+  .filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
+const ownerInput = (workflow, input) => {
+  const chosen = pick(input, options[workflow].fields);
+  if (chosen.epic) chosen.epic = pick(chosen.epic, epicOptions);
+  return chosen;
+};
+
+// Plaintext goes through pipes only. Never put it in arguments, a public error or a GitHub reply.
+const pipe = (file, args, input) => Effect.tryPromise({
+  try: () => new Promise((resolve, reject) => {
+    const child = execFile(file, args, { encoding: "buffer", timeout: 15_000 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout));
+    child.stdin.on("error", reject);
+    child.stdin.end(input);
+  }),
+  catch: () => new Error(`${file} failed for the resume input. Check the SSH identity in FNOX_AGE_KEY_FILE.`),
+});
+const key = () => process.env.FNOX_AGE_KEY_FILE ?? "";
+const binding = (workflow, id, issue) => `${workflow}/${id} ${issue}`;
+
+export const remember = (workflow, id, run, issue, input) =>
+  step("gh-input", { returns: Schema.String }, Effect.gen(function* () {
+    const publicKey = yield* pipe("ssh-keygen", ["-y", "-P", "", "-f", key()]);
+    const data = JSON.stringify({ for: binding(workflow, id, issue), input: ownerInput(workflow, input) });
+    const sealed = yield* pipe("age", ["-r", publicKey.toString().trim()], data);
+    const body = `▶️ The ${workflow} \`${id}\` saved its settings for \`/t3 resume\`.\n\n<!-- input ${sealed.toString("base64")} -->`;
+    if (body.length > 60_000) return yield* Effect.fail(new Error("Resume input exceeds the GitHub comment limit. Shorten the task or use a goal file."));
+    return yield* comment(input.root, issue, marker(workflow, id, "input", run), body);
+  }));
+
+export const savedInput = (comments, { workflow, id }) => {
+  const mark = new RegExp(`<!-- t3 ${workflow} ${id} input [0-9a-f]+ -->$`);
+  const saved = comments.findLast((c) => c.viewerDidAuthor && mark.test(c.body.trimEnd()));
+  if (!saved || saved.lastEditedAt) return null;
+  return /<!-- input ([A-Za-z0-9+/=]+) -->\s*<!-- t3 /.exec(saved.body)?.[1] ?? null;
+};
+
+export const restore = ({ workflow, id }, issue, saved, changes) =>
+  Effect.gen(function* () {
+    const data = yield* pipe("age", ["-d", "-i", key()], Buffer.from(saved, "base64"));
+    const record = yield* Effect.try({ try: () => JSON.parse(data), catch: () => new Error("Unreadable resume input") });
+    if (record?.for !== binding(workflow, id, issue))
+      return yield* Effect.fail(new Error("Resume input belongs to a different issue or run"));
+    const settings = ownerInput(workflow, record.input);
+    if (changes) {
+      const allowed = (patch, fields) => patch && typeof patch === "object" && !Array.isArray(patch) &&
+        Object.keys(patch).every((name) => Object.hasOwn(fields, name));
+      if (!allowed(changes, options[workflow].fields) || ("epic" in changes && !allowed(changes.epic, epicOptions)))
+        return yield* Effect.fail(new Error("Only owner settings can change on resume"));
+      const epic = changes.epic && { ...settings.epic, ...changes.epic };
+      Object.assign(settings, changes, epic ? { epic } : {});
+    }
+    return yield* Schema.decodeEffect(options[workflow])(settings);
+  });

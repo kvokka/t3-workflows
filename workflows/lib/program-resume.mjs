@@ -5,8 +5,9 @@ import { ownComments } from "./github.mjs";
 import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, branchOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { recover, setupOf } from "./program-places.mjs";
+import { syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
-import { epicsIn, milestonesOf, settledAt } from "./program-told.mjs";
+import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
 import { LOOP, bullets, hasBranch, runsOf, showRun } from "./shell.mjs";
 
 const S = Schema;
@@ -83,18 +84,26 @@ export const Resume = S.Struct({
 });
 export const resumeOf = (id, branch, root, base, issue, ended) =>
   Effect.gen(function* () {
-    yield* recover(root, [branch]);
+    const origins = new Map();
+    const sync = (name, path) => Effect.gen(function* () {
+      if (issue) origins.set(name, yield* syncProgram(path, branch));
+      else yield* recover(path, [branch]);
+    });
+    yield* sync("root", root);
     const { repos } = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : base);
-    const paths = [...new Set([root, ...Object.values(repos).map((repo) => repo.path)])];
-    for (const path of paths.slice(1)) yield* recover(path, [branch]);
+    const paths = { root, ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])) };
+    for (const [name, path] of Object.entries(paths)) if (name !== "root") yield* sync(name, path);
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
     const runs = yield* milestoneEpics(id);
-    const n = Math.max(0, ...(issue ? milestones.map((m) => m.n) : runs.map((r) => attemptOf(r.key).n)));
+    const latest = runs.length ? attemptOf(runs[0].key).n : 0;
+    const previous = issue ? yield* historyOf(root, issue, id, milestones, paths, origins, latest) : null;
+    const n = issue ? milestones.length : latest;
     if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
-    const settled = yield* settledAt(root, issue, id, n);
+    const lastIssue = milestones.find((m) => m.n === n);
+    const settled = issue ? (lastIssue.state === "CLOSED" ? previous : null) : yield* settledAt(root, issue, id, n);
     if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, again: null };
 
-    const ticket = milestones.find((m) => m.n === n)?.url ?? null;
+    const ticket = lastIssue?.url ?? null;
     const said = ticket ? yield* ownComments(root, ticket) : [];
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.
@@ -104,21 +113,21 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
     const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
     const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}` })).reverse();
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
-    for (const path of paths) yield* recover(path, builds.map(branchOf));
+    for (const path of Object.values(paths)) yield* recover(path, builds.map(branchOf));
 
     const last = known[0] ?? told[0];
     const epic = known[0] ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;
     const by = last?.workflow === LOOP ? "loop" : "epic";
     const how = epic
-      ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. It is not merged: its work stays on ${epic.branch}`
+      ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`
       : known[0]
-        ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result. Nothing of it is merged`
-        : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}. Nothing of it is merged`;
+        ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result`
+        : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
     // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
     const { places } = yield* setupOf(root, branch, base);
     const left = yield* leftOf(places, branch, builds);
     // The milestone before this one, as the first attempt was told of it.
-    const prior = yield* settledAt(root, issue, id, n - 1);
+    const prior = issue ? previous : yield* settledAt(root, issue, id, n - 1);
     return {
       milestone: n,
       attempt: attempt + 1,
@@ -128,7 +137,8 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         `: ${how}.` +
         (ended.length ? `\nThis run ended what could not go on:\n${bullets(ended)}` : "") +
         (ticket ? `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` : "") +
-        (left ? `\nGo on with it. The workflow puts this under the milestone's task:\n\n${left}` : `\nIt left no work in a repository.`) +
+        (ticket ? `\nPublication may have stopped partway. Check each ${branch} for work already included.` : "") +
+        (left ? `\nGo on with it. The workflow puts this under the milestone's task:\n\n${left}` : `\nNo work was found outside the program branches.`) +
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
         (prior ? `\n\n## The milestone before it\n\n${prior.report}` : ""),
       before: prior?.before ?? null,

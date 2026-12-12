@@ -44,10 +44,10 @@ export const wake = (run) =>
 
 // The work the epics `ids` of one issue, newest first, left in the repositories of `root`, as the text of a task; null
 // when they left none. The ids are the issue's, not T3's, which may not know the runs. What a session had not committed goes to a stash first, as a stopped milestone's does.
-export const begunBy = (root, ids) =>
+export const begunBy = (root, ids, base = "HEAD") =>
   Effect.gen(function* () {
     const epics = ids.map((id) => ({ id, workflow: EPIC }));
-    const { repos } = yield* readConfig(root, true);
+    const { repos } = yield* readConfig(root, true, base);
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
     for (const path of new Set(Object.values(places))) {
       yield* recover(path, epics.map(branchOf));
@@ -56,5 +56,5 @@ export const begunBy = (root, ids) =>
         if (existsSync(tree) && (yield* git(tree, "rev-parse", "--abbrev-ref", "HEAD")) === branch) yield* shelve(tree, branch);
       }
     }
-    return yield* leftOf(places, "HEAD", epics);
+    return yield* leftOf(places, base, epics);
   });

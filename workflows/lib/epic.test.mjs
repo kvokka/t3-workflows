@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { records } from "./test-runtime.mjs";
+import { fakeAge, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "epic-input-"));
 const root = join(tmp, "o", "root");
@@ -16,11 +16,16 @@ const thread = "thread";
 const told = [];
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
   if (file === "git") return execFile(file, args, options, done);
   if (file === "gh" && args.join(" ").includes("url title body viewerDidAuthor"))
     return done(null, JSON.stringify({ data: { resource: { url: issue, title: "build", body: "", viewerDidAuthor: false } } }), "");
   if (file === "gh" && args[0] === "api") return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), "");
   if (file === "gh" && args[0] === "pr") return done(null, args[1] === "list" ? "[]" : "pull", "");
+  if (file === "gh" && args[1] === "comment" && args.at(-1).includes("<!-- input ")) {
+    assert.doesNotMatch(args.at(-1), /feature|worktrees|planReviewers/);
+    return done(null, "saved", "");
+  }
   if (file === "gh" && args[1] === "comment") told.push([args[2], args.at(-1)]);
   else if (file === "t3" && args[1] === "send") told.push([args[2], args[3]]);
   else throw new Error(`unexpected ${file} ${args.join(" ")}`);

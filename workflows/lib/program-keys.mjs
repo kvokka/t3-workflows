@@ -1,7 +1,7 @@
 // The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
 // architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
 import { Model } from "./sessions.mjs";
-import { EpicResult } from "./epic-schema.mjs";
+import { EpicResult, epicOptions } from "./epic-schema.mjs";
 import { Replies } from "./findings.mjs";
 import { LOOP, LoopResult, readResult } from "./shell.mjs";
 
@@ -53,7 +53,7 @@ export const Payload = S.Struct({
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
   // A loop building a milestone takes the loop limits, planReviewers and approvePlan here.
-  epic: S.optional(S.Record(S.String, S.Unknown)),
+  epic: S.optional(S.Struct(epicOptions)),
   qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>

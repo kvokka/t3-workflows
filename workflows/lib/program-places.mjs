@@ -1,5 +1,6 @@
 // The program's branches and the worktrees its milestones are built in (program.mjs).
 import { prepareWorktree, readConfig } from "./epic-repos.mjs";
+import { remoteTip } from "./program-publish.mjs";
 import { checkProjects } from "./project.mjs";
 import { exec, git, hasBranch } from "./shell.mjs";
 
@@ -29,11 +30,8 @@ export const recover = (path, names) =>
     if ((yield* exec("git", ["remote", "get-url", "origin"], path)).code !== 0) return;
     for (const name of names) {
       if (yield* hasBranch(path, name)) continue;
-      const there = yield* exec("git", ["ls-remote", "--exit-code", "origin", `refs/heads/${name}`], path);
-      // 2: GitHub has no such branch. Any other failure is no answer: the work may be there.
-      if (there.code === 2) continue;
-      if (there.code !== 0) return yield* Effect.fail(new Error(`git ls-remote in ${path}: ${there.out.trim()}`));
-      yield* git(path, "fetch", "origin", `refs/heads/${name}:refs/heads/${name}`);
+      const tip = yield* remoteTip(path, name);
+      if (tip) yield* git(path, "branch", name, tip);
     }
   });
 

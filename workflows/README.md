@@ -143,6 +143,7 @@ the whole comment:
 | `/t3 stop` | the program ends once its milestone is merged or dropped; a question of that milestone still waits for its answer. An epic or a review loop of its own starts nothing after it, so it only goes on to its end |
 | `/t3 stop!`, `/t3 STOP`, with any number of `!` | cancels what runs, at once |
 | `/t3 resume`, `/t3 continue` | goes on with what was started on the issue and stopped or failed |
+| `/t3 resume {"autoMerge":false,"epic":{"reviews":4}}` | changes only the named settings when starting a replacement run. A live run keeps its input |
 
 What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 
@@ -161,9 +162,28 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
   the request. On a pull request, or edited into an older comment, a command does nothing.
 - **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
   command is answered with the list of them. Every other comment goes to the program's architect as before.
-- A run started so has the defaults of its input and no `thread`: it reports on the issue alone. That holds for a
-  program it goes on with too, whatever input that had (`autoMerge`, its models, the file its goal named, unless the
-  program opened the issue itself). It starts from the commit checked out in the root, which nothing pulls first.
+- A fresh `/t3 program` or `/t3 epic` uses the workflow defaults. Commands use the connected checkout and report on
+  the issue. They carry no thread, watcher or worktree from another run.
+
+### Settings on resume
+
+Before planning, a program or a standalone epic records the owner's input in a comment on its issue.
+The comment holds an encrypted copy for `/t3 resume`. The server uses `age` and the SSH identity named by
+`FNOX_AGE_KEY_FILE` in its fnox profile. A new T3 needs the same identity and GitHub account. The issue,
+workflow and program or epic id must match. Only the workflow account's unedited comment counts.
+If the record is missing or unreadable, the command starts nothing. Check the command run in T3 and
+the server's identity, or start from T3 with the intended input. A failure to save pauses at `gh-input`.
+
+A replacement run takes the original goal or task, base, approval and publishing choices, full limits and
+explicit model selections. Roles left out take the current workflow defaults. A program's automatic next
+milestone keeps counting down without replacing the saved limit. The program recovers its position from
+its milestones. An epic adds a fresh account of work begun to its original task.
+
+To change settings for a replacement run, append a JSON object to `/t3 resume`. For example,
+`/t3 resume {"push":false,"approvePlan":true}` keeps a standalone epic's changes local and asks for its
+plan. For a program, name epic settings under `epic`. Each named model or list replaces the whole selection.
+A command comment is public. Keep credentials out of tasks, goals and commands. For private changes start
+from T3 with the full input. The workflow still publishes plans, questions and reports on the issue.
 
 To connect a repository, add it with its root checkout, a T3 project, to `lib/connected.mjs`, apply the dotfiles, and
 run:
@@ -251,8 +271,9 @@ relation before it writes. The workflow reads every page of comments and checks 
 the issue or comment carrying a marker. An `issue` that cannot be read ends an epic or a program. A sub-issue that cannot be made
 pauses them, and so does an epic's plan that cannot be posted; a program's comment on its plan that fails stands in the
 journal alone, and the milestone is built. The issue of a milestone that cannot be closed pauses the program: it is the
-record that the milestone is settled. A push or a pull request that fails stops nothing: its reason stands in the
-list of pull requests.
+record that the milestone is settled. A merged milestone also waits for its accepted commits on every
+participating origin. The program checks the commits again on recovery. Publishing previews and opening
+pull requests remain best effort.
 
 ## Where things are
 

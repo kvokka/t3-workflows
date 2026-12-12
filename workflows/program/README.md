@@ -322,9 +322,12 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
   for the milestone's review loops, Tokens for what its sessions spent and Context for the size of each session's
   context. The TIL heading shows new, shown and confirmed hints. Expand it for the counts by role. The text of
   hints stays out of the table. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for the tables of any run.
-- **A merged milestone** pushes `program/<id>` where it has commits, opens a draft pull request per repository from
-  it into the default branch (or brings the open one up to date) and closes the milestone's issue and its
-  repositories' issues, each with a comment that names the commit. A dropped one closes them as not planned. A
+- **A merged milestone** first fast-forwards the local branches, then publishes each accepted commit to
+  `program/<id>` on that repository's `origin`. A failed push pauses the run with the milestone open.
+  Fix the failure and use `/t3 resume`. A retry skips commits already reachable, including those under newer
+  commits. The closing step verifies each SHA locally and on origin before recording the list and closing
+  the milestone. It then closes the repositories' issues and updates the draft pull requests into the
+  default branches. A dropped milestone closes its issues as not planned without publishing its build. A
   pull request lists the program's milestones and says "Closes" for each issue of its repository that a merged
   milestone closed (the milestone's issue in the root, a repository's issue in its own), so GitHub links them; the
   issues are closed already, the word only links them.
@@ -346,16 +349,20 @@ issue](../README.md#commands-on-an-issue)). To stop it midway, cancel the run of
 `t3 workflow cancel <run> --reason "<why>"`): it ends its build, the loops and the stand, says on the program's issue
 and to `thread` what happened and how to go on, and what was built stays.
 
-`/t3 resume` on the program's issue goes on with it. So does a run given `"program": "<id>"`, with the same
-`root` and `goal` and the program's `issue`. Either takes a program that reached its limit of milestones, stopped, was
+`/t3 resume` on the program's issue goes on with its [saved settings](../README.md#settings-on-resume).
+To start by hand, give `"program": "<id>"`, the same `root`, `goal` and `issue` and all settings you want to keep. Either takes a program that reached its limit of milestones, stopped, was
 cancelled or lost a run to a restart of T3. The id is in the program's issue: the name of its branch, `program/<id>`,
 and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 
-- **GitHub says where the program stands** (`lib/program-told.mjs`): the milestones are the sub-issues of its issue, a
-  closed one with the workflow account’s marker and authorship is settled, and the comment that closed it says how and what it left out. What T3 remembers of the runs
-  adds to it and is not needed, so a new T3 goes on too, with what was pushed: a branch the checkout lacks is taken from
-  `origin`. A milestone's branch that was never pushed, and what was not committed, are on the machine alone. Only a
-  program that is not on GitHub goes on by T3's store.
+- **GitHub says where the program stands** (`lib/program-told.mjs`). Recovery checks the sequence of
+  milestone sub-issues and the workflow's closing comments. A manual close as not planned counts as a drop.
+  A completed milestone needs the workflow account's unedited closing record and the full list of accepted
+  commits. A gap, missing proof or missing commit stops recovery. Check the named issue and branch.
+  Restore the published history or reopen a manually completed milestone to plan it again.
+- **A new clone** fetches the program branches from origin. A stale local branch advances only by fast-forward.
+  A divergent checkout needs the owner to reconcile it. Every accepted SHA must be reachable from the
+  corresponding local and remote branches, even after a later drop. Unpublished work and stashes stay on
+  their machine. Only a program outside GitHub uses T3's store to track settlement.
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
   number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before
   ended, and the issues that attempt made are closed as not planned. Either way its architect gets the report of the
