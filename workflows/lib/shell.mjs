@@ -181,14 +181,17 @@ export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
 export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints });
 
 export const LOOP = "review-loop";
-export const LOOP_ROUNDS = 10;
-export const loopPassed = (result) => ["passed", "accepted"].includes(result?.disposition);
+export const loopPassed = (result) => result?.disposition === "passed";
+export const loopFields = {
+  ciCycles: S.optional(S.Number),
+  reviews: S.optional(S.Number),
+  passScore: S.optional(S.Number),
+};
+export const loopLimits = ({ ciCycles = 15, reviews = 3, passScore = 9 } = {}) => ({ ciCycles, reviews, passScore });
 
-// What a run of review-loop leaves for the run that waits for it. `passed` is a review that passed;
-// `accepted` is the work taken as it is, by the run when nothing that affects it is left and the score stalls or no
-// round is left, or by the owner at a stalled score; `stopped` is every other end.
+// What the loop leaves for the run that waits for it.
 export const LoopResult = S.Struct({
-  disposition: S.Literals(["passed", "accepted", "stopped"]),
+  disposition: S.Literals(["passed", "stopped"]),
   outcome: S.String,
   worktree: S.NullOr(S.String),
   branch: S.NullOr(S.String),

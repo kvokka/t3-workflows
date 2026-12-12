@@ -5,10 +5,10 @@ goal, the roadmap and how the milestone before ended, and wrote the task of mile
 before anything is built. This is review {{review}} of at most {{reviews}}: a blocking finding goes back to the
 architect, who revises the task.
 
-What runs the task: one review loop of {{rounds}} rounds in this repository, each round a new coder session, the
-repository's full CI and a reviewer. Nobody plans between the architect and that loop: its coder and its reviewer get
-the task as it is written, and have read neither the goal nor the roadmap. A loop whose rounds run out while something
-that affects the work is left fails: its milestone is not merged unasked, and waits for the owner. A coder session has
+One review loop in this repository has up to {{ciCycles}} full CI cycles and {{loopReviews}} reviews.
+Only finished work on green CI reaches review. A fresh coder acts on CI feedback or review findings.
+The coder and reviewer receive the task as written, without the goal or roadmap. If the loop runs out of
+budget before passing, the milestone waits for the owner. A coder session has
 at most two hours, under the same context budget as your session. The loop starts no system: the repository's
 acceptance tests hold the criteria. Once it passed, the program brings the system up on a stand, runs the end-to-end
 tests the owner asked for, and QA uses what was built as its user would, when the architect asked for either (below).

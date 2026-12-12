@@ -3,7 +3,7 @@
 import { Model } from "./sessions.mjs";
 import { EpicResult } from "./epic-schema.mjs";
 import { Replies } from "./findings.mjs";
-import { LOOP, LoopResult, loopPassed, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, readResult } from "./shell.mjs";
 
 const S = Schema;
 
@@ -49,8 +49,7 @@ export const Payload = S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   architect: S.optional(Model),
-  // Input of each milestone's epic: rounds, its models, ...; of a review loop that builds one, `rounds`, `passScore`,
-  // `planReviewers` and `approvePlan`.
+  // A loop building a milestone takes the loop limits, planReviewers and approvePlan here.
   epic: S.optional(S.Record(S.String, S.Unknown)),
   qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
@@ -62,7 +61,7 @@ export const Payload = S.Struct({
 
 // `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
 // `loop`: only where the root is the only repository, and a review loop of it builds each milestone: what epic.json
-// gives that loop (`ci`, `coder`, `reviewer` of `root`).
+// gives that loop (the CI of `root`).
 export const Setup = S.Struct({
   worktree: S.String,
   roadmap: S.String,
@@ -92,14 +91,12 @@ export const Milestone = S.Struct({
 // How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step.
 export const Ran = S.Struct({ said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
-// when it left none. A review loop built the whole milestone in the root, and one whose work was taken as it is
-// (`accepted`) passed. One that ended before it had a place to work in (no `ci` script) built in no repository: its
-// outcome says why.
+// when it left none. A loop builds the whole milestone in the root.
 export const builtOf = (run, root) =>
   Effect.map(readResult(run.id, run.workflow === LOOP ? LoopResult : EpicResult), (left) => {
     if (left === null || run.workflow !== LOOP) return left;
     return {
-      disposition: loopPassed(left) ? "passed" : left.disposition,
+      disposition: left.disposition,
       outcome: left.outcome,
       branch: left.branch ?? branchOf(run),
       repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null }],

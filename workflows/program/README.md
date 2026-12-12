@@ -90,11 +90,11 @@ with no epic between:
 - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
   again), in the program's worktree; the loop is reviewed from `program/<id>`, so its reviewer sees the whole
   milestone.
-- `epic.json` may still give the root's loop its `ci`, `coder` and `reviewer`, and name the `roadmap`. Of
-  `epic` of the program's input the loop takes `rounds` and `passScore`, `planReviewers` are the reviewers of
+- `epic.json` may still give the root's loop its `ci`, and name the `roadmap`. Of
+  `epic` of the program's input the loop takes `ciCycles`, `reviews` and `passScore`, `planReviewers` are the reviewers of
   the milestone's task (`[]`: no review), and `approvePlan` puts the reviewed task before the owner, who
   approves it, answers (the architect plans again) or stops.
-- A loop that did not pass in its rounds goes to the owner like any milestone whose build did not pass, and gets no
+- A loop that did not pass within its limits goes to the owner like any milestone whose build did not pass, and gets no
   more rounds from that question: a stop and `"program": "<id>"` plan it again and go on with its work.
 - The rules of the system (`engineering/system/`) reach the loop's sessions by the repository's own pointer, not in
   their prompt: only an epic puts them there.
@@ -370,6 +370,6 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 | `milestones` | `10` | at most this many milestones from this run on |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Opus on `claude-coder` | the program's architect |
-| `epic` | | fields of each milestone's `epic` input: `rounds`, its models; a review loop that builds a milestone takes `rounds`, `passScore`, `planReviewers` and `approvePlan` of them |
+| `epic` | | fields of each milestone's epic. A loop takes `ciCycles`, `reviews` and `passScore`. The milestone plan takes `planReviewers` and `approvePlan`. |
 | `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
 | `program` | | the id of a program to [go on with](#going-on-with-a-program) |

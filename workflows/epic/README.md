@@ -27,7 +27,7 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
 |---|---|
 | `repos.<name>.path` | the repository's checkout, whose folder name must be unique among the root and its repositories; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
 | `repos.<name>.about` | one line the architect and the neighbours read |
-| `repos.<name>.coder`, `.reviewer` | that repository's own agents, as `{instanceId, model, options}` of a T3 provider instance: a repository may work on another harness than its neighbours |
+| `repos.<name>.coder` | the agent for that repository's side of a seam |
 | `repos.<name>.ci` | its full CI, in place of the script named `ci` of its `t3.json` |
 | `roadmap` | the roadmap file of `program`; default `engineering/roadmap.md` |
 
@@ -78,7 +78,7 @@ flowchart TD
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| done(["summary, result: passed when every loop passed or was taken as it is<br/>and every request has an answer"])
+  board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
 ```
 
 1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
@@ -93,7 +93,7 @@ flowchart TD
    goes first without any queue. Each task names the topics of the [rules of the system](#the-rules-of-the-system) it
    comes under. A question that no repository could settle either goes to the owner, and the same thread of the
    architect plans again with the answer. `approvePlan` puts every plan before the owner. The architect's prompt gives
-   it the limits of the run (the loop's rounds, a coder session's time, its own session, and that the coders work
+   it the limits of the run (the loop's CI and review limits, a coder session's time, its own session, and that the coders work
    under the same context budget as it does, which the `context-budget` plugin of the profiles tells each session). It
    sizes each task to at most about 12,000 changed lines with its tests, a task its loop builds in a few rounds,
    ordered so the coders build it piece by piece, and plans a first part that works end to end when the request is
@@ -116,13 +116,11 @@ flowchart TD
 4. **Seams.** See below.
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
-   When loops of this first wave end without passing, the owner decides: more rounds (the loop's own default), go
-   on without them, or stop; unanswered, the run goes on. The later waves (requests) give a loop 4 rounds
-   and ask no one.
+   When a loop in this wave fails, the owner can continue it with fresh limits, go on without it or stop.
+   Without an answer the epic goes on. Later waves use the same limits and skip this question.
 6. **Requests.** See below.
 
-The epic passes when each loop passed, or ended with its work [taken as it is](../review-loop/README.md#the-owner)
-(`accepted`), and no request is left without an answer. An epic that ends otherwise than by a cancel leaves its result
+The epic passes when each loop passes and every request has an answer. An epic that ends otherwise than by a cancel leaves its result
 in the store and tells `thread`, with a summary of the whole epic that a summarizer writes once the root has its
 worktree. Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
@@ -251,8 +249,8 @@ the place of.
   report to;
 - `continue`, the last loop of that repository in the list that command prints. It brings the task, the reports and
   reviews, the owner's answers and the base;
-- what `continue` does not bring: the `ci`, `coder` and `reviewer` that `epic.json` gives the repository, a `passScore`
-  or `rounds` that is not the default, and, in `task` as a follow-up, those of the [rules of the
+- the repository's `ci` from `epic.json`, any custom `passScore`, `ciCycles` or `reviews`, and in `task` as a follow-up,
+  those of the [rules of the
   system](#the-rules-of-the-system) and of the neighbours' requests that still bind the work: this loop is shown
   neither.
 
@@ -288,7 +286,7 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from in the root and every repository of `epic.json`. If one lacks it, the epic stops and names the base and repository |
 | `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The epic stops if a supplied folder it needs is absent from that repository's worktree list. A program passes its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
-| `rounds`, `passScore` | the loop's own | of each repository's loop |
+| `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
 | `architect`, `scout`, `seam`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
 | `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.2 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
 | `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |

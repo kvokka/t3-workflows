@@ -6,16 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test-runtime.mjs";
 
-const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
+const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, durationOf, suiteRule } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
-const worktree = join(root, "repo");
+const worktree = join(root, "o", "repo");
 const logs = join(root, "logs");
 const options = { logs, setup: { worktree }, budgets: { ci: 30 } };
 const git = (...args) => execFileSync("git", args, { cwd: worktree, stdio: "pipe" });
 const tool = (name, body) => writeFileSync(join(root, name), "#!/bin/sh\n" + body, { mode: 0o755 });
 const path = process.env.PATH;
 try {
-  mkdirSync(worktree);
+  mkdirSync(worktree, { recursive: true });
   process.env.PATH = root + ":" + path;
   tool("mise", "echo '{}'");
   assert.deepEqual(await budgetsOf(worktree).run(), { ci: 300, test: 20 });
@@ -46,6 +46,10 @@ try {
   assert.deepEqual(result.previous.map((p) => p.code), [9]);
   assert.equal(readFileSync(result.previous[0].log, "utf8"), "test failed\n");
   assert.equal(result.code, 0);
+  assert.equal(result.head, git("rev-parse", "HEAD").toString().trim());
+  const total = durationOf({ ...result, seconds: 100, previous: [{ seconds: 150 }] });
+  assert.equal(total.seconds, 250);
+  assert.match(suiteRule(total), /targeted tests only/);
   assert.equal(readFileSync(result.log, "utf8"), "test passed\n");
 
   const requests = ["exit 124", "exit 137", 'rm "$0"', "touch unexpected"].map((command) => ({ command, why: command }));

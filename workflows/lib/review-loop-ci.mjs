@@ -1,5 +1,6 @@
 // The full CI of review-loop.mjs and the runs its sessions ask for: the project's CI command and budgets of time, a run
 // into its log, and what a session is shown of that log.
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { exec, runScript, scriptsOf, tree } from "./shell.mjs";
@@ -9,7 +10,21 @@ const S = Schema;
 const CHECK_SECONDS = 60 * 60; // a run a session asked for
 // The budgets of time of a project: variables of its environment, each with the seconds a project that sets none gets.
 const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
-export const CI_RETURNS = 3; // red CI runs in a row that go back to a coder without a review
+// Only the timing crosses runs. A passing result is usable within one run on the tested commit.
+const SUITE_SECONDS = 250;
+export const Timing = S.Struct({ seconds: S.Number, passed: S.Boolean });
+export const timingOf = (project, ci) =>
+  T3.store.entry(`review-loop/timing/${createHash("sha256").update(JSON.stringify([project, ci])).digest("hex")}`, Timing);
+export const durationOf = (r) => ({
+  seconds: r.previous.reduce((sum, attempt) => sum + attempt.seconds, r.seconds),
+  passed: r.code === 0 && !r.timedOut && r.cleanStart && r.dirty === 0,
+});
+export const suiteRule = (timing) => {
+  const last = timing ? `The last full CI cycle took ${timing.seconds} seconds and ${timing.passed ? "passed" : "did not pass"}.` : "No full CI timing is available.";
+  return last + (timing?.passed && timing.seconds < SUITE_SECONDS
+    ? ` You may also run the whole test suite locally under a ${SUITE_SECONDS} second timeout if it helps. Leave full CI to the workflow.`
+    : " Run targeted tests only. Leave the whole suite to the workflow.");
+};
 export const CI_FIXES = "style: apply the fixes of the full CI"; // the commit of what the CI changed in the files
 const CI_FIX_RUNS = 2;
 // What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
@@ -64,6 +79,7 @@ export const Ci = S.Struct({
   ...attempt,
   previous: S.Array(S.Struct(attempt)),
   excerpt: S.String,
+  cleanStart: S.Boolean,
   head: S.String,
   dirty: S.Number,
 });
@@ -86,20 +102,26 @@ export const ciOf = (round, { ci, logs, setup, budgets, prints }) =>
     const folder = yield* Effect.promise(() => mkdtemp(join(logs, `ci-${round}-`)));
     const previous = [];
     const once = () => logged(ci, join(folder, `${previous.length + 1}.log`), setup.worktree, budgets.ci, prints);
-    const clean = (yield* tree(setup.worktree)).dirty === 0;
+    let start = yield* tree(setup.worktree);
+    const cleanStart = start.dirty === 0;
     let r = yield* once();
     // What the CI fixed in tracked files (a linter's own fixes) is committed for it, and the CI runs once more on
     // that commit: no coder round goes to them. A second run may fix what the first stopped short of, so it goes on
     // while a run fixes something, CI_FIX_RUNS times at most. Only from a clean tree: a coder's unfinished work is
     // not the CI's. Staged and committed plainly, not by `commit --all`: the commit hook stages its own fixes only
     // then. A commit with nothing to take, or one a hook refuses, changes nothing here.
-    for (let i = 0; clean && i < CI_FIX_RUNS; i++) {
+    for (let i = 0; cleanStart && i < CI_FIX_RUNS; i++) {
+      if ((yield* tree(setup.worktree)).head !== start.head) break;
       yield* exec("git", ["add", "--update"], setup.worktree);
       if ((yield* exec("git", ["commit", "--message", CI_FIXES], setup.worktree)).code !== 0) break;
+      const fixed = yield* tree(setup.worktree);
+      if (fixed.dirty) break;
       previous.push(r);
+      start = fixed;
       r = yield* once();
     }
-    return { ...r, previous, excerpt: yield* shown(r.log, setup.worktree, r.code === 0 ? 0 : 6000), ...(yield* tree(setup.worktree)) };
+    const { dirty } = yield* tree(setup.worktree);
+    return { ...r, previous, cleanStart, head: start.head, dirty, excerpt: yield* shown(r.log, setup.worktree, r.code === 0 ? 0 : 6000) };
   });
 
 // The runs the sessions of a round asked for, one by one, each into a log of its own in the folder `logs`.

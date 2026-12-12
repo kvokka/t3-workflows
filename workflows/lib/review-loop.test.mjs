@@ -1,43 +1,120 @@
-// That an answer of the owner reaches a coder of the same run (review-loop.mjs), what a session of it is shown of the
-// history, and the refusal of a brief too large (persist.mjs), without T3: `node lib/review-loop.test.mjs`.
+// Exercise the whole loop with scripted agents, CI, worktree snapshots and owner answers.
 import assert from "node:assert/strict";
-import "./test-runtime.mjs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { records } from "./test-runtime.mjs";
 
-const briefs = {}; // name of a session -> its brief
-const owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null]; // the second question is withdrawn
+const root = mkdtempSync(join(tmpdir(), "loop-"));
+const project = join(root, "o", "paint");
+mkdirSync(project, { recursive: true });
 const blocked = { status: "blocked", question: "Which colour?", report: "", observations: [] };
-const sessions = {
-  "coder-1": blocked,
-  "coder-2": blocked,
-  "coder-3": { status: "done", report: "", observations: [] },
-  "reviewer-3": { score: 5, findings: [{ weight: "blocking", text: "a bug" }], review: "", observations: [] },
-  summary: "the summary",
-};
-const steps = {
-  setup: { value: { base: "b", branch: "main", worktree: "/repo" } },
-  budgets: { value: { ci: 300, test: 20 } },
-  "ci-3": { code: 0, seconds: 1, head: "h", dirty: 0, log: "ci.log", excerpt: "", previous: [] },
-  "tree-3": { head: "h", dirty: 0 },
-  "end-tree": { head: "h", dirty: 0 },
-};
+const done = { status: "done", report: "ready", observations: [] };
+const feedback = { ...done, status: "ci", report: "check the palette" };
+const pass = { score: 9, findings: [], review: "", observations: [] };
+const low = { ...pass, score: 8 };
+const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
+const clean = { head: "h", dirty: 0 };
+const green = { ...clean, cleanStart: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
+const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
-T3.step = (name, options, body) => (name in steps ? Effect.succeed(steps[name]) : step(name, options, body));
 T3.store.transaction = (body) => body;
 T3.ask = () => Effect.sync(() => owner.shift());
 T3.stop = (reason) => Effect.succeed(reason);
-T3.agent = { try: (name, { brief }) => Effect.sync(() => {
-  assert.ok(name in sessions, `no session ${name} was expected`);
+
+let owner, briefs, sessions, steps, calls;
+T3.step = (name, options, body) => {
+  if (/^ci-\d+$/.test(name)) calls.push(name);
+  if (name in steps) return Effect.succeed(steps[name]);
+  if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
+  if (/^ci-\d+$/.test(name)) return Effect.succeed(green);
+  if (name.startsWith("hints-")) return Effect.succeed({ value: { hints: [] } });
+  return step(name, options, body);
+};
+T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
+  calls.push(name);
+  if (name === "summary") return { outcome: "done", value: "the summary" };
+  assert.equal(thread, undefined);
+  assert.deepEqual(model, name.startsWith("coder-")
+    ? { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] }
+    : { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] });
+  assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
   return { outcome: "done", value: sessions[name] };
 }) };
 const loop = (await import("../review-loop.mjs")).default;
+const run = (agents, results = {}, input = {}) => {
+  briefs = {};
+  calls = [];
+  sessions = agents;
+  steps = {
+    setup: { value: { base: "b", branch: "main", worktree: project } },
+    budgets: { value: { ci: 900, test: 20 } },
+    "end-tree": clean,
+    ...results,
+  };
+  return loop.body({ project, task: "paint it", ci: "check", ...input }, { id: "loop-test" }).run();
+};
 
-// An answer counts as a round; one in the last round, given or withdrawn, is followed by one round more.
-const ended = await loop.body({ project: "/repo", task: "paint it", ci: "true", rounds: 2 }, { id: "loop-test" }).run();
-assert.deepEqual(Object.keys(briefs), ["coder-1", "coder-2", "coder-3", "reviewer-3", "summary"]);
-assert.match(briefs["coder-2"], /round 2 of 2.*paint it blue/s);
-assert.match(briefs["coder-3"], /round 3 of 3.*paint it blue.*the owner left it unanswered: decide it yourself/s);
-assert.match(ended, /^not passed by round 3/);
+try {
+  owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
+  const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
+  assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
+  assert.match(briefs["coder-1"], /create_goal.*targeted tests only/s);
+  assert.match(briefs["coder-3"], /paint it blue.*the owner left it unanswered: decide it yourself/s);
+  assert.match(ended, /review limit reached.*blocking findings/);
+
+  // Green feedback on the final allowed CI cycle still permits confirmation and review.
+  const confirm = { "coder-1": feedback, "coder-2": done, "reviewer-2": pass };
+  const result = await run(confirm, { "ci-1": { ...green, seconds: 249 } }, { ciCycles: 1 });
+  assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "reviewer-2", "summary"]);
+  assert.match(briefs["coder-2"], /249 seconds.*may also run the whole test suite.*check the palette/s);
+  assert.equal(result.ciCycles, 1);
+  assert.equal(result.reviews, 1);
+
+  const moved = { head: "new", dirty: 0 };
+  await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
+    "ready-2": moved, "tree-2": moved, "end-tree": moved });
+  assert.match(briefs["coder-1"], /249 seconds.*may also run the whole test suite/s);
+  assert.match(briefs["coder-2"], /600 seconds.*targeted tests only/s);
+  assert.ok(calls.includes("ci-2"));
+
+  // Red cycles never buy a review. They spend the same budget before and after a review.
+  const coders = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`coder-${i + 1}`, done]));
+  const reds = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`ci-${i + 1}`, red]));
+  assert.match(await run(coders, reds), /CI limit reached.*15\/15.*0\/3/);
+  assert.match(briefs["coder-2"], /targeted tests only.*bad brush/s);
+  assert.match(await run({ "coder-1": done, "reviewer-1": bug, "coder-2": done }, { "ci-2": red }, { ciCycles: 2 }),
+    /CI limit reached.*1\/3/);
+  assert.match(briefs["coder-2"], /wrong colour/);
+
+  const lowScores = { "coder-1": done, "reviewer-1": low, "coder-2": done, "reviewer-2": low, "coder-3": done, "reviewer-3": low };
+  assert.match(await run(lowScores), /review limit reached.*3\/3.*8\/10/);
+  assert.equal(records.get("run-results/loop-test").disposition, "stopped");
+  assert.equal(records.get("run-results/loop-test").score, 8);
+  assert.match((await run(lowScores, {}, { passScore: 8 })).outcome, /^passed/);
+
+  for (const state of [
+    { "ready-1": moved }, { "ready-1": { ...clean, dirty: 1 } },
+    { "ci-1": { ...green, cleanStart: false } }, { "ci-1": { ...green, timedOut: true } },
+  ]) assert.match(await run({ "coder-1": done }, state, { ciCycles: 1 }), /CI limit reached/);
+  assert.match(await run({ "coder-1": done, "reviewer-1": pass }, { "tree-1": moved }, { reviews: 1 }), /HEAD moved/);
+  assert.match(await run({}, {}, { reviews: 0 }), /positive integers/);
+
+  const pending = { from: "client", to: "paint", id: "swatches", need: "list", why: "selector", answer: null };
+  const board = { "board-1": { rows: [] }, "board-save-1": "", "board-gate-1": { rows: [pending] } };
+  assert.match(await run({ "coder-1": done }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "" } }),
+    /CI limit reached.*swatches/);
+
+  // A continuation starts with the history of the stopped run but its own CI and review limits.
+  const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], history: ["### Round 7, review: 8/10\nfix x"] };
+  const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { value: inherited } },
+    { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
+  assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);
+  assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
 
 const { sinceReview } = await import("./review-loop-history.mjs");
 const { tooLarge } = await import("./persist.mjs");
@@ -45,7 +122,7 @@ const { tooLarge } = await import("./persist.mjs");
 const history = [
   "### Round 1, coder: done\nr1",
   "### Round 1, review: 8/10, continue\nfix x",
-  "### Round 2, coder: partial\nr2",
+  "### Round 2, coder: ci\nr2",
   "### Round 3, coder: done\nr3",
 ];
 assert.equal(sinceReview(history), history.slice(1).join("\n\n"));

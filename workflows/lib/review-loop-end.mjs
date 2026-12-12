@@ -11,17 +11,16 @@ const S = Schema;
 // ends; `history` and `answers` grow in place.
 export const ending = ({ input, run, prompts, keep, workspaceOf, history, answers, state }) => {
   // The end of every run: a summary of the whole task, for `thread` and the run's result.
-  const finish = (outcome, setup, disposition = "stopped", score = null) =>
+  const finish = (outcome, setup, reviewedHead) =>
     Effect.gen(function* () {
-      const { task, headline, lastCi } = state();
+      const { task, headline, lastCi, score } = state();
       let summary = null;
       let where = "";
       let head = null;
       if (setup) {
         yield* keep("end");
-        const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
-        head = at.head;
-        where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
+        head = reviewedHead ?? (yield* step("end-tree", { returns: Tree }, tree(setup.worktree))).head;
+        where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${head}.`;
         const summed = yield* agent.try("summary", {
           project: input.project,
           workspace: workspaceOf(setup),
@@ -31,7 +30,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           brief: fill(prompts.summary, {
             outcome,
             ...setup,
-            head: at.head,
+            head,
             task,
             answers: answers.join("\n\n") || "(none)",
             history: history.join("\n\n") || "(none)",
@@ -48,7 +47,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
         { returns: S.Void },
         Effect.asVoid(
           resultOf(run.id, LoopResult).set({
-            disposition,
+            disposition: reviewedHead ? "passed" : "stopped",
             outcome,
             worktree: setup?.worktree ?? null,
             branch: setup?.branch ?? null,

@@ -25,7 +25,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 30,
+    version: 31,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -231,7 +231,6 @@ export default workflow(
             }),
           ]),
         ),
-        input.rounds,
       );
       if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
       yield* reconcile("build");

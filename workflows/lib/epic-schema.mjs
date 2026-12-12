@@ -2,7 +2,7 @@
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
 import { Replies } from "./findings.mjs";
 import { Model } from "./sessions.mjs";
-import { Waited } from "./shell.mjs";
+import { Waited, loopFields } from "./shell.mjs";
 
 const S = Schema;
 
@@ -13,7 +13,6 @@ export const SEAM_REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", 
 export const SCOUT_TIMEOUT = "30 minutes";
 export const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
 export const RECONCILES = 3; // times the board of requests is settled in a row
-export const FOLLOW_ROUNDS = 4; // the rounds of a loop started again for a request or an answer
 
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project with epic.json
@@ -28,8 +27,7 @@ export const Payload = S.Struct({
   // keeps them (a program, from milestone to milestone) and gets them back on the epic's branch.
   worktrees: S.optional(S.Record(S.String, S.String)),
   approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
-  rounds: S.optional(S.Number), // the rounds of a repository's loop; default: the loop's own
-  passScore: S.optional(S.Number), // the pass score of a repository's loop; default: the loop's own
+  ...loopFields,
   architect: S.optional(Model),
   scout: S.optional(Model),
   seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
@@ -46,7 +44,6 @@ export const Config = S.Struct({
       path: S.String,
       about: S.String,
       coder: S.optional(Model),
-      reviewer: S.optional(Model),
       ci: S.optional(S.String),
     }),
   ),
@@ -68,7 +65,7 @@ export const Side = S.Struct({ summary: S.String, files: S.Array(S.String), gaps
 export const Place = S.Struct({ path: S.String, base: S.String });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
-// What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed or was accepted
+// What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed
 // (`LoopResult` of lib/shell.mjs), and no request is left without an answer.
 export const EpicResult = S.Struct({
   disposition: S.Literals(["passed", "failed", "stopped"]),

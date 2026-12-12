@@ -82,7 +82,7 @@ A program builds to the goal without stopping for the user: every milestone that
 branches unasked, and only a milestone whose build did not pass, the second in a row that its stand did not hold, or a
 question no agent can settle, waits for them. Pass `autoMerge: false` only when the user asks to see the milestones:
 they are then shown each one that passed and gives them something to see or try, with its stand up and what it showed.
-The other fields of both inputs (`approvePlan`, `rounds`, `base`, the models) are in their READMEs: pass what the user
+The other fields of both inputs (`approvePlan`, `ciCycles`, `reviews`, `base`, the models) are in their READMEs: pass what the user
 asks for.
 
 Give the user the run id. The run, the loops it starts and their questions are on the Workflows page of T3 ("Needs

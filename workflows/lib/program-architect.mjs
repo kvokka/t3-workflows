@@ -9,7 +9,7 @@ import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { checkGoal, prdGoal } from "./program-completion.mjs";
 import { Milestone } from "./program-keys.mjs";
-import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
+import { loopLimits, bullets, fill } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const { agent } = T3;
@@ -41,6 +41,7 @@ export const architect = (c) =>
     let said = "";
     // Where a review loop builds the milestone with no epic between, the milestone's task is reviewed as an epic's
     // plan is (lib/plan-review.mjs), by `planReviewers` of the epics' input: nothing else reads it before it is built.
+    const { ciCycles, reviews: loopReviews } = loopLimits(input.epic);
     const reviewers = setup.loop ? (input.epic?.planReviewers ?? PLAN_REVIEWERS) : [];
     // An epic's input is checked by the epic; here nothing else reads it, and one model in place of a list would run no review.
     if (!Array.isArray(reviewers)) return yield* end(`\`epic.planReviewers\` of the program's input is no list of models ([]: no review). ${where}`);
@@ -154,7 +155,8 @@ export const architect = (c) =>
             decisions: draft.decisions?.length ? bullets(draft.decisions) : "(none)",
             said: [comments, ...answers].join("\n"),
             note: draft.note.trim() || "(none)",
-            rounds: input.epic?.rounds ?? LOOP_ROUNDS,
+            ciCycles,
+            loopReviews,
             review: reviewed,
             reviews: PLAN_REVIEWS,
             earlier,

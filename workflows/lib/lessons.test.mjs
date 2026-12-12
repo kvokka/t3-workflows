@@ -311,7 +311,7 @@ try {
   const head = git(project, "rev-parse", "HEAD").toString().trim();
   T3.step = (name, options, body) => {
     if (name === "budgets") return Effect.succeed({ value: { ci: 300, test: 20 } });
-    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
+    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, cleanStart: true, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
     return step(name, options, body);
   };
@@ -319,6 +319,7 @@ try {
   const summarizer = { instanceId: "local", model: "summary" };
   T3.agent = { try: (name, { brief, model }) => Effect.sync(() => {
     calls.push(name);
+    if (name.startsWith("reviewer-")) assert.equal(model.model, "claude-fable-5-2");
     if (name === "coder-1" || name === "reviewer-1") return { outcome: "failed", reason: "timeout" };
     if (name === "summary") {
       assert.deepEqual(model, summarizer);
@@ -330,7 +331,7 @@ try {
     return { outcome: "done", value: { score: 10, review: "", findings: [], observations: [confirm(hint, more), lint, confirm(hint)] } };
   }) };
   const loop = (await import("../review-loop.mjs")).default;
-  const input = { project, task, ci: "check", rounds: 1, summarizer };
+  const input = { project, task, ci: "check", reviews: 1, summarizer };
   await loop.body(input, { id: "retry" }).run();
   assert.deepEqual(calls, ["coder-1", "coder-1-again", "reviewer-1", "reviewer-1-again", "summary"]);
   assert.equal(journal.get("lessons-reviewer-1-again").rejected, 1);
