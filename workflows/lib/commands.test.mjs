@@ -21,7 +21,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
   assert.equal(file, "gh");
   if (line.endsWith("--json subIssues")) return done(null, '{"subIssues":{"nodes":[{"url":"part"}]}}', "");
-  if (line.endsWith("--json body,state")) return done(null, '{"state":"OPEN","body":"<!-- t3 epic e1 api -->"}', "");
+  if (line.includes("body state viewerDidAuthor")) return done(null, '{"data":{"resource":{"state":"OPEN","body":"<!-- t3 epic e1 api -->","viewerDidAuthor":true}}}', "");
   if (line.startsWith("issue close")) return calls.push(["close", args[2]]), done(null, "", "");
   if (line.startsWith("api repos/")) return done(null, JSON.stringify(said), "");
   if (line.includes("addReaction")) return calls.push(["seen"]), done(null, "{}", "");

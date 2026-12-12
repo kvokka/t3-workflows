@@ -28,8 +28,11 @@ export const readIssue = (cwd, url) => json(cwd, "issue", "view", url, "--json",
 export const foundIssue = (cwd, mark) =>
   Effect.gen(function* () {
     const list = (...search) => json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body", ...search);
-    const of = (issues) => issues.find((i) => i.body.includes(mark));
-    return of(yield* list()) ?? of(yield* list("--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`));
+    const candidates = [...(yield* list()), ...(yield* list("--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`))];
+    for (const issue of candidates.filter((i) => i.body.includes(mark))) {
+      const r = yield* json(cwd, "api", "graphql", "-f", "query=query($url: URI!) { resource(url: $url) { ... on Issue { viewerDidAuthor } } }", "-f", `url=${issue.url}`);
+      if (r.data.resource.viewerDidAuthor) return issue;
+    }
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker.
 export const ownIssue = (cwd, mark, title, body) =>
@@ -47,7 +50,7 @@ export const partsOf = (cwd, issue) =>
   Effect.map(json(cwd, "api", "graphql", "-f", `query=${PARTS}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
 // The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
 export const ownComments = (cwd, issue) =>
-  Effect.map(json(cwd, "issue", "view", issue, "--json", "comments"), (r) => r.comments.filter((c) => c.viewerDidAuthor).map((c) => c.body));
+  Effect.map(issueComments(cwd, issue), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor).map((c) => c.body));
 // The sub-issues of `issue` closed as completed, and theirs, in any repository: a program's merged milestones and
 // their repositories' issues. A pull request links an issue only by a closing keyword, and links a closed one too.
 const DONE =
@@ -89,7 +92,6 @@ export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 // marker, and one a run has read carries its 👀 (`markRead`). A command to the workflows is none of them. A passer-by's comment on a public issue decides nothing.
 // One longer than `WHOLE` is cut, so that `limit` of them fit a brief (T3 refuses one over 120,000 characters), and says
 // so, with the command that prints it whole.
-// shortcut: among the 100 newest comments, the last `limit`; page once an owner writes more between two readings.
 const WHOLE = 4000;
 const said = ({ url, body }) =>
   body.length <= WHOLE
@@ -97,21 +99,36 @@ const said = ({ url, body }) =>
     : `${body.slice(0, WHOLE)}\n\n(The workflow cut this comment here, at ${WHOLE} of its ${body.length} characters. Read it whole before ` +
       `you act on it: \`gh issue view '${url}' --json comments --jq '.comments[] | select(.url == "${url}") | .body'\`)`;
 const COMMENTS =
-  "query($url: URI!) { resource(url: $url) { ... on Issue { comments(last: 100) { nodes { id url body createdAt authorAssociation author { login } reactionGroups { content viewerHasReacted } } } } } }";
+  "query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(first: 100, after: $cursor) { nodes { id url body createdAt viewerDidAuthor authorAssociation author { login } reactionGroups { content viewerHasReacted } } pageInfo { hasNextPage endCursor } } } } }";
+// Read every page in chronological order, including markers older than the newest page.
+export const issueComments = (cwd, issue) =>
+  Effect.gen(function* () {
+    let cursor;
+    let result;
+    const nodes = [];
+    do {
+      const args = ["api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`];
+      if (cursor) args.push("-f", `cursor=${cursor}`);
+      result = (yield* json(cwd, ...args)).data.resource;
+      nodes.push(...result.comments.nodes);
+      cursor = result.comments.pageInfo?.hasNextPage ? result.comments.pageInfo.endCursor : null;
+    } while (cursor);
+    return { ...result, comments: { nodes } };
+  });
 export const Said = S.Array(S.Struct({ id: S.String, by: S.String, at: S.String, body: S.String }));
 export const fresh = (comments, limit) =>
   comments
     .filter(
       (c) =>
-        !c.body.includes("<!-- t3 ") &&
+        !(c.viewerDidAuthor && c.body.includes("<!-- t3 ")) &&
         !isCommand(c.body) &&
         ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
         !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
     )
-    .slice(-limit)
+    .slice(0, limit)
     .map((c) => ({ id: c.id, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) }));
 export const unread = (cwd, issue) =>
-  Effect.map(json(cwd, "api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`), (r) => fresh(r.data.resource.comments.nodes, 20));
+  Effect.map(issueComments(cwd, issue), (r) => fresh(r.comments.nodes, 20));
 // 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
 // fails costs only that: the comment is read once more. How many were made.
 export const markRead = (cwd, ids) =>
@@ -131,7 +148,7 @@ export const markRead = (cwd, ids) =>
 // A comment on an issue, one per marker; its address.
 export const comment = (cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const found = (yield* json(cwd, "issue", "view", issue, "--json", "comments")).comments.find((c) => c.body.includes(mark));
+    const found = (yield* issueComments(cwd, issue)).comments.nodes.find((c) => c.viewerDidAuthor && c.body.includes(mark));
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 
@@ -202,8 +219,9 @@ export const abandon = (cwd, issue, mark, made, text) =>
     yield* comment(cwd, issue, mark, text);
     const closed = [];
     for (const url of yield* subIssues(cwd, issue)) {
-      const { body, state } = yield* json(cwd, "issue", "view", url, "--json", "body,state");
-      if (state !== "OPEN" || !body.includes(made)) continue;
+      const r = yield* json(cwd, "api", "graphql", "-f", "query=query($url: URI!) { resource(url: $url) { ... on Issue { body state viewerDidAuthor } } }", "-f", `url=${url}`);
+      const { body, state, viewerDidAuthor } = r.data.resource;
+      if (state !== "OPEN" || !viewerDidAuthor || !body.includes(made)) continue;
       yield* close(cwd, url, mark, text, "not planned");
       closed.push(url);
     }

@@ -1,6 +1,6 @@
 // The commands of the owner on a GitHub issue (github-comment.mjs): what a comment asks for, and what was started on
 // its issue before.
-import { gh, marker } from "./github.mjs";
+import { gh, issueComments, marker } from "./github.mjs";
 import { EPIC, PROGRAM } from "./program-keys.mjs";
 import { goalOf } from "./program-issue.mjs";
 import { epicsIn } from "./program-told.mjs";
@@ -33,13 +33,9 @@ export const foundIn = ({ viewerDidAuthor, body, comments }) => {
   const [, workflow, id] = made ?? comments.nodes.filter((c) => c.viewerDidAuthor).map((c) => MADE.exec(c.body)).findLast(Boolean) ?? [];
   return workflow ? { workflow, id, part: Boolean(made?.[3]) } : null;
 };
-const ASKED =
-  "query($url: URI!) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(last: 100) { nodes { body viewerDidAuthor } } } } }";
 // `epics`: every epic started on the issue, the newest first; `passed`: what was found is an epic that is done.
-// shortcut: among the 100 newest comments; page once a run leaves no comment among them.
 export const readAsked = (cwd, url) =>
-  Effect.map(gh(cwd, "api", "graphql", "-f", `query=${ASKED}`, "-f", `url=${url}`), (text) => {
-    const issue = JSON.parse(text).data.resource;
+  Effect.map(issueComments(cwd, url), (issue) => {
     const ours = issue.comments.nodes.filter((c) => c.viewerDidAuthor).map((c) => c.body);
     const found = foundIn(issue);
     const passed = ours.some((body) => body.includes(marker(EPIC, found?.id, "end")) && /^## The epic `\w+` passed:/.test(body));
