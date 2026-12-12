@@ -2,7 +2,7 @@
 // where it stands (lib/program-told.mjs, `resumeOf` of lib/program-resume.mjs): `node lib/program-told.test.mjs`.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -37,7 +37,9 @@ try {
   const [origin, old, root] = ["origin", "old", "shop"].map((name) => join(tmp, "o", name));
   git(tmp, "init", "-q", "--bare", "-b", "main", origin);
   git(tmp, "clone", "-q", origin, old);
-  git(old, "commit", "-qm", "start", "--allow-empty");
+  writeFileSync(join(old, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+  git(old, "add", "t3.json");
+  git(old, "commit", "-qm", "start");
   git(old, "push", "-q", "origin", "HEAD:main");
   for (const branch of ["program/aaaa", "epic/e2"]) {
     git(old, "switch", "-qc", branch);

@@ -1,48 +1,28 @@
 // The repositories of an epic or program and their worktrees.
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { exec, git, hasBranch, runScript, scriptsOf } from "./shell.mjs";
+import { projectMap } from "./project.mjs";
 
-export const readConfig = (root, required) =>
+const commitOf = (repo, base) => Effect.gen(function* () {
+  const ref = yield* exec("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], repo);
+  if (ref.code === 1) return null;
+  if (ref.code !== 0) return yield* Effect.fail(new Error(`git rev-parse in ${repo}: ${ref.out.trim()}`));
+  return ref.stdout.trim();
+});
+
+// Paths are relative to the main checkout even when a different commit supplies the map.
+export const readConfig = (root, required, base = "HEAD") =>
   Effect.gen(function* () {
-    const text = yield* Effect.tryPromise({
-      try: () => readFile(join(root, "epic.json"), "utf8").catch((cause) => {
-        if (!required && cause.code === "ENOENT") return "{}";
-        throw cause;
-      }),
-      catch: (cause) =>
-        new Error(
-          `${root} has no readable epic.json (${cause.message}): the root repository names its repositories there, ` +
-            `as {"repos": {"<name>": {"path": "<folder, relative to the root>", "about": "<what it is>"}}}.`,
-        ),
-    });
-    const { repos: entries = {}, roadmap } = JSON.parse(text);
-    if (!entries || typeof entries !== "object" || Array.isArray(entries))
-      return yield* Effect.fail(new Error("epic.json: repos must be an object keyed by repository name"));
-    const repos = {};
-    const rootPath = resolve(root);
-    const folders = new Map([[basename(rootPath), `root (${rootPath})`]]);
-    for (const [name, repo] of Object.entries(entries)) {
-      if (!/^[a-z0-9][a-z0-9_-]*$/.test(name))
-        return yield* Effect.fail(new Error(`epic.json: "${name}" is no name of a repository (a-z, 0-9, - and _)`));
-      const path = resolve(root, repo.path);
-      // The root's worktree is kept as `root`: a second name for it would give one tree two loops.
-      if ((name === "root") !== (path === rootPath))
-        return yield* Effect.fail(new Error(`epic.json: the name "root" and the path "." go together, for the root repository itself`));
-      const folder = basename(path);
-      const other = folders.get(folder);
-      if (other && name !== "root")
-        return yield* Effect.fail(new Error(`epic.json: ${other} and ${name} (${path}) share the worktree folder "${folder}"`));
-      folders.set(folder, `${name} (${path})`);
-      yield* git(path, "rev-parse", "--git-dir");
-      repos[name] = { ...repo, path, about: repo.about ?? "" };
-    }
-    if (required && Object.keys(repos).length === 0) return yield* Effect.fail(new Error("epic.json names no repositories"));
-    return { repos, roadmap: roadmap ?? "engineering/roadmap.md" };
+    const commit = yield* commitOf(root, base);
+    if (!commit) return yield* Effect.fail(new Error(`the base "${base}" names no commit in ${root}`));
+    const listed = yield* git(root, "ls-tree", "--name-only", commit, "--", "epic.json");
+    const source = listed ? yield* git(root, "show", `${commit}:epic.json`) : undefined;
+    if (required && source === undefined) return yield* Effect.fail(new Error(`${root} has no readable epic.json`));
+    return yield* Effect.tryPromise({ try: () => projectMap(root, source), catch: (cause) => cause });
   });
 
-export const configOf = (root) => Effect.map(readConfig(root, true), ({ repos }) => ({ repos }));
+export const configOf = (root, base) => Effect.map(readConfig(root, true, base), ({ repos }) => ({ repos }));
 
 const setupLock = "T3 worktree setup";
 
@@ -75,10 +55,8 @@ export const worktreeOf = (repo, branch, base, place) =>
   Effect.gen(function* () {
     let commit;
     if (base !== undefined) {
-      const ref = yield* exec("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], repo);
-      if (ref.code === 1) return { stop: `the base "${base}" names no commit in ${repo}` };
-      if (ref.code !== 0) return yield* Effect.fail(new Error(`git rev-parse in ${repo}: ${ref.out.trim()}`));
-      commit = ref.stdout.trim();
+      commit = yield* commitOf(repo, base);
+      if (!commit) return { stop: `the base "${base}" names no commit in ${repo}` };
     }
     const path = yield* prepareWorktree(repo, branch, commit, place);
     if (path === null) return { stop: `${place} is no worktree of ${repo}` };

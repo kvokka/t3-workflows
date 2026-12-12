@@ -44,7 +44,6 @@ export const Config = S.Struct({
       path: S.String,
       about: S.String,
       coder: S.optional(Model),
-      ci: S.optional(S.String),
     }),
   ),
 });

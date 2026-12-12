@@ -1,5 +1,5 @@
 // Check the parts of a plan the workflow must be able to route without ambiguity.
-import { TOPICS } from "./epic-rules.mjs";
+import { TOPICS } from "./project.mjs";
 
 export const planErrors = (draft, names, topics) => {
   const tasks = draft.repos.map((r) => r.repo);

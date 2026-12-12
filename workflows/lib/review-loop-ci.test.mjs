@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test-runtime.mjs";
 
-const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, durationOf, suiteRule } = await import("./review-loop-ci.mjs");
+const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
 const worktree = join(root, "o", "repo");
 const logs = join(root, "logs");
@@ -32,7 +32,17 @@ try {
   writeFileSync(scriptFile, "{");
   await assert.rejects(ciOfProject(worktree).run(), /No CI command.*JSON.*pass "ci"/);
   writeFileSync(scriptFile, JSON.stringify({ scripts: [{ name: "ci", command: "make check" }] }));
-  assert.equal(await ciOfProject(worktree).run(), "make check");
+  assert.deepEqual(await ciOfProject(worktree).run(), { ci: "make check" });
+  const gate = { name: "ci", command: "make check" };
+  for (const scripts of [
+    [gate, gate], [{ ...gate, command: "  " }], [gate, { name: "ci-fix", command: "" }],
+    [{ ...gate, runOnWorktreeCreate: true }], [{ ...gate, runOnWorktreeCreate: "false" }],
+  ]) {
+    writeFileSync(scriptFile, JSON.stringify({ scripts }));
+    await assert.rejects(ciOfProject(worktree).run(), /duplicate script|nonblank command|worktree creation|boolean/);
+  }
+  writeFileSync(scriptFile, JSON.stringify({ scripts: [gate, { name: "ci-fix", command: "fix" }] }));
+  assert.deepEqual(await ciOfProject(worktree).run(), { ci: "make check", fix: "fix" });
 
   git("init", "-q");
   git("config", "user.email", "test@example.org");
@@ -41,18 +51,57 @@ try {
   writeFileSync(join(worktree, "tracked"), "needs formatting\n");
   git("add", ".");
   git("commit", "-qm", "base");
-  const ci = 'if grep -q needs tracked; then echo formatted > tracked; echo "test failed"; exit 9; fi; echo "test passed"';
-  const result = await ciOf(1, { ...options, ci }).run();
-  assert.deepEqual(result.previous.map((p) => p.code), [9]);
-  assert.equal(readFileSync(result.previous[0].log, "utf8"), "test failed\n");
+  const fixture = join(worktree, "fixture");
+  writeFileSync(fixture, "baseline");
+  git("add", "fixture");
+  git("commit", "-qm", "fixture");
+  const original = git("rev-parse", "HEAD").toString().trim();
+  const ci = 'test -z "$(git status --porcelain)" && git show HEAD:tracked | grep -q formatted && echo "test passed"';
+  const fix = 'if grep -q needs tracked; then echo formatted > tracked && git add -- tracked; fi';
+  const result = await ciOf(1, { ...options, ci, fix }).run();
   assert.equal(result.code, 0);
   assert.equal(result.stable, true);
   assert.equal(result.head, git("rev-parse", "HEAD").toString().trim());
-  const total = durationOf({ ...result, seconds: 100, previous: [{ seconds: 150 }] });
-  assert.equal(total.seconds, 250);
-  assert.match(suiteRule(total), /targeted tests only/);
+  assert.notEqual(result.head, original);
+  assert.deepEqual(result.previous.map((p) => p.head), [original, result.head]);
   assert.equal(readFileSync(result.log, "utf8"), "test passed\n");
 
+  // A test may partially overwrite a fixture or even stage it. No exit status authorizes a commit.
+  for (const command of ["printf partial >fixture; exit 9", "printf partial >fixture; git add fixture", "printf partial >fixture"]) {
+    const failed = await ciOf(5, { ...options, ci: command, fix }).run();
+    assert.equal(failed.code, command.endsWith("9") ? 9 : 0);
+    assert.equal(failed.stable, false);
+    assert.equal(git("rev-parse", "HEAD").toString().trim(), result.head);
+    assert.match(failed.excerpt, /fixture/);
+    assert.equal(git("show", "HEAD:fixture").toString(), "baseline");
+    assert.equal(readFileSync(fixture, "utf8"), "partial");
+    git("restore", "--staged", "--worktree", "fixture");
+  }
+  for (const command of ["printf partial >fixture", "echo x >>fixture; git add fixture; exit 8",
+    "echo x >>fixture; git add fixture; echo other >>tracked", "git rm fixture"]) {
+    const failed = await ciOf(6, { ...options, ci: "touch should-not-run", fix: command }).run();
+    assert.equal(failed.stable, false);
+    assert.equal(failed.phase, "ci-fix");
+    git("restore", "--staged", "--worktree", "fixture", "tracked");
+    assert.equal(git("status", "--porcelain").length, 0);
+  }
+  const stageError = await ciOf(9, { ...options, ci, fix: "git add -- absent-file" }).run();
+  assert.equal(stageError.phase, "ci-fix");
+  assert.notEqual(stageError.code, 0);
+  assert.match(stageError.excerpt, /absent-file/);
+
+  git("config", "core.hooksPath", root);
+  tool("pre-commit", "echo refused >&2; exit 1");
+  const refused = await ciOf(7, { ...options, ci, fix: "echo edit >>fixture && git add fixture" }).run();
+  assert.equal(refused.stable, false);
+  assert.match(refused.excerpt, /Git exited 1:.*refused/s);
+  assert.equal(git("rev-parse", "HEAD").toString().trim(), result.head);
+  git("restore", "--staged", "--worktree", "fixture");
+  git("config", "core.hooksPath", "/dev/null");
+
+  git("config", "status.showUntrackedFiles", "no");
+  assert.equal((await ciOf(8, { ...options, ci: "touch unexpected" }).run()).stable, false);
+  rmSync(join(worktree, "unexpected"));
   const before = git("rev-parse", "HEAD").toString().trim();
   const moved = await ciOf(2, { ...options, ci: 'git commit --allow-empty -qm moved' }).run();
   assert.equal(moved.head, before);
@@ -78,9 +127,11 @@ try {
   assert.equal(git("status", "--porcelain").length, 0);
 
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
-  tool("timeout", 'echo "timeout: sending signal TERM" >&2; exit 124');
+  tool("timeout", 'printf partial >fixture; echo "timeout: sending signal TERM" >&2; exit 124');
   const stopped = await ciOf(4, { ...options, ci: "true" }).run();
   assert.equal(stopped.timedOut, true);
+  assert.equal(git("show", "HEAD:fixture").toString(), "baseline");
+  assert.equal(readFileSync(fixture, "utf8"), "partial");
 } finally {
   process.env.PATH = path;
   rmSync(root, { recursive: true, force: true });

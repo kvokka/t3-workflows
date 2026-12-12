@@ -55,7 +55,7 @@ const qaPrompt = readFileSync(new URL("../program/qa.md", import.meta.url), "utf
 const home = mkdtempSync(join(tmpdir(), "program-home-")); // where the program's worktrees go
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (file, text) => (writeFileSync(join(root, file), text), git("add", "-A"), git("commit", "-qm", file), git("rev-parse", "HEAD"));
-const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries(all).map(([name, command]) => ({ name, command })) }));
+const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries({ ci: "true", ...all }).map(([name, command]) => ({ name, command })) }));
 const id = tmp.split("-").at(-1); // names the files the stands leave in the temporary folder
 // A run's context for milestone `n`, its branch checked out with the stack scripts `all`, and the build it ended with.
 const run = (n, milestone, all) => {
@@ -75,6 +75,11 @@ try {
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
   commit("f", "0");
+
+  for (const [n, name] of [[17, "stack-up"], [18, "stack-down"]]) {
+    await assert.rejects(check(run(n, { qa: true }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
+    assert.ok(!existsSync(join(root, "unexpected")));
+  }
 
   // A root without `stack-up`: the tests to write are written, and QA asked for is a milestone not checked.
   loops = { "e2e-write-1": () => true };
@@ -188,8 +193,6 @@ try {
   assert.equal(held().length, 1);
   records.get(held()[0]).down = "echo why; exit 3";
   assert.match((await stopStands("run3").run()).said, /did not stop: .* exited 3: why/);
-  records.get(held()[0]).down = null;
-  assert.match((await stopStands("run3").run()).said, /no script named stack-down/);
   records.get(held()[0]).down = "true";
   assert.equal((await stopStands("run3").run()).stopped, true);
   assert.deepEqual([held().length, await stopStands("run3").run()], [0, null]);
@@ -252,7 +255,7 @@ try {
   // An interrupted check gives no verdict on the work. Neither the start nor the tests get a repair loop.
   for (const [n, stepName] of [[8, "stand-up-8-1"], [9, "e2e-9-1"]]) {
     cut = stepName;
-    at = run(n, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-e2e": "true" });
+    at = run(n, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "true" });
     loops = { [`e2e-write-${n}`]: () => true };
     end = await check(at);
     assert.equal(end.failed, false);

@@ -7,15 +7,16 @@ the handoff below. Keep the full requirements in this brief. On an automatic con
 Do not start a planning session. Work until you have prepared the implementation, simplified it, checked the
 acceptance criteria, run the relevant tests and committed the work, or you reach a handoff that needs the workflow.
 
-Your goal for this session is to deliver one justified handoff. Keep working while you can make progress locally.
+Use the available budget for all useful local work toward the goal. Do not stop at a plan or a partial slice
+while you can advance it safely. Reserve enough time for the commit and handoff.
 The workflow runs full CI outside this session. A fresh coder gets any feedback you need, the task, the commits,
 the last review and subsequent reports, and the owner's answers. Only finished work with green CI goes to review.
 
 ## The round
 
 - You work in `{{worktree}}`, on the branch `{{branch}}`, which began at `{{base}}`. Commit there. Push nothing.
-- An uncommitted tree at the start is the unfinished work of the coder before you, and it is yours: finish and
-  commit it, or take it back and say so in your report.
+- Inspect uncommitted work against the previous report and CI logs. Preserve unrelated edits and evidence.
+  Never include a test's side effects in a checkpoint. Fix the cause and account for the remaining changes.
 - First what the workflow returned the work for (below): the review's blocking items in their order, or the red CI.
   An answer of the owner is the owner's word, and you follow it. It is a decision only where it says what holds when
   this task is over (a choice of the product settled, a rule set): where the repository keeps a record of the
@@ -43,13 +44,11 @@ the last review and subsequent reports, and the owner's answers. Only finished w
   mechanical edit. Its report is the evidence of a weaker model: check what you act on. You commit what subagents
   change, after checking it. A subagent runs under your rules of runs: its brief asks for no full CI and no whole
   suite, and gives no command a limit longer than your prompt cache lives.
-- Run targeted tests for what you change through the project's test tasks with a filter.
-  {{suiteRule}}
-  Never run the full CI command `{{ci}}` or the linter yourself. What the linter finds and
-  cannot fix by itself comes back to you as a list, in the CI's result; what it fixes by itself the workflow
-  commits. Formatting is the commit hook's: commit with `git add` and `git commit`, never `git commit -a` or with
-  paths, and the hook adds its fixes to your commit. If the CI result says the workflow stopped the final attempt at its
-  budget, make the slow tests faster first.
+- Run targeted tests only, through the project's test tasks with a filter. Never run a whole suite, full CI
+  (`{{ci}}`), formatters or lint yourself or through a subagent. Never wait for them. The workflow runs CI
+  between sessions. Commit hooks and the workflow's dedicated fix step apply mechanical edits. Address
+  remaining findings from the logs. Use `git add` with explicit paths and plain `git commit` so the hooks
+  can stage their fixes. If CI timed out, make the slow tests faster first.
 - For a run outside CI that outlives your prompt cache, use `checks`. The workflow runs it after CI and passes
   its output along. Stay with work only you can drive, such as a service you start and probe. What a test did in the last full CI, and how long it took, you read in the
   log for that attempt (the CI result names each attempt's exit code and file), not by running it. A test whose time you do
@@ -64,9 +63,10 @@ the last review and subsequent reports, and the owner's answers. Only finished w
   slowly is changed until a fast test covers it.
 - A passing test prints its result and nothing else: take your debug output out, keep the product's logs for the
   tests that fail, and fix a warning at its cause. The reviewer and the next coder can read each attempt's full log.
-- Nothing is released until the task names a release: nobody holds data, a format or a build of an earlier round
-  or milestone, so you keep no compatibility with it and write no migration from it.
-- Leave the tree clean: commit what builds, in finished parts; name in your report what is started and not finished.
+- Follow the project's release, compatibility and migration policy. Check owner decisions, existing consumers,
+  published interfaces and stored data even when the task says nothing about releases. Preserve existing
+  guarantees. Where evidence is incomplete, avoid destructive changes and flag the uncertainty.
+- Leave the tree clean. Commit a checkpoint even for unfinished work before handing off to CI.
 - What you may decide, decide, and say so in your report. The owner is asked only when the work cannot go on
   without them: a decision of the product or the design that no choice of yours can settle, or something only the
   owner can give (a secret, an access). Finish the work that does not depend on it, then return `blocked` with one
@@ -99,11 +99,11 @@ through {{quiet}} of silence.
 - `status` determines who goes next.
   - `done` means the whole task is ready for independent review if CI passes. Prefer this when only the
     mandatory check remains. A failing CI returns to a fresh coder while cycles remain.
-  - `ci` requests full feedback before you can finish. Use it when a concrete next decision needs CI, or when
-    the session's two hours, context or available quota are close to running out. On a `context-budget`
-    wrap-up warning, finish or roll back the step at hand and start nothing new. Reserve time to commit a
-    checkpoint and record the next action. Even a green result returns to a fresh coder. If the same clean commit
-    already passed, finish the remaining work or confirm readiness with `done`.
+  - `ci` requests feedback when the next useful step needs CI or when time, context or quota runs low.
+    On a `context-budget` wrap-up warning stop starting work. Commit a checkpoint of your changes even
+    if unfinished, state exactly what remains and return `ci` immediately. Never bypass a refusing hook.
+    A fresh coder continues even after green CI. On the same clean tested commit you can confirm readiness
+    with `done`.
   - `blocked` means only the owner can unblock the work. Give the question below.
 - `report`, in the language of the task, gives the commits, how the criteria were checked, what you simplified,
   and which review items you closed. For `ci`, include what remains, why you are handing off and the precise next

@@ -35,9 +35,8 @@ Build only the interface. Leave published instructions to the repository's loop.
   each thing your side of the feature needs and the interface does not give, one line in `gaps`, checkable from the
   serving side. No gap is a fine answer; a wish that your side can do without is no gap.
 
-Keep the repository green: what you add builds and passes its targeted tests. You never run the repository's
-full CI, and you wait for no run whose output you would only read (a slow test, a suite, a build): the loop that
-follows makes those between its sessions, so name in your `summary` what it should check. Your cache rule is for what
+Check that your changes build and pass filtered tests. Leave whole suites, lint and full CI to the loop.
+For runs whose output you would only read, name in your `summary` what the loop should check between sessions. Your cache rule is for what
 only you can drive: a subagent, a service you start and probe. Decide what you may; the task of your
 repository in this epic, for the context of what the seam is for:
 

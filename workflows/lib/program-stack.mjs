@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
+import { repoVariable } from "./project.mjs";
 import { Stand, onStand, scriptsOf, standOf } from "./shell.mjs";
 import { step } from "./step.mjs";
 
@@ -37,7 +38,7 @@ const standOfEpic = (setup, epic, tag) =>
       EPIC_ROOT: setup.places.root,
       // Per stand of the milestone (`tag`): one built again on the same branch keeps what the stand before showed.
       EPIC_EVIDENCE: join(tmpdir(), `epic-${id}`, tag),
-      ...Object.fromEntries(Object.keys(setup.repos).map((name) => [`EPIC_REPO_${name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`, setup.places[name]])),
+      ...Object.fromEntries(Object.keys(setup.repos).map((name) => [repoVariable(name), setup.places[name]])),
     };
     return { cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down") };
   });
@@ -111,10 +112,6 @@ export const stopStands = (runId, prints) =>
     const left = [];
     for (const { key, value: stand } of stands) {
       const named = `the stand \`${stand.env.EPIC_ID}\``;
-      if (stand.down === null) {
-        left.push(`${named} stays up, as the root's t3.json has no script named stack-down`);
-        continue;
-      }
       const down = yield* ran(stand, "stack-down", stand.down, prints);
       if (down.code === 0) yield* T3.store.entry(key, Stand).delete;
       else left.push(`${named} did not stop: \`${stand.down}\` exited ${down.code}: ${down.tail.slice(-500).trim()}\n\n${printed(stand, "stack-down")}`);

@@ -15,7 +15,7 @@ receives your score, findings and review if the run has budget left.
 - You change and commit nothing: the tree is the coder's. A check that edits a file is taken back by the reverse
   edit, never by `git checkout` or `git stash`.
 - The full CI `{{ci}}` passed on the commit below. Read the logs instead of rerunning it.
-  Run targeted tests only for what the logs cannot show, such as a suspected flake.
+  Run targeted tests only with a filter for what the logs cannot show. Leave suites and lint to the workflow.
 - With the CI's result come the runs the sessions asked the workflow to make after it (`checks`), with a log for each
   completed check and a reason for each skipped request. Read the logs the same way. A run of the coder's that showed nothing the CI does not is one `desirable`
   finding: it cost the round its time.
@@ -67,10 +67,9 @@ container engine, an infrastructure tool, a cloud) where a double in the test's 
 budgets are the owner's. And the check you name for the fix of an item is the cheapest test that fails without
 it, in the test's own process: you ask for no test on a stand, on such a tool or on real time.
 
-What exists unreleased is no contract. Until the task names a release, nobody holds data, a format or a build of
-what was built before (an earlier round, an earlier milestone): that it is no longer read, or was not migrated,
-breaks nothing and never blocks. An obligation of that kind you hold to be needed is one line under "For the
-owner".
+Check the project's release, compatibility and migration policy against owner decisions, existing consumers,
+published interfaces and stored data. A task silent about releases leaves those contracts intact. Apply the
+same findings criteria to violations. Put proposed new guarantees under "For the owner".
 
 When the last review found new items of one class and you find more of it, the class is the finding: judge it once.
 Either it blocks, as one item with the systematic fix and the test that closes the class, or it does not, as one

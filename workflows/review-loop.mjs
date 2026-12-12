@@ -14,7 +14,7 @@ import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LOOP, Tree, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER, CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { Budgets, CI_FIXES, Checked, Ci, Timing, durationOf, suiteRule, timingOf, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { Budgets, Checked, Ci, Gate, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
@@ -28,7 +28,7 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 33,
+    version: 34,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -54,6 +54,7 @@ export default workflow(
       // What the sessions are told. All of it is rebuilt on a replay from the stored results of the steps.
       const history = []; // the reports of the coders and the reviews, oldest first
       const answers = []; // every answer of the owner
+      // The owner reads the score at a glance. Findings and the threshold both gate review.
       let score = null;
       let tested = 0;
       let reviewed = 0;
@@ -118,11 +119,13 @@ export default workflow(
       setupDone = setup;
       yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
+      if (input.ci !== undefined && (input.waited || input.epic)) return yield* end("ci is a standalone override only");
+      if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
       const ciCommand = input.ci
-        ? { outcome: "done", value: input.ci }
-        : yield* step.try("ci-command", { returns: S.String }, ciOfProject(setup.worktree));
+        ? { outcome: "done", value: { ci: input.ci } }
+        : yield* step.try("ci-command", { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
-      const ci = ciCommand.value;
+      let { ci, fix } = ciCommand.value;
       const budgetRead = yield* step.try("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
       if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
       const budgets = budgetRead.value;
@@ -164,20 +167,18 @@ export default workflow(
         ? `This run continues the review-loop run ${input.continue}, which ended: ${inherited.ended}. ` +
           `The history goes on from it${input.task ? `; the ${whose} follow-up is at the end of the task` : ""}.`
         : "(nothing: this is the first round)";
-      const timings = timingOf(input.project, ci);
-      let timing = yield* step("last-ci-time", { returns: S.NullOr(Timing) }, Effect.map(timings.get, Option.getOrNull));
       let green = null; // CI feedback the next coder can confirm without touching the tested commit
       const progress = () => `CI ${tested}/${ciCycles} · review ${reviewed}/${reviews}${score === null ? "" : ` · ${score}/10`}`;
       const exhausted = (limit) => end(`not passed: ${limit} limit reached (${progress()}). ${returned}`, setup);
       const ciText = (r) =>
-        `\`${ci}\` exited ${r.code} after ${minutes(r.seconds)} of a budget of ${minutes(budgets.ci)}, at ${r.head}, with ` +
+        `\`${r.phase === "ci-fix" ? fix : ci}\` exited ${r.code} after ${minutes(r.seconds)} of a budget of ${minutes(budgets.ci)}, at ${r.head}, with ` +
         `${r.dirty} uncommitted paths.` +
+        (r.phase === "ci-fix" ? " The fix phase failed before full CI." : "") +
         (r.timedOut ? " The workflow stopped it at its budget. Tests it did not reach have no result." : "") +
         ` Its whole output is in \`${r.log}\`.` +
         r.excerpt +
         r.previous.map((p) =>
-          `\n\nBefore the workflow committed "${CI_FIXES}", the CI exited ${p.code} after ${minutes(p.seconds)}` +
-          `${p.timedOut ? " (stopped at its budget)" : ""}. Its whole output is in \`${p.log}\`.`,
+          `\n\nci-fix at ${p.head} exited ${p.code} after ${minutes(p.seconds)}. Its whole output is in \`${p.log}\`.`,
         ).join("");
       const checksText = (ran) =>
         ran.map((r) =>
@@ -207,7 +208,6 @@ export default workflow(
         passScore,
         round,
         progress: progress(),
-        suiteRule: suiteRule(timing),
         quiet: LOOP_QUIET,
         ...setup,
         history: sinceReview(history),
@@ -245,6 +245,9 @@ export default workflow(
         if (input.epic) epicText = epicOf(board);
 
         // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
+        // The budget plugin warns early enough to checkpoint before expensive context compaction.
+        // Full CI can take twenty minutes. Even short suites stay outside sessions because coders
+        // repeatedly ran everything when given discretion.
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
@@ -282,13 +285,21 @@ export default workflow(
           }
           tested++;
           yield* title(`${progress()} · ${headline}`);
+          // A coder can change the project gate. Check the candidate's command before running it.
+          if (!input.ci) {
+            const gate = yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
+            if (gate.outcome === "failed") {
+              lastCi = returned = gate.reason;
+              if (tested === ciCycles) return yield* exhausted("CI");
+              continue;
+            }
+            ({ ci, fix } = gate.value);
+          }
           ciRun = yield* live(
             `ci-${round}`,
             { returns: Ci },
-            (prints) => ciOf(round, { ci, logs, setup, budgets, prints }),
+            (prints) => ciOf(round, { ci, fix, logs, setup, budgets, prints }),
           );
-          timing = durationOf(ciRun);
-          yield* step(`ci-time-${round}`, { returns: S.Void }, Effect.asVoid(timings.set(timing)));
           lastCi = ciText(ciRun);
         }
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
@@ -306,10 +317,11 @@ export default workflow(
               );
         if (checked.length) lastCi += `\n\n## Checks requested by the sessions${checksText(checked)}`;
         const ready = yield* step(`ready-${round}`, { returns: Tree }, tree(setup.worktree));
-        if (!timing.passed || ready.head !== ciRun.head || ready.dirty) {
-          returned = ciRun.code !== 0 || ciRun.timedOut
-            ? "The full CI is red. Fix its cause before review."
-            : "CI needs a clean tree on the same commit from start to review. Check the worktree and commit your work.";
+        if (ciRun.code !== 0 || ciRun.timedOut || !ciRun.stable || ready.head !== ciRun.head || ready.dirty) {
+          returned = ciRun.phase === "ci-fix" ? "Automatic lint fixes failed. Inspect the cause and the remaining diff."
+            : ciRun.code !== 0 || ciRun.timedOut
+              ? "The full CI is red. Fix its cause before review."
+              : "CI needs a clean tree on the same commit from start to review. Check the worktree and commit your work.";
           if (tested === ciCycles) return yield* exhausted("CI");
           continue;
         }

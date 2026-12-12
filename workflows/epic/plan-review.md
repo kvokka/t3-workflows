@@ -35,10 +35,10 @@ digest leaves a doubt. You change nothing and commit nothing.
 - **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
   it builds on; how the system is started is the first seam when the feature changes it.
-- **Scope**: nothing the request does not ask for. An obligation of the architect's own (compatibility with an
-  earlier milestone or an unreleased build, a migration, a guarantee, a supported version) is a defect, as a
-  criterion, in a task or as a rule it committed to the root's documents: until the request names a release, what
-  exists is changed freely. Name it to be cut; the architect lists it for the owner in `decisions` instead.
+- Check the scope against the request and the project's release, compatibility and migration policy. Flag
+  missing protections for existing consumers, data and published interfaces even if no release is requested.
+  Flag new guarantees, gates or migrations without a basis in the request, owner decisions or project evidence.
+  Send proposals for new obligations to the owner through the architect's `decisions`.
 - **Against the project**: preserve binding decisions in `engineering/decisions.md` and required PR and release
   checks. Product instructions belong in the publishing repository's loop. Keep `engineering/system/` limited
   to shared rules, the map and glossary.

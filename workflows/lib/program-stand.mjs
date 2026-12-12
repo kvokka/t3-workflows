@@ -210,7 +210,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
               up: stand.up,
               code: up.code,
               start: `${bare(stand)} ${quoted(stand.up)}`,
-              stop: stand.down ? `${bare(stand)} ${quoted(stand.down)}` : "# t3.json has no stack-down: stop what the start left by hand",
+              stop: `${bare(stand)} ${quoted(stand.down)}`,
               files: printed(stand, "stack-up"),
               out: up.tail,
             }),

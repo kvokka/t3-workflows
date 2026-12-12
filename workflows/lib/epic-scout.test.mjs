@@ -30,10 +30,24 @@ try {
     mkdirSync(cwd);
     const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
     git("init", "-qb", "main");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(cwd, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+    git("add", "t3.json");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "initial");
   }
-  writeFileSync(join(root, "epic.json"), JSON.stringify({ repos: Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [name, { path: `../${name}`, about: name }])) }));
+  const repos = { root: { path: "." } };
+  for (const name of ["a", "b", "c", "d", "e", "f"]) repos[name] = { path: `../${name}`, about: name };
+  writeFileSync(join(root, "epic.json"), JSON.stringify({ repos }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+  git("add", "epic.json");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "map");
   const { default: epic } = await import("../epic.mjs");
+  const folder = join(root, "engineering", "system", "rules");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "test.md"), "When:   ");
+  await assert.rejects(epic.body({ root, task: "build", worktrees: { root } }, { id: "invalid" }).run(), /When:/);
+  assert.deepEqual(calls.splice(0).map(([name]) => name), ["summary"]);
+  writeFileSync(join(folder, "test.md"), "When: testing");
   await assert.rejects(epic.body({ root, task: "build", ciCycles: 7, reviews: 4, planReviewers: [], worktrees: { root, b: tmp } }, { id: "selection" }).run(), /no worktree/);
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), ["select-1", "select-2", "scout-a", "plan-1", "scout-b", "plan-2"]);
   assert.equal(calls[1][1].thread, "architect");

@@ -78,7 +78,9 @@ export const remarksOf = ({ findings }) => {
 // with this one.
 export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, found: before, session, brief }) =>
   Effect.gen(function* () {
-    // A thread that waits on work outside it longer than its prompt cache lives (5 minutes) writes its whole
+    // Claude/Fable uses the cheaper five-minute cache. Long calls, reviews and synchronous waits
+    // for subagents repeatedly expired large contexts. Keep cache-warm inside sessions and this
+    // keeper between turns. A thread waiting longer than its cache lifetime writes its whole
     // context again on its next turn. The keeper, a turn of that thread whose command ends at a marker, makes a
     // request every round and so keeps the cache; it starts only once the wait has lasted `WARM_AFTER`, and not
     // at all when the work ends before. The delay is a `T3.wait` that the end of the work signals: its deadline is

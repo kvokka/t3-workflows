@@ -17,7 +17,15 @@ try {
   git(root, "init", "-qb", "main");
   git(root, "config", "user.name", "Test");
   git(root, "config", "user.email", "t@example.org");
-  git(root, "commit", "--allow-empty", "-qm", "base");
+  writeFileSync(join(root, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+  git(root, "add", "t3.json");
+  git(root, "commit", "-qm", "base");
+  // Only the requested base has a usable gate. The main checkout has a different, invalid map.
+  git(root, "branch", "feature");
+  writeFileSync(join(root, "epic.json"), "{}");
+  writeFileSync(join(root, "t3.json"), "{}");
+  git(root, "add", "epic.json", "t3.json");
+  git(root, "commit", "-qm", "other project state");
   const runs = [];
   const limits = { ciCycles: 5, reviews: 2, passScore: 0 };
   let checked;
@@ -41,6 +49,7 @@ try {
       assert.deepEqual(input.waited, { run: "parent", tag: "m1" });
       const { worktree } = input;
       const scripts = [
+        { name: "ci", command: "true" },
         { name: "stack-up", command: "true" },
         { name: "stack-down", command: "true" },
         { name: "stack-e2e", command: "test -f t3.json && test export =" },
@@ -55,7 +64,7 @@ try {
     }),
   });
   const { default: program } = await import("../program.mjs");
-  const result = await program.body({ root, goal: "Export orders", epic: { planReviewers: [], ...limits } }, { id: "parent" }).run();
+  const result = await program.body({ root, base: "feature", goal: "Export orders", epic: { planReviewers: [], ...limits } }, { id: "parent" }).run();
   assert.equal(result.choice, "merge");
   assert.equal(result.next, "next");
   assert.equal(git(root, "rev-parse", "program/parent"), checked);

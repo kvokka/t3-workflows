@@ -40,6 +40,26 @@ the child's steps to settle before returning the worktree.
 on stop or cancellation. The caller also needs the child id and a way to wait for cleanup after cancellation.
 A cancellation can reach the caller while the child's scripts still run.
 
+## Preparing a project
+
+Invoke `$project-bootstrap` explicitly in the main Codex client or `/project-bootstrap` in Claude.
+Both read one directory. The Codex skill links to the Claude source, including on hosts that otherwise
+skip Claude settings. Codex's `agents/openai.yaml` sets `allow_implicit_invocation: false`. Claude uses
+`disable-model-invocation`. This keeps the skill out of the model's default prompt while leaving it in
+the user's picker. The files remain readable. Profile-level skill controls are separate.
+
+For an existing project the owner keeps its structure, decisions, supported upgrades, CI and budgets.
+Record release and migration policy with its decisions. Link to the stable map of areas, tasks, test filters
+and writer responsibilities from the project's instructions. Scouts report how the current request affects
+these areas. Keep `.writer-guard` opt-in.
+
+Run `node ~/.t3/workflows/lib/project.mjs` from the prepared root. It checks the working copies without
+running their scripts. The workflows read the committed map from `base` or HEAD and the program's branch
+when continuing. They check the selected projects and topic headers before planning. Each project has one
+nonblank `ci` command in strict JSON `t3.json`. A single repository needs no `epic.json`. For the Git setup,
+including preserving an existing hooks path and testing Conventional Commits in a worktree, see
+`~/.agents/skills/project-bootstrap/gates.md`.
+
 ## The idea
 
 The repositories of one system are separate, and one of them is the **root**: it holds what they share (the rules,
@@ -339,8 +359,10 @@ never go on, and a cancel runs no `onEnd` of theirs and reaches no run they star
 waited for: the owner cancels it, and once the change is applied [goes on with the
 program](program/README.md#going-on-with-a-program).
 
-A thread that a workflow continues after a wait on other work is kept warm meanwhile, or its whole context is written
-to the prompt cache again: `lib/plan-review.mjs` shows how, and why the delay is a `T3.wait` and no sleep.
+Claude/Fable uses a five-minute prompt cache for the lower write price. During long calls, reviews and
+synchronous waits for subagents, large contexts repeatedly expired and cost another write. Keep the
+`cache-warm` plugin within sessions and the keeper between turns of the architect's thread.
+`lib/plan-review.mjs` explains the timing and why the keeper uses `T3.wait`.
 
 To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
 workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.

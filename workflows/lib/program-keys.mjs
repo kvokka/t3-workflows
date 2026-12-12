@@ -63,14 +63,13 @@ export const Payload = S.Struct({
 });
 
 // `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
-// `loop`: only where the root is the only repository, and a review loop of it builds each milestone: what epic.json
-// gives that loop (the CI of `root`).
+// `loop`: a review loop builds each milestone when the root is the only repository.
 export const Setup = S.Struct({
   worktree: S.String,
   roadmap: S.String,
   repos: S.Record(S.String, S.String),
   places: S.Record(S.String, S.String),
-  loop: S.optional(S.Record(S.String, S.Unknown)),
+  loop: S.Boolean,
 });
 export const Milestone = S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone

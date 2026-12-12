@@ -14,7 +14,11 @@ const { setupOf } = await import("./program-places.mjs");
 
 const tmp = mkdtempSync(join(os.tmpdir(), "worktree-setup-"));
 const root = join(tmp, "o", "product");
-const config = (value) => writeFileSync(join(root, "epic.json"), JSON.stringify(value));
+const config = (value) => {
+  writeFileSync(join(root, "epic.json"), typeof value === "string" ? value : JSON.stringify(value));
+  git(root, "add", "epic.json");
+  git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "map");
+};
 const git = (path, ...args) => execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 try {
   mock.method(os, "homedir", () => tmp);
@@ -23,6 +27,7 @@ try {
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "core.hooksPath", "/dev/null");
   writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: "true" },
     { name: "first", command: "echo first >> attempts", runOnWorktreeCreate: true },
     { name: "setup", command: "echo setup >> attempts && test -f ready", runOnWorktreeCreate: true },
   ] }));
@@ -39,7 +44,7 @@ try {
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head }
-      : { worktree: path, roadmap: "engineering/roadmap.md", repos: {}, places: { root: path }, loop: {} };
+      : { worktree: path, roadmap: "engineering/roadmap.md", repos: {}, places: { root: path }, loop: true };
     assert.deepEqual(await prepare(), result);
     git(root, "worktree", "lock", "--reason", "owner", path);
     assert.deepEqual(await prepare(), result);
@@ -55,11 +60,20 @@ try {
     }
   }
 
-  config({ repos: { root: { path: ".", ci: "./ci" } }, roadmap: "plan.md" });
-  assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "", ci: "./ci" } } });
+  const entry = { path: "." };
+  config({ repos: { root: entry }, roadmap: "plan.md" });
+  assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "" } } });
+  const base = git(root, "rev-parse", "HEAD");
   const kept = await setupOf(root, "program/test").run();
-  assert.deepEqual(kept.loop, { ci: "./ci" });
-  assert.equal(kept.roadmap, "plan.md");
+  assert.equal(kept.loop, true);
+  assert.equal(kept.roadmap, "engineering/roadmap.md"); // the branch has its own map
+  config({ repos: { root: { ...entry, ci: "./ci" } } });
+  await assert.rejects(configOf(root).run(), /only in its t3.json/);
+  config('{"repos":{"root":{"path":"."},"root":{"path":"."}}}');
+  await assert.rejects(configOf(root).run(), /duplicate key/);
+  assert.equal((await configOf(root, base).run()).repos.root.path, root);
+  assert.equal((await setupOf(root, "program/test", base).run()).roadmap, "engineering/roadmap.md");
+  await assert.rejects(configOf(root, head).run(), /no readable epic.json/);
 
   // Only the root worktree holds the system map, shared rules and topics as the architect left them.
   const system = join(kept.worktree, "engineering", "system");
@@ -82,18 +96,22 @@ try {
   assert.doesNotMatch(task, /stand details/);
 
   config({ repos: { alias: { path: "." } } });
-  await assert.rejects(setupOf(root, "program/test").run(), /the name "root" and the path "\." go together/);
-  config({ repos: { api: { path: "../other/product" } } });
+  await assert.rejects(setupOf(root, "program/invalid").run(), /the name "root" and the path "\." go together/);
+  config({ repos: { root: entry, api: { path: "../other/product" } } });
   await assert.rejects(configOf(root).run(), /root .*product\) and api .*other\/product\) share the worktree folder/);
   const api = join(tmp, "o", "api");
   mkdirSync(api);
   git(api, "init", "-q");
+  config({ repos: { root: entry, "api-v2": { path: "../api" }, api_v2: { path: "../other" } } });
+  await assert.rejects(configOf(root).run(), /EPIC_REPO_API_V2/);
+  config({ repos: { root: entry, api: { path: "../api" }, alias: { path: "../api/." } } });
+  await assert.rejects(configOf(root).run(), /share the worktree folder/);
   // An array index would pass the name check and give the neighbour a loop named "0".
   config({ repos: [{ name: "service", path: "../api" }] });
   await assert.rejects(configOf(root).run(), /repos must be an object keyed by repository name/);
   config({ repos: [{ name: "root", path: "." }, { name: "service", path: "../api" }] });
-  await assert.rejects(setupOf(root, "program/test").run(), /repos must be an object keyed by repository name/);
-  config({ repos: { service: { path: "../api" }, billing: { path: "../payments/api" } } });
+  await assert.rejects(setupOf(root, "program/invalid").run(), /repos must be an object keyed by repository name/);
+  config({ repos: { root: entry, service: { path: "../api" }, billing: { path: "../payments/api" } } });
   await assert.rejects(setupOf(root, "program/collision").run(), /service .*\/api\) and billing .*payments\/api\) share the worktree folder/);
   assert.equal(git(root, "branch", "--list", "program/collision"), "");
 } finally {

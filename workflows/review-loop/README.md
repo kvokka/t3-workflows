@@ -36,17 +36,24 @@ A hard cutoff before submission follows the failed-session retry path.
 | `ci` | The coder needs feedback or is approaching a session limit. It commits a checkpoint and records what remains. A fresh coder gets the result even on green CI. Confirming `done` on that same clean commit reuses the check. |
 | `blocked` | A question goes to the owner. The answer starts a fresh coder without spending a CI cycle or review. |
 
-The coder runs targeted tests. The prompt also permits a local test suite under a 250-second timeout when the
-last full CI cycle for this project and command passed in less than 250 seconds, including automatic reruns.
-A failed or missing measurement grants no such permission. Only the timing and pass flag carry across runs in
-`review-loop/timing/<hash>`. The workflow always owns the full CI command.
+The coder advances the goal as far as useful work permits. The `context-budget` plugin limits spend
+and warns before compaction is needed. At that signal the coder commits a checkpoint even for unfinished
+work, records the next action and returns `ci`. Only a real dependency on the owner warrants `blocked`.
 
-1. **Full CI** runs between sessions in the worktree under [the project's time budget](#the-budgets-of-time).
-   A failure or timeout returns to a fresh coder while CI cycles remain. What the CI fixed in tracked files (a linter's own fixes,
-   formatting is the commit hook's) the run commits as `style: apply the fixes of the full CI` (`git add --update` and
-   a plain commit, so the commit hook stages its own fixes too) and runs the CI once more on that commit, again while
-   a run fixes something, twice at most, so no coder round goes to them. It does so only from a tree the coder left
-   clean, and leaves untracked files alone. The whole output of each attempt goes to its own file under
+Full CI can take twenty minutes. Agents repeatedly ran whole suites despite instructions to leave them
+to the workflow. Keep `gate-guard` enabled and allow only targeted tests with filters in sessions, including
+subagents. The workflow runs suites and lint between sessions. Durations belong to the logs and feedback.
+
+1. **Full CI** runs in the worktree under [the project's time budget](#the-budgets-of-time).
+   Small mechanical corrections repeatedly consumed 3–5k tokens of context. Commit hooks format the
+   staged files. A project with automatic lint fixes declares a separate `ci-fix` script in `t3.json`.
+   It runs on a clean tree, stages only its own edits to tracked files and exits zero on success.
+   The loop checks the index and worktree, commits the staged edits through ordinary Git hooks and
+   repeats this step on the new SHA. It allows at most two fix commits per cycle. A timeout, failed tool,
+   unexpected edit, moving HEAD, hook refusal or failure to converge returns the evidence to a fresh coder
+   while cycles remain. The workflow trusts the project's fixer to select the right edits.
+   The full gate runs on the final clean commit. Nothing written by that command is ever auto-committed.
+   Each attempt writes its own file under
    `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The next coder and the reviewer get each
    attempt's exit code, duration and log path, and the final commit. Of a red final attempt they also get the lines of
    it that name a result or an error (picked by their words: `test result`, `failed`, `error:` and the like) and its
@@ -66,8 +73,8 @@ A failed or missing measurement grants no such permission. Only the timing and p
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow suite
    split, a faster check).
 2. **Review** runs on Claude Fable 5.2 on `claude-coder` at high effort, including retries. It checks the
-   whole task, simplifications and prior findings against the diff and the logs. It gives a score out of ten
-   and lists blocking and desirable findings together. A score below `passScore`, a blocker, a moved `HEAD`
+   whole task, simplifications and prior findings against the diff and the logs. The owner uses the score
+   out of ten as a quick indicator of the work's state. The review lists blocking and desirable findings together. A score below `passScore`, a blocker, a moved `HEAD`
    or uncommitted work sends the task back through a fresh coder and full CI.
 
 The final CI attempt must start and end on the same clean commit. The loop checks the tree again before
@@ -178,8 +185,9 @@ checked out there. The tree must be clean (an epic's worktree may hold the epic'
 worktree or branch of its own, and pushes and merges nothing. Without `thread` it works in the project's checkout
 and reports to no one.
 
-The CI command is the script named `ci` of `t3.json` at the top of the worktree the run works in, read as strict
-JSON, or `ci` of the input: the gate of the branch under work, which the project's own checkout may not have yet.
+Read the unique nonblank `ci` script from strict JSON `t3.json` in the worktree at setup and again before
+each cycle. A standalone run may supply a one-off `ci` input. This runs only the supplied command, without
+a project fixer.
 
 ## The budgets of time
 
@@ -233,7 +241,7 @@ See [Requests](../epic/README.md#requests).
 | `thread` | | the thread the run works for and reports to: `$T3CODE_THREAD_ID` |
 | `task` | | the task, whole; with `continue`, the follow-up to it |
 | `continue` | | an ended run to go on from |
-| `ci` | the `ci` script of `t3.json` | the full CI |
+| `ci` | the `ci` script of `t3.json` | one-off full CI for a standalone run |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
 | `passScore` | `9` | the minimum passing score from 0 to 10 |
 | `ciCycles` | `15` | full CI cycles across the entire run, including fixes after review |

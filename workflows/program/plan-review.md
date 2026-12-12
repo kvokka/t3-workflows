@@ -38,10 +38,10 @@ last to read it before it is built on. You change nothing and commit nothing.
 - **How it is built**: the task says what the system does, not files or steps, and gives the order of its parts
   where they lean on each other. An order that cannot be built piece by piece, a part that contradicts another, or
   a way named in the task that the code shows will not work is a defect: say what the code shows.
-- **Scope**: nothing the goal does not ask for. An obligation of the architect's own (compatibility with an
-  earlier milestone or an unreleased build, a migration, a guarantee, a supported version, a gate) is a defect, in
-  the task or in the roadmap: until the goal names a release, what exists is changed freely. Name it to be cut;
-  the architect lists it for the owner in `decisions` instead.
+- Check the scope against the request and the project's release, compatibility and migration policy. Flag
+  missing protections for existing consumers, data and published interfaces even if no release is requested.
+  Flag new guarantees, gates or migrations without a basis in the request, owner decisions or project evidence.
+  Send proposals for new obligations to the owner through the architect's `decisions`.
 - **Spend**: the owner pays for every paid service. A task is defective when it pays for what a free tool of
   acceptable quality does (the forge's CI and registry for a public project, a service's free tier, the machine
   the work already runs on), or sizes a paid resource above its measured need. Name the free tool, or the size.
