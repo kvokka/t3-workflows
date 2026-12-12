@@ -17,7 +17,7 @@ export const timingOf = (project, ci) =>
   T3.store.entry(`review-loop/timing/${createHash("sha256").update(JSON.stringify([project, ci])).digest("hex")}`, Timing);
 export const durationOf = (r) => ({
   seconds: r.previous.reduce((sum, attempt) => sum + attempt.seconds, r.seconds),
-  passed: r.code === 0 && !r.timedOut && r.cleanStart && r.dirty === 0,
+  passed: r.code === 0 && !r.timedOut && r.stable,
 });
 export const suiteRule = (timing) => {
   const last = timing ? `The last full CI cycle took ${timing.seconds} seconds and ${timing.passed ? "passed" : "did not pass"}.` : "No full CI timing is available.";
@@ -79,7 +79,7 @@ export const Ci = S.Struct({
   ...attempt,
   previous: S.Array(S.Struct(attempt)),
   excerpt: S.String,
-  cleanStart: S.Boolean,
+  stable: S.Boolean,
   head: S.String,
   dirty: S.Number,
 });
@@ -103,25 +103,26 @@ export const ciOf = (round, { ci, logs, setup, budgets, prints }) =>
     const previous = [];
     const once = () => logged(ci, join(folder, `${previous.length + 1}.log`), setup.worktree, budgets.ci, prints);
     let start = yield* tree(setup.worktree);
-    const cleanStart = start.dirty === 0;
     let r = yield* once();
+    let end = yield* tree(setup.worktree);
     // What the CI fixed in tracked files (a linter's own fixes) is committed for it, and the CI runs once more on
     // that commit: no coder round goes to them. A second run may fix what the first stopped short of, so it goes on
     // while a run fixes something, CI_FIX_RUNS times at most. Only from a clean tree: a coder's unfinished work is
     // not the CI's. Staged and committed plainly, not by `commit --all`: the commit hook stages its own fixes only
     // then. A commit with nothing to take, or one a hook refuses, changes nothing here.
-    for (let i = 0; cleanStart && i < CI_FIX_RUNS; i++) {
-      if ((yield* tree(setup.worktree)).head !== start.head) break;
+    for (let i = 0; !start.dirty && start.head === end.head && i < CI_FIX_RUNS; i++) {
       yield* exec("git", ["add", "--update"], setup.worktree);
       if ((yield* exec("git", ["commit", "--message", CI_FIXES], setup.worktree)).code !== 0) break;
-      const fixed = yield* tree(setup.worktree);
-      if (fixed.dirty) break;
       previous.push(r);
-      start = fixed;
+      start = yield* tree(setup.worktree);
       r = yield* once();
+      end = yield* tree(setup.worktree);
     }
-    const { dirty } = yield* tree(setup.worktree);
-    return { ...r, previous, cleanStart, head: start.head, dirty, excerpt: yield* shown(r.log, setup.worktree, r.code === 0 ? 0 : 6000) };
+    return {
+      ...r, previous, excerpt: yield* shown(r.log, setup.worktree, r.code === 0 ? 0 : 6000),
+      head: start.head, dirty: start.dirty,
+      stable: start.head === end.head && start.dirty === 0 && end.dirty === 0,
+    };
   });
 
 // The runs the sessions of a round asked for, one by one, each into a log of its own in the folder `logs`.

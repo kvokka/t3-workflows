@@ -46,11 +46,21 @@ try {
   assert.deepEqual(result.previous.map((p) => p.code), [9]);
   assert.equal(readFileSync(result.previous[0].log, "utf8"), "test failed\n");
   assert.equal(result.code, 0);
+  assert.equal(result.stable, true);
   assert.equal(result.head, git("rev-parse", "HEAD").toString().trim());
   const total = durationOf({ ...result, seconds: 100, previous: [{ seconds: 150 }] });
   assert.equal(total.seconds, 250);
   assert.match(suiteRule(total), /targeted tests only/);
   assert.equal(readFileSync(result.log, "utf8"), "test passed\n");
+
+  const before = git("rev-parse", "HEAD").toString().trim();
+  const moved = await ciOf(2, { ...options, ci: 'git commit --allow-empty -qm moved' }).run();
+  assert.equal(moved.head, before);
+  assert.equal(moved.stable, false);
+  writeFileSync(join(worktree, "tracked"), "dirty\n");
+  const dirty = await ciOf(3, { ...options, ci: "true" }).run();
+  assert.equal(dirty.stable, false);
+  git("restore", "tracked");
 
   const requests = ["exit 124", "exit 137", 'rm "$0"', "touch unexpected"].map((command) => ({ command, why: command }));
   const checks = [...checksFrom(requests, "reviewer"), ...checksFrom(requests, "coder")];
@@ -69,7 +79,7 @@ try {
 
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
   tool("timeout", 'echo "timeout: sending signal TERM" >&2; exit 124');
-  const stopped = await ciOf(2, { ...options, ci: "true" }).run();
+  const stopped = await ciOf(4, { ...options, ci: "true" }).run();
   assert.equal(stopped.timedOut, true);
 } finally {
   process.env.PATH = path;

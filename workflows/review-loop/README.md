@@ -70,6 +70,11 @@ A failed or missing measurement grants no such permission. Only the timing and p
    and lists blocking and desirable findings together. A score below `passScore`, a blocker, a moved `HEAD`
    or uncommitted work sends the task back through a fresh coder and full CI.
 
+The final CI attempt must start and end on the same clean commit. The loop checks the tree again before
+review, after review and when recording the verdict. A change at that last check stops the run and the result
+names the reviewed commit. An empty blocking question, a score outside 0 to 10 or a finding without text
+triggers a retry on the same model. A low score and a blocking finding each independently prevent a pass.
+
 The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
 A retry of a failed agent stays on the same model and spends no extra cycle. After repeated failures the
 [owner is asked](../README.md#questions-to-the-owner) whether to retry or stop. A brief too large for T3 goes
@@ -228,7 +233,7 @@ no answer. See [Requests](../epic/README.md#requests).
 | `continue` | | an ended run to go on from |
 | `ci` | the `ci` script of `t3.json` | the full CI |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
-| `passScore` | `9` | the score of 10 that passes |
+| `passScore` | `9` | the minimum passing score from 0 to 10 |
 | `ciCycles` | `15` | full CI cycles across the entire run, including fixes after review |
 | `reviews` | `3` | independent reviews, including the first |
 | `summarizer` | GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |

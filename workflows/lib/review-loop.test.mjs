@@ -15,7 +15,7 @@ const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
 const clean = { head: "h", dirty: 0 };
-const green = { ...clean, cleanStart: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
+const green = { ...clean, stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
 T3.store.transaction = (body) => body;
@@ -96,10 +96,33 @@ try {
 
   for (const state of [
     { "ready-1": moved }, { "ready-1": { ...clean, dirty: 1 } },
-    { "ci-1": { ...green, cleanStart: false } }, { "ci-1": { ...green, timedOut: true } },
+    { "ci-1": { ...green, stable: false } }, { "ci-1": { ...green, timedOut: true } },
   ]) assert.match(await run({ "coder-1": done }, state, { ciCycles: 1 }), /CI limit reached/);
   assert.match(await run({ "coder-1": done, "reviewer-1": pass }, { "tree-1": moved }, { reviews: 1 }), /HEAD moved/);
   assert.match(await run({}, {}, { reviews: 0 }), /positive integers/);
+
+  for (const [invalid, reason] of [
+    [{ ...pass, score: 11 }, /score must be a number/],
+    [{ ...pass, findings: [{ weight: "blocking", text: " " }] }, /findings must have text/],
+  ]) {
+    const corrected = await run({
+      "coder-1": { ...blocked, question: " " }, "coder-1-again": done,
+      "reviewer-1": invalid, "reviewer-1-again": pass,
+    }, {}, { ciCycles: 1, reviews: 1 });
+    assert.match(briefs["coder-1-again"], /blocked requires a meaningful question/);
+    assert.match(briefs["reviewer-1-again"], reason);
+    assert.match(corrected.outcome, /^passed/);
+  }
+  for (const at of [moved, { ...clean, dirty: 1 }]) {
+    const changed = await run({ "coder-1": done, "reviewer-1": pass }, { "end-tree": at });
+    assert.match(changed.outcome, /^not passed: the tree changed/);
+    assert.equal(changed.head, clean.head);
+    const stored = records.get("run-results/loop-test");
+    assert.equal(stored.disposition, "stopped");
+    assert.equal(stored.head, changed.head);
+    assert.equal(stored.outcome, changed.outcome);
+  }
+  assert.match(await run({}, {}, { passScore: 11 }), /passScore/);
 
   const pending = { from: "client", to: "paint", id: "swatches", need: "list", why: "selector", answer: null };
   const board = { "board-1": { rows: [] }, "board-save-1": "", "board-gate-1": { rows: [pending] } };

@@ -17,10 +17,16 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
       let summary = null;
       let where = "";
       let head = null;
+      let disposition = "stopped";
       if (setup) {
         yield* keep("end");
-        head = reviewedHead ?? (yield* step("end-tree", { returns: Tree }, tree(setup.worktree))).head;
-        where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${head}.`;
+        const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
+        head = reviewedHead ?? at.head;
+        if (reviewedHead) {
+          if (at.head === reviewedHead && !at.dirty) disposition = "passed";
+          else outcome = `not passed: the tree changed after the gate (${reviewedHead} to ${at.head}, ${at.dirty} uncommitted paths)`;
+        }
+        where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
         const summed = yield* agent.try("summary", {
           project: input.project,
           workspace: workspaceOf(setup),
@@ -47,7 +53,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
         { returns: S.Void },
         Effect.asVoid(
           resultOf(run.id, LoopResult).set({
-            disposition: reviewedHead ? "passed" : "stopped",
+            disposition,
             outcome,
             worktree: setup?.worktree ?? null,
             branch: setup?.branch ?? null,
@@ -57,7 +63,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           }),
         ),
       );
-      return summary;
+      return { outcome, summary, head };
     });
   const end = (reason, setup) =>
     Effect.flatMap(finish(reason, setup), () =>
