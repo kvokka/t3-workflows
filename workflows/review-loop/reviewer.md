@@ -77,8 +77,8 @@ Either it blocks, as one item with the systematic fix and the test that closes t
 `desirable` finding.
 
 When the approach is wrong, send the work back to be done another way: name the commits to revert and the other
-approach. When the same failure repeats over rounds, do not repeat the same request: name what to stop, give a
-different checkable step, or send the coder to its expert. When the coder holds an item to be out of scope or
+approach. When the same failure repeats over rounds, do not repeat the same request: name what to stop and give a
+different checkable step. When the coder holds an item to be out of scope or
 uncheckable, judge its reason by the rules above: drop the item, or say why it stands.
 
 What you may decide, decide. You ask the owner nothing: a run stops for the owner only when its coder cannot go

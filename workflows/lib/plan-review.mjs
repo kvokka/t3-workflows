@@ -14,7 +14,7 @@ const S = Schema;
 // Each draft is read by every one of them, in parallel, on two harnesses.
 export const PLAN_REVIEWERS = [
   { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] },
-  { instanceId: "codex-coder", model: "gpt-6.2-astra", options: [{ id: "reasoningEffort", value: "high" }] },
+  { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] },
 ];
 export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each with a blocking finding followed by a session of the architect
 const PlanReview = S.Struct({ findings: S.Array(S.Struct(findingFields)) });
