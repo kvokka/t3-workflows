@@ -3,6 +3,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAN_REVIEWERS, QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
+import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
@@ -53,6 +54,10 @@ export const planOf = (ctx) =>
     if (known.outcome === "failed") return { stop: known.reason };
     const scouts = yield* scoutsOf(ctx, turn);
     if (scouts.stop) return scouts;
+    const hints = yield* planningHints({
+      branch, task, root: places.root.path,
+      projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo]?.path })),
+    });
     let plan = null;
     let outline = "";
     const topics = topicLines(known.value) || "(none: the root keeps no topics of rules)";
@@ -67,7 +72,7 @@ export const planOf = (ctx) =>
       const brief = n > 1
         ? `${said}\n\nGive the plan again, whole, as your result.`
         : fill(prompts.architect, {
-            task, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics,
+            task, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics,
             timeout: SESSION_TIMEOUT, quiet: QUIET,
           });
       const draft = yield* turn(`plan-${n}`, Plan, brief);
@@ -114,6 +119,7 @@ export const planOf = (ctx) =>
             repos: about(names),
             digests: scouts.digests(),
             plan: text,
+            waits: draft.seams.flatMap((s, i) => s.afterPrevious ? [i + 1] : []).join(", ") || "(none)",
             root: places.root.path,
             branch,
             ciCycles,

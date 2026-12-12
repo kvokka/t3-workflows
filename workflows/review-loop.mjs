@@ -42,7 +42,7 @@ const coderAttempt = (result) =>
 export default workflow(
   LOOP,
   {
-    version: 37,
+    version: 38,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -145,10 +145,12 @@ export default workflow(
       const budgets = budgetRead.value;
 
       const workspace = workspaceOf(setup);
-      const { recall, learn } = lessons({ input, run, setup, task, answers, ci });
+      const { recall, learn } = lessons({ input, run, setup, task, answers });
+      let error = "";
+      let blocking = [];
       const session = (name, role, model, timeout, returns, prompt, context, more, classify) =>
         Effect.gen(function* () {
-          const hints = yield* recall(name);
+          const hints = yield* recall(name, { error, blocking });
           const brief = fill(prompt, { ...context, hints }) + more;
           const result = yield* agent.try(name, {
             project: input.project,
@@ -299,7 +301,7 @@ export default workflow(
           if (!input.ci) {
             const gate = yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
             if (gate.outcome === "failed") {
-              lastCi = returned = gate.reason;
+              error = lastCi = returned = gate.reason;
               if (tested === ciCycles) return yield* exhausted("CI");
               continue;
             }
@@ -311,6 +313,7 @@ export default workflow(
             (prints) => ciOf(round, { ci, fix, logs, setup, budgets, prints }),
           );
           lastCi = ciText(ciRun);
+          error = ciRun.code || ciRun.timedOut || !ciRun.stable ? ciRun.excerpt : "";
         }
         // The runs the sessions asked for: the coder's, and the last reviewer's. After the CI, one by one, where it ran.
         // shortcut: not beside the CI, which may commit a linter's fixes and shares the folder's build and ports;
@@ -363,6 +366,7 @@ export default workflow(
           return yield* end(`not passed: review ${reviewed} gave no valid result after correction (see ${review.name})`, setup);
         const r = review.value;
         score = r.score;
+        blocking = weighing(r.findings, "blocking");
         history.push(reviewEntry(round, r));
         wanted = r.checks ?? [];
         yield* learn(review.name, r.observations, review.brief);
@@ -370,7 +374,7 @@ export default workflow(
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         const short = [
           score < passScore && `the score ${score}/10 is under ${passScore}`,
-          weighing(r.findings, "blocking").length > 0 && "the review holds blocking findings",
+          blocking.length > 0 && "the review holds blocking findings",
           now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
           now.dirty > 0 && `${now.dirty} paths are not committed`,
         ].filter(Boolean);

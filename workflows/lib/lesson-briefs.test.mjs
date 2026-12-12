@@ -1,0 +1,153 @@
+// The actual briefs, with a disposable project, scripted CI and no live sessions.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fakeStep, records } from "./test-runtime.mjs";
+
+const tmp = mkdtempSync(join(tmpdir(), "briefs-"));
+const project = join(tmp, "o", "app");
+const git = (...args) => execFileSync("git", args, { cwd: project, encoding: "utf8", stdio: "pipe" }).trim();
+const write = (file, data) => writeFileSync(join(project, file), data);
+const commit = () => {
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "change");
+  return git("rev-parse", "HEAD");
+};
+const briefs = new Map();
+const saved = new Map();
+const { step } = T3;
+let replay = false;
+const task = "Build the order screen";
+const branch = "main";
+const proof = ["select integration", "select acceptance", "select regression", "select example"];
+const offer = (symptom) => ({
+  kind: "offer", when: "Filtering checks", symptom, action: "Try a targeted filter", files: ["runner.sh"],
+  evidence: proof[0], transient: false,
+});
+const section = (name) => briefs.get(name).split("<hints>\n")[1].split("\n</hints>")[0];
+const { lessons } = await import("./lessons.mjs");
+const { rulesOf, rulesStamp } = await import("./epic-rules.mjs");
+const { readPrompts } = await import("./shell.mjs");
+const run = { id: "trial" };
+let base;
+const loop = (id, epic) => lessons({
+  setup: { worktree: project, base, branch }, input: { project, epic }, answers: [], task: "runner.sh", run: { id },
+});
+const confirm = async (id, index, epic) => {
+  const who = loop(id, epic);
+  const entries = (await who.recall("reviewer-1").run()).split("\n").map((s) => JSON.parse(s));
+  await who.learn("reviewer-1", entries.map((h) => ({ kind: "confirm", id: h.id, evidence: proof[index] })), "").run();
+};
+try {
+  mkdirSync(project, { recursive: true });
+  git("init", "-qb", branch);
+  git("config", "core.hooksPath", "/dev/null");
+  write("t3.json", '{"scripts":[{"name":"ci","command":"check"}]}');
+  base = commit();
+  write("runner.sh", proof.join("\n"));
+  commit();
+  const origin = loop("origin");
+  await origin.learn("coder-1", ["No fixtures", "Lost ledger", "Currency mismatch"].map(offer)).run();
+  await confirm("origin", 1);
+  const mark = "private-diagnostic";
+  T3.step = fakeStep((name, opts, body) => {
+    if (replay) {
+      assert.ok(saved.has(name), name);
+      return Effect.succeed(saved.get(name));
+    }
+    const effect = name === "budgets" ? Effect.succeed({ outcome: "done", value: { ci: 60, test: 10 } })
+      : /^ci-\d+$/.test(name) ? Effect.succeed({
+        head: git("rev-parse", "HEAD"), dirty: 0, stable: true, code: name === "ci-1" ? 1 : 0,
+        log: "ci.log", seconds: 1, previous: [], excerpt: name === "ci-1" ? `currency\nerror: fixtures ${mark}` : "",
+      }) : step(name, opts, body);
+    return Effect.tap(effect, (value) => Effect.sync(() => saved.set(name, structuredClone(value))));
+  });
+  T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+    if (replay) assert.equal(brief, briefs.get(name));
+    briefs.set(name, brief);
+    if (name === "coder-2" && !replay) {
+      write("ledger.ts", "total");
+      commit();
+    }
+    const findings = name === "reviewer-2" ? [
+      { weight: "blocking", text: "Wrong currency" }, { weight: "desirable", text: "Update fixtures" },
+    ] : [];
+    const value = name === "summary" ? "done" : name.startsWith("coder")
+      ? { status: "done", report: "done", observations: [] }
+      : { score: 10, findings, review: "", observations: [] };
+    return { outcome: "done", value };
+  }) };
+  const workflow = (await import("../review-loop.mjs")).default;
+  await workflow.body({ project, task }, run).run();
+  assert.equal(section("coder-1"), "(none)");
+  assert.match(section("coder-2"), /No fixtures/);
+  assert.doesNotMatch(section("coder-2"), /Currency|private-diagnostic/);
+  assert.match(section("reviewer-2"), /Lost ledger/);
+  assert.doesNotMatch(section("reviewer-2"), /No fixtures/);
+  assert.match(section("coder-3"), /Currency mismatch/);
+  assert.doesNotMatch(section("coder-3"), /No fixtures/);
+  for (const name of ["coder-1", "reviewer-2"]) assert.match(briefs.get(name), /only hints applicable.*unverified/s);
+  assert.doesNotMatch(briefs.get("summary"), /Try a targeted filter/);
+  assert.ok(!JSON.stringify([...records]).includes(mark));
+  assert.ok(!JSON.stringify(saved.get("hints-coder-2")).includes(mark));
+  write("runner.sh", "no longer valid");
+  replay = true;
+  await workflow.body({ project, task }, run).run();
+  write("runner.sh", proof.join("\n"));
+  T3.step = step;
+
+  const plan = { title: "Build", criteria: ["Orders listed"], root: "", seams: [],
+    repos: [{ repo: "root", task, done: "Orders listed", rules: [] }] };
+  T3.agent.try = (name, { brief }) => Effect.sync(() => {
+    briefs.set(name, brief);
+    const value = name === "scout-root" ? { involved: true, digest: "orders" }
+      : name === "plan-1" ? plan : { done: false, title: "Orders", task, note: "" };
+    return { outcome: "done", thread: "planner", value };
+  });
+  const { architect } = await import("./program-architect.mjs");
+  const { planOf } = await import("./epic-plan.mjs");
+  const prompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop", "by-epic"]).run();
+  const milestone = async (alone) => {
+    const result = await architect({
+      run, input: { root: project, goal: task + " with fixtures", epic: { planReviewers: [] } }, branch, prompts, n: 1,
+      setup: { places: { root: project }, repos: {}, loop: alone, worktree: project, roadmap: "plan.md" },
+    }).run();
+    assert.doesNotMatch(JSON.stringify(result), /Lost ledger/);
+    return section("milestone-1");
+  };
+  await confirm("second", 2);
+  assert.equal(await milestone(true), "(none)");
+  await confirm("third", 3);
+  const rows = await milestone(true);
+  assert.ok(rows.length <= 1400);
+  assert.equal(rows.split("\n").length, 3);
+  assert.deepEqual(JSON.parse(rows.split("\n")[0]), {
+    repo: "root", symptom: "No fixtures", when: "Filtering checks", files: ["runner.sh"], confirmations: 2,
+  });
+  assert.equal(await milestone(false), "(none)");
+  const epic = { rulesRoot: project, rulesStamp: rulesStamp(await rulesOf(project).run()) };
+  const stable = loop("epic", epic);
+  await stable.learn("coder-1", [offer("Repeated omission"), { ...offer("Passing failure"), transient: true }]).run();
+  for (const [i, id] of ["epic", "next", "later"].entries()) await confirm(id, i + 1, epic);
+  const log = [];
+  const planning = await planOf({
+    run, input: { root: project, planReviewers: [] }, branch, task, names: ["root"], places: { root: { path: project } },
+    prompts: await readPrompts(new URL("../epic/", import.meta.url), ["scout", "architect"]).run(),
+    repos: { root: { path: project } }, about: () => "", inRepo: () => ({}), log,
+  }).run();
+  assert.match(section("plan-1"), /Repeated omission/);
+  assert.equal(section("plan-1"), await milestone(false));
+  assert.doesNotMatch(briefs.get("plan-1"), /Passing failure|Try a targeted filter|select example|coder-1/);
+  assert.doesNotMatch(JSON.stringify([briefs.get("scout-root"), log, planning]), /Repeated omission/);
+  write("runner.sh", "changed");
+  assert.equal(await milestone(false), "(none)");
+  write("runner.sh", proof.join("\n"));
+  const retract = loop("withdraw", epic);
+  const note = (await retract.recall("coder-1").run()).split("\n").map((s) => JSON.parse(s)).find((h) => h.symptom === "Repeated omission");
+  await retract.learn("coder-1", [{ kind: "withdraw", id: note.id, evidence: "not applicable" }], "").run();
+  assert.equal(await milestone(false), "(none)");
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}

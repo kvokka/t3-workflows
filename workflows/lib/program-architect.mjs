@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
+import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
@@ -35,6 +36,10 @@ export const architect = (c) =>
           : `(the issue's comments could not be read: ${heard.reason})`;
 
     const workspace = existingWorktree(setup.worktree, branch);
+    const hints = yield* planningHints({
+      branch, task: input.goal, root: setup.loop ? undefined : setup.worktree,
+      projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.root, worktree })),
+    });
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     let milestone = null;
     let planner = null;
@@ -76,6 +81,7 @@ export const architect = (c) =>
                 ? `${said}\n\nGive your result again, whole.`
                 : fill(prompts.milestone, {
                     goal: input.goal,
+                    hints,
                     n,
                     roadmap: setup.roadmap,
                     worktree: setup.worktree,

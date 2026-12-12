@@ -51,7 +51,7 @@ const milestone = (results) => {
   asked = [];
   briefs = {};
   const asking = (name, question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
-  return architect({ input: { goal: "g", epic: { planReviewers: [{}, {}] } }, run: { id: "findings-test" }, n: 1, headline: "h", setup: { loop: true, repos: {} }, prompts: { milestone: "", "plan-review": "" }, where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: assert.fail }).run();
+  return architect({ input: { goal: "g", epic: { planReviewers: [{}, {}] } }, run: { id: "findings-test" }, n: 1, headline: "h", setup: { loop: true, repos: {}, places: {} }, prompts: { milestone: "", "plan-review": "" }, where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: assert.fail }).run();
 };
 
 // An ambiguous plan goes back to the same architect before review or any work starts.
