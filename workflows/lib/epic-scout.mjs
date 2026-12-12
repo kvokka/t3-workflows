@@ -48,5 +48,5 @@ export const scoutsOf = ({ input, task, branch, places, repos, names, about, inR
       return fresh.map((name) => found.get(name)).join("\n\n");
     });
     yield* scout(candidates);
-    return { scout, digests: () => [...found.values()].join("\n\n") };
+    return { selected: candidates, scout, digests: () => [...found.values()].join("\n\n") };
   });

@@ -4,7 +4,8 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { rulesOf, rulesStamp } from "./epic-rules.mjs";
 import { exec, git } from "./shell.mjs";
-import { step } from "./step.mjs";
+import { gateIn } from "./project.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
 const HOUR = 3600000;
@@ -22,7 +23,7 @@ const Lookup = S.Struct({ shown: S.Number, invalidated: S.Number, hints: S.Array
 const Counts = S.Record(S.String, S.Number);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const prefix = "review-loop/hints/";
-const book = (ctx) => T3.store.entry(prefix + digest(ctx.input.project), Book);
+const book = (project) => T3.store.entry(prefix + digest(project), Book);
 const read = (entry) => Effect.map(entry.get, (row) => Option.getOrNull(row) ?? { revision: "", notes: [] });
 const replace = (entry, notes) => entry.set({ revision: randomUUID(), notes });
 
@@ -95,6 +96,7 @@ const fingerprint = async (root, name, evidence) => {
 const rules = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
   "engineering/system/rules.md", "engineering/system/rules/**",
+  "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
   "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
 
@@ -122,15 +124,16 @@ const scoped = (setup, head, notes) => Effect.gen(function* () {
   });
 });
 
-const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(function* () {
+const inspect = ({ setup, input, answers }, notes, reports) => Effect.gen(function* () {
   const cwd = setup.worktree;
-  if ((yield* git(cwd, "rev-parse", "--abbrev-ref", "HEAD")) !== setup.branch)
+  const branch = yield* git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
+  if (branch === "HEAD" || (!setup.checkout && branch !== setup.branch))
     return yield* Effect.fail(new Error("The branch changed"));
   const common = (path) => git(path, "rev-parse", "--path-format=absolute", "--git-common-dir");
   if (cwd !== input.project && (yield* common(cwd)) !== (yield* common(input.project)))
     return yield* Effect.fail(new Error("The worktree belongs to another project"));
   const head = yield* git(cwd, "rev-parse", "HEAD");
-  if (reports.length && (yield* git(cwd, "status", "--porcelain")))
+  if ((reports.length || setup.checkout) && (yield* git(cwd, "status", "--porcelain")))
     return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
   const visible = yield* scoped(setup, head, notes);
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
@@ -152,9 +155,12 @@ const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(fu
   const shared = input.epic?.rulesStamp;
   if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== shared)
     return yield* Effect.fail(new Error("The shared rules changed during this wave"));
+  const ci = input.ci ?? (yield* Effect.tryPromise({ try: () => gateIn(cwd), catch: (cause) => cause })).ci;
   const policy = digest(JSON.stringify([shared, answers, ci, paths.map((f) => [f, hashes.get(f).hash])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
     ? digest(JSON.stringify(files.map((f) => [f, hashes.get(f).hash]))) : "";
+  if ((yield* git(cwd, "rev-parse", "HEAD")) !== head)
+    return yield* Effect.fail(new Error("HEAD changed during hint lookup"));
   const at = Date.now();
   const applicable = visible.filter((v) => v.expires > at && v.n.policy === policy);
   const proofOf = (files, text) => {
@@ -168,39 +174,100 @@ const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(fu
   };
 });
 
-const words = (s) => normalize(s).match(/[\p{L}\p{N}_./:-]+/gu)?.map((w) => w.replace(/[.:]+$/, "")) ?? [];
-const generic = new Set("the and for that with from when this are use run code test tests fix files file task check".split(" "));
+const words = (s) => normalize(s).match(/[\p{L}\p{N}_./:-]+/gu)?.flatMap((word) => {
+  const term = word.replace(/[.:]+$/, "").replace(/:\d+(?::\d+)?$/, "");
+  return [term, ...term.split(/[./:_-]+/)];
+}) ?? [];
+const generic = new Set("the and for that with from when this are use run code test tests fix files file task check error failed fail src lib".split(" "));
 const hits = (n, query) => {
   const terms = words(`${n.symptom} ${n.when} ${n.action}`).filter((w) => w.length >= 3 && w.length <= 64 && !generic.has(w));
   return new Set([...terms, ...n.files.map(normalize)].filter((w) => query.has(w))).size;
 };
 const eligible = (v, run) => !v.withdrawn && (v.n.run === run.id || v.confirmations.length > 0);
 const textOf = (hints) => hints.map((h) => JSON.stringify(h)).join("\n") || "(none)";
-const lookup = (ctx) => Effect.gen(function* () {
-  const none = { shown: 0, invalidated: 0, hints: [] };
-  if (ctx.setup.branch === "HEAD") return none;
-  const entry = book(ctx);
-  const before = yield* read(entry);
-  if (!before.notes.length) return none;
-  const { matching, changed } = yield* inspect(ctx, before.notes, []);
-  if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during lookup"));
-  const query = new Set(words(ctx.task));
-  const relevant = (v) => eligible(v, ctx.run) && hits(v.n, query);
-  const ranked = matching.filter((v) => eligible(v, ctx.run)).map((v) => ({ ...v, hits: hits(v.n, query) }))
-    .filter((v) => v.hits).sort((a, b) => b.hits - a.hits || b.confirmations.length - a.confirmations.length || b.recent - a.recent);
+const select = (ranked) => {
   const hints = [];
-  // Sibling branches can bring the same key together on a merge.
-  const seen = new Set(matching.filter((v) => v.withdrawn).map((v) => key(v.n)));
-  for (const { n } of ranked) {
-    if (seen.has(key(n))) continue;
-    seen.add(key(n));
-    const { id, when, symptom, action, files, source } = n;
-    const row = { id, when, symptom, action, files, source };
+  const seen = new Set();
+  for (const { identity, row } of ranked.sort((a, b) =>
+    b.hits - a.hits || b.count - a.count || b.recent - a.recent)) {
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     if (textOf([...hints, row]).length <= 1400) hints.push(row);
     if (hints.length === 3) break;
   }
-  return { shown: hints.length, invalidated: changed.filter(relevant).length, hints };
+  return hints;
+};
+
+// Sibling branches can bring the same key together on a merge.
+const available = (matching) => {
+  const withdrawn = new Set(matching.filter((v) => v.withdrawn).map((v) => key(v.n)));
+  return matching.filter((v) => !withdrawn.has(key(v.n)));
+};
+
+// Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths.
+const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
+  const none = { shown: 0, invalidated: 0, hints: [] };
+  if (ctx.setup.branch === "HEAD") return none;
+  const entry = book(ctx.input.project);
+  const before = yield* read(entry);
+  if (!before.notes.length) return none;
+  const { worktree, base } = ctx.setup;
+  const { matching, changed, head } = yield* inspect(ctx, before.notes, []);
+  const query = new Set(words(ctx.task));
+  const lines = error.split("\n").filter((line) => line.trim() && !line.startsWith("The lines that name a result"));
+  const errors = lines.filter((line) => /error|fail|panic|exception|fatal|assert/i.test(line));
+  for (const line of [...(errors.length ? errors.slice(-6) : lines.slice(-4)), ...blocking.slice(0, 8)])
+    for (const word of words(line.slice(0, 320))) query.add(word);
+  for (const args of [["diff", "--name-only", "--no-renames", "-z", base, "--"], ["ls-files", "--others", "--exclude-standard", "-z"]]) {
+    const paths = yield* git(worktree, ...args);
+    for (const path of paths.split("\0")) {
+      if (!path) continue;
+      query.add(normalize(path));
+      for (const w of words(path)) query.add(w);
+    }
+  }
+  if ((yield* git(worktree, "rev-parse", "HEAD")) !== head || (yield* read(entry)).revision !== before.revision)
+    return yield* Effect.fail(new Error("Hints or HEAD changed during lookup"));
+  const ranked = available(matching).filter((v) => eligible(v, ctx.run)).map(({ n, confirmations, recent }) => {
+    const { id, when, symptom, action, files, source } = n;
+    return { identity: key(n), hits: hits(n, query), count: confirmations.length, recent, row: { id, when, symptom, action, files, source } };
+  });
+  const hints = select(ranked.filter((r) => r.hits));
+  const invalidated = changed.filter((v) => eligible(v, ctx.run) && hits(v.n, query)).length;
+  return { shown: hints.length, invalidated, hints };
 });
+
+// The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
+const STABLE = 2;
+const independent = (n, confirmations) => new Set(confirmations.filter((c) => c.run !== n.run).map((c) => c.run)).size;
+const candidates = ({ projects, branch, root, task }) => Effect.gen(function* () {
+  const ranked = [];
+  const query = new Set(words(task));
+  let epic;
+  for (const { repo, project, worktree } of projects) {
+    const entry = book(project);
+    const before = yield* read(entry);
+    if (!before.notes.some((n) => !n.transient && independent(n, n.confirmations) >= STABLE)) continue;
+    if (root) epic ??= { rulesRoot: root, rulesStamp: rulesStamp(yield* rulesOf(root)) };
+    const input = { project, epic };
+    // A scout without an epic worktree reads the checkout. Only evidence portable to the epic branch applies.
+    const setup = { worktree: worktree ?? project, branch, checkout: !worktree };
+    const { matching } = yield* inspect({ setup, input, answers: [] }, before.notes, []);
+    if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during planning"));
+    for (const { n, confirmations, recent } of available(matching)) {
+      const count = independent(n, confirmations);
+      if (n.transient || count < STABLE) continue;
+      const { symptom, when, files } = n;
+      ranked.push({ identity: repo + key(n), hits: hits(n, query), count, recent, row: { repo, symptom, when, files, confirmations: count } });
+    }
+  }
+  return textOf(select(ranked));
+});
+
+export const planningHints = (ctx) => Effect.map(
+  step.try("planning-hints", { returns: S.String, retry: READ_RETRY }, candidates(ctx)),
+  (result) => result.outcome === "done" ? result.value : "(none)",
+);
 
 const update = ({ run, setup }, name, notes, checked, reports, counts) => {
   const { at, head, policy, stamp, proofOf, matching, changed: invalidated } = checked;
@@ -236,7 +303,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
             n.confirmations.length >= LIMIT) continue;
         // The next session can corroborate a first report. Only another run earns a longer lifetime.
         if (n.run === run.id && (confirmations.length || n.source.startsWith(`${run.id}/${name}/`))) continue;
-        const days = confirmations.some((c) => c.run !== n.run) ? 30 : 7;
+        const days = independent(n, confirmations) + 1 >= STABLE ? 30 : 7;
         const expires = n.transient || n.run === run.id ? view.expires : at + days * 24 * HOUR;
         const confirmation = { ...here, run: run.id, proof, at, expires };
         changed.set(n.id, { ...n, expires: Math.max(n.expires, expires), confirmations: [...n.confirmations, confirmation] });
@@ -255,7 +322,7 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
   const reports = observations.slice(0, 3).flatMap((r, i) => valid(r, session)
     ? [{ ...r, index: i + 1, files: r.files && [...new Set(r.files)].sort() }] : []);
   if (!reports.length || ctx.setup.branch === "HEAD") return Effect.succeed(counts);
-  const entry = book(ctx);
+  const entry = book(ctx.input.project);
   const before = yield* read(entry);
   const taken = yield* inspect(ctx, before.notes, reports);
   const checked = yield* inspect(ctx, before.notes, reports);
@@ -274,10 +341,10 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
 export const lessons = (ctx) => {
   let first = true;
   let session;
-  const recall = (name) => Effect.gen(function* () {
+  const recall = (name, feedback = {}) => Effect.gen(function* () {
     if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep));
     first = false;
-    const result = yield* step.try(`hints-${name}`, { returns: Lookup }, lookup(ctx));
+    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY }, lookup(ctx, feedback));
     const hints = result.outcome === "done" ? result.value.hints : [];
     session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
     return textOf(hints);

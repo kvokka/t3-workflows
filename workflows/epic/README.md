@@ -74,7 +74,7 @@ flowchart TD
   review -->|a blocking finding the architect refuses, or approvePlan| askPlan
   askPlan -->|an answer| plan
   askPlan -->|approved| seams
-  review --> seams["Seams, one after another<br/>the serving side, the using sides in parallel,<br/>the serving side again for what they lack, a review, its fixes"]
+  review --> seams["Seams in plan order<br/>providers, clients grouped by repository, gaps,<br/>one review per seam, repairs"]
   seams --> loops["A review-loop per repository, in parallel"]
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
@@ -90,6 +90,8 @@ flowchart TD
    stable facts about tools, tests and writer duties. Scouts report only constraints affecting this request.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what
    the owner can check, numbered in the plan), a task and a "done when" per affected repository, and the seams.
+   Its first planning brief includes [recurring observations](../review-loop/README.md#temporary-hints)
+   from the initially scouted repositories. They stay out of the plan, its reviews and GitHub.
    Each task names the impact on readers. Behaviour has acceptance scenarios, and instructions have a reader
    outcome. The repository that publishes a guide owns its update. What the feature changes for all
    repositories (a rule, the map, the glossary) it commits in the root's worktree, which the others read: the root
@@ -132,32 +134,41 @@ worktree. Nothing is merged, and nothing is pushed unless the run has an issue: 
 ```mermaid
 sequenceDiagram
   participant E as epic (the run)
-  participant P as session in the serving repository
-  participant C as sessions of the using repositories, in parallel
-  E->>P: what must hold across the seam
-  P-->>E: the interface, committed (summary, files)
-  E->>C: what the serving side built
-  C-->>E: its side, committed, and what it lacks (gaps)
-  opt the users lack something
-    E->>P: the gaps
-    P-->>E: the interface, revised
+  participant P as providers
+  participant C as consumers
+  E->>P: one interface per provider in this batch
+  P-->>E: committed contracts
+  E->>C: all ready interfaces for each consumer
+  C-->>E: clients, checks and gaps per seam
+  opt a client lacks something
+    E->>P: gaps for that provider
+    P-->>E: revised contract
   end
-  E->>E: a reviewer reads every side (Sol)
-  opt it finds a side wanting
-    E->>P: its fixes
-    E->>C: its fixes, against the revised interface
+  E->>E: review each seam on every side
+  opt the review finds defects
+    E->>P: provider fixes
+    E->>C: client fixes against the revised contracts
   end
-  Note over E,C: the loops start on committed code on both sides
+  Note over E,C: finish all batches before starting loops
 ```
 
-The architect names a seam by who serves it, who uses it and what must hold across it: the behaviour each user needs,
-not its shape. The serving repository designs the shape, as it defines its interfaces, with stub handlers. Each using
-side builds its call against what was committed and reports what it lacks. The serving side goes first, alone; then all
-using sides at once, each in its own repository; then the serving side again, only when one of them reported a gap. So
-no side guesses what another will build. Then one session of `seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every
-side in its worktree and names the fixes per side: the serving side makes its own first, then the using sides theirs, in
-parallel, with no second review. What a using side still lacks then goes with the seam to the loops, where its
-repository makes it a request.
+The architect names the provider, consumers and behaviour of each seam. The teams read the code in
+each other's worktrees to agree on the shape. The provider commits the interface and stub handlers.
+Each consumer builds its client against that commit and reports gaps to the provider.
+
+The epic reads seams in plan order. Set `afterPrevious` on a seam that needs earlier work to finish first.
+This starts a new batch, as does a repeated provider or a repository switching between serving and using.
+The whole batch finishes through repairs before the next starts.
+
+Providers work in parallel. Then each consumer gets one session for its interfaces in this batch. For example,
+with catalog, prices and stock serving both web and mobile, each client team builds its calls together.
+Each answer names the seam number and gives the summary, files, checks and gaps for that interface. T3
+asks for a corrected answer if any number is missing, repeated or unexpected.
+
+A provider addresses its own gaps. The reviewer checks each seam separately, in sequence because builds
+can share a consumer's worktree. Providers fix their defects first. Consumers then fix theirs together per
+repository. A repair replaces the previous answer for that side of that seam. The loop gets the latest
+provider result and its own client result, including files and checks. Remaining gaps go on the request board.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.

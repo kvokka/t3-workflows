@@ -39,6 +39,9 @@ flowchart TD
   ended, and details only the next milestone: a part that works end to end, sized to one build: at most about 12,000
   changed lines per repository, tests included, and not far below it. The one after a milestone that did not pass
   closes what it left open. One run is one milestone: it starts the next run and ends, so each journal stays short.
+- **Recurring problems.** The first planning brief shows [independently confirmed observations](../review-loop/README.md#temporary-hints)
+  from the program's worktrees. The architect can consider a lasting fix. The observations stay private
+  and give no authority to expand the goal.
 - **A new product starts with the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
 - **The current plan** lives in `engineering/roadmap.md` by default. The architect commits outstanding work,

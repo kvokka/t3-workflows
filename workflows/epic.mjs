@@ -12,7 +12,7 @@ import { Board, board, unseen } from "./lib/requests.mjs";
 import { bullets, fill, findRun, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
-import { seamFiles, seamLines } from "./lib/epic-text.mjs";
+import { sideText, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
@@ -25,7 +25,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 35,
+    version: 39,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -180,8 +180,8 @@ export default workflow(
           .filter((s) => s.provider === repo || s.consumers.includes(repo))
           .map(
             (s) =>
-              `### \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}\n${s.need}\n\nAs built: ${s.summary}\n\n` +
-              `The files of the seam, in the worktree of \`${s.provider}\`:\n${seamFiles(s.files)}` +
+              `### \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}\n${s.need}\n\nServing side in \`${s.provider}\`\n${sideText(s.sides.get(s.provider))}` +
+              (repo === s.provider ? "" : `\n\nYour client in \`${repo}\`\n${sideText(s.sides.get(repo))}`) +
               (s.gaps.length > 0 ? `\n\nWhat the users lacked at first, given to \`${s.provider}\` since:\n${bullets(s.gaps)}` : "") +
               (s.open.length > 0
                 ? `\n\nWhat the users still lack after its review, not given yet; the repository that lacks it makes it a request to \`${s.provider}\`:\n${bullets(s.open)}`
