@@ -1,30 +1,23 @@
 // What a run that goes on with a program reads and ends first (program.mjs): the program's runs and their tag, the
 // runs that cannot go on, and where the program stands.
-import { homedir } from "node:os";
 import { readConfig } from "./epic-repos.mjs";
 import { ownComments } from "./github.mjs";
-import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, branchOf, builtOf, newestFirst } from "./program-keys.mjs";
+import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, branchOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { recover, setupOf } from "./program-places.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, exec } from "./shell.mjs";
+import { LOOP, bullets, runsOf, showRun } from "./shell.mjs";
 
 const S = Schema;
 
-// The runs of T3 as the CLI lists them: only it says a run's version, and which runs T3 no longer has the version of
-// (`retired`).
-export const listed = Effect.flatMap(exec("t3", ["workflow", "list", "--json"], homedir()), (r) =>
-  r.code === 0 ? Effect.succeed(JSON.parse(r.stdout)) : Effect.fail(new Error(`t3 workflow list: ${r.out.trim()}`)),
-);
 // The runs that built the program's milestones: epics, and the review loops of a root that is the only repository. A
 // program may hold both, when its root gained or lost a repository on the way: newest first by their keys.
-const milestoneEpics = (id) =>
+export const milestoneEpics = (id) =>
   Effect.gen(function* () {
-    const runs = [...(yield* T3.runs({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* T3.runs({ workflow: LOOP, keyPrefix: `${id}/m` }))];
+    const runs = [...(yield* runsOf({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* runsOf({ workflow: LOOP, keyPrefix: `${id}/m` }))];
     return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
   });
-export const tagOf = (id) => `program-${id}`; // every run of a program carries it
 
 // What a run that goes on with a program ends first: a run of the program or of its milestone's build that T3 has no version of
 // any more never goes on, so it is cancelled with the run that waits for it, and what it would do itself (T3 runs none
@@ -32,12 +25,15 @@ export const tagOf = (id) => `program-${id}`; // every run of a program carries 
 // owner. Refused while any other run of the program is under way.
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
-    const runs = [...(yield* T3.runs({ workflow: PROGRAM, tag: tagOf(id) })), ...(yield* milestoneEpics(id))];
-    const busy = runs.filter((r) => r.id !== self && r.endedAt === null);
+    const runs = [...(yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) })), ...(yield* milestoneEpics(id))];
+    const busy = [];
+    for (const { id, endedAt } of runs) {
+      if (id === self || endedAt !== null) continue;
+      const { run } = yield* showRun(id);
+      if (run.endedAt === null) busy.push({ ...run, id });
+    }
     if (busy.length === 0) return [];
-    const all = yield* listed;
-    const of = (r) => all.find((l) => l.runId === r.id) ?? {};
-    const retired = busy.filter((r) => of(r).retired);
+    const retired = busy.filter((r) => r.retired);
     // One milestone's build runs at a time, and its program's run waits for it: one of them retired stops both. A
     // program's run retired while its build still works is waited for: the build's end may be good work.
     // shortcut: a build that ends after its program's run was retired is planned again; take its result over (the
@@ -47,14 +43,14 @@ export const endStuck = (id, self) =>
         new Error(
           `the program ${id} is still under way: ` +
             busy
-              .map((r) => `${r.workflow} ${r.id} (${r.status}${of(r).retired ? ", which T3 cannot go on with" : r.status === "paused" ? `: resume it, \`t3 workflow resume ${r.id}\`` : ""})`)
+              .map((r) => `${r.workflow} ${r.id} (${r.status}${r.retired ? ", which T3 cannot go on with" : r.status === "paused" ? `: resume it, \`t3 workflow resume ${r.id}\`` : ""})`)
               .join(", "),
         ),
       );
     const why = (r) =>
-      of(r).retired
-        ? `the T3 server restarted without ${r.workflow}@${of(r).version}, the version the run started on, so it cannot go on ` +
-          `(it was ${r.status}${of(r).detail ? `: ${of(r).detail}` : ""})`
+      r.retired
+        ? `the T3 server restarted without ${r.workflow}@${r.version}, the version the run started on, so it cannot go on ` +
+          `(it was ${r.status}${r.detail ? `: ${r.detail}` : ""})`
         : `it waited for ${retired.map((x) => `${x.workflow} ${x.id}`).join(", ")}, which cannot go on`;
     const ended = [];
     // The build first: a program's run cancelled first would cancel it with its own reason.
@@ -62,8 +58,8 @@ export const endStuck = (id, self) =>
       const reason = why(r);
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
-      if (of(r).retired) {
-        for (const loop of yield* T3.runs({ workflow: LOOP, keyPrefix: `${r.id}/` }))
+      if (r.retired) {
+        for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${r.id}/` }))
           if (loop.endedAt === null) yield* T3.cancel(loop.id, `the run ${r.id} that started it cannot go on: ${reason}`);
         const down = yield* stopStands(r.id);
         if (down) line += `; ${down.said}`;

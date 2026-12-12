@@ -13,14 +13,14 @@ import { Seen, boardText, declare, declaredText, seenBy, unanswered } from "./li
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LOOP, Tree, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
-import { CODER, CODER_TIMEOUT, CoderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
+import { CODER, CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, CI_FIXES, Checked, Ci, Timing, durationOf, suiteRule, timingOf, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
-import { step } from "./lib/step.mjs";
+import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, agent, title, subject, tags } = T3;
 const S = Schema;
@@ -28,7 +28,7 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 31,
+    version: 33,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -47,7 +47,7 @@ export default workflow(
       const { passScore, ciCycles, reviews } = loopLimits(input);
       const prompts = yield* step(
         "prompts",
-        { returns: S.Record(S.String, S.String) },
+        { returns: S.Record(S.String, S.String), retry: READ_RETRY },
         readPrompts(new URL("./review-loop/", import.meta.url), ["coder", "reviewer", "summary", "epic"]),
       );
 
@@ -101,7 +101,7 @@ export default workflow(
       // In an epic a follow-up comes from the epic: its board, or the owner through it.
       const whose = input.epic ? "epic's" : "owner's";
       if (input.continue) {
-        const read = yield* step.try("inherit", { returns: Inherited }, inherit(input.continue));
+        const read = yield* step.try("inherit", { returns: Inherited, retry: READ_RETRY }, inherit(input.continue));
         if (read.outcome === "failed") return yield* end(`could not continue ${input.continue}: ${read.reason}`);
         inherited = read.value;
         history.push(...inherited.history);
@@ -241,14 +241,14 @@ export default workflow(
         yield* title(`${progress()} · ${headline}`);
         yield* keep(round);
         reached = round;
-        const board = input.epic ? (yield* step(`board-${round}`, { returns: Seen }, seenBy(input.epic.id, input.epic.repo))).rows : [];
+        const board = input.epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(board);
 
         // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, CODER, CODER_TIMEOUT, CoderResult, prompts.coder, { ...told(round), returned }, more,
+            session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic, board), prompts.coder, { ...told(round), returned }, more,
               (c) => c.status === "blocked" && !c.question?.trim() && "blocked requires a meaningful question"),
           stuckOf(`the coder of round ${round}`),
         );
@@ -259,7 +259,7 @@ export default workflow(
           yield* step(
             `board-save-${round}`,
             { returns: S.String },
-            Effect.as(declare(input.epic.id, input.epic.repo, c.requests ?? [], c.answers ?? [], board), declaredText(c.requests ?? [], c.answers ?? [])),
+            Effect.as(declare(input.epic.id, input.epic.repo, c.requests, c.answers ?? [], board), declaredText(c.requests, c.answers ?? [])),
           );
         yield* learn(coded.name, c.observations, coded.brief);
         if (c.status === "blocked") {
@@ -320,7 +320,7 @@ export default workflow(
         }
 
         // The board after the coder: the reviewer sees its answers, and a neighbour's request without one stops the pass.
-        const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen }, seenBy(input.epic.id, input.epic.repo))).rows : [];
+        const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
         if (open.length) {

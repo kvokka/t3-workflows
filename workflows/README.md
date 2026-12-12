@@ -30,11 +30,15 @@ flowchart TD
   loop -.->|"its end and result"| program
 ```
 
-A workflow of another file is started by its name, since a file that imports another workflow's file defines that
-workflow twice, which T3 refuses. A run that waits for the one it starts does it through `child` (`lib/shell.mjs`): the
-started run is a run of its own in T3's list, the step that waits shows what it is at, and cancels it with the run that
-waits. It leaves its result in T3's store. The next run of a program, which nobody waits for, is
-started by `startRun` and is on its own.
+A workflow starts another by name with `T3.start`. A program starts its next milestone independently. When it
+waits for a build, or an epic waits for a loop, `child` in `lib/shell.mjs` keeps the run id for continuation,
+accounting and the full result in the store, even when the child stops. Each child has its own searchable row in
+**All runs**. The waiting step shows progress and passes on cancellation. After a child is cancelled it waits for
+the child's steps to settle before returning the worktree.
+
+`T3.invoke` groups a child's questions under its parent. Its result gives the value on completion and a reason
+on stop or cancellation. The caller also needs the child id and a way to wait for cleanup after cancellation.
+A cancellation can reach the caller while the child's scripts still run.
 
 ## The idea
 
@@ -96,13 +100,16 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
 ```
 
 The run, those it starts and their questions are on the Workflows page of T3. `t3 workflow show <run>` prints its
-steps, `t3 workflow list` the runs. An agent step is an ordinary thread, open to read and to steer. A run it started
-has a row of its own in "All runs", open at any time, while it runs and after: the filter `m64` finds a program's run
+steps, `t3 workflow list` the runs. To read further, pass `--before <last run id>` with the same filters. The
+workflows follow these pages themselves, narrowing the search by workflow, key prefix, tag or status. For a known
+run, `t3 workflow show <run> --json` includes `run.retired` and the steps. An agent step is an ordinary thread,
+open to read and to steer. A run it started has a row of its own in "All runs", open at any time, while it runs and after: the filter `m64` finds a program's run
 of the milestone 64 and all it started, `epic/<id>` an epic and its loops. The step that waits for it has under it
 each title of that run (the round it is in) and why it is paused. A script that runs for minutes (the full CI, the
 checks, the start, the end-to-end tests and the stop of a stand) has under its step what it prints, once a minute, as
-`<step>/out-<n>` (`lib/live.mjs`). The result of a step is shown as indented text after YAML (`lib/step.mjs`), in T3
-and in `t3 workflow show`. At its end a run writes to `thread`; a program does after every milestone.
+`<step>/out-<n>` (`lib/live.mjs`). Open a step in T3 for its result, or read `steps[].result` in
+`t3 workflow show <run> --json`. A `step.try` result carries `outcome` and either the indented `value` or the
+failure `reason`. At its end a run writes to `thread`; a program does after every milestone.
 
 ### Commands on an issue
 
@@ -235,7 +242,7 @@ list of pull requests.
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>`; a milestone that a review loop builds, `milestone/<program id>-m<n>[-<attempt>]` there |
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
-| The board of requests | T3's store, `epic/<id>/requests/`, `answers/`, `seen/` |
+| The board of requests | T3's store, `epic/<id>/board` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
@@ -313,7 +320,9 @@ node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
 
 A step is made by `step` and `step.try` of `lib/step.mjs`, never by those of `T3`, or its result shows as one line of
-JSON.
+JSON. Give a read `retry: READ_RETRY` for one more try on failure or exception. T3 runs the retries before
+`step.try` returns a failure. Leave it off any step that can write, publish, start a run or cancel one. A run
+paused at a failed step has its own [resume policy](#what-you-see-and-what-to-do).
 
 Raise a workflow's `version` when its body changes, also by a change of `lib/` that renames, adds or reorders the
 steps a helper makes (`persist`, `child`, `live`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports

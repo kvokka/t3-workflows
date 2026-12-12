@@ -4,7 +4,7 @@ import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, readResult } from "./shell.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesStamp, rulesText } from "./epic-rules.mjs";
-import { step } from "./step.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -57,7 +57,7 @@ export const loopsOf = (ctx) =>
               });
               const stored = yield* step(
                 `loop-${tag}-${repo}/result`,
-                { returns: S.NullOr(LoopResult) },
+                { returns: S.NullOr(LoopResult), retry: READ_RETRY },
                 readResult(ran.runId, LoopResult),
               );
               last[repo] = { runId: ran.runId, result: stored, outcome: ran.outcome };
@@ -107,7 +107,7 @@ export const loopsOf = (ctx) =>
     const reconcile = (tag) =>
       Effect.gen(function* () {
         for (let k = 1; k <= RECONCILES; k++) {
-          const owed = yield* step(`board-${tag}-${k}-asked`, { returns: Board }, board(id));
+          const owed = yield* step(`board-${tag}-${k}-asked`, { returns: Board, retry: READ_RETRY }, board(id));
           const owing = working.filter((repo) => unanswered(owed, repo).length > 0);
           if (owing.length > 0)
             yield* wave(
@@ -120,7 +120,7 @@ export const loopsOf = (ctx) =>
                 ]),
               ),
             );
-          const given = yield* step(`board-${tag}-${k}-answered`, { returns: Board }, board(id));
+          const given = yield* step(`board-${tag}-${k}-answered`, { returns: Board, retry: READ_RETRY }, board(id));
           const acting = working.filter((repo) => unseen(given, repo).length > 0);
           if (acting.length > 0)
             yield* wave(

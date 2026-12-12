@@ -9,7 +9,7 @@
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { bullets, fill, loopPassed, readPrompts, send } from "./lib/shell.mjs";
+import { bullets, fill, findRun, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { seamFiles, seamLines } from "./lib/epic-text.mjs";
@@ -17,7 +17,7 @@ import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
-import { step } from "./lib/step.mjs";
+import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
@@ -25,7 +25,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 32,
+    version: 34,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -33,7 +33,7 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         if (end.outcome !== "cancelled") return;
-        const stood = (yield* T3.runs({ workflow: "epic" })).find((r) => r.id === end.id)?.title;
+        const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
         const text =
           `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
           (stood ? ` It stood at: ${stood}.` : "") +
@@ -48,14 +48,14 @@ export default workflow(
     Effect.gen(function* () {
       const id = run.id.slice(0, 8);
       const branch = `epic/${id}`;
-      const read = input.issue ? yield* step.try("issue", { returns: Issue }, readIssue(input.root, input.issue)) : null;
+      const read = input.issue ? yield* step.try("issue", { returns: Issue, retry: READ_RETRY }, readIssue(input.root, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
       const task = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
       const headline = task.trim().split("\n")[0].slice(0, 70);
       const architect = input.architect ?? ARCHITECT;
       const prompts = yield* step(
         "prompts",
-        { returns: S.Record(S.String, S.String) },
+        { returns: S.Record(S.String, S.String), retry: READ_RETRY },
         readPrompts(new URL("./epic/", import.meta.url), [
           "scout",
           "select",
@@ -211,7 +211,7 @@ export default workflow(
       if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
       yield* reconcile("build");
 
-      const rows = yield* step("board-end", { returns: Board }, board(id));
+      const rows = yield* step("board-end", { returns: Board, retry: READ_RETRY }, board(id));
       const stray = rows.filter((q) => !q.answer);
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${bullets(stray.map((q) => `\`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`))}`);

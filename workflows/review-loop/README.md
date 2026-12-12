@@ -122,7 +122,7 @@ observations less confirmations and withdrawals. Counts describe events during t
 shown more than once. The report marks partial counts when a step failed or its result cannot be read. It omits
 hint text and evidence, and leaves the sweep across projects in T3.
 
-For individual steps, open the run in T3 or use `t3 workflow show <run>`. Add each named step once. T3 replays its recorded result.
+For individual steps, open the run in T3 or use `t3 workflow show <run> --json`. Add each named step once. T3 replays its recorded result.
 The loop saves the last write's counts with that write in case it has to retry before T3 journals them, and
 drops that receipt when the run ends.
 
@@ -221,7 +221,9 @@ Both give it `worktree`, `waited`, `issue` and `watcher`. An epic gives
 it `epic` too: its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
-no answer. See [Requests](../epic/README.md#requests).
+no answer. T3 requires the whole `requests` list in an epic coder's result, even when empty. It asks the same
+thread to correct duplicate ids or replies outside the incoming list before the workflow updates the board.
+See [Requests](../epic/README.md#requests).
 
 ## The input
 

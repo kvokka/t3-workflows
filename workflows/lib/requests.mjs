@@ -1,9 +1,6 @@
-// The requests board of an epic: what the repositories of one epic ask of each other while they work, in T3's store.
-//
-// A request is declared state, not an event: every round a repository's coder returns the whole list of what it still
-// needs from its neighbours, and a request it leaves out is withdrawn. So a later session cannot forget a request, and
-// one that is no longer needed goes away by itself. The repository asked answers it (`done` or `refused`), and an answer
-// stays. `seen` holds the answers a repository's coder was shown, so the epic knows who has yet to act on one.
+// One atomic snapshot per epic. A revision identifies the request and answer a coder actually saw,
+// even if a neighbour withdrew and reopened an identical request while the coder worked.
+import { randomUUID } from "node:crypto";
 import { bullets } from "./shell.mjs";
 
 const S = Schema;
@@ -13,35 +10,31 @@ export const Requests = S.Array(S.Struct({ id: S.String, to: S.String, need: S.S
 export const Answers = S.Array(
   S.Struct({ from: S.String, id: S.String, status: S.Literals(["done", "refused"]), note: S.String }),
 );
+// The asker names a request once across all neighbours. Different askers can use the same id.
+export const validDeclaration = (repo, shown, { requests, answers = [] }) => {
+  const ids = new Set();
+  for (const { id, to } of requests) {
+    if (!id || id.trim() !== id || ids.has(id)) return "Use a unique, nonempty request id without surrounding spaces.";
+    if (!to || to.trim() !== to || to === repo) return "Address each request to another repository.";
+    ids.add(id);
+  }
+  const answered = new Set();
+  for (const { from, id } of answers) {
+    const request = shown.find((q) => q.from === from && q.id === id && q.to === repo);
+    if (!request || answered.has(request)) return "Answer only requests shown to you, once per (from, id).";
+    answered.add(request);
+  }
+  return true;
+};
+
 const Answered = S.NullOr(S.Struct({ status: S.String, note: S.String }));
 export const Board = S.Array(
-  S.Struct({ from: S.String, id: S.String, to: S.String, need: S.String, why: S.String, answer: Answered, seen: S.Boolean }),
+  S.Struct({ from: S.String, id: S.String, to: S.String, need: S.String, why: S.String, revision: S.String, answer: Answered, seen: S.Boolean }),
 );
 
-const key = (epic, kind, repo = "") => `epic/${epic}/${kind}/${repo}`;
-const repoOf = (row) => row.key.slice(row.key.lastIndexOf("/") + 1);
-const receipt = (q) => JSON.stringify([q.to, q.id, q.answer.status, q.answer.note]);
-
-// Inside a step: every request of the epic, with its answer and whether the asker was shown it.
-export const board = (epic) =>
-  Effect.gen(function* () {
-    const requests = yield* T3.store.entries(key(epic, "requests"), Requests);
-    const answers = yield* T3.store.entries(key(epic, "answers"), Answers);
-    const seen = yield* T3.store.entries(key(epic, "seen"), S.Array(S.String));
-    const shown = Object.fromEntries(seen.map((row) => [repoOf(row), row.value]));
-    return requests.flatMap((row) =>
-      row.value.map((q) => {
-        const from = repoOf(row);
-        const given = answers.find((a) => repoOf(a) === q.to)?.value.find((a) => a.from === from && a.id === q.id);
-        return {
-          from,
-          ...q,
-          answer: given ? { status: given.status, note: given.note } : null,
-          seen: Boolean(given) && (shown[from] ?? []).includes(receipt({ ...q, answer: given })),
-        };
-      }),
-    );
-  });
+const entry = (epic) => T3.store.entry(`epic/${epic}/board`, Board);
+const rowsOf = (saved) => Option.getOrNull(saved) ?? [];
+export const board = (epic) => Effect.map(entry(epic).get, rowsOf);
 
 // Inside a step of `repo`'s loop: the board, and in a line what it holds for `repo`, for whoever follows the run.
 export const Seen = S.Struct({ said: S.String, rows: Board });
@@ -55,24 +48,25 @@ export const seenBy = (epic, repo) =>
     rows,
   }));
 
-// Inside a step: a repository's coder was shown `rows` of the board (its own answered requests).
-const markSeen = (epic, repo, rows) =>
-  T3.store.entry(key(epic, "seen", repo), S.Array(S.String)).set(
-    rows.filter((q) => q.from === repo && q.answer).map(receipt),
-  );
-
-// Inside a step: what a repository's coder returned. Its requests replace its list; its answers join the earlier ones.
-export const declare = (epic, repo, requests, answers, rows) =>
-  T3.store.transaction(
-    Effect.gen(function* () {
-      yield* T3.store.entry(key(epic, "requests", repo), Requests).set(requests);
-      yield* T3.store.entry(key(epic, "answers", repo), Answers).update((current) => [
-        ...(Option.isSome(current) ? current.value : []).filter((old) => !answers.some((a) => a.from === old.from && a.id === old.id)),
-        ...answers,
-      ]);
-      yield* markSeen(epic, repo, rows);
-    }),
-  );
+// Merge into the current board. Never copy answers or receipts back from the coder's snapshot.
+export const declare = (epic, repo, requests, answers, shown) =>
+  entry(epic).update((saved) => {
+    const current = rowsOf(saved);
+    const saw = (q) => shown.some((row) => row.revision === q.revision);
+    const others = current.filter((q) => q.from !== repo).map((q) => {
+      if (q.to !== repo || !saw(q)) return q;
+      const a = answers.find((a) => a.from === q.from && a.id === q.id);
+      if (!a || (q.answer?.status === a.status && q.answer.note === a.note)) return q;
+      return { ...q, revision: randomUUID(), answer: { status: a.status, note: a.note }, seen: false };
+    });
+    const own = requests.map((request) => {
+      const q = current.find((q) => q.from === repo && q.id === request.id);
+      if (!q || q.to !== request.to || q.need !== request.need || q.why !== request.why)
+        return { from: repo, ...request, revision: randomUUID(), answer: null, seen: false };
+      return q.answer && saw(q) ? { ...q, seen: true } : q;
+    });
+    return [...others, ...own];
+  });
 
 export const unanswered = (rows, repo) => rows.filter((q) => q.to === repo && !q.answer);
 export const unseen = (rows, repo) => rows.filter((q) => q.from === repo && q.answer && !q.seen);

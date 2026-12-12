@@ -151,7 +151,7 @@ run("stand", "review-loop", "p/e2e-write-1", "p");
 const journal = (id, name, result, status = "completed") =>
   db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', ?, ?)")
     .run(id, name, status, JSON.stringify(result));
-const counts = (id, name, value) => journal(id, name, { value: toText(value) });
+const counts = (id, name, value) => journal(id, name, { outcome: "done", value: toText(value) });
 const offers = { proposed: 3, accepted: 2, rejected: 1, confirmed: 0, withdrawn: 0 };
 counts("other", "lessons-coder-1", offers);
 counts("e", "lessons-coder-1", offers);
@@ -171,7 +171,7 @@ assert.ok(til.includes("| confirmed | 0 | 1 | **1** |"));
 assert.ok(til.includes("| withdrawn | 0 | 1 | **1** |"));
 assert.ok(til.includes("| invalidated | 2 | 0 | **2** |"));
 assert.doesNotMatch(til, /private|999|partial/);
-journal("stand", "lessons-coder-2-again-2", { failed: "private error" });
+journal("stand", "lessons-coder-2-again-2", { outcome: "failed", reason: "private error" });
 journal("stand", "hints-reviewer-2", null, "failed");
 counts("l", "lessons-coder-2", { ...offers, accepted: "private" });
 const partial = tilMarkdown(db, "p");

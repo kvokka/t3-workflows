@@ -63,17 +63,17 @@ const stored = (returns) => {
   };
 };
 
-export const step = (name, { returns }, body) => {
+// Only reads opt in. T3 retries the effect (including defects) before settling an attempt.
+export const READ_RETRY = { times: 1 };
+
+export const step = (name, { returns, retry }, body) => {
   const { write, read } = stored(returns);
-  return Effect.flatMap(T3.step(name, { returns: Schema.Json }, Effect.flatMap(body, write)), read);
+  return Effect.flatMap(T3.step(name, { returns: Schema.Json, retry }, Effect.flatMap(body, write)), read);
 };
-const reasonOf = (error) => (error?.message ?? String(error)) + (error?.cause === undefined ? "" : `: ${reasonOf(error.cause)}`);
-// As `T3.step.try`, whose row says "outcome: done" of every step: here it says the value, or why there is none.
-step.try = (name, { returns }, body) => {
+step.try = (name, { returns, retry }, body) => {
   const { write, read } = stored(returns);
-  const failed = (error) => Effect.succeed({ failed: reasonOf(error) });
-  const tried = Effect.catchDefect(Effect.catch(Effect.map(Effect.flatMap(body, write), (value) => ({ value })), failed), failed);
-  return Effect.flatMap(T3.step(name, { returns: Schema.Json }, tried), (ended) =>
-    "failed" in ended ? Effect.succeed({ outcome: "failed", reason: ended.failed }) : Effect.map(read(ended.value), (value) => ({ outcome: "done", value })),
+  const tried = T3.step.try(name, { returns: Schema.Json, retry }, Effect.flatMap(body, write));
+  return Effect.flatMap(tried, (ended) =>
+    ended.outcome === "failed" ? Effect.succeed(ended) : Effect.map(read(ended.value), (value) => ({ outcome: "done", value })),
   );
 };

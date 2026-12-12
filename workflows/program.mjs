@@ -15,15 +15,15 @@ import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { milestoneIssue, programBody } from "./lib/program-issue.mjs";
-import { PROGRAM, Payload, Setup, stopOf } from "./lib/program-keys.mjs";
+import { PROGRAM, Payload, Setup, stopOf, tagOf } from "./lib/program-keys.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopStands } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
-import { Resume, endStuck, resumeOf, tagOf } from "./lib/program-resume.mjs";
+import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
 import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
-import { step } from "./lib/step.mjs";
+import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, stop, title, subject } = T3;
 const S = Schema;
@@ -38,7 +38,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 36,
+    version: 38,
     payload: Payload,
     asks: ASKS,
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
@@ -72,7 +72,7 @@ export default workflow(
       // A program given no issue opens its own; one that cannot be opened (a root not on GitHub) holds nothing back.
       const read = yield* step.try(
         "issue",
-        { returns: Issue },
+        { returns: Issue, retry: input.issue ? READ_RETRY : undefined },
         input.issue
           ? readIssue(input.root, input.issue)
           : ownIssue(
@@ -151,7 +151,7 @@ export default workflow(
       yield* title(`${m} plan · ${headline}`);
       const prompts = yield* step(
         "prompts",
-        { returns: S.Record(S.String, S.String) },
+        { returns: S.Record(S.String, S.String), retry: READ_RETRY },
         readPrompts(new URL("./program/", import.meta.url), ["milestone", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };

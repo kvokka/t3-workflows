@@ -9,6 +9,7 @@ const S = Schema;
 
 export const EPIC = "epic"; // the workflow that builds a milestone in a root of several repositories
 export const PROGRAM = "program"; // this workflow, as the next run is started
+export const tagOf = (id) => `program-${id}`; // every run of a program carries it
 // The key of the run that builds a milestone (an epic, or a review loop of the root), and of the program run that
 // plans it: <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
 // that builds it again after QA.

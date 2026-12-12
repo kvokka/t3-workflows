@@ -3,7 +3,7 @@
 import { Model } from "./sessions.mjs";
 import { Waited, loopFields } from "./shell.mjs";
 import { findingFields } from "./findings.mjs";
-import { Answers, Requests } from "./requests.mjs";
+import { Answers, Requests, validDeclaration } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
 
 const S = Schema;
@@ -44,16 +44,19 @@ const Observations = S.Array(S.Struct({
   transient: S.optional(S.Boolean),
 }));
 
-export const CoderResult = S.Struct({
+const coderFields = {
   status: S.Literals(["done", "ci", "blocked"]),
   report: S.String,
   question: S.optional(S.String),
   observations: Observations,
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
-  requests: S.optional(Requests), // in an epic: everything it still needs from the other repositories
-  answers: S.optional(Answers), // in an epic: its answers to their requests
-});
+};
+export const coderResult = (epic, shown) => epic
+  ? S.Struct({ ...coderFields, requests: Requests, answers: S.optional(Answers) })
+      .check(S.makeFilter((value) => validDeclaration(epic.repo, shown, value)))
+  : S.Struct(coderFields);
+
 export const ReviewResult = S.Struct({
   score: S.Number,
   findings: S.Array(S.Struct(findingFields)),

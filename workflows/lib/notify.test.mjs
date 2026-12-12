@@ -4,7 +4,7 @@ import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { homedir } from "node:os";
 import { mock } from "node:test";
-import "./test-runtime.mjs";
+import { fakeStep } from "./test-runtime.mjs";
 
 const calls = [];
 let ghCode = 0;
@@ -17,10 +17,10 @@ mock.method(childProcess, "execFile", (file, args, { cwd }, done) => {
 syncBuiltinESMExports();
 
 const journal = [];
-T3.step = (name, _options, body) => Effect.map(body, (result) => {
-  journal.push(result.failed ? [name, "failed", result.failed] : [name, "done"]);
+T3.step = fakeStep((name, _options, body) => Effect.map(body, (result) => {
+  journal.push(result.outcome === "failed" ? [name, "failed", result.reason] : [name, "done"]);
   return result;
-});
+}));
 T3.ask = (name, spec) => {
   journal.push([name, "ask", spec]);
   return Effect.succeed({ value: { choice: "stop" } });

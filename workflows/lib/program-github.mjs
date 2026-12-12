@@ -3,7 +3,7 @@
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { comment, doneUnder, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
 import { bullets, notify } from "./shell.mjs";
-import { step } from "./step.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const { stop } = T3;
 const S = Schema;
@@ -31,14 +31,14 @@ export const reporting = (c) => {
       if (issue === null || c.setup === null) return "";
       const pulls = [];
       const live = (yield* pushAll(tag)).filter((p) => p.outcome === "failed" || p.value);
-      const listed = yield* step.try(`gh-milestones-${tag}`, { returns: S.Array(S.String) }, subIssues(input.root, issue));
+      const listed = yield* step.try(`gh-milestones-${tag}`, { returns: S.Array(S.String), retry: READ_RETRY }, subIssues(input.root, issue));
       const milestones = listed.outcome === "done" ? bullets(listed.value) : "";
       // The merge of a pull request closes the program's issue only when it lands the whole program: the goal
       // reached, one pull request, and an issue that is the program's own. Until then no body holds a word
       // that closes it, so a merge midway, or of one repository of several, leaves it open.
       const closes = reached && own && live.length === 1;
       // Each pull request closes, and so links, the issues of its own repository that the merged milestones closed.
-      const done = yield* step.try(`gh-done-${tag}`, { returns: S.Array(S.String) }, doneUnder(input.root, issue));
+      const done = yield* step.try(`gh-done-${tag}`, { returns: S.Array(S.String), retry: READ_RETRY }, doneUnder(input.root, issue));
       for (const { name, path, outcome, reason } of live) {
         const opened =
           outcome === "failed"

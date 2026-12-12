@@ -49,7 +49,14 @@ function report() {
   if (process.argv.length !== 2) throw Error("Usage: node stand-diagnostics.mjs");
   const stands = list("store", "list", "stands/");
   if (!stands.length) return console.log("No stand records found.");
-  const programs = list("list").filter((r) => r.workflow === "program");
+  const programs = [];
+  const limit = 500;
+  for (let before; ; ) {
+    const page = list("list", "--limit", String(limit), ...(before ? ["--before", before] : []));
+    programs.push(...page.filter((r) => r.workflow === "program"));
+    if (page.length < limit) break;
+    before = page.at(-1).runId;
+  }
   for (const { key, value } of stands) {
     const match = /^stands\/([\w.-]+)\/([\w.-]+)$/.exec(key);
     if (!match || match.slice(1).some((part) => part === "." || part === "..")) {
