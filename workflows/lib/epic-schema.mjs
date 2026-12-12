@@ -6,10 +6,6 @@ import { Waited, loopFields } from "./shell.mjs";
 
 const S = Schema;
 
-export const SCOUT = { instanceId: "claude-coder", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] };
-export const SEAM = { instanceId: "claude-coder", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
-export const SEAM_REVIEWER = { instanceId: "codex-coder", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "high" }] };
-
 export const SCOUT_TIMEOUT = "30 minutes";
 export const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
 export const RECONCILES = 3; // times the board of requests is settled in a row

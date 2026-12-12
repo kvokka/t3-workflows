@@ -15,7 +15,9 @@ flowchart TD
   coder -->|"ci or done"| ci["Full CI outside the session"]
   ci -->|failed or requested feedback| coder
   ci -->|"done, green, clean, requests answered"| reviewer["Fable · review"]
-  reviewer -->|score too low or changes needed| coder
+  reviewer -->|invalid result| reviewer
+  reviewer -->|blocking findings or tree changed| coder
+  reviewer -->|corrections exhausted| failed
   reviewer -->|passes| done([summary and result])
   ci -->|limit reached without passing| failed([summary and reason])
   reviewer -->|limit reached without passing| failed
@@ -65,8 +67,8 @@ subagents. The workflow runs suites and lint between sessions. Durations belong 
    limit](../README.md#limits) takes; one too many is named and not made. The workflow makes them after the CI, one by
    one in its worktree, each into a file of its own under the same run directory, and the reviewer and the next coder
    get them with the CI's result. A reviewer's are made after the next coder. They gate nothing: the reviewer judges
-   what they show, and says when one was not worth its time. A round with none has no such step. A session still
-   waits, as its cache rule says, on what only it can drive: a subagent, a service it starts and probes.
+   what they show, and says when one was not worth its time. A round with none has no such step. A session
+   waits only for work it has to drive, such as probing a service it starts.
 
    What the workflow failed to give a session (a result the log does not hold, a test every round needs that is too
    slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
@@ -74,13 +76,20 @@ subagents. The workflow runs suites and lint between sessions. Durations belong 
    split, a faster check).
 2. **Review** runs on Claude Fable 5.2 on `claude-coder` at high effort, including retries. It checks the
    whole task, simplifications and prior findings against the diff and the logs. The owner uses the score
-   out of ten as a quick indicator of the work's state. The review lists blocking and desirable findings together. A score below `passScore`, a blocker, a moved `HEAD`
-   or uncommitted work sends the task back through a fresh coder and full CI.
+   out of ten as a quick indicator of the work's state. [The score](reviewer.md#the-score) ranges from
+   a missing core (0–3) through partial work (4–6) and a working core with blockers (7–8) to requirements
+   met (9) and no material concerns (10). A pass requires both the configured `passScore` and no blockers.
+   Even a 10 with a blocker goes back to a fresh coder and full CI, as does a changed worktree.
+
+   A score below `passScore` without a blocking finding contradicts the verdict. T3 asks the same reviewer
+   to correct the structured result in context, as it does for a score outside 0–10 or a blank finding.
+   Each correction belongs to the same review, with no new coder or CI cycle. If T3 exhausts its corrections,
+   the loop stops without passing. The failed agent step holds the reason. Only valid reviews enter the
+   history and update the score.
 
 The final CI attempt must start and end on the same clean commit. The loop checks the tree again before
 review, after review and when recording the verdict. A change at that last check stops the run and the result
-names the reviewed commit. An empty blocking question, a score outside 0 to 10 or a finding without text
-triggers a retry on the same model. A low score and a blocking finding each independently prevent a pass.
+names the reviewed commit. An empty blocking question from a coder triggers a retry on the same model.
 
 The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
 A retry of a failed agent stays on the same model and spends no extra cycle. After repeated failures the
@@ -149,6 +158,8 @@ or not finished), breaks something named (a "done when" criterion or a rule of t
 what a real user gets on an input that really occurs), is in scope, is shown and not speculated, is one checkable
 defect, and asks for no more rigor than the task and the code around it. Everything else is a `desirable` finding or
 "Unverified" and does not lower the score. A class of items found again every round is judged once.
+Optional polish can wait even when the owner sets `passScore` to 10. Without blockers the reviewer must
+meet the configured threshold. A lower threshold never excuses a blocking defect.
 
 ## Published text
 

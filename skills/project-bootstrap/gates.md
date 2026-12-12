@@ -9,8 +9,8 @@ conflicting gates with the owner before changing either. Never publish or deploy
 Inspect `git config --show-origin --get-all core.hooksPath`, `git rev-parse --git-path hooks`, the active
 hooks and the project's setup and prek files. A local config replaces the managed pre-commit fallback,
 so merge its applicable guards, including staged gitleaks, before switching. Preserve repository hooks and
-their stages. Use `stage_fixed: true` for deterministic formatters. Keep the conventional-commits plugin's
-hint. Enforce messages at Git's `commit-msg` stage for humans and agents alike.
+their stages. Use `stage_fixed: true` for deterministic formatters.
+Enforce messages at Git's `commit-msg` stage for humans and agents alike.
 
 Merge the [commit hooks](rules-code.md#commit-hooks) into `.pre-commit-config.yaml` by repository and
 hook id. Keep existing pins and stages. Make setup repeatable in fresh clones and linked worktrees.

@@ -6,9 +6,11 @@ import "./test-runtime.mjs";
 
 let sessions; // name of a session -> its result
 let asked; // the questions the owner got
+const models = {};
 let briefs; // what sessions are told
 T3.agent = { try: (name, options) => Effect.sync(() => {
   briefs[name] = options.brief;
+  models[name] = options.model;
   assert.ok(name in sessions, `no session ${name} was expected`);
   return sessions[name];
 }) };
@@ -29,13 +31,13 @@ const refused = (reason) => [{ dispute: "a check", risk: "it breaks", reason, co
 const textOf = ({ facts, folded }) => [...facts, ...Object.values(folded)].join("\n");
 
 // The plan of an epic by the results of its sessions: `{ plan, outline, questions }`.
-const epic = async (results) => {
+const epic = async (results, input = {}) => {
   sessions = { "scout-web": done({ involved: true, digest: "web" }), ...results };
   asked = [];
   briefs = {};
   const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
   const ctx = {
-    input: { planReviewers: [{}, {}] }, run: { id: "r" }, id: "findings-test",
+    input, run: { id: "r" }, id: "findings-test",
     prompts: { scout: "", architect: "{{digests}}", "plan-review": "" },
     places: { root: { path: "/r" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
     names: ["web"], about: () => "", owner, log: [],
@@ -57,6 +59,13 @@ await epic({ "plan-1": done({ ...task, repos: [task.repos[0], task.repos[0]] }),
 assert.match(briefs["plan-1"], /web/);
 assert.match(briefs["plan-2"], /more than one task for web/);
 assert.equal(briefs["plan-1-review-1"], undefined);
+
+const { REVIEWER, CODER } = await import("./sessions.mjs");
+assert.deepEqual([models["plan-2-review-1"], models["plan-2-review-2"]], [REVIEWER, CODER]);
+await epic({ "plan-1": done(task) }, { planReviewers: [] });
+const custom = { instanceId: "local", model: "review" };
+await epic({ "plan-1": done(task), "plan-1-review-1": review() }, { planReviewers: [custom] });
+assert.deepEqual(models["plan-1-review-1"], custom);
 
 // What does not affect the work goes to the builders and the owner, and costs no session and no question.
 let got = await epic({ "plan-1": done(task), "plan-1-review-1": review(["desirable", "a comma"]), "plan-1-review-2": review() });

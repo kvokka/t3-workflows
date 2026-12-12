@@ -9,7 +9,7 @@
 // gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
+import { QA, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { abandon, comment, gh, madeBy, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran, tagOf } from "./program-keys.mjs";
@@ -20,7 +20,6 @@ import { READ_RETRY, step } from "./step.mjs";
 const { agent, title } = T3;
 const S = Schema;
 
-const QA = { instanceId: "codex-coder", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
 const REWORKS = 2; // builds of a milestone again after its stand showed its task not done
 // A script cut short, or one that lacked an access, a budget or a tool of the host, gave no verdict on the work.
 const unchecked = (r) => r.timedOut || r.code === 75;
