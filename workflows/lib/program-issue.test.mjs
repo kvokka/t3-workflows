@@ -20,6 +20,7 @@ const a = process.argv.slice(2).join(" ");
 const out = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v));
 if (a.includes("--json subIssues")) out({ subIssues: { nodes: Array.from({ length: Number(process.env.HELD) }, (_, i) => ({ url: "u" + (i + 1) })) } });
 else if (a.startsWith("issue list")) out([{ url: process.env.FOUND, title: "t", body: "known" }]);
+else if (a.includes("viewerDidAuthor")) out({ data: { resource: { viewerDidAuthor: true, url: process.env.FOUND, title: "t", body: "known" } } });
 else if (a.startsWith("issue create")) out("new");
 else if (a.includes("--json parent")) out({ parent: { url: "program" } });
 else if (a.includes("id=bad")) process.exit(1);

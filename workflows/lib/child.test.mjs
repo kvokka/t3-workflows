@@ -9,13 +9,14 @@ const waited = { run: "w1", tag: "m1" };
 const run = { id: "c1", key: "w1/a" };
 let looks; // the started run at each look
 let stopped; // whether the run that waits is cancelled
+let reason;
 let cancels;
 Object.assign(T3, {
   step: (name, _options, body) => Effect.map(body, (value) => (steps.set(name, value), value)),
   start: ({ name }, input, { key }) => Effect.sync(() => (assert.deepEqual([name, input, key], ["loop", { task: "t", waited }, run.key]), { runId: run.id })),
   runs: ({ status }) =>
     Effect.sync(() => {
-      if (status) return stopped ? [{ id: "w1", detail: "the owner stopped it" }] : [];
+      if (status) return stopped ? [{ id: "w1", detail: reason }] : [];
       // `w1/ab` begins as the key of the run does, and is another.
       return [{ id: "c2", key: "w1/ab", endedAt: null }, { ...run, detail: null, endedAt: null, ...(looks.length > 1 ? looks.shift() : looks[0]) }];
     }),
@@ -23,7 +24,7 @@ Object.assign(T3, {
 });
 const { child } = await import("./shell.mjs");
 const wait = () => child(waited, "a", "loop", run.key, { task: "t" }, 20).run();
-const begin = (...all) => (steps.clear(), (looks = all), (stopped = false), (cancels = []));
+const begin = (...all) => (steps.clear(), (looks = all), (stopped = false), (reason = "the owner stopped it"), (cancels = []));
 
 test("the step shows each title of the started run and why it is paused", async () => {
   const held = (look) => Array(10).fill(look);
@@ -40,4 +41,12 @@ test("a cancel of the run that waits cancels the started one, with its reason", 
   stopped = true;
   await wait();
   assert.deepEqual(cancels, [["c1", "the owner stopped it"]]);
+});
+
+test("a cancel without a reason identifies the run that waited", async () => {
+  begin({ title: "r1", status: "running" });
+  stopped = true;
+  reason = null;
+  await wait();
+  assert.deepEqual(cancels, [["c1", "the run w1, which waited for it, was cancelled"]]);
 });

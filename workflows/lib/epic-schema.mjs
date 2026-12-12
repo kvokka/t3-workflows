@@ -66,7 +66,7 @@ export const Place = S.Struct({ path: S.String, base: S.String });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
 // What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed
-// (`LoopResult` of lib/shell.mjs), and no request is left without an answer.
+// (`LoopResult` of lib/shell.mjs), and each requester has received its answer.
 export const EpicResult = S.Struct({
   disposition: S.Literals(["passed", "failed", "stopped"]),
   outcome: S.String,

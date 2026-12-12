@@ -17,6 +17,7 @@ export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => /<!-- t3
 export const milestonesOf = (cwd, issue, id) =>
   Effect.map(partsOf(cwd, issue), (parts) =>
     parts.flatMap((part) => {
+      if (!part.viewerDidAuthor) return [];
       const n = new RegExp(`<!-- t3 program ${id} m(\\d+) -->`).exec(part.body)?.[1];
       return n ? [{ ...part, n: Number(n) }] : [];
     }),

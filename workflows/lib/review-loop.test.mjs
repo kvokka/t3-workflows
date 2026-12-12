@@ -18,7 +18,6 @@ const clean = { head: "h", dirty: 0 };
 const green = { ...clean, stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
-T3.store.transaction = (body) => body;
 T3.ask = () => Effect.sync(() => owner.shift());
 T3.stop = (reason) => Effect.succeed(reason);
 
@@ -128,6 +127,27 @@ try {
   const board = { "board-1": { rows: [] }, "board-save-1": "", "board-gate-1": { rows: [pending] } };
   assert.match(await run({ "coder-1": done }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "" } }),
     /CI limit reached.*swatches/);
+
+  // Opening a round cannot acknowledge an answer. Two malformed handoffs and an owner stop leave it due.
+  const { board: rows, declare, unseen } = await import("./requests.mjs");
+  const request = { to: "palette", id: "mix", need: "colours", why: "preview" };
+  const epic = { id: "art", repo: "paint", rules: "" };
+  await declare("art", "paint", [request], [], []).run();
+  await declare("art", "palette", [], [{ from: "paint", id: "mix", status: "done", note: "use blue" }], []).run();
+  const invalid = { ...blocked, question: " " };
+  owner = [{ value: { choice: "stop" } }];
+  assert.match(await run({ "coder-1": invalid, "coder-1-again": invalid }, {}, { epic }), /owner ended the run/);
+  assert.equal(unseen(await rows("art").run(), "paint").length, 1);
+
+  // CI feedback records the answer the coder saw. A clean confirmation can use that same CI cycle.
+  const confirmed = await run({
+    "coder-1": { ...feedback, requests: [request] },
+    "coder-2": { ...done, requests: [request] },
+    "reviewer-2": pass,
+  }, {}, { epic, ciCycles: 1, reviews: 1 });
+  assert.match(briefs["coder-1"], /use blue/);
+  assert.deepEqual([confirmed.ciCycles, confirmed.reviews, confirmed.head], [1, 1, clean.head]);
+  assert.equal(unseen(await rows("art").run(), "paint").length, 0);
 
   // A continuation starts with the history of the stopped run but its own CI and review limits.
   const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], history: ["### Round 7, review: 8/10\nfix x"] };

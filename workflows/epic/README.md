@@ -65,7 +65,7 @@ repository that owns it.
 
 ```mermaid
 flowchart TD
-  start([task at the root]) --> scouts["Scouts<br/>one read-only session per repository, in parallel"]
+  start([task at the root]) --> scouts["Scouts<br/>read-only sessions in selected repositories, in parallel"]
   scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
   plan -->|an open question| askPlan{{Owner}}
   plan -->|a draft without one| review["Plan review<br/>Fable and Astra read it, in parallel"]
@@ -78,13 +78,14 @@ flowchart TD
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
+  board -->|no| done(["summary, result: passed when every loop passed<br/>and each asker received its answer"])
 ```
 
-1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
-   worktree of the epic, since a checkout may show another state than the one the epic starts from. Each returns
-   whether the repository is involved and a digest: what it is, what of the feature lands there, what it needs from
-   the others and serves to them, what is unclear.
+1. **Scouts.** With up to five repositories the epic scouts each one. For larger systems the architect selects
+   candidates from the system map and repository descriptions. The workflow checks the selection against
+   `epic.json`. A plan that adds a repository gets its scout's findings and another planning turn. Each scout
+   reads its checkout, or the epic's worktree when given `base`. It reports whether the repository is involved,
+   what it needs from its neighbours, what it provides and what remains unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what
    the owner can check, numbered in the plan), a task and a "done when" per affected repository, and the seams.
    Each task names the impact on readers. Behaviour has acceptance scenarios, and instructions have a reader
@@ -120,7 +121,7 @@ flowchart TD
    Without an answer the epic goes on. Later waves use the same limits and skip this question.
 6. **Requests.** See below.
 
-The epic passes when each loop passes and every request has an answer. An epic that ends otherwise than by a cancel leaves its result
+The epic passes when each loop passes and each requester has received its answer. A run that ends without cancellation leaves its result
 in the store and tells `thread`, with a summary of the whole epic that a summarizer writes once the root has its
 worktree. Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
@@ -171,8 +172,8 @@ stateDiagram-v2
   open --> [*]: a round leaves it out (withdrawn)
   open --> done: the repository asked builds it
   open --> refused: the repository asked refuses, with a reason
-  done --> acted: the asker's next round is shown the answer
-  refused --> acted: the asker's next round is shown the answer
+  done --> acted: the asker returns a result after seeing the answer
+  refused --> acted: the asker returns a result after seeing the answer
   acted --> [*]
 ```
 
@@ -181,17 +182,21 @@ stateDiagram-v2
   an earlier one asked, and a request that is no longer needed goes away by itself. The reviewer checks that each
   request kept is needed by the code or the reader's task.
 - **Every round sees the board**: the requests to its repository with its answers, and its own with theirs. A
-  repository that is still working picks a request up in its next round.
+  repository that is still working picks a request up in its next round. The workflow records receipt when the
+  coder returns a result. A change to the status or the note makes the answer due again.
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
   answer they have not acted on, up to three times. A request still without an answer then fails the
-  epic, whose outcome names it; the summary names an answer not acted on too. A request to a repository that has no
+  epic, whose outcome names it; an answer not acted on fails the epic too. A request to a repository that has no
   task in the epic never gets one.
 
 The architect is not asked: an additive request between two repositories is theirs to settle.
 
 ## GitHub
+
+For a repository whose loop passed, the epic pushes the commit recorded by the loop. Its pull request and
+the result handed to a program refer to the same commit even if the local branch moves after review.
 
 What the workflows share there is in [GitHub](../README.md#github). An epic without `issue` reaches no GitHub: it
 leaves branches. With it:

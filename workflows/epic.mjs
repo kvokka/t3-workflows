@@ -6,11 +6,11 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
-import { ARCHITECT, QUIET, existingWorktree } from "./lib/sessions.mjs";
+import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
 import { bullets, fill, loopPassed, readPrompts, send } from "./lib/shell.mjs";
-import { Config, Digest, Payload, Place, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
+import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { seamFiles, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
@@ -19,13 +19,13 @@ import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
 import { step } from "./lib/step.mjs";
 
-const { workflow, agent, stop, title, subject, tags } = T3;
+const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
 
 export default workflow(
   "epic",
   {
-    version: 31,
+    version: 32,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -58,6 +58,7 @@ export default workflow(
         { returns: S.Record(S.String, S.String) },
         readPrompts(new URL("./epic/", import.meta.url), [
           "scout",
+          "select",
           "architect",
           "plan-review",
           "seam",
@@ -80,7 +81,7 @@ export default workflow(
 
       const finish = (disposition, outcome) =>
         finishOf(
-          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan },
+          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, last },
           disposition,
           outcome,
         );
@@ -122,32 +123,7 @@ export default workflow(
         for (const name of names)
           places[name] ??= yield* worktree(name, repos[name].path);
 
-      // shortcut: every repository of epic.json is scouted; let the architect name the candidates first once a root
-      // has more repositories than a feature touches.
-      const digests = yield* Effect.all(
-        names.map((name) =>
-          agent.try(`scout-${name}`, {
-            project: repos[name].path,
-            ...(places[name] ? { workspace: inRepo(name) } : {}),
-            model: input.scout ?? SCOUT,
-            title: `${headline} · scout ${name}`,
-            timeout: SCOUT_TIMEOUT,
-            quiet: QUIET,
-            returns: Digest,
-            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root: places.root.path, quiet: QUIET }),
-          }),
-        ),
-        { concurrency: "unbounded" },
-      );
-      const scouted = names
-        .map((name, i) =>
-          digests[i].outcome === "done"
-            ? `### \`${name}\`${digests[i].value.involved ? "" : " (its scout holds it is not involved)"}\n${digests[i].value.digest}`
-            : `### \`${name}\`\n(no digest: ${digests[i].reason})`,
-        )
-        .join("\n\n");
-
-      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot: inRepo("root"), names, about, scouted, owner, log });
+      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRepo, repos, names, about, owner, log });
       if (planning.stop) return yield* end(planning.stop);
       const working = planning.plan.repos.map((r) => r.repo);
       for (const repo of working)

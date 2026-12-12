@@ -2,13 +2,13 @@
 // ended and what the owner said on the program's issue, and plans the next milestone.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARCHITECT, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
+import { ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { checkGoal, prdGoal } from "./program-completion.mjs";
-import { Milestone } from "./program-keys.mjs";
+import { CompletionReview, Milestone } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { step } from "./step.mjs";
 
@@ -119,6 +119,35 @@ export const architect = (c) =>
           continue;
         }
         if (draft.done) {
+          const review = yield* agent.try(`completion-${k}`, {
+            project: input.root,
+            workspace,
+            model: input.architect ?? ARCHITECT,
+            title: `${headline} · completion review`,
+            timeout: REVIEW_TIMEOUT,
+            quiet: QUIET,
+            returns: CompletionReview,
+            brief: fill(prompts.completion, {
+              goal: input.goal,
+              source: draft.prdSource ? `Read the retired goal at \`${draft.prdSource}:PRD.md\`.` : "",
+              branch,
+              roadmap: setup.roadmap,
+              issue: issue ?? "(none available)",
+              repos: bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path}`)),
+              report: previous ?? "(none)",
+              comments: [comments, ...answers].join("\n"),
+              note: draft.note,
+              coverage: check.value,
+            }),
+          });
+          if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.reason}. ${where}`);
+          if (review.value.gaps.some((gap) => !gap.trim()))
+            return yield* end(`Completion review returned invalid gaps. ${where}`);
+          if (review.value.gaps.length) {
+            said = `The independent completion review found unfinished work. Restore the goal if retired and plan these gaps:\n\n${bullets(review.value.gaps)}`;
+            if (k === sessions) return yield* end(`${said} ${where}`);
+            continue;
+          }
           milestone = { ...draft, note: [draft.note.trim(), check.value, ...found.missing].join("\n\n") };
           break;
         }

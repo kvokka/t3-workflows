@@ -1,0 +1,36 @@
+# Review the claim that the goal is complete
+
+Work read-only on the merged program branches. Read the original goal, the roadmap and relevant decisions.
+{{source}}
+Check each criterion against the code and what the cited tests or documentation actually prove. Look for open
+obligations and unresolved failures or missing checks in the milestone reports, including earlier milestones.
+Apply the owner's QA policy. Do not add requirements.
+
+Return `gaps` with concrete unfinished work, evidence and locations. Return an empty array only when the goal
+and its obligations are met and the relevant results are verified.
+
+## Goal
+
+{{goal}}
+
+Branch: `{{branch}}`
+Roadmap: `{{roadmap}}`
+Program issue: {{issue}}
+
+{{repos}}
+
+## Previous report
+
+{{report}}
+
+## Owner comments and answers
+
+{{comments}}
+
+## Architect's final note
+
+{{note}}
+
+## Claimed coverage
+
+{{coverage}}

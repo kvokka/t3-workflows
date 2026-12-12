@@ -12,7 +12,7 @@ let t3Code = 0;
 mock.method(childProcess, "execFile", (file, args, { cwd }, done) => {
   calls.push({ file, args, cwd });
   const code = file === "gh" ? ghCode : t3Code;
-  done(code ? { code } : null, '{"comments":[]}', code ? "offline" : "");
+  done(code ? { code } : null, '{"data":{"resource":{"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}', code ? "offline" : "");
 });
 syncBuiltinESMExports();
 

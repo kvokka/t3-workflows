@@ -17,9 +17,11 @@ let milestones, comments;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
   assert.equal(file, "gh");
-  if (args[0] === "api") return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
-  assert.deepEqual([args[1], args.at(-1)], ["view", "comments"]);
-  done(null, JSON.stringify({ comments: comments[args[2]] ?? [] }), "");
+  if (args.some((a) => a.includes("comments(first:"))) {
+    const issue = args.find((a) => a.startsWith("url=")).slice(4);
+    return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: comments[issue] ?? [] } } } }), "");
+  }
+  return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
 });
 syncBuiltinESMExports();
 T3.runs = () => Effect.succeed([]);
@@ -28,11 +30,11 @@ const { settledAt } = await import("./program-told.mjs");
 
 const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const ours = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
-const milestone = (n, state = "CLOSED", stateReason = "COMPLETED") => ({ url: `${ISSUE}${n}`, title: `Milestone ${n}: a step`, body: `The task.\n\n<!-- t3 program aaaa m${n} -->`, state, stateReason });
+const milestone = (n, state = "CLOSED", stateReason = "COMPLETED") => ({ viewerDidAuthor: true, url: `${ISSUE}${n}`, title: `Milestone ${n}: a step`, body: `The task.\n\n<!-- t3 program aaaa m${n} -->`, state, stateReason });
 
 try {
   // Another machine built the program and an epic of its second milestone, and pushed both.
-  const [origin, old, root] = ["origin", "old", "shop"].map((name) => join(tmp, name));
+  const [origin, old, root] = ["origin", "old", "shop"].map((name) => join(tmp, "o", name));
   git(tmp, "init", "-q", "--bare", "-b", "main", origin);
   git(tmp, "clone", "-q", origin, old);
   git(old, "commit", "-qm", "start", "--allow-empty");
@@ -46,7 +48,7 @@ try {
   const goesOn = () => resumeOf("aaaa", "program/aaaa", root, undefined, ISSUE, []).run();
 
   // A merged milestone is followed by the next one, which hears what became of it; a word of a passer-by is none.
-  milestones = [milestone(1)];
+  milestones = [milestone(1), { ...milestone(99), viewerDidAuthor: false }];
   comments = {
     [`${ISSUE}1`]: [
       ours("Merged into `program/aaaa`:\n\n- `root` at 1\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n<!-- t3 program aaaa m1 closed -->"),
@@ -62,7 +64,7 @@ try {
   assert.equal((await settledAt(root, ISSUE, "aaaa", 1).run()).fell, true);
 
   // One that is open is planned again, with the work that was pushed and after the attempts GitHub knows.
-  milestones.push(milestone(2, "OPEN", null));
+  milestones[1] = milestone(2, "OPEN", null);
   comments[`${ISSUE}2`] = [ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"), ours("<!-- t3 epic e2 plan -->")];
   const again = await goesOn();
   assert.deepEqual([again.milestone, again.attempt, again.again.ticket, again.again.epic], [2, 3, `${ISSUE}2`, "e2"]);

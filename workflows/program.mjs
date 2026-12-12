@@ -38,7 +38,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 35,
+    version: 36,
     payload: Payload,
     asks: ASKS,
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
@@ -85,7 +85,7 @@ export default workflow(
       const issue = read.outcome === "done" ? read.value.url : null;
       // An issue the program opened itself carries its marker: it is named as the program is and typed as an epic,
       // also one opened under another name. An issue the owner gave keeps its title and type.
-      const own = issue !== null && read.value.body.includes(marker("program", id));
+      const own = issue !== null && read.value.viewerDidAuthor && read.value.body.includes(marker("program", id));
       const named = own ? headline : (read.value?.title ?? headline);
       if (own) {
         if (read.value.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
@@ -152,7 +152,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
+        readPrompts(new URL("./program/", import.meta.url), ["milestone", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);
@@ -237,14 +237,13 @@ export default workflow(
               : `The program is not on GitHub: an answer is a line in ${setup.roadmap} on ${branch}, where the architect of the next milestone reads it.`),
         );
       }
-      const build = buildOf({ input, id, n, m, branch, ticket, setup, milestone, prompts });
+      const qa = { ...ctx, m, milestone, ticket, prompts, shows: [], heads: [] };
+      const build = buildOf(qa);
       const begun = milestone.fresh ? null : resumed?.value.left;
       const first = yield* build("", begun ?? null, null);
       // Checked on its stand, then settled; checked again when the owner says so. What its stands showed, whole and in
       // a line each, is gathered in `shows` and `heads`.
-      const shows = [];
-      const heads = [];
-      const qa = { input, run, id, n, m, branch, headline, issue, setup, milestone, ticket, prompts, shows, heads };
+      const { shows, heads } = qa;
       let checked = { ...first, next: undefined };
       // `verdict` leads the owner's report, the whole milestone in a word: loops that passed are no "passed" of a
       // milestone its stand failed or could not check.
@@ -257,7 +256,7 @@ export default workflow(
         checked = yield* checkOf(qa, checked.built, checked.stored, build, checked.next);
         yield* title(`${m} ${milestone.title}`);
         const { built, stored, failed, blocked } = checked;
-        fell = failed || blocked !== null; // its build passed, its stand did not
+        fell = stored?.disposition === "passed" && (failed || blocked !== null); // its build passed, its stand did not
         const passed = stored?.disposition === "passed" && !fell;
         verdict = passed ? "✅ **Done**" : blocked ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
@@ -266,7 +265,7 @@ export default workflow(
         outcome = stored ? `${failed ? "not done: " : blocked ? UNCHECKED : `${stored.disposition}: `}${said}` : said;
         settled = yield* settle({
           ...qa,
-          branch,
+          changes: checked.next.changes,
           read,
           where,
           stored,

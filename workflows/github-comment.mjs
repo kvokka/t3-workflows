@@ -48,7 +48,7 @@ const askedOf = (root, url) =>
 export default workflow(
   "github-comment",
   {
-    version: 5,
+    version: 6,
     payload: WebhookRequest,
     // One run per comment, however often GitHub sends it.
     triggers: [

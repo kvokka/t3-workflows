@@ -40,6 +40,8 @@ export const stopOf = (runId) => T3.store.entry(`program-stops/${runId}`, S.Stri
 export const loopBranch = (key) => `milestone/${key.replace(/\/qa\d+$/, "").replace(/[/.]/g, "-")}`;
 export const branchOf = (run) => (run.workflow === LOOP ? loopBranch(run.key) : `epic/${run.id.slice(0, 8)}`);
 
+export const CompletionReview = S.Struct({ gaps: S.Array(S.String) });
+
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project; its epic.json names its other repositories
   goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)

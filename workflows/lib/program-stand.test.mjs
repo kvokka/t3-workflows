@@ -33,7 +33,7 @@ Object.assign(T3, {
       started[name] = input;
       built.push({ id: name, key, workflow, status: "completed", endedAt: "then" });
       const passed = loops[name]();
-      records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: "" });
+      records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: "", head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD") });
       return { runId: name };
     }),
 });
@@ -87,24 +87,101 @@ try {
   end = await check(at);
   assert.deepEqual([end.failed, end.blocked], [false, null]);
 
-  // A repair of the tests that did not pass its review is not run on the stand: the milestone is built again, and the
-  // tests are reviewed from where that repair began before they run.
-  let before;
+  // A repair that did not pass its review is neither run nor merged automatically.
   loops = {
     "e2e-write-3": () => true,
-    "e2e-fix-3-1": () => ((before = git("rev-parse", "HEAD")), commit("green", "1"), false),
-    "e2e-write-3-2": () => true,
+    "e2e-fix-3-1": () => (commit("green", "1"), false),
   };
   at = run(3, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
   at.c.input.epic = { ciCycles: 6, reviews: 2, passScore: 9.5 };
   let builds = 0;
   end = await check(at, (_, __, last) => Effect.sync(() => (builds++, last)));
-  assert.equal(builds, 1);
+  assert.equal(builds, 0);
   assert.ok(!steps.has("e2e-3-1-again"));
-  assert.equal(started["e2e-write-3-2"].base, before);
   for (const { ciCycles, reviews, passScore } of Object.values(started))
     assert.deepEqual({ ciCycles, reviews, passScore }, at.c.input.epic);
+  assert.equal(end.stored.disposition, "stopped");
+  assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
   assert.deepEqual([end.failed, end.blocked], [false, null]);
+
+  // A stopped writer keeps its commit for an explicit decision, never as a stand failure.
+  loops = { "e2e-write-10": () => (commit("unfinished", "work"), false) };
+  at = run(10, { e2e: { write: "a test", run: [] } }, {});
+  end = await check(at);
+  assert.equal(end.stored.disposition, "stopped");
+  assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
+  assert.equal(end.failed, false);
+  const programHead = git("rev-parse", "program/p");
+  let askedForStopped = false;
+  const stopped = await settle({
+    ...at.c, read: {}, where: "", stored: end.stored,
+    passed: false, fell: false, blocked: null, round: 0, shown: end.shown, outcome: "stopped",
+    publish: () => Effect.succeed(""), status: () => Effect.void,
+    asking: () => Effect.sync(() => (askedForStopped = true, { value: { choice: "drop", reason: "" } })),
+  }).run();
+  assert.equal(stopped.choice, "drop");
+  assert.equal(askedForStopped, true);
+  assert.equal(git("rev-parse", "program/p"), programHead);
+
+  // A writer can add the stand and a repair can replace both its start and its stop.
+  loops = {
+    "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": "touch old-down" }), true),
+    "stand-fix-11-1": () => (scripts({ "stack-up": "touch new-up", "stack-down": "true" }), true),
+  };
+  at = run(11, { qa: true, e2e: { write: "a test", run: [] } }, {});
+  qa = states("pass");
+  end = await check(at);
+  assert.equal(end.failed, false);
+  assert.ok(existsSync(join(root, "old-down")));
+  assert.ok(existsSync(join(root, "new-up")));
+
+  loops = { "e2e-write-12": () => true };
+  at = run(12, { e2e: { write: "a test", run: [] } }, {});
+  end = await check(at);
+  assert.equal(end.stored.disposition, "stopped");
+  assert.match(at.c.shows[0], /reviewed head other differs/);
+
+  // A failed teardown leaves the original stop command and evidence intact. It cannot start the repaired stand.
+  at = run(15, { qa: true }, { "stack-up": "exit 1", "stack-down": "exit 3" });
+  loops = { "stand-fix-15-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
+  end = await check(at);
+  assert.match(end.blocked, /old stand could not be stopped/);
+  assert.equal(records.get(`stands/run15/${id}-m15`).down, "exit 3");
+  assert.ok(!steps.has("stand-up-15-1-again"));
+
+  // A repair can remove the runner itself. Missing tests leave the stand unchecked.
+  at = run(16, { e2e: { write: "a test", run: ["export"] } }, { "stack-up": "true", "stack-e2e": "false", "stack-down": "true" });
+  loops = { "e2e-write-16": () => true, "e2e-fix-16-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
+  end = await check(at);
+  assert.match(end.blocked, /no stack-e2e/);
+  assert.equal(end.failed, false);
+
+  // A moved checkout cannot stand in for the reviewed build.
+  at = run(13, { qa: true }, { "stack-up": "true", "stack-down": "true" });
+  commit("after", "unreviewed");
+  await assert.rejects(check(at), /Expected a clean milestone/);
+  assert.ok(!steps.has("stand-up-13-1"));
+
+  // "again" allows owner commits onto the stand. They still need a decision with the exact diff.
+  at = run(14, { qa: true }, { "stack-up": "true", "stack-down": "true" });
+  const before = at.stored.repos[0].head;
+  const repair = commit("manual", "owner repair");
+  end = await checkOf(at.c, { runId: "b" }, at.stored, null, { k: 1, writer: null, reworks: 0 }).run();
+  assert.equal(end.failed, false);
+  assert.equal(end.blocked, null);
+  const merged = await settle({
+    ...at.c, stored: end.stored, passed: true, fell: false, round: 1, shown: end.shown, changes: end.next.changes,
+    read: {}, outcome: "checked again", publish: () => Effect.succeed(""), status: () => Effect.void,
+    asking: (name, spec) => Effect.sync(() => {
+      assert.equal(name, "owner-merge-14-again1");
+      assert.ok(spec.facts.join("\n").includes(`root: ${before} → ${repair}`));
+      commit("later", "after the owner saw the diff");
+      return { value: { choice: "merge" } };
+    }),
+  }).run();
+  assert.equal(merged.choice, "merge");
+  assert.equal(git("rev-parse", "program/p"), repair);
+  assert.notEqual(git("rev-parse", at.stored.branch), repair);
 
   // The stand's record goes only when the stand stopped, and one that did not is told.
   const held = () => [...records.keys()].filter((key) => key.startsWith("stands/run3"));
@@ -186,7 +263,7 @@ try {
 } finally {
   rmSync(tmp, { recursive: true });
   rmSync(home, { recursive: true });
-  for (const n of [3, 4, 5, 6, 7, 8, 9]) {
+  for (const n of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16]) {
     const left = join(tmpdir(), `stand-${id}-m${n}`);
     if (existsSync(left)) rmSync(left, { recursive: true });
   }
