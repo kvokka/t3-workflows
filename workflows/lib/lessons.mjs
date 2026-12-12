@@ -80,15 +80,21 @@ const inspect = ({ setup, input, answers, ci }, notes, reports) => Effect.gen(fu
     return { head, at: Date.now(), notes: [], reports: [] };
   // At the loop's base there is no commit of the work for another branch to inherit.
   // A later commit carries both observations and withdrawals to its descendants.
+  const commits = new Set(notes.flatMap((n) => [n.head, ...n.withdrawn.map((w) => w.head)]));
+  commits.delete(head);
+  const present = commits.size ? yield* git(cwd, "rev-list", "--no-walk", "--ignore-missing", "--no-abbrev-commit", ...commits, "--") : "";
+  const known = new Set([head, ...present.split("\n")]);
   const ancestors = new Set([head]);
-  for (const commit of new Set(notes.flatMap((n) => [n.head, ...n.withdrawn.map((w) => w.head)]))) {
-    if (commit === head) continue;
+  for (const commit of commits) {
+    if (!known.has(commit)) continue;
     const check = yield* exec("git", ["merge-base", "--is-ancestor", commit, head], cwd);
     if (check.code === 0) ancestors.add(commit);
     else if (check.code !== 1) return yield* Effect.fail(new Error(check.out));
   }
-  const applies = (o) => (!o.branch || o.branch === setup.branch) && ancestors.has(o.head);
-  const visible = notes.filter((n) => applies(n) && !n.withdrawn.some(applies));
+  // A missing source cannot establish ancestry. A missing withdrawal must not revive its hint.
+  const onBranch = (o) => !o.branch || o.branch === setup.branch;
+  const visible = notes.filter((n) => onBranch(n) && ancestors.has(n.head) &&
+    !n.withdrawn.some((w) => onBranch(w) && (ancestors.has(w.head) || !known.has(w.head))));
   if (!visible.length && !reports.length) return { head, at: Date.now(), notes: [], reports: [] };
   const files = [...new Set([...visible, ...reports].flatMap((n) => n.files))];
   const tracked = (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0");

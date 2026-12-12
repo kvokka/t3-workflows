@@ -94,7 +94,9 @@ shortcomings go in `process`. Hints never change project files, rules or the rev
   A failed lookup or discarded verdict is visible in the run. It does not stop the work.
 - **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. A lesson or withdrawal at the
   loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
-  next milestone after a merge. A detached checkout shares nothing. The cited files, agent instructions, hooks,
+  next milestone after a fast-forward. A squash alone carries neither. If a clone lacks a source commit or a
+  withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
+  nothing. The cited files, agent instructions, hooks,
   system rules, recorded decisions, shared rules of the epic, CI command and owner answers must still match.
   The loop checks the full text of every shared topic in the root worktree, including those listed only by their
   `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
