@@ -1,56 +1,79 @@
-#!/usr/bin/env node
-// Read-only evidence for stand records; stack scripts and log contents are never read or run.
+// Read-only evidence for the stand records written by lib/program-stack.mjs.
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-const json = (...args) => JSON.parse(execFileSync("t3", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
-const entries = (prefix) => json("workflow", "store", "list", prefix, "--json");
-const safe = (s) => typeof s === "string" && /^[a-zA-Z0-9_.-]+$/.test(s) && s !== "." && s !== "..";
+function list(...args) {
+  const command = ["workflow", ...args, "--json"];
+  try {
+    const rows = JSON.parse(execFileSync("t3", command, {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20,
+    }));
+    if (Array.isArray(rows)) return rows;
+  } catch {
+    // CLI errors and JSON parse errors can quote stored values.
+  }
+  throw Error(`Could not read t3 ${command.join(" ")}.`);
+}
 
-try {
+function containers(id) {
+  try {
+    const out = execFileSync("docker", ["ps", "--quiet", "--filter", `label=com.docker.compose.project=${id}`], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    });
+    return out.trim().split(/\s+/).filter(Boolean).length;
+  } catch {
+    return "unknown (Docker unavailable)";
+  }
+}
+
+function logsOf(id, evidence) {
+  // program-stand names each attempt <milestone>-<check>. Only list fixed script names in that attempt.
+  if (typeof evidence !== "string" || basename(dirname(evidence)) !== `epic-${id}`) return "unknown (missing attempt)";
+  const tag = basename(evidence);
+  if (!/^\d+-\d+$/.test(tag)) return "unknown (invalid attempt)";
+  try {
+    const files = readdirSync(join(tmpdir(), `stand-${id}`, tag), { withFileTypes: true })
+      .filter((file) => file.isFile() && /^stack-(build|up|e2e|down)\.(out|log)$/.test(file.name))
+      .map((file) => `${tag}/${file.name}`).sort();
+    return files.join(", ") || "none found";
+  } catch (error) {
+    return error.code === "ENOENT" ? "none found" : "unknown (cannot list logs)";
+  }
+}
+
+const statusOf = (run) => run ? `${run.status}${run.retired ? ", retired" : ""}` : "unknown";
+
+function report() {
   if (process.argv.length !== 2) throw Error("Usage: node stand-diagnostics.mjs");
-  const stands = entries("stands/");
-  const runs = json("workflow", "list", "--json");
-  if (!Array.isArray(stands) || !Array.isArray(runs)) throw Error("Unexpected T3 response");
-  for (const { key } of stands) {
-    const match = /^stands\/([^/]+)\/([^/]+)$/.exec(key);
-    if (!match || !safe(match[1]) || !safe(match[2])) {
+  const stands = list("store", "list", "stands/");
+  if (!stands.length) return console.log("No stand records found.");
+  const programs = list("list").filter((r) => r.workflow === "program");
+  for (const { key, value } of stands) {
+    const match = /^stands\/([\w.-]+)\/([\w.-]+)$/.exec(key);
+    if (!match || match.slice(1).some((part) => part === "." || part === "..")) {
       console.log("Invalid stand record key; inspect the store directly.");
       continue;
     }
     const [, runId, id] = match;
-    const run = runs.find((r) => r.runId === runId);
-    const tags = (run?.tags ?? []).filter((tag) => typeof tag === "string" && tag.startsWith("program-"));
-    const related = runs.filter((r) => r.runId !== runId && r.tags?.some((tag) => tags.includes(tag)));
-    const result = entries(`run-results/${runId}`).some((entry) => entry.key === `run-results/${runId}`);
-    let containers;
-    try {
-      const out = execFileSync("docker", ["ps", "--quiet", "--filter", `label=com.docker.compose.project=${id}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-      containers = String(out.trim() ? out.trim().split("\n").length : 0);
-    } catch {
-      containers = "unknown (Docker unavailable)";
-    }
-    let logs;
-    try {
-      logs = readdirSync(join(tmpdir(), `stand-${id}`), { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && safe(entry.name))
-        .flatMap((entry) => readdirSync(join(tmpdir(), `stand-${id}`, entry.name))
-          .filter((name) => /^(stack-up|stack-down)\.(out|log)$/.test(name))
-          .map((name) => `${entry.name}/${name}`));
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-      logs = [];
-    }
-    console.log(`Stand ${id}; run ${runId}: ${run?.status ?? "unknown"}${run?.retired ? " (retired)" : ""}; result: ${result ? "present" : "absent"}`);
-    console.log(`  Related program runs: ${related.map((r) => `${r.runId} (${r.status}${r.retired ? ", retired" : ""})`).join(", ") || "none found"}`);
-    console.log(`  Running Docker Compose containers with project ${id}: ${containers}`);
-    console.log(`  Temporary stack logs: ${logs.join(", ") || "none found"}`);
-    console.log("  Other resources and unfinished work require inspection; a record or absent container does not prove the stand is gone.");
+    const owner = programs.find((r) => r.runId === runId);
+    const tags = owner?.tags?.filter((tag) => tag.startsWith("program-")) ?? [];
+    const related = programs.filter((r) => r.runId !== runId && (
+      r.tags?.some((tag) => tags.includes(tag)) || r.result?.next === runId || owner?.result?.next === r.runId
+    ));
+    const result = owner ? (owner.result == null ? "absent" : "present") : "unknown";
+    console.log(`Stand ${id} | program run ${runId}: ${statusOf(owner)} | run result: ${result}`);
+    console.log(`  Related program runs: ${related.map((r) => `${r.runId} (${statusOf(r)})`).join(", ") || "none found"}`);
+    console.log(`  Docker ps (Compose project ${id}): ${containers(id)}`);
+    console.log(`  Temporary stack logs: ${logsOf(id, value?.env?.EPIC_EVIDENCE)}`);
   }
-  if (!stands.length) console.log("No stand records found.");
+  console.log("Docker counts cover only the matching Compose project in the current context.");
+}
+
+try {
+  report();
 } catch (error) {
-  console.error(error.message === "Usage: node stand-diagnostics.mjs" ? error.message : "Stand diagnostics failed; check T3 and temporary directory access.");
+  console.error(error.message);
   process.exitCode = 1;
 }
