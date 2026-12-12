@@ -1,0 +1,72 @@
+// Check the architect's citations against what the program merged. Only the architect can judge what they prove.
+import { dirname, isAbsolute, join, normalize } from "node:path";
+import { bullets, exec, git } from "./shell.mjs";
+
+const refuse = (reason) => Effect.fail(new Error(reason));
+
+// Keep leading blank lines when counting from the start of a file.
+const blob = (path, spec) =>
+  Effect.flatMap(exec("git", ["cat-file", "blob", spec], path), (r) =>
+    r.code === 0 ? Effect.succeed(r.stdout) : refuse(`Cannot read ${spec} (git cat-file exited ${r.code}).`));
+
+// Links relative to their page or to the root, including reference definitions. The roadmap and agent
+// instructions can also point to the goal by name. A rule about the PRD lifecycle can still mention the name.
+const pointers = (root, ref, roadmap) =>
+  Effect.gen(function* () {
+    const found = yield* exec("git", ["grep", "-IlzF", "PRD.md", ref, "--", "*.md", `:(literal)${roadmap}`], root);
+    if (found.code === 1) return [];
+    if (found.code !== 0) return yield* refuse(found.out.trim());
+    const left = [];
+    for (const spec of found.stdout.split("\0").filter(Boolean)) {
+      const file = spec.slice(ref.length + 1);
+      const text = yield* blob(root, spec);
+      const links = text.matchAll(/(?:\]\(|^ *\[[^\]]+\]:)\s*<?([^\s<>()#?]*PRD\.md)(?=[#?>)\s]|$)/gm);
+      const linked = [...links].some(([, link]) => join(link.startsWith("/") ? "." : dirname(file), link) === "PRD.md");
+      const named = [roadmap, "AGENTS.md", "CLAUDE.md"].includes(file) && /(?:^|[\s`'"])(?:\.\.?\/)*PRD\.md\b/m.test(text);
+      if (linked || named) left.push(file);
+    }
+    return left;
+  });
+
+export const prdGoal = ({ root, goal }) => {
+  const file = normalize(goal.trim());
+  return file === "PRD.md" || (isAbsolute(file) && file === join(root, "PRD.md"));
+};
+
+export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }) =>
+  Effect.gen(function* () {
+    const ref = `refs/heads/${branch}`;
+    const root = setup.worktree;
+    if (!done) {
+      // If a retry uncovers unfinished work after retirement, the next planner still needs the goal.
+      if (!(yield* blob(root, `${ref}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
+      return "";
+    }
+    if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");
+    if (!coverage?.length) return yield* refuse("Give coverage for each goal criterion.");
+    const files = new Map();
+    const evidence = [];
+    for (const { criterion, repo, file, line } of coverage) {
+      if (!criterion.trim() || !Object.hasOwn(setup.places, repo) || !file.trim() || !Number.isSafeInteger(line) || line < 1)
+        return yield* refuse("Each coverage entry needs a criterion, a program repository, a file and a positive line number.");
+      const key = `${repo}/${file}`;
+      if (!files.has(key)) files.set(key, (yield* blob(setup.places[repo], `${ref}:${file}`)).split("\n"));
+      if (!files.get(key)[line - 1]?.trim()) return yield* refuse(`No evidence at ${key}:${line} on ${branch}.`);
+      evidence.push(`${criterion.trim()} — \`${key}:${line}\``);
+    }
+    if (prdGoal(input)) {
+      if (yield* git(root, "ls-tree", ref, "--", "PRD.md")) return yield* refuse(`PRD.md is still on ${branch}.`);
+      // A retry may be several commits past retirement. Ignore deletions inherited from the base.
+      const range = `${input.base ?? "HEAD"}..${ref}`;
+      const retired = yield* git(input.root, "log", "-1", "--first-parent", "--no-renames", "--diff-filter=D",
+        "--format=%H", "--end-of-options", range, "--", "PRD.md");
+      if (!retired) return yield* refuse(`No retirement of PRD.md found on ${branch}.`);
+      const source = yield* git(root, "rev-parse", `${retired}^`);
+      if (source !== prdSource || !(yield* blob(root, `${source}:PRD.md`)).trim())
+        return yield* refuse("Give prdSource as the full parent commit of the retirement, with a readable PRD.md.");
+      const left = yield* pointers(root, ref, setup.roadmap);
+      if (left.length) return yield* refuse(`Pointers to PRD.md remain in ${left.join(", ")}.`);
+      evidence.push(`\`${source}:PRD.md\``);
+    } else if (prdSource !== undefined) return yield* refuse("Leave prdSource out for a goal other than the root PRD.md.");
+    return bullets(evidence);
+  });

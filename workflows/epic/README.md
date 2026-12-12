@@ -51,8 +51,9 @@ reaches the sessions that build in their prompts, not at their choice:
 | `engineering/system/rules.md`, `engineering/system/overview.md` | every session of a seam, its reviewer, and every coder and reviewer of a loop: whole |
 | `engineering/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
 
-The architect gets the list of topics and names those of each task; the plan's reviewers check that. A topic the plan
-names and the root lacks sends the plan back; a topic without its `When:` line ends the run with that reason. The run
+The architect assigns topics to tasks and the plan's reviewers check the assignments. An unknown topic sends
+the plan back. A missing or blank condition ends the run. Write the whole condition on the `When:` line.
+The parser trims surrounding whitespace and leaves later lines in the body. The run
 reads the files in the root's worktree before the seams and before each wave of loops, so what the architect commits
 there, at the plan, reaches the next sessions. In a root without `engineering/system/` the sessions are told that it keeps no
 shared rules. What is the root's alone stays in its own `engineering/` and goes to no other repository. Since

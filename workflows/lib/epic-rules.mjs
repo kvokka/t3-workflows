@@ -32,7 +32,7 @@ export const rulesOf = (root) =>
       for (const name of listed.filter((n) => n.endsWith(".md")).sort()) {
         const file = `${TOPICS}/${name}`;
         const text = await readFile(join(root, file), "utf8");
-        const when = /^When: (.+)$/m.exec(text)?.[1];
+        const when = /^When: (.*)$/m.exec(text)?.[1].trim();
         if (!when) throw new Error(`${file} has no line "When: <the tasks it binds>": no task could be given it`);
         topics.push({ name: name.slice(0, -3), file, when, text });
       }

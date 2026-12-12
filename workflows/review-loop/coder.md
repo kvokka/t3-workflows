@@ -21,17 +21,19 @@ to the next coder only when the CI sends the work back before a review.
   with the run. Then the rest of the task.
 - An item you hold to be out of the task's scope, or uncheckable within its limits, you do not fake or force: say
   so in your report, with the reason, and the next reviewer judges it. Desirable items are yours to take or leave.
-- Check how the diff affects readers, even on a standalone task. Only the writer edits published prose
-  (root README, manual including `docs/index.md` and `docs/SUMMARY.md`, shipped skill instructions). If it
-  needs a change, call the native writer with `docs-writing` in this worktree before committing. Use Claude `coder:writer`
+- Check how the diff affects readers, even on a standalone task. Only the writer edits the root `README.md`,
+  `docs/index.md`, `docs/SUMMARY.md`, `*.md` directly inside `docs/{tutorials,how-to,reference,concepts}/`
+  and `skills/<name>/SKILL.md`. Edit other paths yourself, including nested chapters such as
+  `docs/how-to/export/csv.md`. When one of the writer's pages needs a change, call the native writer with
+  `docs-writing` in this worktree before committing. Use Claude `coder:writer`
   or Codex `writer`. If that role is unavailable, assign a separate native subagent as writer with `docs-writing`
   unless the Git root has `.writer-guard`. There the named role is required. Report a missing prerequisite
-  instead of editing the prose yourself.
+  instead of editing those pages yourself.
   Give the audience, changed scenario, evidence (source, tests or output) and relevant diff in the brief.
   Wait, verify the edits against the implementation, send corrections back and commit the result yourself
   before CI. Preserve a program's PRD and current plan for its architect.
-  You own code, engineering comments, configuration, internal records and generated output. Keep required PR
-  and release checks. When the prose already fits, skip delegation.
+  You own code, engineering comments, configuration, internal records and generators. Keep required PR
+  and release checks. Skip delegation when the writer's pages already fit.
 - Delegate other work as you judge fit. The `expert`, on a stronger model, writes the plan or the design of a
   critical part, settles a disputed design choice, or takes apart a bug after two failed attempts: follow it, or say
   in your report why you depart from it. The `helper`, on a cheaper model, takes what needs less judgement:

@@ -1,0 +1,121 @@
+// The architect's decision to finish, on program branches of disposable repositories.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import "./test-runtime.mjs";
+
+let drafts, briefs;
+T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+  assert.equal(name, `milestone-${briefs.length + 1}`);
+  briefs.push(brief);
+  const draft = drafts.shift();
+  return { thread: "planner", outcome: "done", value: typeof draft === "function" ? draft() : draft };
+}) };
+const { architect } = await import("./program-architect.mjs");
+const tmp = mkdtempSync(join(tmpdir(), "program-completion-"));
+const root = join(tmp, "o", "product");
+const peer = join(tmp, "o", "service");
+const branch = "program/p";
+const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+const write = (cwd, file, body) => {
+  mkdirSync(dirname(join(cwd, file)), { recursive: true });
+  writeFileSync(join(cwd, file), body);
+};
+const commit = (cwd) => {
+  git(cwd, "add", "-A");
+  git(cwd, "commit", "-qm", "work");
+  return git(cwd, "rev-parse", "HEAD");
+};
+const roadmap = "plan/current.txt";
+const setup = { worktree: root, places: { root, service: peer }, repos: { service: peer }, roadmap };
+const plan = { done: false, title: "Build", task: "Export", note: "In progress" };
+const address = { criterion: "Export", repo: "service", file: "tests/export.js", line: 3 };
+const done = { done: true, title: "", task: "", note: "Export verified", coverage: [address] };
+const run = (goal, ...answers) => {
+  drafts = answers;
+  briefs = [];
+  return architect({
+    input: { root, goal, base: "main", epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
+    prompts: { milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
+  }).run();
+};
+try {
+  for (const cwd of [root, peer]) {
+    mkdirSync(cwd, { recursive: true });
+    git(cwd, "init", "-qb", "main");
+    git(cwd, "config", "core.hooksPath", "/dev/null");
+    write(cwd, "README.md", "Product manual");
+    commit(cwd);
+    git(cwd, "switch", "-qc", branch);
+  }
+  write(peer, address.file, "\n\ntest('export', verifyExport);\n");
+  commit(peer);
+  git(peer, "switch", "-q", "main");
+  write(peer, "only-here.js", "\n\nabsent from the program");
+  commit(peer);
+  write(peer, "untracked.js", "\n\nonly on disk");
+
+  const text = "Add export";
+  const page = { criterion: "Guide", repo: "root", file: "README.md", line: 1 };
+  for (const invalid of [
+    { note: " \t" }, { coverage: undefined }, { coverage: [] },
+    ...[
+      { criterion: " " }, { repo: "constructor" }, { file: "" }, { file: "only-here.js" }, { file: "untracked.js" },
+      { line: 0 }, { line: 1 }, { line: 4 },
+    ].map((change) => ({ coverage: [page, { ...address, ...change }] })),
+  ]) {
+    const next = await run(text, { ...done, ...invalid }, plan);
+    assert.equal(next.done, false);
+    assert.match(briefs[1], /workflow refused/);
+  }
+  await assert.rejects(run(text, ...Array(3).fill({ ...done, coverage: [] })), /coverage/);
+  const checked = await run(text, { ...done, coverage: [page, address] });
+  assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
+
+  await assert.rejects(run("PRD.md", done, done, done), /No retirement/);
+  // A different goal file can finish with the root's unrelated PRD and its links still in place.
+  write(root, "PRD.md", "# New product\nExport\n");
+  write(root, roadmap, "[Goal](../PRD.md#export)");
+  write(root, "brief.md", text);
+  const source = commit(root);
+  assert.ok((await run("brief.md", done)).done);
+  const goal = "./PRD.md";
+  assert.equal((await run(goal, done, plan)).done, false);
+  assert.match(briefs[1], /PRD.md/);
+  assert.equal((await run(goal, plan)).done, false);
+  assert.match(readFileSync(join(root, "PRD.md"), "utf8"), /Export/);
+
+  // Interruption after the retirement commit. Resume from Git, including a correction to a stale pointer.
+  git(root, "rm", "-q", "PRD.md");
+  commit(root);
+  const finish = { ...done, prdSource: source };
+  await assert.rejects(run(goal, plan, plan, plan), /PRD.md/);
+  write(root, roadmap, "No open work");
+  write(root, "engineering/rules-docs.md", "Keep the root `PRD.md` until completion.");
+  write(root, "README.md", "[Other brief](docs/PRD.md)");
+  const closed = await run(goal, finish, () => { commit(root); return finish; });
+  assert.match(briefs[1], /plan\/current.txt/);
+  assert.ok(closed.note.includes(source));
+  assert.ok((await run(goal, finish)).done);
+  write(root, "AGENTS.md", "Read `PRD.md`.");
+  write(root, "engineering/overview.md", "[goal]: ../PRD.md");
+  commit(root);
+  await assert.rejects(run(goal, finish, finish, finish), /AGENTS.md.*engineering\/overview.md/);
+  await assert.rejects(run(goal, done, done, done), /prdSource/);
+  const wrong = { ...finish, prdSource: git(root, "rev-parse", "HEAD") };
+  await assert.rejects(run(goal, wrong, wrong, wrong), /prdSource/);
+
+  // The architect finds a gap on resume and puts the goal back before handing work to the next build.
+  const reopened = await run(goal, plan, () => {
+    git(root, "restore", "--source", source, "--", "PRD.md", roadmap);
+    commit(root);
+    return plan;
+  });
+  assert.equal(briefs.length, 2);
+  assert.equal(reopened.task, plan.task);
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}

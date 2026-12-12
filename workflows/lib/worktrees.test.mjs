@@ -68,10 +68,13 @@ try {
   writeFileSync(join(system, "overview.md"), "area map");
   writeFileSync(join(system, "rules", "checks.md"), "When: editing CI\ncheck details");
   const stand = join(system, "rules", "stand.md");
-  writeFileSync(stand, "stand details");
-  await assert.rejects(topicsOf(kept.worktree).run(), /stand.md has no line "When:/);
-  writeFileSync(stand, "When: running the system\nstand details");
-  assert.deepEqual((await topicsOf(kept.worktree).run()).map((t) => t.name), ["checks", "stand"]);
+  for (const header of ["", "When:", "When:   ", "When: \t", "When: \u00a0"]) {
+    writeFileSync(stand, `${header}\r\nstand details`);
+    await assert.rejects(topicsOf(kept.worktree).run(), /stand.md has no line "When:/);
+  }
+  writeFileSync(stand, "# Stand\r\nWhen:   running the system \t\r\nstand details");
+  assert.deepEqual((await topicsOf(kept.worktree).run()).map((t) => [t.name, t.when]),
+    [["checks", "editing CI"], ["stand", "running the system"]]);
   const task = rulesText(await rulesOf(kept.worktree).run(), ["checks"], kept.worktree);
   assert.match(task, /shared rule[^]*area map[^]*check details/);
   assert.ok(task.includes(kept.worktree));
