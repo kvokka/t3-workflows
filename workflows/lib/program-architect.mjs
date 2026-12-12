@@ -2,13 +2,13 @@
 // ended and what the owner said on the program's issue, and plans the next milestone.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARCHITECT, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
+import { ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { checkGoal, prdGoal } from "./program-completion.mjs";
-import { Milestone } from "./program-keys.mjs";
+import { CompletionReview, Milestone } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { step } from "./step.mjs";
 
@@ -119,6 +119,31 @@ export const architect = (c) =>
           continue;
         }
         if (draft.done) {
+          const review = yield* agent.try(`completion-${k}`, {
+            project: input.root, workspace, model: input.architect ?? ARCHITECT,
+            title: `${headline} · completion review`, timeout: REVIEW_TIMEOUT, quiet: QUIET, returns: CompletionReview,
+            brief: `Independently check whether the original goal is complete on the merged program branches. ` +
+              `Read the goal itself (if it is the retired root PRD, read ${draft.prdSource}:PRD.md), ` +
+              `the roadmap, relevant decisions, the previous report and owner comments. Inspect the program's ` +
+              `milestone records for unresolved work and stand outcomes, including earlier milestones. Check every goal criterion ` +
+              `against the actual cited tests or documentation and the code, and check for outstanding obligations ` +
+              `and failed or unchecked QA or stand results. Do not add obligations or change QA policy. ` +
+              `Return gaps as concrete unfinished work, with evidence and locations; return an empty gaps array only ` +
+              `when all criteria and obligations are met and the relevant results are verified. Do not edit files.\n\n` +
+              `Goal: ${input.goal}\nBranch: ${branch}\nRoadmap: ${setup.roadmap}\nRepositories:\n` +
+              `${bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path}`))}\n\n` +
+              `Program issue: ${issue ?? "(none; use the roadmap and previous report)"}\n` +
+              `Previous report: ${previous ?? "(none)"}\nOwner comments: ${comments}\n` +
+              `Claimed coverage:\n${check.value}`,
+          });
+          if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.reason}. ${where}`);
+          if (!Array.isArray(review.value.gaps) || review.value.gaps.some((gap) => typeof gap !== "string" || !gap.trim()))
+            return yield* end(`Completion review returned invalid gaps. ${where}`);
+          if (review.value.gaps.length) {
+            said = `The independent completion review found unfinished work. Restore the goal if retired and plan these gaps:\n\n${bullets(review.value.gaps)}`;
+            if (k === sessions) return yield* end(`${said} ${where}`);
+            continue;
+          }
           milestone = { ...draft, note: [draft.note.trim(), check.value, ...found.missing].join("\n\n") };
           break;
         }

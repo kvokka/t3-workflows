@@ -55,7 +55,7 @@ flowchart TD
 ## Finishing a goal
 
 For every goal, including plain text, the architect returns a final note and `coverage` linking each criterion
-to a test or manual page. Behaviour needs tests. The architect judges completeness and what the evidence proves.
+to a test or manual page. Behaviour needs tests. An independent completion reviewer checks completeness, what the evidence proves, outstanding obligations and failed or unchecked stand results against the original goal and reports concrete gaps to the architect for the next milestone. It runs only when the architect claims completion.
 The workflow checks that the note and list have content and each entry names a criterion and a nonblank line
 in a file on the owning repository's `program/<id>` branch. It adds the addresses to the note. Keep the mapping
 out of the repository.

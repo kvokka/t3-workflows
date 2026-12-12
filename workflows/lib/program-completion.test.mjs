@@ -6,8 +6,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import "./test-runtime.mjs";
 
-let drafts, briefs;
+let drafts, briefs, reviews, reviewBriefs;
 T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+  if (name.startsWith("completion-")) {
+    reviewBriefs.push(brief);
+    return reviews.shift() ?? { outcome: "done", value: { gaps: [] } };
+  }
   assert.equal(name, `milestone-${briefs.length + 1}`);
   briefs.push(brief);
   const draft = drafts.shift();
@@ -37,6 +41,7 @@ const done = { done: true, title: "", task: "", note: "Export verified", coverag
 const run = (goal, ...answers) => {
   drafts = answers;
   briefs = [];
+  reviewBriefs = [];
   return architect({
     input: { root, goal, base: "main", epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
     prompts: { milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
@@ -58,6 +63,7 @@ try {
   commit(peer);
   write(peer, "untracked.js", "\n\nonly on disk");
 
+  reviews = [];
   const text = "Add export";
   const page = { criterion: "Guide", repo: "root", file: "README.md", line: 1 };
   for (const invalid of [
@@ -72,7 +78,20 @@ try {
     assert.match(briefs[1], /workflow refused/);
   }
   await assert.rejects(run(text, ...Array(3).fill({ ...done, coverage: [] })), /coverage/);
+  for (const gap of ["Missing import criterion", "Unresolved owner obligation", "QA result was not checked"]) {
+    reviews = [{ outcome: "done", value: { gaps: [gap] } }];
+    const next = await run(text, done, plan);
+    assert.equal(next.done, false);
+    assert.match(briefs[1], new RegExp(gap));
+    assert.equal(reviewBriefs.length, 1);
+  }
+  reviews = [{ outcome: "failed", reason: "unavailable" }];
+  await assert.rejects(run(text, done), /Completion review failed: unavailable/);
+  reviews = [{ outcome: "done", value: { gaps: [""] } }];
+  await assert.rejects(run(text, done), /invalid gaps/);
+  reviews = [];
   const checked = await run(text, { ...done, coverage: [page, address] });
+  assert.match(reviewBriefs[0], /Add export.*Previous report:.*Claimed coverage:/s);
   assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
 
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);

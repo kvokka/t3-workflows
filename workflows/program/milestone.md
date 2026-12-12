@@ -123,7 +123,7 @@ Submit it once. A turn that ends while your background work still runs submits n
 
 - `done`: `true` only after the coverage check and any final planning edits above, with no unfinished work,
   failed or unchecked stand outcome left. Then leave `title` and `task` empty and give the owner a nonempty
-  `note` summarising what you verified. The workflow appends your checked addresses to that note.
+  `note` summarising what you verified. The workflow independently reviews completion and returns any concrete gaps to you for the next milestone. It appends your checked addresses to that note.
 - `coverage` when done, including for a text goal. Give at least one entry per criterion. Use its number or
   a short description in `criterion`, `root` or the repository name from `epic.json` in `repo`, the relative
   path of the test or documentation in `file` and a one-based `line` with the evidence on `{{branch}}`.
