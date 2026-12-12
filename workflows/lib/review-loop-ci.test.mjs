@@ -8,14 +8,14 @@ import "./test-runtime.mjs";
 
 const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
-const worktree = join(root, "repo");
+const worktree = join(root, "o", "project");
 const logs = join(root, "logs");
 const options = { logs, setup: { worktree }, budgets: { ci: 30 } };
 const git = (...args) => execFileSync("git", args, { cwd: worktree, stdio: "pipe" });
 const tool = (name, body) => writeFileSync(join(root, name), "#!/bin/sh\n" + body, { mode: 0o755 });
 const path = process.env.PATH;
 try {
-  mkdirSync(worktree);
+  mkdirSync(worktree, { recursive: true });
   process.env.PATH = root + ":" + path;
   tool("mise", "echo '{}'");
   assert.deepEqual(await budgetsOf(worktree).run(), { ci: 300, test: 20 });
@@ -46,7 +46,18 @@ try {
   assert.deepEqual(result.previous.map((p) => p.code), [9]);
   assert.equal(readFileSync(result.previous[0].log, "utf8"), "test failed\n");
   assert.equal(result.code, 0);
+  assert.equal(result.stable, true);
+  assert.equal(result.head, git("rev-parse", "HEAD").toString().trim());
   assert.equal(readFileSync(result.log, "utf8"), "test passed\n");
+
+  const before = git("rev-parse", "HEAD").toString().trim();
+  const moved = await ciOf(2, { ...options, ci: 'git commit --allow-empty -qm moved' }).run();
+  assert.equal(moved.head, before);
+  assert.equal(moved.stable, false);
+  writeFileSync(join(worktree, "tracked"), "dirty\n");
+  const dirty = await ciOf(3, { ...options, ci: "true" }).run();
+  assert.equal(dirty.stable, false);
+  git("restore", "tracked");
 
   const requests = ["exit 124", "exit 137", 'rm "$0"', "touch unexpected"].map((command) => ({ command, why: command }));
   const checks = [...checksFrom(requests, "reviewer"), ...checksFrom(requests, "coder")];

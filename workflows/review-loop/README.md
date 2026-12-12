@@ -17,8 +17,7 @@ flowchart TD
   ci --> reviewer["Reviewer: a new session"]
   reviewer --> gate{"Passes?"}
   gate -->|yes| done([summary, result])
-  gate -->|"only the score is short, and it stalls or no round is left: taken as it is"| done
-  gate -->|"no, the score stalls, something that affects the work is left, and a round too"| stall{{"Owner: accept, more, stop"}}
+  gate -->|"no, the score stalls and a round is left"| stall{{"Owner: accept, more, stop"}}
   gate -->|"no, a round is left"| coder
   gate -->|no round left| failed([summary, result: not passed])
   stall -->|more| coder
@@ -171,10 +170,7 @@ misleads a reader or prevents completion can block. Style preferences have no ef
   answer or a recorded decision of the owner.
 - **A stalled score**: when the best of the last three reviews of this run is under the best before them plus 0.3, the
   owner is asked to accept the work as it is, go on (asked again after three more reviews at the soonest) or stop, as
-  long as something that affects the work is left: a blocking finding, a red CI, `HEAD` moved since it, uncommitted
-  work, a neighbour's request without an answer. With none of that left the run asks no one and takes the work as it
-  is (`accepted`), also after its last round, and its summary says so. After the last round it asks no one either way:
-  with something left it ends as not passed.
+  while a round is left. After the last round it ends as not passed.
 
 ## Where it works
 
@@ -203,7 +199,7 @@ raises a budget: it is the owner's.
 
 ## The end
 
-A run ends when a review passes, after its last round, when a stalled score leaves nothing that affects the work, or
+A run ends when a review passes, after its last round, or
 when the owner accepts the work or stops it. A summarizer then writes, from every report and review of the run, one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
@@ -239,8 +235,8 @@ no answer. See [Requests](../epic/README.md#requests).
 | `continue` | | an ended run to go on from |
 | `ci` | the `ci` script of `t3.json` | the full CI |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
-| `passScore` | `9` | the score of 10 that passes |
-| `rounds` | `10` | the rounds of this run |
+| `passScore` | `9` | the score from 0 to 10 that passes |
+| `rounds` | `10` | the positive integer number of rounds of this run |
 | `coder`, `reviewer`, `summarizer` | Opus 5.5 on `claude-coder`, GPT 6.2 Sol and GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
 | `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
 | `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |

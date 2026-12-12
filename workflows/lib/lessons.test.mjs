@@ -311,7 +311,7 @@ try {
   const head = git(project, "rev-parse", "HEAD").toString().trim();
   T3.step = (name, options, body) => {
     if (name === "budgets") return Effect.succeed({ value: { ci: 300, test: 20 } });
-    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
+    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, dirty: 0, stable: true, log: "ci.log", excerpt: more, previous: [] });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
     return step(name, options, body);
   };
