@@ -1,7 +1,7 @@
 // What a run of a program tells (program.mjs): the thread that started it, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { comment, doneUnder, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
+import { comment, doneUnder, hasCommits, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
 import { bullets, notify } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -15,22 +15,27 @@ export const reporting = (c) => {
   const tell = (name, text) =>
     notify(name, input.thread, `The program ${id} (${headline}), milestone ${n}: ${text}`);
   const status = (name, of, to) => (of ? step.try(name, { returns: S.String }, sign(input.root, of, { status: to })) : Effect.void);
-  // The program's branches on GitHub, where they have commits. A failure is told at the end and holds nothing back.
-  const pushAll = (tag) =>
+  // After a merge the accepted commits are already on origin. Opening drafts must not push
+  // a local branch which could have moved since then. Plan previews and final edits still need a push.
+  const branches = (tag, published) =>
     Effect.gen(function* () {
       const pushed = [];
       // epic.json may name the root itself, as `root`: it is pushed once.
-      for (const [name, path] of Object.entries({ root: input.root, ...c.setup.repos }))
-        pushed.push({ name, path, ...(yield* step.try(`gh-push-${tag}-${name}`, { returns: S.Boolean }, push(path, branch, input.base ?? "HEAD"))) });
+      for (const [name, path] of Object.entries({ root: input.root, ...c.setup.repos })) {
+        const base = input.base ?? "HEAD";
+        const check = published ? hasCommits(path, `refs/heads/${branch}`, base) : push(path, branch, base);
+        const result = yield* step.try(`gh-branch-${tag}-${name}`, { returns: S.Boolean }, check);
+        pushed.push({ name, path, ...result });
+      }
       return pushed;
     });
   // The program's branches on GitHub and a pull request per repository from each, a draft while the goal is not
   // reached; the list of them, for the issue, the owner and the thread.
-  const publish = (tag, reached) =>
+  const publish = (tag, reached, { published = false } = {}) =>
     Effect.gen(function* () {
       if (issue === null || c.setup === null) return "";
       const pulls = [];
-      const live = (yield* pushAll(tag)).filter((p) => p.outcome === "failed" || p.value);
+      const live = (yield* branches(tag, published)).filter((p) => p.outcome === "failed" || p.value);
       const listed = yield* step.try(`gh-milestones-${tag}`, { returns: S.Array(S.String), retry: READ_RETRY }, subIssues(input.root, issue));
       const milestones = listed.outcome === "done" ? bullets(listed.value) : "";
       // The merge of a pull request closes the program's issue only when it lands the whole program: the goal

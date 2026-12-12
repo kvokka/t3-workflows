@@ -70,3 +70,22 @@ globalThis.T3 = {
     entries: (prefix) => effect(() => [...records].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value }))),
   },
 };
+
+// Model the age pipes without consulting any host key. Only a token ever reaches the fake GitHub.
+const envelopes = new Map();
+export const fakeAge = (file, args, done) => {
+  const stdin = {
+    on: () => {},
+    end: (data) => {
+      if (file === "ssh-keygen") return done(null, Buffer.from("public"));
+      if (args[0] === "-r") {
+        const token = String(envelopes.size);
+        envelopes.set(token, Buffer.from(data));
+        return done(null, Buffer.from(token));
+      }
+      const text = envelopes.get(data.toString());
+      done(text ? null : new Error("wrong key"), text);
+    },
+  };
+  return { stdin };
+};

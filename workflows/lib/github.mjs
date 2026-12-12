@@ -57,7 +57,7 @@ export const partsOf = (cwd, issue) =>
   Effect.map(json(cwd, "api", "graphql", "-f", `query=${PARTS}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
 // The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
 export const ownComments = (cwd, issue) =>
-  Effect.map(issueComments(cwd, issue), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor).map((c) => c.body));
+  Effect.map(issueComments(cwd, issue), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body));
 // The sub-issues of `issue` closed as completed, and theirs, in any repository: a program's merged milestones and
 // their repositories' issues. A pull request links an issue only by a closing keyword, and links a closed one too.
 const DONE =
@@ -106,7 +106,7 @@ const said = ({ url, body }) =>
     : `${body.slice(0, WHOLE)}\n\n(The workflow cut this comment here, at ${WHOLE} of its ${body.length} characters. Read it whole before ` +
       `you act on it: \`gh issue view '${url}' --json comments --jq '.comments[] | select(.url == "${url}") | .body'\`)`;
 const COMMENTS =
-  "query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(first: 100, after: $cursor) { nodes { id url body createdAt viewerDidAuthor authorAssociation author { login } reactionGroups { content viewerHasReacted } } pageInfo { hasNextPage endCursor } } } } }";
+  "query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(first: 100, after: $cursor) { nodes { id url body createdAt viewerDidAuthor lastEditedAt authorAssociation author { login } reactionGroups { content viewerHasReacted } } pageInfo { hasNextPage endCursor } } } } }";
 // Read every page in chronological order, including markers older than the newest page.
 export const issueComments = (cwd, issue) =>
   Effect.gen(function* () {
@@ -158,7 +158,7 @@ export const markRead = (cwd, ids) =>
 // A comment on an issue, one per marker; its address.
 export const comment = (cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const found = (yield* issueComments(cwd, issue)).comments.nodes.find((c) => c.viewerDidAuthor && c.body.includes(mark));
+    const found = (yield* issueComments(cwd, issue)).comments.nodes.find((c) => c.viewerDidAuthor && !c.lastEditedAt && c.body.trimEnd().endsWith(mark));
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 
@@ -238,9 +238,11 @@ export const abandon = (cwd, issue, mark, made, text) =>
 
 // `branch` on GitHub, when it has commits beyond `base`; whether it has.
 // shortcut: the remote is `origin`; take the address from gh once a checkout names its GitHub remote otherwise.
+export const hasCommits = (cwd, head, base) =>
+  Effect.map(git(cwd, "rev-list", "--count", `${base}..${head}`), (count) => count !== "0");
 export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
   Effect.gen(function* () {
-    if ((yield* git(cwd, "rev-list", "--count", `${base}..${head}`)) === "0") return false;
+    if (!(yield* hasCommits(cwd, head, base))) return false;
     yield* git(cwd, "push", "origin", `${head}:refs/heads/${branch}`);
     return true;
   });

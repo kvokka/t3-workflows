@@ -53,8 +53,8 @@ try {
   milestones = [milestone(1), { ...milestone(99), viewerDidAuthor: false }];
   comments = {
     [`${ISSUE}1`]: [
-      ours("Merged into `program/aaaa`:\n\n- `root` at 1\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n<!-- t3 program aaaa m1 closed -->"),
-      ours("Dropped\n\n<!-- t3 program aaaa m1 closed -->", false),
+      ours("Merged into `program/aaaa`:\n\n- `root` at " + git(origin, "rev-parse", "program/aaaa") + "\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n<!-- t3 program aaaa m1 closed 1 -->"),
+      ours("Dropped\n\n<!-- t3 program aaaa m1 closed 1 -->", false),
     ],
     [ISSUE]: [ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
   };
@@ -80,6 +80,19 @@ try {
   // Dropped, or closed by hand, it is settled too, and fell on no stand.
   milestones[1] = milestone(2, "CLOSED", "NOT_PLANNED");
   assert.deepEqual(await settledAt(root, ISSUE, "aaaa", 2).run(), { fell: false, report: `Milestone 2: a step: dropped. Its issue, whose comments hold its plan, what its builds came to and what its stand showed: ${ISSUE}2\n\n(closed by hand)`, before: null });
+
+  assert.equal((await goesOn()).milestone, 3);
+  milestones[1] = milestone(2);
+  await assert.rejects(goesOn(), /Cannot verify.*milestone 2/);
+  milestones[1] = milestone(3);
+  await assert.rejects(goesOn(), /Incomplete milestone history/);
+  milestones.length = 1;
+  const [proof] = comments[`${ISSUE}1`];
+  proof.lastEditedAt = "later";
+  await assert.rejects(goesOn(), /Cannot verify.*milestone 1/);
+  delete proof.lastEditedAt;
+  proof.body = proof.body.replace("closed 1", "closed 2");
+  await assert.rejects(goesOn(), /Cannot verify.*milestone 1/);
 
   // No answer of the remote is no word that it has no work.
   git(root, "remote", "set-url", "origin", join(tmp, "gone"));

@@ -109,24 +109,24 @@ request (a draft unless the epic passed, or the program reached its goal), liste
 the message the run sends. Merging them and closing the issue are the user's; only the one pull request of a
 program that opened its issue itself and reached its goal closes that issue when merged.
 
-A program that reached its limit of milestones, was stopped or cancelled, or lost a run to a restart of T3 goes on
-with a new run that names it: `"program": "<id>"`, with the same `root` and `goal` and its `issue`. The user names a
+On a connected issue, use `/t3 resume` for a stopped or retired program or standalone epic. A new run restores
+the saved goal or task, base, publishing and approval choices, full limits and explicit models. Leave unspecified
+models to the current defaults. Change only settings the user asks to change, for example
+`/t3 resume {"epic":{"approvePlan":true}}` on a program. Keep secrets out of comments. See "Settings on resume"
+in `~/.t3/workflows/README.md` for the same SSH identity and GitHub account on a new T3.
+
+A program waits for the accepted commits in every participating origin before closing a merged milestone.
+Fix a failed push and resume the paused run. If recovery cannot verify a closed milestone, check its issue,
+the listed SHAs and the corresponding `program/<id>` branches. Never force a branch or close it by hand
+to advance the program.
+
+To go on by hand, give `"program": "<id>"`, the same `root` and `goal`, the program's `issue` and all the
+owner's settings. The user names a
 program by its id or by its branch `program/<id>`; the id is not a run id, so `t3 workflow show` does not know it. A milestone that
 was neither merged nor dropped is planned again by it, on its issue, and its build goes on with the work begun: the
-commits of every attempt, the user's own on those branches too, and what a session had not committed. Given only the program's issue, take all of
-it from there: the id from the marker `<!-- t3 program <id> -->` (in the body of an issue the program opened, in
-every comment of its runs otherwise), the goal from the line "The goal:" of that body or from the user, and the root
-from the T3 project of the issue's repository.
-
-```sh
-gh issue view <issue URL> --json body,comments --jq '.body, .comments[].body' | grep -om1 't3 program [0-9a-f]*'
-```
-
-```sh
-t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
-  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg goal "<goal>" --arg issue "<issue URL>" \
-    --arg program "<id>" '{$root, $thread, $goal, $issue, $program}')"
-```
+commits of every attempt, the user's own on those branches too, and what a session had not committed. Use a new key and supply the complete input. A manual start sets the settings for future resumes.
+Do not substitute the issue body for an unknown goal. If the saved input cannot be recovered, tell the user
+which settings are missing before starting.
 
 ## A run that does not go on
 
