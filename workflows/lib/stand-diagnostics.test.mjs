@@ -1,45 +1,85 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
 
 const script = fileURLToPath(new URL("./stand-diagnostics.mjs", import.meta.url));
-test("CLI reports independent evidence without exposing store values or logs", () => {
+function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), "stand-diagnostics-"));
-  try {
-    mkdirSync(join(dir, "stand-demo", "1"), { recursive: true });
-    writeFileSync(join(dir, "stand-demo", "1", "stack-up.out"), "secret log");
-    writeFileSync(join(dir, "t3"), `#!/bin/sh
-case "$3" in
-  list) case "$4" in
-    stands/) printf '%s' '[{"key":"stands/old/demo","value":{"env":{"TOKEN":"secret env"}}}]' ;;
-    run-results/old) printf '%s' '[{"key":"run-results/old","value":{"secret":"secret result"}}]' ;;
-    *) exit 1 ;;
-  esac ;;
-  --json) printf '%s' '[{"runId":"old","status":"completed","tags":["program-demo"]},{"runId":"next","status":"waiting","tags":["program-demo"]}]' ;;
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const write = (name, data) => writeFileSync(join(dir, name), data, { mode: 0o755 });
+  write("t3", `#!/bin/sh
+case "$*" in
+  'workflow store list stands/ --json') exec /bin/cat stands ;;
+  'workflow list --json') exec /bin/cat runs ;;
   *) exit 1 ;;
 esac
-`, { mode: 0o755 });
-    writeFileSync(join(dir, "docker"), '#!/bin/sh\nprintf "container-id\\n"\n', { mode: 0o755 });
-    const run = spawnSync(process.execPath, [script], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir } });
-    assert.equal(run.status, 0, run.stderr);
-    assert.match(run.stdout, /run old: completed; result: present/);
-    assert.match(run.stdout, /next \(waiting\)/);
-    assert.match(run.stdout, /containers with project demo: 1/);
-    assert.match(run.stdout, /1\/stack-up\.out/);
-    assert.doesNotMatch(run.stdout, /secret/);
-    writeFileSync(join(dir, "docker"), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    const failed = spawnSync(process.execPath, [script], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir } });
-    assert.equal(failed.status, 0);
-    assert.match(failed.stdout, /unknown \(Docker unavailable\)/);
-    writeFileSync(join(dir, "t3"), '#!/bin/sh\nprintf "secret error\\n" >&2\nexit 1\n', { mode: 0o755 });
-    const broken = spawnSync(process.execPath, [script], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, TMPDIR: dir } });
-    assert.equal(broken.status, 1);
-    assert.doesNotMatch(broken.stderr, /secret/);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+`);
+  write("docker", `#!/bin/sh
+[ "$*" = 'ps --quiet --filter label=com.docker.compose.project=demo-m1' ] || exit 1
+echo trial-container
+`);
+  const tag = "program-demo";
+  const stand = { key: "stands/owner/demo-m1", value: { env: { EPIC_EVIDENCE: join(dir, "epic-demo-m1", "1-2"), TOKEN: "secret environment" } } };
+  const program = { workflow: "program", tags: [tag], result: null };
+  write("stands", JSON.stringify([stand]));
+  write("runs", JSON.stringify([
+    { ...program, runId: "owner", status: "completed", result: { next: "starting", report: "secret result" } },
+    { ...program, runId: "starting", tags: [], status: "running" },
+    { ...program, runId: "previous", retired: true, status: "paused" },
+    { ...program, runId: "unrelated", tags: ["program-other"], status: "running" },
+    { ...program, runId: "other-workflow", workflow: "epic", status: "waiting" },
+  ]));
+  const run = () => spawnSync(process.execPath, [script], { encoding: "utf8", cwd: dir, env: { PATH: dir, TMPDIR: dir } });
+  return { dir, write, run };
+}
+
+test("reports the program result, continuations, containers and this stand attempt's files", (t) => {
+  const { dir, run } = fixture(t);
+  for (const [tag, name] of [["1-1", "stack-up.out"], ["1-2", "stack-build.log"], ["1-2", "stack-e2e.out"], ["1-2", "secret-file"]]) {
+    const path = join(dir, "stand-demo-m1", tag);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, name), "secret log");
   }
+  const { status, stdout, stderr } = run();
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /run owner: completed \| run result: present/);
+  assert.match(stdout, /starting \(running\), previous \(paused, retired\)/);
+  assert.match(stdout, /Compose project demo-m1\): 1/);
+  assert.match(stdout, /1-2\/stack-build.log, 1-2\/stack-e2e.out/);
+  assert.doesNotMatch(stdout + stderr, /1-1|unrelated|other-workflow|secret/);
+});
+
+test("distinguishes missing evidence from zero containers and an empty run result", (t) => {
+  const { write, run } = fixture(t);
+  write("runs", "[]");
+  write("docker", "#!/bin/sh\nexit 1\n");
+  let output = run();
+  assert.equal(output.status, 0, output.stderr);
+  assert.match(output.stdout, /run owner: unknown \| run result: unknown/);
+  assert.match(output.stdout, /unknown \(Docker unavailable\)/);
+  assert.match(output.stdout, /stack logs: none found/);
+
+  write("runs", JSON.stringify([{ runId: "owner", workflow: "program", status: "stopped", result: null }]));
+  write("docker", "#!/bin/sh\nexit 0\n");
+  output = run();
+  assert.equal(output.status, 0, output.stderr);
+  assert.match(output.stdout, /run owner: stopped \| run result: absent/);
+  assert.match(output.stdout, /Compose project demo-m1\): 0/);
+});
+
+test("empty store skips run history and T3 read failures keep values private", (t) => {
+  const { write, run } = fixture(t);
+  write("runs", "secret invalid JSON");
+  const broken = run();
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /Could not read t3 workflow list --json/);
+  assert.doesNotMatch(broken.stdout + broken.stderr, /secret/);
+  write("stands", "[]");
+  const empty = run();
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.match(empty.stdout, /No stand records/);
 });
