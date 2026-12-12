@@ -66,6 +66,7 @@ export const Ci = S.Struct({
   excerpt: S.String,
   head: S.String,
   dirty: S.Number,
+  stable: S.Boolean,
 });
 
 // The project's own CI: the script named `ci` of its t3.json, also shown among the project's actions.
@@ -86,20 +87,24 @@ export const ciOf = (round, { ci, logs, setup, budgets, prints }) =>
     const folder = yield* Effect.promise(() => mkdtemp(join(logs, `ci-${round}-`)));
     const previous = [];
     const once = () => logged(ci, join(folder, `${previous.length + 1}.log`), setup.worktree, budgets.ci, prints);
-    const clean = (yield* tree(setup.worktree)).dirty === 0;
+    let start = yield* tree(setup.worktree);
+    const clean = start.dirty === 0;
     let r = yield* once();
+    let end = yield* tree(setup.worktree);
     // What the CI fixed in tracked files (a linter's own fixes) is committed for it, and the CI runs once more on
     // that commit: no coder round goes to them. A second run may fix what the first stopped short of, so it goes on
     // while a run fixes something, CI_FIX_RUNS times at most. Only from a clean tree: a coder's unfinished work is
     // not the CI's. Staged and committed plainly, not by `commit --all`: the commit hook stages its own fixes only
     // then. A commit with nothing to take, or one a hook refuses, changes nothing here.
-    for (let i = 0; clean && i < CI_FIX_RUNS; i++) {
+    for (let i = 0; clean && start.head === end.head && i < CI_FIX_RUNS; i++) {
       yield* exec("git", ["add", "--update"], setup.worktree);
       if ((yield* exec("git", ["commit", "--message", CI_FIXES], setup.worktree)).code !== 0) break;
       previous.push(r);
+      start = yield* tree(setup.worktree);
       r = yield* once();
+      end = yield* tree(setup.worktree);
     }
-    return { ...r, previous, excerpt: yield* shown(r.log, setup.worktree, r.code === 0 ? 0 : 6000), ...(yield* tree(setup.worktree)) };
+    return { ...r, previous, excerpt: yield* shown(r.log, setup.worktree, r.code === 0 ? 0 : 6000), head: start.head, dirty: start.dirty, stable: start.head === end.head && start.dirty === 0 && end.dirty === 0 };
   });
 
 // The runs the sessions of a round asked for, one by one, each into a log of its own in the folder `logs`.

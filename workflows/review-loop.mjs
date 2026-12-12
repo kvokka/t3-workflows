@@ -29,7 +29,7 @@ const S = Schema;
 export default workflow(
   LOOP,
   {
-    version: 28,
+    version: 29,
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
@@ -47,6 +47,8 @@ export default workflow(
     Effect.gen(function* () {
       const passScore = input.passScore ?? 9;
       const rounds = input.rounds ?? LOOP_ROUNDS;
+      if (!Number.isFinite(passScore) || passScore < 0 || passScore > 10 || !Number.isInteger(rounds) || rounds < 1)
+        return yield* Effect.fail(new Error("passScore must be 0..10 and rounds a positive integer"));
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String) },
@@ -143,6 +145,15 @@ export default workflow(
           });
           return { ...result, name, brief };
         });
+      const validSession = (name, start, valid, tell) => Effect.gen(function* () {
+        for (let n = 0; ; n++) {
+          const result = yield* persist(n ? `${name}-correct-${n}` : name, start, tell);
+          if (result === null) return null;
+          const error = valid(result.value);
+          if (!error) return result;
+          start = ((previous, message) => (stepName, more) => previous(stepName, `${more}\n\nYour previous result was invalid: ${message}. Correct it.`))(start, error);
+        }
+      });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session died twice, and what they look at.
       const stuckOf = (who) => ({
@@ -247,10 +258,11 @@ export default workflow(
           );
 
         // A coder that dies is followed by a new one in the same round, which finds the work of the dead one in the tree.
-        const coded = yield* persist(
+        const coded = yield* validSession(
           `coder-${round}`,
           (name, more) =>
             session(name, `coder r${round}`, input.coder ?? CODER, CODER_TIMEOUT, CoderResult, prompts.coder, { ...told(round), returned }, more),
+          (c) => c.status === "blocked" && !c.question?.trim() ? "blocked requires a meaningful question" : "",
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -298,10 +310,13 @@ export default workflow(
         const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen }, seenBy(input.epic.id, input.epic.repo))).rows : [];
         if (input.epic) epicText = epicOf(asked);
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
-        const reviewed = yield* persist(
+        const reviewed = yield* validSession(
           `reviewer-${round}`,
           (name, more) =>
             session(name, `reviewer r${round}`, more ? (input.coder ?? CODER) : (input.reviewer ?? REVIEWER), REVIEWER_TIMEOUT, ReviewResult, prompts.reviewer, told(round), more),
+          (r) => !Number.isFinite(r.score) || r.score < 0 || r.score > 10 ? "score must be a number from 0 to 10" :
+            r.findings.some((f) => !f.text.trim()) ? "findings must have text" :
+            (r.score < passScore) !== r.findings.some((f) => f.weight === "blocking") ? "score and blocking findings contradict each other" : "",
           stuckOf(`the reviewer of round ${round}`),
         );
         if (reviewed === null) return yield* end(`the owner ended the run when the reviewer of round ${round} died`, setup);
@@ -313,38 +328,32 @@ export default workflow(
         yield* learn(reviewed.name, r.observations, reviewed.brief);
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
-        // What affects the work; a score under `passScore` with none of it is no reason to ask the owner.
+        // The score and the state of the work both gate the round.
         const blocking = weighing(r.findings, "blocking");
         const left = [
           blocking.length > 0 && "the review holds blocking findings",
           ciRun.code !== 0 && `the full CI is red`,
+          !ciRun.stable && `the tree changed or was dirty during the full CI`,
           now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
           now.dirty > 0 && `${now.dirty} paths are not committed`,
           open.length > 0 && `${open.length} requests of other repositories have no answer (${open.map((q) => q.id).join(", ")})`,
         ].filter(Boolean);
         const short = [r.score < passScore && `the score ${r.score}/10 is under ${passScore}`, ...left].filter(Boolean);
         const done = (disposition, outcome) =>
-          Effect.map(finish(outcome, setup, disposition, r.score), (summary) => ({
+          Effect.map(finish(outcome, setup, disposition, r.score, now), ({ summary, outcome, head }) => ({
             outcome, // T3 shows the first in the row of the run
             summary,
             score: r.score,
             rounds: round,
             branch: setup.branch,
             worktree: setup.worktree,
-            head: now.head,
+            head,
           }));
         if (short.length === 0) return yield* done("passed", `passed: the review of round ${round} gave ${r.score}/10`);
         returned =
           `The review of round ${round} sent the work back: ${short.join("; ")}. Its blocking items come first.`;
 
         const next = afterReview(left, round === last, stalled(scores, since));
-        if (next === "take")
-          return yield* done(
-            "accepted",
-            `taken as it is, without asking the owner: the review of round ${round} gave ${r.score}/10, under ${passScore}, ` +
-              `${round === last ? "no round is left" : "the score stalls"}, and nothing that affects the work is left, only what ` +
-              "that review lists as desirable",
-          );
         if (next === "ask") {
           const decision = yield* asking(`stall-${round}`, {
             title: `The score stalls · ${headline}`,

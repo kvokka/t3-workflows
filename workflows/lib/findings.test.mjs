@@ -78,8 +78,8 @@ assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
 // After a review of a round that does not pass: with nothing left that affects the work, no one is asked.
-assert.equal(afterReview([], false, true), "take");
-assert.equal(afterReview([], true, false), "take");
+assert.equal(afterReview([], false, true), "ask");
+assert.equal(afterReview([], true, false), "more");
 assert.equal(afterReview([], false, false), "more");
 assert.equal(afterReview(["red"], false, true), "ask");
 assert.equal(afterReview(["red"], true, true), "more");

@@ -11,7 +11,7 @@ const S = Schema;
 // ends; `history` and `answers` grow in place.
 export const ending = ({ input, run, prompts, keep, workspaceOf, history, answers, state }) => {
   // The end of every run: a summary of the whole task, for `thread` and the run's result.
-  const finish = (outcome, setup, disposition = "stopped", score = null) =>
+  const finish = (outcome, setup, disposition = "stopped", score = null, checked = null) =>
     Effect.gen(function* () {
       const { task, headline, lastCi } = state();
       let summary = null;
@@ -20,7 +20,11 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
       if (setup) {
         yield* keep("end");
         const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
-        head = at.head;
+        if (checked && (at.head !== checked.head || at.dirty !== checked.dirty)) {
+          disposition = "stopped";
+          outcome = `not passed: the tree changed after the gate (${checked.head} to ${at.head}, ${checked.dirty} to ${at.dirty} uncommitted paths)`;
+        }
+        head = checked?.head ?? at.head;
         where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
         const summed = yield* agent.try("summary", {
           project: input.project,
@@ -58,7 +62,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           }),
         ),
       );
-      return summary;
+      return { summary, outcome, head };
     });
   const end = (reason, setup) =>
     Effect.flatMap(finish(reason, setup), () =>
