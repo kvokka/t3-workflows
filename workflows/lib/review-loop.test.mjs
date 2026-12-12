@@ -156,3 +156,22 @@ assert.equal(sinceReview([]), "(none yet)");
 assert.ok(tooLarge("the agent could not be started: Could not start the thread: Message exceeds 120,000 characters after expanding quotes (it has 120,446). Shorten it and try again."));
 assert.ok(!tooLarge("the agent timed out"));
 assert.ok(!tooLarge(undefined));
+
+// Reading the board does not acknowledge it until the coder returns a result.
+const entry = T3.store.entry;
+T3.store.entry = (key, schema) => ({
+  ...entry(key, schema),
+  update: (f) => Effect.sync(() => records.set(key, f(records.has(key) ? { value: records.get(key) } : null))),
+});
+records.set("epic/test/requests/client", [{ id: "api", to: "server", need: "endpoint", why: "client" }]);
+records.set("epic/test/answers/server", [{ from: "client", id: "api", status: "refused", note: "first" }]);
+T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
+T3.agent.try = (name) => Effect.sync(() => {
+  if (name === "summary") return { outcome: "done", value: "summary" };
+  assert.equal(name, "coder-1");
+  assert.equal(records.has("epic/test/seen/client"), false);
+  return { outcome: "done", value: { ...blocked, requests: [{ id: "api", to: "server", need: "endpoint", why: "client" }] } };
+});
+await loop.body({ project: "/repo", task: "paint it", ci: "true", rounds: 1, epic: { id: "test", repo: "client", rules: "" } }, { id: "loop-board" }).run();
+const { board, unseen } = await import("./requests.mjs");
+assert.equal(unseen(await board("test").run(), "client").length, 0);

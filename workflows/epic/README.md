@@ -65,7 +65,7 @@ repository that owns it.
 
 ```mermaid
 flowchart TD
-  start([task at the root]) --> scouts["Scouts<br/>one read-only session per repository, in parallel"]
+  start([task at the root]) --> scouts["Scouts<br/>read-only sessions in selected repositories, in parallel"]
   scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
   plan -->|an open question| askPlan{{Owner}}
   plan -->|a draft without one| review["Plan review<br/>Fable and Astra read it, in parallel"]
@@ -81,8 +81,10 @@ flowchart TD
   board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
 ```
 
-1. **Scouts.** One session per repository of `epic.json`, changing nothing: in its checkout, or with `base` in its
-   worktree of the epic, since a checkout may show another state than the one the epic starts from. Each returns
+1. **Scouts.** For more than five repositories, the architect first selects candidates from the system map and
+   repository descriptions; the selection is checked against `epic.json`. If its plan names another repository,
+   that repository is scouted and the architect plans again. Smaller systems scout every repository. Each scout changes nothing: in its checkout, or with `base` in its
+   worktree of the epic, since a checkout may show another state than the one the epic starts from. If the plan later names another repository, its scout runs and the architect plans again on its findings. Each returns
    whether the repository is involved and a digest: what it is, what of the feature lands there, what it needs from
    the others and serves to them, what is unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what
@@ -120,7 +122,7 @@ flowchart TD
    Without an answer the epic goes on. Later waves use the same limits and skip this question.
 6. **Requests.** See below.
 
-The epic passes when each loop passes and every request has an answer. An epic that ends otherwise than by a cancel leaves its result
+The epic passes when each loop passes and each requester has received its answer. A run that ends without cancellation leaves its result
 in the store and tells `thread`, with a summary of the whole epic that a summarizer writes once the root has its
 worktree. Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
@@ -186,7 +188,7 @@ stateDiagram-v2
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
   answer they have not acted on, up to three times. A request still without an answer then fails the
-  epic, whose outcome names it; the summary names an answer not acted on too. A request to a repository that has no
+  epic, whose outcome names it; an answer not acted on fails the epic too. A request to a repository that has no
   task in the epic never gets one.
 
 The architect is not asked: an additive request between two repositories is theirs to settle.

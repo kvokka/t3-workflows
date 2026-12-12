@@ -26,7 +26,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
 });
 syncBuiltinESMExports();
 
-const plan = { title: "build", root: "", criteria: [], seams: [], repos: [{ repo: "api", task: "build", done: "built", rules: [] }] };
+const plan = { title: "build", root: "", criteria: ["built"], seams: [], repos: [{ repo: "api", task: "build", done: "built", rules: [] }] };
 Object.assign(T3, {
   subject: () => Effect.void,
   stop: (reason) => Effect.fail(new Error(reason)),

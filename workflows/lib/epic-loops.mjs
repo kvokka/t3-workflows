@@ -13,9 +13,11 @@ const S = Schema;
 // (`failed`) holds it back, and so does a request without an answer.
 export const verdictOf = (failed, rows) => {
   const stray = rows.filter((q) => !q.answer);
+  const idle = rows.filter((q) => q.answer && !q.seen);
   const why = [
     failed.length > 0 && `the loops of ${failed.join(", ")} did not pass`,
     stray.length > 0 && `requests are left without an answer: ${stray.map((q) => `${q.from} to ${q.to} (${q.id})`).join(", ")}`,
+    idle.length > 0 && `answers are left unseen: ${idle.map((q) => `${q.from} from ${q.to} (${q.id})`).join(", ")}`,
   ].filter(Boolean);
   return why.length === 0 ? ["passed", "the loops passed"] : ["failed", why.join("; ")];
 };

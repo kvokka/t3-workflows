@@ -8,7 +8,8 @@ import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
-import { TOPICS, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
+import { Topics, topicLines, topicsOf } from "./epic-rules.mjs";
+import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
 import { step } from "./step.mjs";
 
@@ -17,7 +18,8 @@ const { agent } = T3;
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot, names, about, scouted, owner, log } = ctx;
+    const { input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot, names, about, owner, log } = ctx;
+    const scouted = typeof ctx.scouted === "function" ? ctx.scouted : () => ctx.scouted;
     let plan = null;
     let outline = "";
     // The plan: one thread of the architect, which goes on for each answer of the owner.
@@ -25,13 +27,14 @@ export const planOf = (ctx) =>
     if (known.outcome === "failed") return { stop: known.reason };
     const topics = topicLines(known.value) || "(none: the root keeps no topics of rules)";
     let said = "(nothing yet)";
-    let planner = null;
+    let planner = ctx.planner ?? null;
     const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
     const { ciCycles, reviews: loopReviews } = loopLimits(input);
     let reviewed = 0; // the rounds of review the plan had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     let found = UNREVIEWED;
-    for (let n = 1; n <= PLANS + PLAN_REVIEWS && plan === null; n++) {
+    let expansions = 0;
+    for (let n = 1; n <= PLANS + PLAN_REVIEWS + expansions && plan === null; n++) {
       const planned = yield* persist(
         `plan-${n}`,
         (name, more) =>
@@ -41,12 +44,12 @@ export const planOf = (ctx) =>
             quiet: QUIET,
             returns: Plan,
             brief:
-              (planner
+              (planner && n > 1
                 ? `${said}\n\nGive the plan again, whole, as your result.`
                 : fill(prompts.architect, {
                     task,
                     repos: about(names),
-                    digests: scouted,
+                    digests: scouted(),
                     root: places.root.path,
                     branch,
                     ciCycles,
@@ -68,25 +71,17 @@ export const planOf = (ctx) =>
       if (planned === null) return { stop: "the owner ended the run when the architect died" };
       planner = planned.thread;
       const draft = planned.value;
-      const unknown = [...draft.repos.map((r) => r.repo), ...draft.seams.flatMap((s) => [s.provider, ...s.consumers])].filter(
-        (name) => !names.includes(name),
-      );
+      if (ctx.scout && (yield* ctx.scout([...draft.repos.map((r) => r.repo), ...draft.seams.flatMap((s) => [s.provider, ...s.consumers])]))) {
+        expansions++;
+        said = `The plan names repositories not yet scouted. Their scouts found:\n\n${scouted()}`;
+        continue;
+      }
       // The architect may add a topic in its commit: the names are checked against the root as it left it.
       const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics }, topicsOf(places.root.path));
       if (drafted.outcome === "failed") return { stop: drafted.reason };
-      const unlisted = [...new Set(draft.repos.flatMap((r) => r.rules))].filter((name) => !drafted.value.some((t) => t.name === name));
-      const outside = draft.seams.flatMap((s) => [s.provider, ...s.consumers]).filter((name) => !draft.repos.some((r) => r.repo === name));
-      if (unknown.length > 0 || outside.length > 0 || unlisted.length > 0 || draft.repos.length === 0) {
-        said =
-          `(the workflow, not the owner) the plan cannot be run: ` +
-          [
-            unknown.length > 0 && `epic.json names no repository ${[...new Set(unknown)].join(", ")}`,
-            outside.length > 0 && `a seam names ${[...new Set(outside)].join(", ")}, which has no task in the plan`,
-            unlisted.length > 0 && `the root has no topic of rules ${unlisted.join(", ")} in ${TOPICS}/`,
-            draft.repos.length === 0 && "it gives no repository a task",
-          ]
-            .filter(Boolean)
-            .join("; ");
+      const errors = planErrors(draft, names, drafted.value.map((t) => t.name));
+      if (errors.length) {
+        said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;
         continue;
       }
       const text =
@@ -114,7 +109,7 @@ export const planOf = (ctx) =>
           brief: fill(prompts["plan-review"], {
             task,
             repos: about(names),
-            digests: scouted,
+            digests: scouted(),
             plan: text,
             root: places.root.path,
             branch,

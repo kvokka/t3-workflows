@@ -20,6 +20,7 @@ export const Board = S.Array(
 
 const key = (epic, kind, repo = "") => `epic/${epic}/${kind}/${repo}`;
 const repoOf = (row) => row.key.slice(row.key.lastIndexOf("/") + 1);
+const receipt = (q) => JSON.stringify([q.to, q.id, q.answer.status, q.answer.note]);
 
 // Inside a step: every request of the epic, with its answer and whether the asker was shown it.
 export const board = (epic) =>
@@ -36,7 +37,7 @@ export const board = (epic) =>
           from,
           ...q,
           answer: given ? { status: given.status, note: given.note } : null,
-          seen: Boolean(given) && (shown[from] ?? []).includes(`${q.to}/${q.id}/${given.status}`),
+          seen: Boolean(given) && (shown[from] ?? []).includes(receipt({ ...q, answer: given })),
         };
       }),
     );
@@ -56,15 +57,12 @@ export const seenBy = (epic, repo) =>
 
 // Inside a step: a repository's coder was shown `rows` of the board (its own answered requests).
 export const markSeen = (epic, repo, rows) =>
-  T3.store.entry(key(epic, "seen", repo), S.Array(S.String)).update((current) => [
-    ...new Set([
-      ...(Option.isSome(current) ? current.value : []),
-      ...rows.filter((q) => q.from === repo && q.answer).map((q) => `${q.to}/${q.id}/${q.answer.status}`),
-    ]),
-  ]);
+  T3.store.entry(key(epic, "seen", repo), S.Array(S.String)).set(
+    rows.filter((q) => q.from === repo && q.answer).map(receipt),
+  );
 
 // Inside a step: what a repository's coder returned. Its requests replace its list; its answers join the earlier ones.
-export const declare = (epic, repo, requests, answers) =>
+export const declare = (epic, repo, requests, answers, rows) =>
   T3.store.transaction(
     Effect.gen(function* () {
       yield* T3.store.entry(key(epic, "requests", repo), Requests).set(requests);
@@ -72,6 +70,7 @@ export const declare = (epic, repo, requests, answers) =>
         ...(Option.isSome(current) ? current.value : []).filter((old) => !answers.some((a) => a.from === old.from && a.id === old.id)),
         ...answers,
       ]);
+      yield* markSeen(epic, repo, rows);
     }),
   );
 

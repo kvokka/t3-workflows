@@ -2,25 +2,26 @@
 // for the run that waits for it, the worktrees it no longer needs, and the thread told.
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { comment, marker, mergeOrder, pullRequest, push, sign } from "./github.mjs";
-import { bullets, fill, git, notify, numbered, resultOf } from "./shell.mjs";
+import { bullets, fill, git, loopPassed, notify, numbered, resultOf } from "./shell.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
 import { step, toText } from "./step.mjs";
 
 const { agent } = T3;
 const S = Schema;
+export const checkedHead = (last, repo) => loopPassed(last[repo]?.result) ? last[repo].result.head : null;
 
 // `ctx` holds the run's values as they are when it ends.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan } = ctx;
+    const { input, run, id, branch, task, headline, issue, prompts, log, places, last, tickets, config, plan } = ctx;
     const repos = [];
     for (const [repo, place] of Object.entries(places))
       repos.push({
         repo,
         path: repo === "root" ? input.root : config.value.repos[repo].path,
         worktree: place.path,
-        head: (yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD"))),
+        head: checkedHead(last, repo) ?? (yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD"))),
         issue: tickets[repo] ?? null,
         pull: null,
       });
