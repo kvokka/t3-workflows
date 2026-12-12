@@ -76,6 +76,8 @@ export const Milestone = S.Struct({
   task: S.String, // the task of the milestone, whole, for the run that builds it
   // For the owner: the answer to what they said, what the milestone is and why now, what a later one needs of them.
   note: S.String,
+  coverage: S.optional(S.Array(S.Struct({ criterion: S.String, repo: S.String, file: S.String, line: S.Number }))),
+  prdSource: S.optional(S.String), // the parent of the commit retiring this goal's PRD.md
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
   qa: S.optional(S.Boolean), // QA uses what it built on its stand, as a user would; without it, no QA runs
   // The end-to-end tests the owner asked for, on its stand: what the root's loop writes first (empty: nothing), and

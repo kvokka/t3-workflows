@@ -72,7 +72,7 @@ repositories that have to change.
 | The criteria of a milestone in a root that is the only repository | the program's architect, in the milestone's task |
 | Shared rules, the map and glossary | the epic's architect, in the root's `engineering/system/` |
 | What changes for readers | the architect in each task, or the coder for a standalone loop |
-| [Published instructions](review-loop/README.md#published-text) | the owning loop's writer edits, the coder verifies and commits, the reviewer checks the reader's path |
+| [Published instructions](review-loop/README.md#published-text) | the writer edits its pages, the coder handles other paths and commits the whole change, the reviewer checks the reader's path |
 | The root's own code (the stack scripts, a shared check) | the root's loop |
 | The shape of an interface | the repository that serves it |
 | How a repository builds its part | its loop: its coder and reviewer |
@@ -277,7 +277,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | What is counted | At most | Then |
 |---|---|---|
 | rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist) | the epic ends without a plan |
-| rounds of planning of a milestone | 3: the first, and one for each answer of the owner; 5 where the milestone's task is reviewed, for the reviews that send it back | the program ends |
+| rounds of planning of a milestone | 3 including replies to the owner and corrections after a failed goal check, 5 where the milestone's task is reviewed | the program ends |
 | reviews of a plan | 2 | it is built, or the owner is asked when the architect refuses a blocking finding |
 | [rounds](review-loop/README.md#a-round) of a loop | `rounds`, default 10; 4 for a loop an epic starts again for requests, or a program to repair a test or the start of a stand; one more when the coder of the last round asks the owner | it [ends](review-loop/README.md#the-end) |
 | red CI in a row that go back to a coder without a review | 3 | a reviewer looks at it |
