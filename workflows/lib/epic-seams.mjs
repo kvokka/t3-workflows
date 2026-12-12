@@ -1,10 +1,10 @@
 // The seams of an epic: each interface between repositories built before the loops, the serving side before the using
 // ones, and reviewed once on all sides.
-import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
+import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { seamFiles } from "./epic-text.mjs";
 import { persist } from "./persist.mjs";
 import { bullets, fill } from "./shell.mjs";
-import { SEAM, SEAM_REVIEWER, SeamReview, Side } from "./epic-schema.mjs";
+import { SeamReview, Side } from "./epic-schema.mjs";
 
 const { agent, title } = T3;
 

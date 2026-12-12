@@ -5,26 +5,31 @@ import "./test-runtime.mjs";
 
 let answers = {}; // step -> what its session returns, over a side with nothing to say; null: the session dies
 let steps = [];
+let models;
 let word = null; // the owner's choice about a session that died twice
 const named = (name, value) => (assert.ok(!steps.includes(name), `two steps are named ${name}`), steps.push(name), Effect.succeed(value));
 const side = { summary: "built", files: [], gaps: [] };
 Object.assign(T3, {
   step: Object.assign((name) => named(name, "a timeout"), { try: (name) => named(name, { outcome: "done", value: 0 }) }),
   ask: (name) => named(name, { value: { choice: word } }),
-  agent: { try: (name) => named(name, answers[name] === null ? { outcome: "failed", reason: "a timeout" } : { outcome: "done", value: { ...side, ...answers[name] } }) },
+  agent: { try: (name, { model }) => {
+    models[name] = model;
+    return named(name, answers[name] === null ? { outcome: "failed", reason: "a timeout" } : { outcome: "done", value: { ...side, ...answers[name] } });
+  } },
 });
 const { seamsOf } = await import("./epic-seams.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");
 
-const build = (given, choice) => {
+const build = (given, choice, input = {}, coder) => {
+  models = {};
   [answers, steps, word] = [given, [], choice];
   const one = (value) => ({ api: value, web: value });
   return seamsOf({
-    input: { root: "/root" },
+    input: { root: "/root", ...input },
     run: { id: "run" },
     plan: { repos: [{ repo: "api", task: "" }, { repo: "web", task: "" }], seams: [{ provider: "api", consumers: ["web"], need: "orders" }] },
-    repos: one({ path: "/r" }),
+    repos: { api: { path: "/api" }, web: { path: "/web", coder } },
     places: one({ path: "/w" }),
     inRepo: () => ({}),
     neighbours: () => "",
@@ -38,6 +43,20 @@ const review = { fixes: [{ repo: "web", fix: "read the total" }], note: "" };
 // What a using side lacks goes to the serving side; what it still lacks after the review stays with the seam.
 const [seam] = await build({ "seam-1-consumer-web": { gaps: ["a total"] }, "seam-1-review": review, "seam-1-consumer-review-web": { gaps: ["a currency"] } });
 assert.deepEqual([seam.gaps, seam.open], [["`web`: a total"], ["`web`: a currency"]]);
+const { CODER, ARCHITECT } = await import("./sessions.mjs");
+assert.deepEqual(models["seam-1-review"], CODER);
+assert.deepEqual(models["seam-1-provider"], ARCHITECT);
+
+const custom = (model) => ({ instanceId: "local", model });
+const input = { seam: custom("side"), seamReviewer: custom("review") };
+await build({ "seam-1-review": review }, null, input, custom("web"));
+assert.deepEqual(models["seam-1-review"], input.seamReviewer);
+assert.deepEqual(models["seam-1-provider"], input.seam);
+assert.deepEqual(models["seam-1-consumer-web"], custom("web"));
+assert.deepEqual(models["seam-1-consumer-review-web"], custom("web"));
+await build({}, null, { seamReviewer: null });
+assert.ok(!steps.includes("seam-1-review"));
+
 // A session that dies is started again, under a name no other session of the seam has.
 await build({ "seam-1-provider": null, "seam-1-consumer-web": { gaps: ["a total"] }, "seam-1-review": { fixes: [] } });
 assert.ok(steps.includes("seam-1-provider-again") && steps.includes("seam-1-provider-gaps"));

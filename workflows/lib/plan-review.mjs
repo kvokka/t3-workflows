@@ -11,11 +11,6 @@ import { step } from "./step.mjs";
 const { agent } = T3;
 const S = Schema;
 
-// Each draft is read by every one of them, in parallel, on two harnesses.
-export const PLAN_REVIEWERS = [
-  { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] },
-  { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] },
-];
 export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each with a blocking finding followed by a session of the architect
 const PlanReview = S.Struct({ findings: S.Array(S.Struct(findingFields)) });
 const WARM_AFTER = "270 seconds"; // the keeper's start, after the architect's turn: see the keeper below
@@ -78,9 +73,7 @@ export const remarksOf = ({ findings }) => {
 // with this one.
 export const reviewOf = ({ name, run, planner, folder, reviewers, reviewed, found: before, session, brief }) =>
   Effect.gen(function* () {
-    // Claude/Fable uses the cheaper five-minute cache. Long calls, reviews and synchronous waits
-    // for subagents repeatedly expired large contexts. Keep cache-warm inside sessions and this
-    // keeper between turns. A thread waiting longer than its cache lifetime writes its whole
+    // Claude uses a five-minute cache for cheaper writes. A thread waiting longer writes its whole
     // context again on its next turn. The keeper, a turn of that thread whose command ends at a marker, makes a
     // request every round and so keeps the cache; it starts only once the wait has lasted `WARM_AFTER`, and not
     // at all when the work ends before. The delay is a `T3.wait` that the end of the work signals: its deadline is

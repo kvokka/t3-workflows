@@ -8,9 +8,6 @@ import { Check } from "./review-loop-ci.mjs";
 
 const S = Schema;
 
-export const CODER = { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] };
-export const REVIEWER = { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] };
-
 export const CODER_TIMEOUT = "2 hours";
 export const REVIEWER_TIMEOUT = "1 hour";
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
@@ -57,7 +54,7 @@ export const coderResult = (epic, shown) => epic
       .check(S.makeFilter((value) => validDeclaration(epic.repo, shown, value)))
   : S.Struct(coderFields);
 
-export const ReviewResult = S.Struct({
+const ReviewResult = S.Struct({
   score: S.Number,
   findings: S.Array(S.Struct(findingFields)),
   review: S.String, // what is no finding: the unverified, what waits for the owner, the next steps
@@ -65,5 +62,15 @@ export const ReviewResult = S.Struct({
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
 });
+
+// T3 sends the filter's message to the reviewer while it still has the evidence in context.
+export const reviewResult = (passScore) => ReviewResult.check(S.makeFilter(({ score, findings }) => {
+  if (!Number.isFinite(score) || score < 0 || score > 10) return "score must be a number from 0 to 10";
+  if (findings.some((f) => !f.text.trim())) return "findings must have text";
+  if (score < passScore && !findings.some((f) => f.weight === "blocking"))
+    return `Report the concrete blocking defect that justifies a score below ${passScore}, or correct the score if none exists. Desirable findings never block.`;
+  return true;
+}));
+
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 export const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });

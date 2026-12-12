@@ -142,7 +142,7 @@ sequenceDiagram
     E->>P: the gaps
     P-->>E: the interface, revised
   end
-  E->>E: a reviewer reads every side (Sol)
+  E->>E: a reviewer reads every side (Astra)
   opt it finds a side wanting
     E->>P: its fixes
     E->>C: its fixes, against the revised interface
@@ -154,7 +154,7 @@ The architect names a seam by who serves it, who uses it and what must hold acro
 not its shape. The serving repository designs the shape, as it defines its interfaces, with stub handlers. Each using
 side builds its call against what was committed and reports what it lacks. The serving side goes first, alone; then all
 using sides at once, each in its own repository; then the serving side again, only when one of them reported a gap. So
-no side guesses what another will build. Then one session of `seamReviewer` (Sol 6.2 on `codex-coder`, high) reads every
+no side guesses what another will build. Then one session of `seamReviewer` (Astra 6.3 on `codex-coder`, high) reads every
 side in its worktree and names the fixes per side: the serving side makes its own first, then the using sides theirs, in
 parallel, with no second review. What a using side still lacks then goes with the seam to the loops, where its
 repository makes it a request.
@@ -298,6 +298,8 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The epic stops if a supplied folder it needs is absent from that repository's worktree list. A program passes its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
-| `architect`, `scout`, `seam`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
+| `architect`, `scout` | Opus and Sonnet respectively on `claude-coder`, high | model selections with `instanceId`, `model` and optional `options` |
+| `seam` | Opus on `claude-coder`, high | builds each side unless that repository sets its own `coder` in `epic.json` |
+| `summarizer` | Terra on `codex-coder`, high | writes the epic summary |
 | `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.3 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
-| `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |
+| `seamReviewer` | Astra 6.3 on `codex-coder`, high | the reviewer of each seam; `null`: no review |

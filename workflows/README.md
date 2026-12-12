@@ -359,10 +359,12 @@ never go on, and a cancel runs no `onEnd` of theirs and reaches no run they star
 waited for: the owner cancels it, and once the change is applied [goes on with the
 program](program/README.md#going-on-with-a-program).
 
-Claude/Fable uses a five-minute prompt cache for the lower write price. During long calls, reviews and
-synchronous waits for subagents, large contexts repeatedly expired and cost another write. Keep the
-`cache-warm` plugin within sessions and the keeper between turns of the architect's thread.
-`lib/plan-review.mjs` explains the timing and why the keeper uses `T3.wait`.
+[Session defaults](lib/sessions.mjs) pin the workflow roles and reasoning effort. Check the provider catalog
+when updating them. Runs use these defaults unless the input selects a model. The native `writer` and `helper`
+roles live in the [coder profiles](../README.md#subagents).
+
+Claude's five-minute prompt cache keeps writes cheap. During long plan reviews the keeper refreshes the
+architect's cache between turns. [Plan review](lib/plan-review.mjs) explains the timing and why it uses `T3.wait`.
 
 To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
 workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.
