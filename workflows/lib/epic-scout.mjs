@@ -1,6 +1,6 @@
 // Each repository gets one scout. A later draft can expand the selection without repeating earlier sessions.
-import { QUIET } from "./sessions.mjs";
-import { Digest, PLANS, SCOUT, SCOUT_TIMEOUT } from "./epic-schema.mjs";
+import { SCOUT, QUIET } from "./sessions.mjs";
+import { Digest, PLANS, SCOUT_TIMEOUT } from "./epic-schema.mjs";
 import { fill } from "./shell.mjs";
 
 const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });

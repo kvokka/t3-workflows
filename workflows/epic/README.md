@@ -309,6 +309,8 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The epic stops if a supplied folder it needs is absent from that repository's worktree list. A program passes its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
-| `architect`, `scout`, `seam`, `summarizer` | Opus and Sonnet on `claude-coder`, Terra on `codex-coder` | `{"instanceId", "model", "options"}`; a repository's own `coder` of `epic.json` builds its side of a seam |
+| `architect`, `scout` | Opus and Sonnet respectively on `claude-coder`, high | model selections with `instanceId`, `model` and optional `options` |
+| `seam` | Opus on `claude-coder`, high | builds each side unless that repository sets its own `coder` in `epic.json` |
+| `summarizer` | Terra on `codex-coder`, high | writes the epic summary |
 | `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.3 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
-| `seamReviewer` | Sol 6.2 on `codex-coder`, high | the reviewer of each seam; `null`: no review |
+| `seamReviewer` | Astra 6.3 on `codex-coder`, high | the reviewer of each seam; `null`: no review |

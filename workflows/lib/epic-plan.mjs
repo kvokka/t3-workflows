@@ -2,11 +2,11 @@
 // reviewed, and put to the owner when it asks or is to be approved.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
+import { PLAN_REVIEWERS, QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
-import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
+import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { Topics, topicLines, topicsOf } from "./epic-rules.mjs";

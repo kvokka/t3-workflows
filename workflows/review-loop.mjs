@@ -6,14 +6,14 @@
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { existingWorktree } from "./lib/sessions.mjs";
+import { CODER, REVIEWER, existingWorktree } from "./lib/sessions.mjs";
 import { lessons, clearReceipt } from "./lib/lessons.mjs";
 import { weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { persist } from "./lib/persist.mjs";
 import { LOOP, Tree, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
-import { CODER, CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
+import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, reviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, Checked, Ci, Gate, budgetsOf, checksFrom, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
@@ -24,6 +24,20 @@ import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, agent, title, subject, tags } = T3;
 const S = Schema;
+
+// T3 exposes exhausted corrections only through agent.try's failure reason. A missing verdict
+// ends the loop. Leave crashes and timeouts to persist, which can start a fresh session.
+const reviewAttempt = (result) => {
+  if (result.outcome !== "failed") return result;
+  const { reason } = result;
+  return reason.startsWith("the agent's result did not fit:") || reason.startsWith("the agent did not return a result:")
+    ? { outcome: "invalid" }
+    : result;
+};
+const coderAttempt = (result) =>
+  result.outcome === "done" && result.value.status === "blocked" && !result.value.question?.trim()
+    ? { outcome: "failed", reason: "blocked requires a meaningful question" }
+    : result;
 
 export default workflow(
   LOOP,
@@ -134,7 +148,7 @@ export default workflow(
       const { recall, learn } = lessons({ input, run, setup, task, answers });
       let error = "";
       let blocking = [];
-      const session = (name, role, model, timeout, returns, prompt, context, more, invalid) =>
+      const session = (name, role, model, timeout, returns, prompt, context, more, classify) =>
         Effect.gen(function* () {
           const hints = yield* recall(name, { error, blocking });
           const brief = fill(prompt, { ...context, hints }) + more;
@@ -148,10 +162,7 @@ export default workflow(
             returns,
             brief,
           });
-          // Retry malformed handoffs on the same model before recording a report or spending a cycle.
-          const reason = result.outcome === "done" && invalid(result.value);
-          if (reason) return { outcome: "failed", reason };
-          return { ...result, name, brief };
+          return { ...classify(result), name, brief };
         });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session died twice, and what they look at.
@@ -253,8 +264,7 @@ export default workflow(
         const coded = yield* persist(
           `coder-${round}`,
           (name, more) =>
-            session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic, board), prompts.coder, { ...told(round), returned }, more,
-              (c) => c.status === "blocked" && !c.question?.trim() && "blocked requires a meaningful question"),
+            session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic, board), prompts.coder, { ...told(round), returned }, more, coderAttempt),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run when the coder of round ${round} died`, setup);
@@ -348,14 +358,12 @@ export default workflow(
         const review = yield* persist(
           `reviewer-${round}`,
           (name, more) =>
-            session(name, `review ${reviewed}/${reviews}`, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, prompts.reviewer, told(round), more,
-              (r) => {
-                if (!Number.isFinite(r.score) || r.score < 0 || r.score > 10) return "score must be a number from 0 to 10";
-                if (r.findings.some((f) => !f.text.trim())) return "findings must have text";
-              }),
+            session(name, `review ${reviewed}/${reviews}`, REVIEWER, REVIEWER_TIMEOUT, reviewResult(passScore), prompts.reviewer, told(round), more, reviewAttempt),
           stuckOf(`the reviewer of round ${round}`),
         );
         if (review === null) return yield* end(`the owner ended the run when the reviewer of round ${round} died`, setup);
+        if (review.outcome === "invalid")
+          return yield* end(`not passed: review ${reviewed} gave no valid result after correction (see ${review.name})`, setup);
         const r = review.value;
         score = r.score;
         blocking = weighing(r.findings, "blocking");

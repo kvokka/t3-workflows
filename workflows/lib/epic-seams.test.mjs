@@ -16,6 +16,8 @@ const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
 const independent = ["root", "prices", "stock"].map((name) => link(name));
 const plan = { title: "Inventory", root: "", criteria: ["Items listed"], repos, seams: independent };
 const briefs = new Map();
+const models = new Map();
+const custom = (model) => ({ instanceId: "local", model });
 const loops = new Map();
 const active = new Set();
 let answers;
@@ -25,9 +27,10 @@ Object.assign(T3, {
   step: fakeStep((name, opts, body) => /^loop-build-[^/]+$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, opts, body)),
   ask: () => Effect.succeed({ value: { choice: "stop" } }),
   stop: (reason) => Effect.fail(new Error(reason)),
-  agent: { try: (name, { brief, returns, project }) => Effect.promise(async () => {
+  agent: { try: (name, { brief, returns, project, model }) => Effect.promise(async () => {
     assert.ok(!briefs.has(name), name);
     briefs.set(name, brief);
+    models.set(name, model);
     if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
     if (name === "plan-1") return { outcome: "done", value: plan };
     if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
@@ -54,12 +57,13 @@ const { default: epic } = await import("../epic.mjs");
 const { sideResult, seamReview } = await import("./epic-schema.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");
-const build = async (id, given = {}, seams = independent) => {
+const build = async (id, given = {}, seams = independent, input = {}) => {
+  models.clear();
   briefs.clear();
   loops.clear();
   answers = given;
   plan.seams = seams;
-  await epic.body({ root, task: "List items", planReviewers: [], worktrees }, { id }).run();
+  await epic.body({ root, task: "List items", planReviewers: [], worktrees, ...input }, { id }).run();
   return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
 
@@ -71,7 +75,7 @@ try {
     git("config", "core.hooksPath", "/dev/null");
     writeFileSync(join(cwd, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
     if (repo === "root") writeFileSync(join(root, "epic.json"), JSON.stringify({
-      repos: Object.fromEntries(names.map((n) => [n, { path: n === "root" ? "." : `../${n}`, about: n }])),
+      repos: Object.fromEntries(names.map((n) => [n, { path: n === "root" ? "." : `../${n}`, about: n, coder: n === "web" ? custom("web") : undefined }])),
     }));
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "base");
@@ -80,6 +84,9 @@ try {
     "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve",
     "seam-1-web/use", "seam-1-mobile/use", "seam-1-review", "seam-2-review", "seam-3-review",
   ]);
+  const { CODER, ARCHITECT } = await import("./sessions.mjs");
+  assert.deepEqual(models.get("seam-1-review"), CODER);
+  assert.deepEqual(models.get("seam-1-root/serve"), ARCHITECT);
   assert.equal(loops.size, 5);
   for (const n of [1, 2, 3]) {
     assert.match(briefs.get(`seam-${n}-review`), new RegExp(`web/use-item${n}.*mobile/use-item${n}`, "s"));
@@ -87,12 +94,17 @@ try {
   }
   assert.doesNotMatch(loops.get("web"), /mobile\/use/);
   const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
+  const input = { seam: custom("side"), seamReviewer: custom("review") };
   await build("repairs", {
     "seam-1-web/use": { contracts: [row(3, "list", ["quantity"]), row(1, "ids"), row(2, "old", ["currency"])] },
     "seam-2-review": review("prices", "web"),
     "seam-3-review": review("mobile", "web"),
     "seam-2-web/fix-consumer": { contracts: [row(3, "counts", ["unit"]), row(2, "money")] },
-  });
+  }, independent, input);
+  assert.deepEqual(models.get("seam-1-review"), input.seamReviewer);
+  assert.deepEqual(models.get("seam-1-root/serve"), input.seam);
+  assert.deepEqual(models.get("seam-1-web/use"), custom("web"));
+  assert.deepEqual(models.get("seam-2-web/fix-consumer"), custom("web"));
   assert.match(briefs.get("seam-2-prices/gaps"), /web.*currency/s);
   assert.doesNotMatch(briefs.get("seam-2-prices/gaps"), /quantity/);
   assert.match(briefs.get("seam-3-stock/gaps"), /quantity/);
@@ -109,6 +121,8 @@ try {
     assert.ok(steps.indexOf("seam-1-web/fix-consumer") < steps.indexOf(`seam-2-${next.provider}/serve`));
     assert.equal(steps.at(-1), "seam-2-review");
   }
+  const unreviewed = await build("skip", {}, independent, { seamReviewer: null });
+  assert.ok(!unreviewed.some((name) => name.endsWith("-review")));
   const retry = await build("retry", { "seam-1-web/use": null });
   assert.ok(retry.includes("seam-1-web/use-again"));
   assert.match(loops.get("web"), /use-again-item3/);

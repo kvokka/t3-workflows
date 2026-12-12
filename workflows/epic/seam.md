@@ -38,9 +38,10 @@ Build only the interface. Leave published instructions to the repository's loop.
   serving side. No gap is a fine answer; a wish that your side can do without is no gap.
 
 Check that your changes build and pass filtered tests. Leave whole suites, lint and full CI to the loop.
-For runs whose output you would only read, name in `checks` what the loop should check between sessions. Your cache rule is for what
-only you can drive: a subagent, a service you start and probe. Decide what you may; the task of your
-repository in this epic, for the context of what the seam is for:
+For runs whose output you would only read, name in `checks` what the loop should check between sessions.
+Stay with work only you can drive, such as probing a service you start. Make the decisions in your scope.
+
+Use your repository's task for context.
 
 <own>
 {{own}}

@@ -22,7 +22,7 @@ const { step } = T3;
 T3.ask = () => Effect.sync(() => owner.shift());
 T3.stop = (reason) => Effect.succeed(reason);
 
-let owner, briefs, sessions, steps, calls;
+let owner, briefs, sessions, steps, calls, corrections;
 T3.step = fakeStep((name, options, body) => {
   if (/^ci-\d+$/.test(name)) calls.push(name);
   if (name in steps) return Effect.succeed(steps[name]);
@@ -31,7 +31,7 @@ T3.step = fakeStep((name, options, body) => {
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { hints: [] } });
   return step(name, options, body);
 });
-T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
+T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
   calls.push(name);
   if (name === "summary") return { outcome: "done", value: "the summary" };
   assert.equal(thread, undefined);
@@ -41,13 +41,22 @@ T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
   assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
   const session = sessions[name];
-  return { outcome: "done", value: typeof session === "function" ? session() : session };
+  if (name.startsWith("coder-")) return { outcome: "done", value: typeof session === "function" ? session() : session };
+  if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
+  // T3 accepts corrections on this same call. Only the final failure reaches agent.try's caller.
+  for (const value of Array.isArray(session) ? session : [session]) {
+    const problem = returns.validate(value);
+    if (problem === true) return { outcome: "done", value };
+    corrections.push(problem);
+  }
+  return { outcome: "failed", reason: `the agent's result did not fit: ${corrections.at(-1)}` };
 }) };
 const loop = (await import("../review-loop.mjs")).default;
 const run = (agents, results = {}, input = {}) => {
   writeGate("check");
   briefs = {};
   calls = [];
+  corrections = [];
   sessions = agents;
   steps = {
     setup: { outcome: "done", value: { base: "b", branch: "main", worktree: project } },
@@ -102,11 +111,29 @@ try {
     /CI limit reached.*1\/3/);
   assert.match(briefs["coder-2"], /wrong colour/);
 
-  const lowScores = { "coder-1": done, "reviewer-1": low, "coder-2": done, "reviewer-2": low, "coder-3": done, "reviewer-3": low };
-  assert.match(await run(lowScores), /review limit reached.*3\/3.*8\/10/);
+  const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
+  const one = { ciCycles: 1, reviews: 1 };
+  const checked = (review, input = {}) => run({ "coder-1": done, "reviewer-1": review }, {}, { ...one, ...input });
+  const corrected = await checked([low, suggestion, pass]);
+  assert.deepEqual([corrected.ciCycles, corrected.reviews, corrected.score], [1, 1, 9]);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
+  assert.equal(corrections.length, 2);
+  for (const reason of corrections) assert.match(reason, /blocking.*9/);
+  assert.match(briefs["reviewer-1"], /0–3.*4–6.*7–8.*9.*10/s);
+
+  assert.match(await checked([low, suggestion, low]), /not passed: review 1.*no valid result/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
   assert.equal(records.get("run-results/loop-test").disposition, "stopped");
-  assert.equal(records.get("run-results/loop-test").score, 8);
-  assert.match((await run(lowScores, {}, { passScore: 8 })).outcome, /^passed/);
+  assert.equal(records.get("run-results/loop-test").score, null);
+  assert.match(await checked(null), /no valid result.*reviewer-1/);
+  assert.match((await checked(suggestion, { passScore: 8 })).outcome, /^passed/);
+  assert.match((await checked([pass, { ...pass, score: 9.5 }], { passScore: 9.5 })).outcome, /^passed/);
+  assert.match(corrections[0], /9\.5/);
+  const perfect = await checked([suggestion, { ...suggestion, score: 10 }], { passScore: 10 });
+  assert.equal(perfect.score, 10);
+  assert.match(await checked({ ...bug, score: 10 }, { passScore: 0 }), /blocking findings/);
+  assert.match(await checked([low, { ...bug, score: 6 }]), /score 6.*under 9.*blocking findings/);
+  assert.equal(records.get("run-results/loop-test").score, 6);
 
   for (const state of [
     { "ready-1": moved }, { "ready-1": { ...clean, dirty: 1 } },
@@ -115,18 +142,11 @@ try {
   assert.match(await run({ "coder-1": done, "reviewer-1": pass }, { "tree-1": moved }, { reviews: 1 }), /HEAD moved/);
   assert.match(await run({}, {}, { reviews: 0 }), /positive integers/);
 
-  for (const [invalid, reason] of [
-    [{ ...pass, score: 11 }, /score must be a number/],
-    [{ ...pass, findings: [{ weight: "blocking", text: " " }] }, /findings must have text/],
-  ]) {
-    const corrected = await run({
-      "coder-1": { ...blocked, question: " " }, "coder-1-again": done,
-      "reviewer-1": invalid, "reviewer-1-again": pass,
-    }, {}, { ciCycles: 1, reviews: 1 });
-    assert.match(briefs["coder-1-again"], /blocked requires a meaningful question/);
-    assert.match(briefs["reviewer-1-again"], reason);
-    assert.match(corrected.outcome, /^passed/);
-  }
+  await checked([{ ...pass, score: 11 }, { ...bug, findings: [{ weight: "blocking", text: " " }] }, pass]);
+  assert.match(corrections[0], /score must be a number/);
+  assert.match(corrections[1], /findings must have text/);
+  await run({ "coder-1": { ...blocked, question: " " }, "coder-1-again": done, "reviewer-1": pass }, {}, one);
+  assert.match(briefs["coder-1-again"], /blocked requires a meaningful question/);
   for (const at of [moved, { ...clean, dirty: 1 }]) {
     const changed = await run({ "coder-1": done, "reviewer-1": pass }, { "end-tree": at });
     assert.match(changed.outcome, /^not passed: the tree changed/);

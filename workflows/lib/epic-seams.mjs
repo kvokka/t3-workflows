@@ -1,9 +1,9 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
-import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
+import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
 import { persist } from "./persist.mjs";
 import { bullets, fill } from "./shell.mjs";
-import { SEAM, SEAM_REVIEWER, seamReview, sideResult } from "./epic-schema.mjs";
+import { seamReview, sideResult } from "./epic-schema.mjs";
 
 const { agent, title } = T3;
 

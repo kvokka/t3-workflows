@@ -2,12 +2,12 @@
 // ended and what the owner said on the program's issue, and plans the next milestone.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
+import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
-import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
+import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { checkGoal, prdGoal } from "./program-completion.mjs";
 import { CompletionReview, Milestone } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
