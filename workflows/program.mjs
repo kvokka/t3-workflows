@@ -23,6 +23,7 @@ import { stopStands } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
 import { bullets, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, stop, title, subject } = T3;
@@ -38,7 +39,7 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 39,
+    version: 41,
     payload: Payload,
     asks: ASKS,
     // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
@@ -91,6 +92,11 @@ export default workflow(
         if (read.value.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
         yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
       }
+      if (input.issue && read.outcome === "failed") {
+        const reason = `the issue ${input.issue} cannot be read: ${read.reason}`;
+        yield* notify("notify", input.thread, `The program ${id} cannot go on: ${reason}`);
+        return yield* stop(reason);
+      }
       const going = input.program && input.milestone === undefined;
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
       const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
@@ -113,6 +119,7 @@ export default workflow(
         yield* notify("notify", input.thread, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
       }
+      if (issue && input.milestone === undefined) yield* remember(PROGRAM, id, run.id, issue, input);
       const n = input.milestone ?? resumed?.value.milestone ?? 1;
       const previous = input.report ?? resumed?.value.report ?? null;
       const before = input.before ?? resumed?.value.before ?? null;
@@ -129,7 +136,7 @@ export default workflow(
             issue,
             marker("program", id, m, "resumed"),
             `## The program goes on: milestone ${n} is planned again\n\nThe run ${run.id} ended what could not go on:\n\n` +
-              `${bullets(ended)}\n\nNothing of it is merged. Milestone ${n} is planned again, on its issue.`,
+              `${bullets(ended)}\n\nThe next open milestone is planned again on its issue.`,
           ),
         );
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
@@ -160,7 +167,6 @@ export default workflow(
 
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base));
       if (placed.outcome === "failed") return yield* end(placed.reason);
-      if (input.issue && read.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
       const setup = (ctx.setup = placed.value);
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
@@ -289,7 +295,7 @@ export default workflow(
       // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
       // is shown by its summary.
-      const pulls = choice === "merge" ? yield* publish(`m${n}`, false) : "";
+      const pulls = choice === "merge" ? yield* publish(`m${n}`, false, { published: true }) : "";
       const short =
         [
           `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +

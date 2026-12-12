@@ -9,6 +9,7 @@ import { ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM, stopOf, tagOf } from "./lib/program-keys.mjs";
 import { LOOP, findRun, runsOf, startRun } from "./lib/shell.mjs";
+import { restore } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
@@ -24,6 +25,7 @@ const USAGE =
 // not ended; `epics` and `passed`: `readAsked`.
 const Asked = S.Struct({
   goal: S.String,
+  saved: S.NullOr(S.String),
   found: S.NullOr(S.Struct({ workflow: S.String, id: S.String, part: S.Boolean })),
   live: S.Array(S.String),
   epics: S.Array(S.String),
@@ -51,7 +53,7 @@ const askedOf = (root, url) =>
 export default workflow(
   "github-comment",
   {
-    version: 7,
+    version: 9,
     payload: WebhookRequest,
     // One run per comment, however often GitHub sends it.
     triggers: [
@@ -82,14 +84,14 @@ export default workflow(
       const said = yield* step("comment", { returns: Comment, retry: READ_RETRY }, readComment(root, sent.repository.full_name, sent.comment.id));
       if (!asks(said) || !said.issue) return yield* skip("no command of an owner on an issue");
 
-      const command = commandOf(said.body);
-      yield* title(`${said.body.trim().slice(0, 40)} · ${said.issue}`);
+      const { command, changes } = commandOf(said.body);
+      yield* title(`${changes ? "/t3 resume" : said.body.trim().slice(0, 40)} · ${said.issue}`);
       yield* subject(said.issue);
       yield* step("seen", { returns: S.Number }, markRead(root, [said.node]));
       const reply = (text, mark = marker("command", run.id)) => step("reply", { returns: S.String }, comment(root, said.issue, mark, text));
       if (!command) return yield* reply(USAGE);
 
-      const { goal, found, live, epics, passed } = yield* step("issue", { returns: Asked, retry: READ_RETRY }, askedOf(root, said.issue));
+      const { goal, saved, found, live, epics, passed } = yield* step("issue", { returns: Asked, retry: READ_RETRY }, askedOf(root, said.issue));
       const ofProgram = found?.workflow === PROGRAM;
       if (command === "stop" || command === "stop!") {
         if (live.length === 0) return yield* reply("Nothing runs on this issue.");
@@ -107,12 +109,13 @@ export default workflow(
 
       const going = command === "resume";
       const elsewhere = `This issue belongs to the ${found?.workflow} \`${found?.id}\`: \`/t3 resume\` on its own issue goes on with it.`;
-      let task; // of an epic that goes on with the work of those before it
+      let settings = command === PROGRAM ? { goal } : {};
       if (going) {
         if (!found) return yield* reply("Nothing was started on this issue: `/t3 program` or `/t3 epic` starts it.");
         const stuck = yield* step("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(found, live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
+          if (changes) return yield* reply("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
           if (ofProgram) yield* step("no-stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).delete))));
           if (stuck.paused.length === 0)
             return yield* reply(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
@@ -122,23 +125,27 @@ export default workflow(
         if (found.part) return yield* reply(elsewhere);
         if (found.workflow === LOOP) return yield* reply(`A review loop goes on from T3: a new run with \`"continue": "${found.id}"\`.`);
         if (passed) return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
+        if (!saved) return yield* reply(`No verified settings for the ${found.workflow} \`${found.id}\` on ${said.issue}. Start it from T3 with its original input.`);
+        const read = yield* step.try("settings", { returns: S.Json }, restore(found, said.issue, saved, changes));
+        if (read.outcome === "failed") return yield* reply(`Cannot restore settings for \`${found.id}\`. Check the resume input and the server's fnox identity. See \`t3 workflow show ${run.id}\`.`);
+        settings = read.value;
         if (found.workflow === EPIC) {
           yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
-          const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics));
-          task = [goal, begun].filter(Boolean).join("\n\n");
+          const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics, settings.base));
+          if (begun) settings = { ...settings, begun };
         }
       }
       if (ofProgram && !going) return yield* reply(elsewhere);
       if (live.length > 0 && !going) return yield* reply(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
       const name = going ? found.workflow : command;
-      const input = { root, issue: said.issue, ...(name === PROGRAM ? { goal } : {}), ...(ofProgram ? { program: found.id } : {}), ...(task ? { task } : {}) };
+      const input = { ...settings, root, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
       // A program ends first what cannot go on of it.
       const started = yield* step("start", { returns: S.String }, startRun(name, `github/${said.node}`, input));
       // The marker is how a later command finds the run.
       const id = ofProgram ? found.id : name === PROGRAM ? started.slice(0, 8) : started;
       const mark = marker(name, id, "started", started);
       const text = `▶️ The ${name} \`${id}\` ${ofProgram ? "goes on" : "started"}: the run \`${started}\`.`;
-      if (!task) return yield* reply(text, mark);
+      if (!going || ofProgram) return yield* reply(text, mark);
       // The new epic makes issues of its own: those of the one before are closed with the same word.
       return yield* step(
         "reply",

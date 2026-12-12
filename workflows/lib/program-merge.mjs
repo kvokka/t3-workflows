@@ -4,6 +4,7 @@
 import { settledOf } from "./program-keys.mjs";
 import { LEFT, settledAt } from "./program-told.mjs";
 import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
+import { publishHeads, verifyHeads } from "./program-publish.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
 import { bullets, git } from "./shell.mjs";
@@ -134,15 +135,18 @@ export const settle = (c) =>
       return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}${down}`);
     // The milestone's issue and those of its repositories, closed with what became of the work. Its own is what a run
     // that goes on with the program reads (lib/program-told.mjs): the program does not go on before it is closed.
-    // shortcut: a run that T3 retires between the merge and this step leaves the milestone open, and it is planned again
-    // with its work already there; close it in the step of the merge once that happens.
     const closeAll = (reason, note) =>
       Effect.gen(function* () {
         if (ticket === null) return;
-        const mark = marker("program", id, m, "closed");
+        const merge = reason === "completed";
+        const mark = marker("program", id, m, "closed", merge ? stored.repos.length : "drop");
+        // A failed close may be retried long after publication. Verify again inside the closing step.
+        yield* step("gh-close", { returns: S.String }, Effect.gen(function* () {
+          if (merge) yield* verifyHeads(branch, stored.repos);
+          return yield* close(input.root, ticket, mark, note(stored.repos), reason);
+        }));
         for (const r of stored.repos.filter((r) => r.issue))
           yield* step.try(`gh-close-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, note([r]), reason));
-        yield* step("gh-close", { returns: S.String }, close(input.root, ticket, mark, note(stored.repos), reason));
       });
     const rest = stored.rest ?? null;
     // For the architect of the next milestone: the whole summary of the build.
@@ -161,6 +165,7 @@ export const settle = (c) =>
     const settled = () => (issue ? Effect.void : settledOf(id, n).set({ fell, report, before }));
     if (choice === "merge") {
       yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), settled));
+      if (issue) yield* step(`publish-${n}`, { returns: S.Void }, publishHeads(branch, stored.repos));
       yield* closeAll(
         "completed",
         (repos) =>

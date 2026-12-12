@@ -10,9 +10,21 @@ export const SCOUT_TIMEOUT = "30 minutes";
 export const PLANS = 4; // sessions of the architect on one plan: the first, and one per answer of the owner
 export const RECONCILES = 3; // times the board of requests is settled in a row
 
+export const epicOptions = {
+  approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
+  ...loopFields,
+  architect: S.optional(Model),
+  scout: S.optional(Model),
+  seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
+  summarizer: S.optional(Model),
+  planReviewers: S.optional(S.Array(Model)), // an empty list: the plan gets no review
+  seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
+};
+
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project with epic.json
   task: S.optional(S.String), // the feature and the state the owner wants; default: the title and body of `issue`
+  begun: S.optional(S.String), // work found on resume, separate from the owner’s task
   issue: S.optional(S.String), // the address of the epic's issue in the root repository: the run reports to it on GitHub
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
   thread: S.optional(S.String), // the thread that starts the run: it gets the summary
@@ -22,14 +34,7 @@ export const Payload = S.Struct({
   // The folders the run works in, by repository (`root` for the root), in place of worktrees of its own: the caller
   // keeps them (a program, from milestone to milestone) and gets them back on the epic's branch.
   worktrees: S.optional(S.Record(S.String, S.String)),
-  approvePlan: S.optional(S.Boolean), // ask the owner to approve the architect's plan; default false
-  ...loopFields,
-  architect: S.optional(Model),
-  scout: S.optional(Model),
-  seam: S.optional(Model), // a repository's own `coder` of epic.json goes first
-  summarizer: S.optional(Model),
-  planReviewers: S.optional(S.Array(Model)), // an empty list: the plan gets no review
-  seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
+  ...epicOptions,
 });
 
 // epic.json, with the paths made absolute.
