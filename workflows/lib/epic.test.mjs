@@ -17,6 +17,7 @@ const told = [];
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
+  if (file === "gh" && args[0] === "api") return done(null, JSON.stringify({ data: { resource: { comments: { nodes: [] } } } }), "");
   if (file === "gh" && args[1] === "view")
     return done(null, JSON.stringify(args.at(-1) === "comments" ? { comments: [] } : { url: issue, title: "build", body: "" }), "");
   if (file === "gh" && args[1] === "comment") told.push([args[2], args.at(-1)]);

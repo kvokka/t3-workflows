@@ -79,6 +79,7 @@ repositories that have to change.
 | Whether a neighbour's request is built or refused | the repository asked |
 | What the feature must keep doing | the acceptance tests of the repository that owns it |
 | Whether a milestone has something to show on its stand | the program's architect (`qa`) |
+| Whether a declared goal is complete | an independent final review of its coverage and evidence |
 | Whether an end-to-end test is written or run at all | the owner, by asking for it |
 | Which end-to-end tests a milestone writes and runs | the program's architect (`e2e`), within the owner's request |
 | Whether what a user gets on the running system is what the milestone's task asks | the program's QA, through the user's door |
@@ -287,6 +288,9 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 - A round of planning is one turn of the architect's thread. A session that dies in it is followed by another, and while
   a long review runs a turn that keeps the thread's cache warm may come between: neither counts.
 - A branch that adds a file under `.github/workflows/` needs a token with the `workflow` scope to be pushed.
+- A review below `passScore` does not pass automatically, even without blocking findings; the owner may accept it.
+- An epic cannot pass while an answer on its board has not reached the requesting coder. Large epics select repositories for scouting and can expand that selection during planning.
+- [Stand diagnostics](lib/stand-diagnostics.md) reports independent evidence about remaining resources without changing them.
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
   branch is pushed to the remote `origin`.
 - The agents run with their project's runtime mode: one that waits for approvals makes a session wait for the owner.

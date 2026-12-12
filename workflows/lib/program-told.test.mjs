@@ -17,9 +17,11 @@ let milestones, comments;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
   assert.equal(file, "gh");
-  if (args[0] === "api") return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
-  assert.deepEqual([args[1], args.at(-1)], ["view", "comments"]);
-  done(null, JSON.stringify({ comments: comments[args[2]] ?? [] }), "");
+  if (args.some((a) => a.includes("comments(first:"))) {
+    const issue = args.find((a) => a.startsWith("url=")).slice(4);
+    return done(null, JSON.stringify({ data: { resource: { comments: { nodes: comments[issue] ?? [] } } } }), "");
+  }
+  return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
 });
 syncBuiltinESMExports();
 T3.runs = () => Effect.succeed([]);

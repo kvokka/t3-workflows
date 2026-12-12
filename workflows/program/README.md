@@ -189,7 +189,7 @@ checks left goes down once the owner answered, or at once when they are not aske
   loops did not pass has no `again`: its stand was not reached.
 - **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run wrote
   and none has read, of those who may write to the repository (its owner, a member, a collaborator), except the
-  [commands](../README.md#commands-on-an-issue) that begin with `/t3`: the last 20, a long one cut with the
+  [commands](../README.md#commands-on-an-issue) that begin with `/t3`: the oldest 20 unread, a long one cut with the
   command that prints it whole. It takes each for what it is. A decision says what holds when the program is over (a
   choice of the product settled, a rule set, an access or a budget given): the architect records it where the root keeps the owner's decisions. A direction says what this program is to do ("this first",
   "QA once more", "milestones of up to 13,000 lines", "ten hours without questions", "stop"): the architect carries it
