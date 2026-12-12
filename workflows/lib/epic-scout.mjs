@@ -1,0 +1,52 @@
+// Each repository gets one scout. A later draft can expand the selection without repeating earlier sessions.
+import { QUIET } from "./sessions.mjs";
+import { Digest, PLANS, SCOUT, SCOUT_TIMEOUT } from "./epic-schema.mjs";
+import { fill } from "./shell.mjs";
+
+const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
+
+export const scoutsOf = ({ input, task, branch, places, repos, names, about, inRepo, prompts, headline }, turn) =>
+  Effect.gen(function* () {
+    const root = places.root.path;
+    let candidates = names;
+    if (names.length > 5) {
+      let brief = fill(prompts.select, { task, repos: about(names), root, branch, quiet: QUIET });
+      for (let n = 1; ; n++) {
+        const selection = yield* turn(`select-${n}`, Selection, brief);
+        if (!selection) return { stop: "the owner ended the run when the architect died" };
+        candidates = selection.repos;
+        if (candidates.length && new Set(candidates).size === candidates.length && candidates.every((name) => names.includes(name))) break;
+        if (n === PLANS) return { stop: "the architect gave no valid selection of repositories" };
+        brief = "Select at least one repository from the given list, each name once. Return the selection again.";
+      }
+    }
+    const found = new Map();
+    const scout = (selected) => Effect.gen(function* () {
+      const fresh = selected.filter((name) => !found.has(name));
+      const results = yield* Effect.all(
+        fresh.map((name) =>
+          T3.agent.try(`scout-${name}`, {
+            project: repos[name].path,
+            ...(places[name] ? { workspace: inRepo(name) } : {}),
+            model: input.scout ?? SCOUT,
+            title: `${headline} · scout ${name}`,
+            timeout: SCOUT_TIMEOUT,
+            quiet: QUIET,
+            returns: Digest,
+            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, quiet: QUIET }),
+          }),
+        ),
+        { concurrency: "unbounded" },
+      );
+      results.forEach((result, i) => {
+        const name = fresh[i];
+        const text = result.outcome === "done"
+          ? `${result.value.involved ? "" : " (its scout holds it is not involved)"}\n${result.value.digest}`
+          : `\n(no digest: ${result.reason})`;
+        found.set(name, `### \`${name}\`${text}`);
+      });
+      return fresh.map((name) => found.get(name)).join("\n\n");
+    });
+    yield* scout(candidates);
+    return { scout, digests: () => [...found.values()].join("\n\n") };
+  });

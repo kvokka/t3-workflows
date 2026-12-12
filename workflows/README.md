@@ -220,7 +220,8 @@ organization; where it has none, the step that sets them fails in the journal an
 GitHub is reached through `gh`, run in each repository's own checkout, which is how a call finds its repository
 (`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
-relation before it writes. An `issue` that cannot be read ends an epic or a program. A sub-issue that cannot be made
+relation before it writes. The workflow reads every page of comments and checks that its own account wrote
+the issue or comment carrying a marker. An `issue` that cannot be read ends an epic or a program. A sub-issue that cannot be made
 pauses them, and so does an epic's plan that cannot be posted; a program's comment on its plan that fails stands in the
 journal alone, and the milestone is built. The issue of a milestone that cannot be closed pauses the program: it is the
 record that the milestone is settled. A push or a pull request that fails stops nothing: its reason stands in the
@@ -250,7 +251,7 @@ shows the store. The keys of the runs a run starts:
 |---|---|
 | an epic's loop | `<epic run id>/<wave>/<repository>`, the waves `build`, `build-more-<n>`, `build-requests-<k>`, `build-answers-<k>` |
 | the build of a milestone | `<id>/m<n>`; planned again `<id>/m<n>.<attempt>`; sent back by its stand `<id>/m<n>[.<attempt>]/qa<k>` |
-| the loop of its end-to-end tests, of its stand's start | `<program run id>/e2e-write-<n>[-<k>]`, `e2e-fix-<n>-<k>`; `stand-fix-<n>-<k>` |
+| the loop of its end-to-end tests, of its stand's start | `<program run id>/e2e-write-<n>`, `e2e-fix-<n>-<k>`; `stand-fix-<n>-<k>` |
 | a run started by a comment | `github/<the comment's node id>` |
 | the program's next run | `<id>/m<n+1>`; every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
@@ -267,6 +268,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | a reviewer of a loop; an architect; a session of a seam | 1 hour | the same |
 | a scout | 30 minutes | the architect is told that its digest is missing |
 | a review of a plan, of a seam | 30 minutes | the run goes on without it and says so |
+| a review of goal completion | 30 minutes | the program stops and leaves its pull requests in draft |
 | QA | 1 hour | the milestone counts as not checked |
 | a summary | 20 minutes | the loop goes on without the summary |
 | the silence between its turns of a coder, a reviewer, an architect, a scout, a session of a seam, QA | 30 minutes in a loop, 10 in an epic and a program | it is asked for its result |
@@ -276,20 +278,18 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 
 | What is counted | At most | Then |
 |---|---|---|
-| rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist) | the epic ends without a plan |
+| rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist). A newly scouted group adds a planning turn | the epic ends without a plan |
 | rounds of planning of a milestone | 3 including replies to the owner and corrections after a failed goal check, 5 where the milestone's task is reviewed | the program ends |
 | reviews of a plan | 2 | it is built, or the owner is asked when the architect refuses a blocking finding |
 | full CI cycles of a loop | `ciCycles`, default 15 | a green result can still reach review, another required cycle [ends the run](review-loop/README.md#the-end) |
 | independent reviews of a loop | `reviews`, default 3 | the final review must pass |
-| times an epic settles its board of requests | 3 | a request without an answer fails the epic |
+| times an epic settles its board of requests | 3 | a missing or unseen answer fails the epic |
 | builds of a milestone again after its stand | 2 | it [fell on its stand](program/README.md#the-owner-and-the-program) |
 | milestones | `milestones` from a run on, default 10; on GitHub also the 100 sub-issues one issue takes, those already under the program's issue included, whoever made them (a milestone planned again keeps its own) | the program ends: [`"program": "<id>"`](program/README.md#going-on-with-a-program) goes on after the first limit, a new program with `base` on `program/<id>` after the second |
 
 - A round of planning is one turn of the architect's thread. A session that dies in it is followed by another, and while
   a long review runs a turn that keeps the thread's cache warm may come between: neither counts.
 - A branch that adds a file under `.github/workflows/` needs a token with the `workflow` scope to be pushed.
-- A review below `passScore` does not pass automatically, even without blocking findings; the owner may accept it.
-- An epic cannot pass while an answer on its board has not reached the requesting coder. Large epics select repositories for scouting and can expand that selection during planning.
 - [Stand diagnostics](lib/stand-diagnostics.md) reports independent evidence about remaining resources without changing them.
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
   branch is pushed to the remote `origin`.

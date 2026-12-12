@@ -15,7 +15,6 @@ Object.assign(T3, {
 });
 const { seamsOf } = await import("./epic-seams.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
-const { checkedHead } = await import("./epic-finish.mjs");
 const { mergeOrder } = await import("./github.mjs");
 
 const build = (given, choice) => {
@@ -56,6 +55,4 @@ assert.deepEqual(verdictOf([], [{ ...asked, answer: { status: "refused" }, seen:
 assert.deepEqual(verdictOf([], [{ ...asked, answer: { status: "refused" }, seen: false }]), ["failed", "answers are left unseen: web from api (total)"]);
 assert.deepEqual(verdictOf([], [asked]), ["failed", "requests are left without an answer: web to api (total)"]);
 assert.deepEqual(verdictOf(["api"], [asked]), ["failed", "the loops of api did not pass; requests are left without an answer: web to api (total)"]);
-assert.equal(checkedHead({ api: { result: { disposition: "passed", head: "checked" } } }, "api"), "checked");
-assert.equal(checkedHead({ api: { result: { disposition: "stopped", head: "unchecked" } } }, "api"), null);
 console.log("ok");

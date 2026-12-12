@@ -9,7 +9,9 @@ prompts are in this folder.
 ```mermaid
 flowchart TD
   goal([the goal: a text or a file of the root]) --> ms["Architect: bring the roadmap up to date,<br/>detail only the next milestone"]
-  ms -->|the goal is reached| fin([done])
+  ms -->|claims completion| verify["Check citations and review the goal independently"]
+  verify -->|gaps| ms
+  verify -->|verified| fin([done])
   ms --> epic["the build of the milestone, from the branch program/id:<br/>an epic, or a review loop where the root is the only repository"]
   epic -->|"passed, with qa or e2e"| build["With qa or tests to run: ask for the stand's builds;<br/>with tests to write: a loop of the root writes them"]
   build -->|"qa, or tests to run"| stand["The stand comes up: the end-to-end tests named run on it,<br/>QA uses what was built, as its user would"]
@@ -55,7 +57,10 @@ flowchart TD
 ## Finishing a goal
 
 For every goal, including plain text, the architect returns a final note and `coverage` linking each criterion
-to a test or manual page. Behaviour needs tests. An independent completion reviewer checks completeness, what the evidence proves, outstanding obligations and failed or unchecked stand results against the original goal and reports concrete gaps to the architect for the next milestone. It runs only when the architect claims completion.
+to a test or manual page. Behaviour needs tests. When the architect claims completion, a separate session
+[reviews the goal](completion.md) against the code, the evidence, owner decisions and unresolved stand results.
+It returns concrete gaps to the architect. If the review cannot run, the program stops with its reason.
+
 The workflow checks that the note and list have content and each entry names a criterion and a nonblank line
 in a file on the owning repository's `program/<id>` branch. It adds the addresses to the note. Keep the mapping
 out of the repository.
@@ -185,7 +190,8 @@ checks left goes down once the owner answered, or at once when they are not aske
   repair it: what failed a milestone on its stand, or kept it from being checked, may be a tool this machine lacks, or
   a few lines they commit on the milestone's branch, in its worktree. Besides merge, drop and stop they answer
   `again`, and take the time they need: the stand goes down, comes up and the work is checked once more, their commits
-  included, from its builds on. The two times it may be built again are counted over every round. A milestone whose
+  included, from its builds on. When commits changed after review, the owner sees both commit IDs and decides
+  whether to merge even if the stand passes. The rebuild limit applies across all rounds. A milestone whose
   loops did not pass has no `again`: its stand was not reached.
 - **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run wrote
   and none has read, of those who may write to the repository (its owner, a member, a collaborator), except the
@@ -272,10 +278,12 @@ starts outlives it.
   reads says so. A cause no code gives it leaves unchanged and reports: the milestone then counts as not checked. When
   the loop passed and moved the root, what the failed start left is stopped and `stack-up` runs once more; a start
   that still fails counts as above. The loop is no build of the milestone again.
-- A loop that writes or repairs tests or repairs the stand must pass at the worktree HEAD it reports. If it stops or
+- Before a stand check, each worktree must be clean and on the milestone branch at the expected commit.
+  A mismatch pauses the step. Only an owner's `again` can include new commits in that check.
+- A loop that writes or repairs tests or repairs the stand must pass at the clean worktree HEAD it reports. If it stops or
   its reported head differs, its work stays on the milestone branch for the owner to decide; it is not treated as a
   stand failure to merge automatically. After a repair, the old stand is stopped with its own command before the
-  commands are read again for a new start.
+  commands are read again for a new start. A failed stop prevents a restart.
 - `stack-down` stops the stand and exits 0 once it is gone. One that exits otherwise, or a root that has none, leaves
   the stand up, which the run says on the milestone's issue and in its report. The run keeps the stand's record and
   tries again at its next stop, and a cancel does.
@@ -341,14 +349,15 @@ cancelled or lost a run to a restart of T3. The id is in the program's issue: th
 and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 
 - **GitHub says where the program stands** (`lib/program-told.mjs`): the milestones are the sub-issues of its issue, a
-  closed one is settled, and the comment that closed it says how and what it left out. What T3 remembers of the runs
+  closed one with the workflow account’s marker and authorship is settled, and the comment that closed it says how and what it left out. What T3 remembers of the runs
   adds to it and is not needed, so a new T3 goes on too, with what was pushed: a branch the checkout lacks is taken from
   `origin`. A milestone's branch that was never pushed, and what was not committed, are on the machine alone. Only a
   program that is not on GitHub goes on by T3's store.
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
   number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before
   ended, and the issues that attempt made are closed as not planned. Either way its architect gets the report of the
-  last one merged or dropped that the run which settled it wrote, the owner's reason in it.
+  last one merged or dropped that the run which settled it wrote, the owner's reason in it. If a run ends
+  between merging the work and closing the issue, the next run plans the open milestone again.
 - **Its build goes on with the work begun:** the branches of all its attempts, the owner's commits on them too, the
   stash of what a session had not committed, and the last review of each loop (`lib/program-left.mjs` puts them under
   the milestone's task). The first session that writes code in a repository merges them into the branch it works on;

@@ -120,24 +120,28 @@ export const architect = (c) =>
         }
         if (draft.done) {
           const review = yield* agent.try(`completion-${k}`, {
-            project: input.root, workspace, model: input.architect ?? ARCHITECT,
-            title: `${headline} · completion review`, timeout: REVIEW_TIMEOUT, quiet: QUIET, returns: CompletionReview,
-            brief: `Independently check whether the original goal is complete on the merged program branches. ` +
-              `Read the goal itself (if it is the retired root PRD, read ${draft.prdSource}:PRD.md), ` +
-              `the roadmap, relevant decisions, the previous report and owner comments. Inspect the program's ` +
-              `milestone records for unresolved work and stand outcomes, including earlier milestones. Check every goal criterion ` +
-              `against the actual cited tests or documentation and the code, and check for outstanding obligations ` +
-              `and failed or unchecked QA or stand results. Do not add obligations or change QA policy. ` +
-              `Return gaps as concrete unfinished work, with evidence and locations; return an empty gaps array only ` +
-              `when all criteria and obligations are met and the relevant results are verified. Do not edit files.\n\n` +
-              `Goal: ${input.goal}\nBranch: ${branch}\nRoadmap: ${setup.roadmap}\nRepositories:\n` +
-              `${bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path}`))}\n\n` +
-              `Program issue: ${issue ?? "(none; use the roadmap and previous report)"}\n` +
-              `Previous report: ${previous ?? "(none)"}\nOwner comments: ${comments}\n` +
-              `Claimed coverage:\n${check.value}`,
+            project: input.root,
+            workspace,
+            model: input.architect ?? ARCHITECT,
+            title: `${headline} · completion review`,
+            timeout: REVIEW_TIMEOUT,
+            quiet: QUIET,
+            returns: CompletionReview,
+            brief: fill(prompts.completion, {
+              goal: input.goal,
+              source: draft.prdSource ? `Read the retired goal at \`${draft.prdSource}:PRD.md\`.` : "",
+              branch,
+              roadmap: setup.roadmap,
+              issue: issue ?? "(none available)",
+              repos: bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path}`)),
+              report: previous ?? "(none)",
+              comments: [comments, ...answers].join("\n"),
+              note: draft.note,
+              coverage: check.value,
+            }),
           });
           if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.reason}. ${where}`);
-          if (!Array.isArray(review.value.gaps) || review.value.gaps.some((gap) => typeof gap !== "string" || !gap.trim()))
+          if (review.value.gaps.some((gap) => !gap.trim()))
             return yield* end(`Completion review returned invalid gaps. ${where}`);
           if (review.value.gaps.length) {
             said = `The independent completion review found unfinished work. Restore the goal if retired and plan these gaps:\n\n${bullets(review.value.gaps)}`;

@@ -20,13 +20,14 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (line === "workflow list --json") return done(null, JSON.stringify(runs.map((r) => ({ runId: r.id, status: "waiting", ...r }))), "");
   if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
   assert.equal(file, "gh");
-  if (line.endsWith("--json subIssues")) return done(null, '{"subIssues":{"nodes":[{"url":"part"}]}}', "");
-  if (line.includes("body state viewerDidAuthor")) return done(null, '{"data":{"resource":{"state":"OPEN","body":"<!-- t3 epic e1 api -->","viewerDidAuthor":true}}}', "");
+  if (line.includes("subIssues(first:")) {
+    const part = { url: "part", state: "OPEN", body: "<!-- t3 epic e1 api -->", viewerDidAuthor: true };
+    return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: [part] } } } }), "");
+  }
   if (line.startsWith("issue close")) return calls.push(["close", args[2]]), done(null, "", "");
   if (line.startsWith("api repos/")) return done(null, JSON.stringify(said), "");
   if (line.includes("addReaction")) return calls.push(["seen"]), done(null, "{}", "");
   if (line.startsWith("api graphql")) return done(null, JSON.stringify({ data: { resource: issue } }), "");
-  if (line.startsWith("issue view")) return done(null, '{"comments":[]}', "");
   if (line.startsWith("issue comment")) return calls.push(["reply", args.at(-1)]), done(null, "https://reply", "");
   return done({ code: 1 }, "", `unexpected: gh ${line}`);
 });
@@ -62,7 +63,7 @@ const on = async (body, { truth = {}, ...request } = {}) => {
   return calls;
 };
 const made = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
-const at = (body, comments = []) => ({ title: "A shop", ...body, comments: { nodes: comments } });
+const at = (body, comments = []) => ({ title: "A shop", ...body, comments: { pageInfo: { hasNextPage: false }, nodes: comments } });
 const run = (workflow, id, more = {}) => ({ workflow, id, key: "k", tags: [], endedAt: null, ...more });
 
 // Nothing starts for anyone else, on an edit, in another repository, on a pull request, or on a request made up.

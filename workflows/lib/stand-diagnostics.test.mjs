@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
-const script = resolve("homedir/dot_t3/workflows/lib/stand-diagnostics.mjs");
+const script = fileURLToPath(new URL("./stand-diagnostics.mjs", import.meta.url));
 test("CLI reports independent evidence without exposing store values or logs", () => {
   const dir = mkdtempSync(join(tmpdir(), "stand-diagnostics-"));
   try {

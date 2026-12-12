@@ -37,7 +37,6 @@ const withdraw = (id) => ({ kind: "withdraw", id, evidence: "This filter skips t
 let hour = 0;
 const ms = 3600000;
 mock.method(Date, "now", () => hour * ms);
-T3.store.transaction = (body) => body;
 const { step } = T3;
 const journal = new Map();
 const record = (name, options, body) => Effect.tap(step(name, options, body), (row) =>
@@ -278,12 +277,13 @@ try {
   const rule = "engineering/system/rules/lint.md";
   write(rule, "When: linting\nLocal Clippy is allowed.", other);
   const { wave } = await loopsOf({
-    input: {}, run: { id: "parent" }, id: "epic", plan: { repos: [{ repo: "app", rules: [] }] },
+    input: { passScore: 0 }, run: { id: "parent" }, id: "epic", plan: { repos: [{ repo: "app", rules: [] }] },
     repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
     last: {}, tickets: {}, log: [],
   }).run();
   let epic;
   T3.start = (_, input) => Effect.sync(() => {
+    assert.equal(input.passScore, 0);
     epic = input.epic;
     return { runId: "child" };
   });

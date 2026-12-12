@@ -9,22 +9,23 @@ import { step, toText } from "./step.mjs";
 
 const { agent } = T3;
 const S = Schema;
-export const checkedHead = (last, repo) => loopPassed(last[repo]?.result) ? last[repo].result.head : null;
 
 // `ctx` holds the run's values as they are when it ends.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
     const { input, run, id, branch, task, headline, issue, prompts, log, places, last, tickets, config, plan } = ctx;
     const repos = [];
-    for (const [repo, place] of Object.entries(places))
+    for (const [repo, place] of Object.entries(places)) {
+      const result = last[repo]?.result;
       repos.push({
         repo,
         path: repo === "root" ? input.root : config.value.repos[repo].path,
         worktree: place.path,
-        head: checkedHead(last, repo) ?? (yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD"))),
+        head: loopPassed(result) ? result.head : yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD")),
         issue: tickets[repo] ?? null,
         pull: null,
       });
+    }
     let summary = null;
     let brief = null;
     const rest = plan?.rest?.trim() || null;
@@ -62,7 +63,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       for (const repo of landing) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
-        const pushed = yield* step.try(`gh-push-${name}`, { returns: S.Boolean }, push(repo.worktree, branch, places[name].base));
+        const pushed = yield* step.try(`gh-push-${name}`, { returns: S.Boolean }, push(repo.worktree, branch, places[name].base, repo.head));
         if (pushed.outcome === "done" && !pushed.value) continue;
         const opened =
           pushed.outcome === "failed"

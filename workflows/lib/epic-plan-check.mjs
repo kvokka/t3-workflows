@@ -1,4 +1,6 @@
 // Check the parts of a plan the workflow must be able to route without ambiguity.
+import { TOPICS } from "./epic-rules.mjs";
+
 export const planErrors = (draft, names, topics) => {
   const tasks = draft.repos.map((r) => r.repo);
   const sides = draft.seams.flatMap((s) => [s.provider, ...s.consumers]);
@@ -14,7 +16,7 @@ export const planErrors = (draft, names, topics) => {
     draft.repos.some((r) => !r.task.trim() || !r.done.trim()) && "each task needs a non-empty task and done",
     unknown.length > 0 && `epic.json names no repository ${unknown.join(", ")}`,
     outside.length > 0 && `a seam names ${outside.join(", ")}, which has no task in the plan`,
-    unlisted.length > 0 && `the root has no topic of rules ${unlisted.join(", ")} in engineering/system/rules/`,
+    unlisted.length > 0 && `the root has no topic of rules ${unlisted.join(", ")} in ${TOPICS}/`,
     draft.seams.some((s) => !s.need.trim() || !s.consumers.length || s.consumers.includes(s.provider) || new Set(s.consumers).size !== s.consumers.length) &&
       "each seam needs a non-empty need and distinct consumers other than its provider",
   ].filter(Boolean);

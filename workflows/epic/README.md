@@ -78,15 +78,14 @@ flowchart TD
   loops --> board{"Requests<br/>without an answer,<br/>or answers not acted on?"}
   board -->|yes| follow["The loops concerned go on"]
   follow --> board
-  board -->|no| done(["summary, result: passed when every loop passed<br/>and every request has an answer"])
+  board -->|no| done(["summary, result: passed when every loop passed<br/>and each asker received its answer"])
 ```
 
-1. **Scouts.** For more than five repositories, the architect first selects candidates from the system map and
-   repository descriptions; the selection is checked against `epic.json`. If its plan names another repository,
-   that repository is scouted and the architect plans again. Smaller systems scout every repository. Each scout changes nothing: in its checkout, or with `base` in its
-   worktree of the epic, since a checkout may show another state than the one the epic starts from. If the plan later names another repository, its scout runs and the architect plans again on its findings. Each returns
-   whether the repository is involved and a digest: what it is, what of the feature lands there, what it needs from
-   the others and serves to them, what is unclear.
+1. **Scouts.** With up to five repositories the epic scouts each one. For larger systems the architect selects
+   candidates from the system map and repository descriptions. The workflow checks the selection against
+   `epic.json`. A plan that adds a repository gets its scout's findings and another planning turn. Each scout
+   reads its checkout, or the epic's worktree when given `base`. It reports whether the repository is involved,
+   what it needs from its neighbours, what it provides and what remains unclear.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what
    the owner can check, numbered in the plan), a task and a "done when" per affected repository, and the seams.
    Each task names the impact on readers. Behaviour has acceptance scenarios, and instructions have a reader
@@ -173,8 +172,8 @@ stateDiagram-v2
   open --> [*]: a round leaves it out (withdrawn)
   open --> done: the repository asked builds it
   open --> refused: the repository asked refuses, with a reason
-  done --> acted: the asker's next round is shown the answer
-  refused --> acted: the asker's next round is shown the answer
+  done --> acted: the asker returns a result after seeing the answer
+  refused --> acted: the asker returns a result after seeing the answer
   acted --> [*]
 ```
 
@@ -183,7 +182,8 @@ stateDiagram-v2
   an earlier one asked, and a request that is no longer needed goes away by itself. The reviewer checks that each
   request kept is needed by the code or the reader's task.
 - **Every round sees the board**: the requests to its repository with its answers, and its own with theirs. A
-  repository that is still working picks a request up in its next round.
+  repository that is still working picks a request up in its next round. The workflow records receipt when the
+  coder returns a result. A change to the status or the note makes the answer due again.
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
@@ -194,6 +194,9 @@ stateDiagram-v2
 The architect is not asked: an additive request between two repositories is theirs to settle.
 
 ## GitHub
+
+For a repository whose loop passed, the epic pushes the commit recorded by the loop. Its pull request and
+the result handed to a program refer to the same commit even if the local branch moves after review.
 
 What the workflows share there is in [GitHub](../README.md#github). An epic without `issue` reaches no GitHub: it
 leaves branches. With it:

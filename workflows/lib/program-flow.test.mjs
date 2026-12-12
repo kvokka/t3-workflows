@@ -1,0 +1,66 @@
+// Run the program body through the real worktree, child result, stand and fast-forward steps.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { records } from "./test-runtime.mjs";
+
+const dir = mkdtempSync(join(tmpdir(), "program-flow-"));
+const root = join(dir, "o", "product");
+const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+try {
+  process.env.HOME = process.env.TMPDIR = dir;
+  process.env.PATH = `${dir}:${process.env.PATH}`;
+  writeFileSync(join(dir, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  mkdirSync(root, { recursive: true });
+  git(root, "init", "-qb", "main");
+  git(root, "config", "user.name", "Test");
+  git(root, "config", "user.email", "t@example.org");
+  git(root, "commit", "--allow-empty", "-qm", "base");
+  const runs = [];
+  const limits = { ciCycles: 5, reviews: 2, passScore: 0 };
+  let checked;
+  Object.assign(T3, {
+    agent: { try: (name) => {
+      assert.equal(name, "milestone-1");
+      return Effect.succeed({ outcome: "done", thread: "plan", value: {
+        done: false, title: "Export", task: "Export orders", note: "", e2e: { write: "", run: ["export"] },
+      } });
+    } },
+    runs: () => Effect.succeed(runs),
+    start: ({ name }, input, { key }) => Effect.sync(() => {
+      if (name === "program") {
+        assert.equal(input.milestone, 2);
+        assert.match(input.report, /end-to-end tests pass/);
+        return { runId: "next" };
+      }
+      assert.equal(name, "review-loop");
+      const { ciCycles, reviews, passScore } = input;
+      assert.deepEqual({ ciCycles, reviews, passScore }, limits);
+      assert.deepEqual(input.waited, { run: "parent", tag: "m1" });
+      const { worktree } = input;
+      const scripts = [
+        { name: "stack-up", command: "true" },
+        { name: "stack-down", command: "true" },
+        { name: "stack-e2e", command: "test -f t3.json && test export =" },
+      ];
+      writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts }));
+      git(worktree, "add", "t3.json");
+      git(worktree, "commit", "-qm", "export");
+      checked = git(worktree, "rev-parse", "HEAD");
+      records.set("run-results/build", { disposition: "passed", outcome: "reviewed", branch: git(worktree, "branch", "--show-current"), worktree, head: checked, summary: "" });
+      runs.push({ id: "build", key, status: "completed", endedAt: "then" });
+      return { runId: "build" };
+    }),
+  });
+  const { default: program } = await import("../program.mjs");
+  const result = await program.body({ root, goal: "Export orders", epic: { planReviewers: [], ...limits } }, { id: "parent" }).run();
+  assert.equal(result.choice, "merge");
+  assert.equal(result.next, "next");
+  assert.equal(git(root, "rev-parse", "program/parent"), checked);
+  assert.equal(records.get("program/parent/m1").fell, false);
+  assert.ok(![...records.keys()].some((key) => key.startsWith("stands/")));
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}

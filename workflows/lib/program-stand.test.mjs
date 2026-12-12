@@ -91,7 +91,6 @@ try {
   loops = {
     "e2e-write-3": () => true,
     "e2e-fix-3-1": () => (commit("green", "1"), false),
-    "e2e-write-3-2": () => true,
   };
   at = run(3, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
   at.c.input.epic = { ciCycles: 6, reviews: 2, passScore: 9.5 };
@@ -115,7 +114,7 @@ try {
   const programHead = git("rev-parse", "program/p");
   let askedForStopped = false;
   const stopped = await settle({
-    ...at.c, input: { root, autoMerge: false }, read: {}, where: "", stored: end.stored,
+    ...at.c, read: {}, where: "", stored: end.stored,
     passed: false, fell: false, blocked: null, round: 0, shown: end.shown, outcome: "stopped",
     publish: () => Effect.succeed(""), status: () => Effect.void,
     asking: () => Effect.sync(() => (askedForStopped = true, { value: { choice: "drop", reason: "" } })),
@@ -141,6 +140,48 @@ try {
   end = await check(at);
   assert.equal(end.stored.disposition, "stopped");
   assert.match(at.c.shows[0], /reviewed head other differs/);
+
+  // A failed teardown leaves the original stop command and evidence intact. It cannot start the repaired stand.
+  at = run(15, { qa: true }, { "stack-up": "exit 1", "stack-down": "exit 3" });
+  loops = { "stand-fix-15-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
+  end = await check(at);
+  assert.match(end.blocked, /old stand could not be stopped/);
+  assert.equal(records.get(`stands/run15/${id}-m15`).down, "exit 3");
+  assert.ok(!steps.has("stand-up-15-1-again"));
+
+  // A repair can remove the runner itself. Missing tests leave the stand unchecked.
+  at = run(16, { e2e: { write: "a test", run: ["export"] } }, { "stack-up": "true", "stack-e2e": "false", "stack-down": "true" });
+  loops = { "e2e-write-16": () => true, "e2e-fix-16-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
+  end = await check(at);
+  assert.match(end.blocked, /no stack-e2e/);
+  assert.equal(end.failed, false);
+
+  // A moved checkout cannot stand in for the reviewed build.
+  at = run(13, { qa: true }, { "stack-up": "true", "stack-down": "true" });
+  commit("after", "unreviewed");
+  await assert.rejects(check(at), /Expected a clean milestone/);
+  assert.ok(!steps.has("stand-up-13-1"));
+
+  // "again" allows owner commits onto the stand. They still need a decision with the exact diff.
+  at = run(14, { qa: true }, { "stack-up": "true", "stack-down": "true" });
+  const before = at.stored.repos[0].head;
+  const repair = commit("manual", "owner repair");
+  end = await checkOf(at.c, { runId: "b" }, at.stored, null, { k: 1, writer: null, reworks: 0 }).run();
+  assert.equal(end.failed, false);
+  assert.equal(end.blocked, null);
+  const merged = await settle({
+    ...at.c, stored: end.stored, passed: true, fell: false, round: 1, shown: end.shown, changes: end.next.changes,
+    read: {}, outcome: "checked again", publish: () => Effect.succeed(""), status: () => Effect.void,
+    asking: (name, spec) => Effect.sync(() => {
+      assert.equal(name, "owner-merge-14-again1");
+      assert.ok(spec.facts.join("\n").includes(`root: ${before} → ${repair}`));
+      commit("later", "after the owner saw the diff");
+      return { value: { choice: "merge" } };
+    }),
+  }).run();
+  assert.equal(merged.choice, "merge");
+  assert.equal(git("rev-parse", "program/p"), repair);
+  assert.notEqual(git("rev-parse", at.stored.branch), repair);
 
   // The stand's record goes only when the stand stopped, and one that did not is told.
   const held = () => [...records.keys()].filter((key) => key.startsWith("stands/run3"));
@@ -222,7 +263,7 @@ try {
 } finally {
   rmSync(tmp, { recursive: true });
   rmSync(home, { recursive: true });
-  for (const n of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+  for (const n of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16]) {
     const left = join(tmpdir(), `stand-${id}-m${n}`);
     if (existsSync(left)) rmSync(left, { recursive: true });
   }

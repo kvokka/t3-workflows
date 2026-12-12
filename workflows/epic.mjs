@@ -6,11 +6,11 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
-import { ARCHITECT, QUIET, existingWorktree } from "./lib/sessions.mjs";
+import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
 import { bullets, fill, loopPassed, readPrompts, send } from "./lib/shell.mjs";
-import { Config, Digest, Payload, Place, SCOUT, SCOUT_TIMEOUT } from "./lib/epic-schema.mjs";
+import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { seamFiles, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
@@ -18,16 +18,14 @@ import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
 import { seamsOf } from "./lib/epic-seams.mjs";
 import { step } from "./lib/step.mjs";
-import { persist } from "./lib/persist.mjs";
-import { SESSION_TIMEOUT } from "./lib/sessions.mjs";
 
-const { workflow, agent, stop, title, subject, tags } = T3;
+const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
 
 export default workflow(
   "epic",
   {
-    version: 31,
+    version: 32,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -125,47 +123,7 @@ export default workflow(
         for (const name of names)
           places[name] ??= yield* worktree(name, repos[name].path);
 
-      // Small systems need no selection turn. Large ones use the same architect thread for selection and planning.
-      let planner = null;
-      let candidates = names;
-      if (names.length > 5) {
-        let correction = "";
-        for (let n = 1; n <= 4; n++) {
-          const selected = yield* persist(`select-${n}`, (name, more) => agent.try(name, {
-            ...(planner ? { thread: planner } : { project: input.root, workspace: inRepo("root"), model: architect, title: `${headline} · architect` }),
-            timeout: SESSION_TIMEOUT, quiet: QUIET,
-            returns: S.Struct({ repos: S.Array(S.String) }),
-            brief: (planner ? correction : fill(prompts.select, { task, repos: about(names), root: places.root.path, branch, quiet: QUIET })) + more,
-          }), { runId: run.id, who: "the architect", cwd: input.root, issue, thread: input.watcher ?? input.thread,
-            where: `The epic plans in the root's worktree ${places.root.path}, on the branch ${branch}.` });
-          if (selected === null) return yield* end("the owner ended the run when the architect died");
-          planner = selected.thread;
-          candidates = selected.value.repos;
-          if (candidates.length && new Set(candidates).size === candidates.length && candidates.every((name) => names.includes(name))) break;
-          candidates = [];
-          correction = "(the workflow, not the owner) Select at least one repository from the given list, each name once. Return the selection again.";
-        }
-        if (!candidates.length) return yield* end("the architect gave no valid selection of repositories");
-      }
-      const found = new Map();
-      const scout = (selected) => Effect.gen(function* () {
-        const fresh = [...new Set(selected)].filter((name) => names.includes(name) && !found.has(name));
-        const digests = yield* Effect.all(fresh.map((name) => agent.try(`scout-${name}`, {
-          project: repos[name].path,
-          ...(places[name] ? { workspace: inRepo(name) } : {}),
-          model: input.scout ?? SCOUT,
-          title: `${headline} · scout ${name}`,
-          timeout: SCOUT_TIMEOUT, quiet: QUIET, returns: Digest,
-          brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root: places.root.path, quiet: QUIET }),
-        })), { concurrency: "unbounded" });
-        fresh.forEach((name, i) => found.set(name, digests[i].outcome === "done"
-          ? `### \`${name}\`${digests[i].value.involved ? "" : " (its scout holds it is not involved)"}\n${digests[i].value.digest}`
-          : `### \`${name}\`\n(no digest: ${digests[i].reason})`));
-        return fresh.length;
-      });
-      const scouted = () => [...found.values()].join("\n\n");
-      yield* scout(candidates);
-      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot: inRepo("root"), names, about, scouted, scout, planner, owner, log });
+      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRepo, repos, names, about, owner, log });
       if (planning.stop) return yield* end(planning.stop);
       const working = planning.plan.repos.map((r) => r.repo);
       for (const repo of working)

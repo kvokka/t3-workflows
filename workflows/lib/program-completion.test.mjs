@@ -38,13 +38,14 @@ const setup = { worktree: root, places: { root, service: peer }, repos: { servic
 const plan = { done: false, title: "Build", task: "Export", note: "In progress" };
 const address = { criterion: "Export", repo: "service", file: "tests/export.js", line: 3 };
 const done = { done: true, title: "", task: "", note: "Export verified", coverage: [address] };
+const completion = readFileSync(new URL("../program/completion.md", import.meta.url), "utf8");
 const run = (goal, ...answers) => {
   drafts = answers;
   briefs = [];
   reviewBriefs = [];
   return architect({
     input: { root, goal, base: "main", epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
-    prompts: { milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
+    prompts: { completion, milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
 try {
@@ -91,7 +92,7 @@ try {
   await assert.rejects(run(text, done), /invalid gaps/);
   reviews = [];
   const checked = await run(text, { ...done, coverage: [page, address] });
-  assert.match(reviewBriefs[0], /Add export.*Previous report:.*Claimed coverage:/s);
+  assert.match(reviewBriefs[0], /Add export.*Previous report.*Export verified.*Claimed coverage.*service\/tests\/export.js:3/s);
   assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
 
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);
@@ -118,6 +119,7 @@ try {
   const closed = await run(goal, finish, () => { commit(root); return finish; });
   assert.match(briefs[1], /plan\/current.txt/);
   assert.ok(closed.note.includes(source));
+  assert.ok(reviewBriefs[0].includes(`${source}:PRD.md`));
   assert.ok((await run(goal, finish)).done);
   write(root, "AGENTS.md", "Read `PRD.md`.");
   write(root, "engineering/overview.md", "[goal]: ../PRD.md");

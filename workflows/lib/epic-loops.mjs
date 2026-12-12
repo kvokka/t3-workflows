@@ -10,7 +10,7 @@ const { title } = T3;
 const S = Schema;
 
 // How an epic ends once its loops and its board are settled, its disposition and outcome: a loop that did not pass
-// (`failed`) holds it back, and so does a request without an answer.
+// (`failed`) holds it back, as does a missing or unseen answer.
 export const verdictOf = (failed, rows) => {
   const stray = rows.filter((q) => !q.answer);
   const idle = rows.filter((q) => q.answer && !q.seen);

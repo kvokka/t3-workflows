@@ -30,11 +30,16 @@ const textOf = ({ facts, folded }) => [...facts, ...Object.values(folded)].join(
 
 // The plan of an epic by the results of its sessions: `{ plan, outline, questions }`.
 const epic = async (results) => {
-  sessions = results;
+  sessions = { "scout-web": done({ involved: true, digest: "web" }), ...results };
   asked = [];
   briefs = {};
   const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
-  const ctx = { input: { planReviewers: [{}, {}] }, run: { id: "r" }, id: "findings-test", prompts: { architect: "", "plan-review": "" }, places: { root: { path: "/r" } }, names: ["web"], about: () => "", owner, log: [] };
+  const ctx = {
+    input: { planReviewers: [{}, {}] }, run: { id: "r" }, id: "findings-test",
+    prompts: { scout: "", architect: "{{digests}}", "plan-review": "" },
+    places: { root: { path: "/r" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
+    names: ["web"], about: () => "", owner, log: [],
+  };
   const result = await planOf(ctx).run();
   return { ...result, log: ctx.log };
 };
@@ -49,6 +54,7 @@ const milestone = (results) => {
 
 // An ambiguous plan goes back to the same architect before review or any work starts.
 await epic({ "plan-1": done({ ...task, repos: [task.repos[0], task.repos[0]] }), "plan-2": done(task), "plan-2-review-1": review(), "plan-2-review-2": review() });
+assert.match(briefs["plan-1"], /web/);
 assert.match(briefs["plan-2"], /more than one task for web/);
 assert.equal(briefs["plan-1-review-1"], undefined);
 

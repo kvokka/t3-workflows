@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { planErrors } from "./epic-plan-check.mjs";
+import "./test-runtime.mjs";
+const { planErrors } = await import("./epic-plan-check.mjs");
 
 const plan = {
   title: "Feature",

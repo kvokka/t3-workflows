@@ -9,6 +9,7 @@ import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, revi
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { Topics, topicLines, topicsOf } from "./epic-rules.mjs";
+import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
 import { step } from "./step.mjs";
@@ -18,47 +19,19 @@ const { agent } = T3;
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, architect, prompts, places, inRoot, names, about, owner, log } = ctx;
-    const scouted = typeof ctx.scouted === "function" ? ctx.scouted : () => ctx.scouted;
-    let plan = null;
-    let outline = "";
-    // The plan: one thread of the architect, which goes on for each answer of the owner.
-    const known = yield* step.try("rules-plan", { returns: Topics }, topicsOf(places.root.path));
-    if (known.outcome === "failed") return { stop: known.reason };
-    const topics = topicLines(known.value) || "(none: the root keeps no topics of rules)";
-    let said = "(nothing yet)";
-    let planner = ctx.planner ?? null;
-    const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
-    const { ciCycles, reviews: loopReviews } = loopLimits(input);
-    let reviewed = 0; // the rounds of review the plan had
-    let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
-    let found = UNREVIEWED;
-    let expansions = 0;
-    for (let n = 1; n <= PLANS + PLAN_REVIEWS + expansions && plan === null; n++) {
-      const planned = yield* persist(
-        `plan-${n}`,
-        (name, more) =>
-          agent.try(name, {
-            ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
-            timeout: SESSION_TIMEOUT,
-            quiet: QUIET,
-            returns: Plan,
-            brief:
-              (planner && n > 1
-                ? `${said}\n\nGive the plan again, whole, as your result.`
-                : fill(prompts.architect, {
-                    task,
-                    repos: about(names),
-                    digests: scouted(),
-                    root: places.root.path,
-                    branch,
-                    ciCycles,
-                    loopReviews,
-                    topics,
-                    timeout: SESSION_TIMEOUT,
-                    quiet: QUIET,
-                  })) + more,
-          }),
+    const { input, run, id, branch, task, headline, issue, architect, prompts, places, inRepo, names, about, owner, log } = ctx;
+    const inRoot = inRepo("root");
+    let planner = null;
+    const turn = (tag, returns, brief) => Effect.gen(function* () {
+      const session = yield* persist(
+        tag,
+        (name, more) => agent.try(name, {
+          ...(planner ? { thread: planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
+          timeout: SESSION_TIMEOUT,
+          quiet: QUIET,
+          returns,
+          brief: brief + more,
+        }),
         {
           runId: run.id,
           who: "the architect",
@@ -68,20 +41,47 @@ export const planOf = (ctx) =>
           where: `The epic plans in the root's worktree ${places.root.path}, on the branch ${branch}.`,
         },
       );
-      if (planned === null) return { stop: "the owner ended the run when the architect died" };
-      planner = planned.thread;
-      const draft = planned.value;
-      if (ctx.scout && (yield* ctx.scout([...draft.repos.map((r) => r.repo), ...draft.seams.flatMap((s) => [s.provider, ...s.consumers])]))) {
-        expansions++;
-        said = `The plan names repositories not yet scouted. Their scouts found:\n\n${scouted()}`;
-        continue;
-      }
+      if (!session) return null;
+      planner = session.thread;
+      return session.value;
+    });
+    const scouts = yield* scoutsOf(ctx, turn);
+    if (scouts.stop) return scouts;
+    let plan = null;
+    let outline = "";
+    // The plan: one thread of the architect, which goes on for each answer of the owner.
+    const known = yield* step.try("rules-plan", { returns: Topics }, topicsOf(places.root.path));
+    if (known.outcome === "failed") return { stop: known.reason };
+    const topics = topicLines(known.value) || "(none: the root keeps no topics of rules)";
+    let said = "(nothing yet)";
+    const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
+    const { ciCycles, reviews: loopReviews } = loopLimits(input);
+    let reviewed = 0; // the rounds of review the plan had
+    let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+    let found = UNREVIEWED;
+    let expansions = 0;
+    for (let n = 1; n <= PLANS + PLAN_REVIEWS + expansions && plan === null; n++) {
+      const brief = n > 1
+        ? `${said}\n\nGive the plan again, whole, as your result.`
+        : fill(prompts.architect, {
+            task, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics,
+            timeout: SESSION_TIMEOUT, quiet: QUIET,
+          });
+      const draft = yield* turn(`plan-${n}`, Plan, brief);
+      if (!draft) return { stop: "the owner ended the run when the architect died" };
       // The architect may add a topic in its commit: the names are checked against the root as it left it.
       const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics }, topicsOf(places.root.path));
       if (drafted.outcome === "failed") return { stop: drafted.reason };
       const errors = planErrors(draft, names, drafted.value.map((t) => t.name));
       if (errors.length) {
         said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;
+        continue;
+      }
+      // A valid plan has a single task for each repository, including both sides of every seam.
+      const added = yield* scouts.scout(draft.repos.map((r) => r.repo));
+      if (added) {
+        expansions++;
+        said = `The plan involves more repositories. Their scouts found:\n\n${added}`;
         continue;
       }
       const text =
@@ -109,7 +109,7 @@ export const planOf = (ctx) =>
           brief: fill(prompts["plan-review"], {
             task,
             repos: about(names),
-            digests: scouted(),
+            digests: scouts.digests(),
             plan: text,
             root: places.root.path,
             branch,
@@ -171,6 +171,6 @@ export const planOf = (ctx) =>
       outline = shown;
       log.push(`# The plan\n\n${shown}`);
     }
-    if (plan === null) return { stop: `no plan after ${PLANS + PLAN_REVIEWS} sessions of the architect: ${said}` };
+    if (plan === null) return { stop: `no plan after ${PLANS + PLAN_REVIEWS + expansions} planning sessions of the architect: ${said}` };
     return { plan, outline };
   });

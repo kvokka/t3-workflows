@@ -34,10 +34,11 @@ try {
   }
   writeFileSync(join(root, "epic.json"), JSON.stringify({ repos: Object.fromEntries(["a", "b", "c", "d", "e", "f"].map((name) => [name, { path: `../${name}`, about: name }])) }));
   const { default: epic } = await import("../epic.mjs");
-  await assert.rejects(epic.body({ root, task: "build", planReviewers: [], worktrees: { root, b: tmp } }, { id: "selection" }).run(), /no worktree/);
+  await assert.rejects(epic.body({ root, task: "build", ciCycles: 7, reviews: 4, planReviewers: [], worktrees: { root, b: tmp } }, { id: "selection" }).run(), /no worktree/);
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), ["select-1", "select-2", "scout-a", "plan-1", "scout-b", "plan-2"]);
   assert.equal(calls[1][1].thread, "architect");
   assert.equal(calls[3][1].thread, "architect");
+  assert.match(calls[3][1].brief, /7 full CI cycles and 4 reviews/);
   assert.match(calls[5][1].brief, /scout-b/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });

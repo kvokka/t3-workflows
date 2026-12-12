@@ -21,17 +21,24 @@ export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
 export const madeBy = (...parts) => `<!-- t3 ${parts.join(" ")} `;
 const marked = (body, mark) => `${body.slice(0, LIMIT)}\n\n${mark}`;
 
-export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String });
-export const readIssue = (cwd, url) => json(cwd, "issue", "view", url, "--json", "url,title,body");
+export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean });
+const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
+export const readIssue = (cwd, url) =>
+  Effect.flatMap(json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${url}`), ({ data }) =>
+    data.resource?.url ? Effect.succeed(data.resource) : Effect.fail(new Error(`No issue at ${url}`)));
 // The issue of the repository of `cwd` that carries `mark` in its body; undefined when none. It is among the 100 newest,
 // which GitHub's search may not hold yet, or among those the search finds by the words of the marker, of any age.
 export const foundIssue = (cwd, mark) =>
   Effect.gen(function* () {
-    const list = (...search) => json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,title,body", ...search);
-    const candidates = [...(yield* list()), ...(yield* list("--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`))];
-    for (const issue of candidates.filter((i) => i.body.includes(mark))) {
-      const r = yield* json(cwd, "api", "graphql", "-f", "query=query($url: URI!) { resource(url: $url) { ... on Issue { viewerDidAuthor } } }", "-f", `url=${issue.url}`);
-      if (r.data.resource.viewerDidAuthor) return issue;
+    const list = (...search) => json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,body", ...search);
+    const checked = new Set();
+    for (const args of [[], ["--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`]]) {
+      for (const { url, body } of yield* list(...args)) {
+        if (!body.includes(mark) || checked.has(url)) continue;
+        checked.add(url);
+        const issue = yield* readIssue(cwd, url);
+        if (issue.viewerDidAuthor && issue.body.includes(mark)) return issue;
+      }
     }
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker.
@@ -40,12 +47,12 @@ export const ownIssue = (cwd, mark, title, body) =>
     const found = yield* foundIssue(cwd, mark);
     if (found) return found;
     const text = marked(body, mark);
-    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text };
+    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text, viewerDidAuthor: true };
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
 // The same, whole: what each says and whether it is closed.
-const PARTS = "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url title body state stateReason } } } } }";
+const PARTS = "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url title body viewerDidAuthor state stateReason } } } } }";
 export const partsOf = (cwd, issue) =>
   Effect.map(json(cwd, "api", "graphql", "-f", `query=${PARTS}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
 // The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
@@ -111,7 +118,10 @@ export const issueComments = (cwd, issue) =>
       if (cursor) args.push("-f", `cursor=${cursor}`);
       result = (yield* json(cwd, ...args)).data.resource;
       nodes.push(...result.comments.nodes);
-      cursor = result.comments.pageInfo?.hasNextPage ? result.comments.pageInfo.endCursor : null;
+      const { hasNextPage, endCursor } = result.comments.pageInfo;
+      if (hasNextPage && (!endCursor || endCursor === cursor))
+        return yield* Effect.fail(new Error(`GitHub returned no next cursor for ${issue}`));
+      cursor = hasNextPage ? endCursor : null;
     } while (cursor);
     return { ...result, comments: { nodes } };
   });
@@ -218,9 +228,7 @@ export const abandon = (cwd, issue, mark, made, text) =>
   Effect.gen(function* () {
     yield* comment(cwd, issue, mark, text);
     const closed = [];
-    for (const url of yield* subIssues(cwd, issue)) {
-      const r = yield* json(cwd, "api", "graphql", "-f", "query=query($url: URI!) { resource(url: $url) { ... on Issue { body state viewerDidAuthor } } }", "-f", `url=${url}`);
-      const { body, state, viewerDidAuthor } = r.data.resource;
+    for (const { url, body, state, viewerDidAuthor } of yield* partsOf(cwd, issue)) {
       if (state !== "OPEN" || !viewerDidAuthor || !body.includes(made)) continue;
       yield* close(cwd, url, mark, text, "not planned");
       closed.push(url);
@@ -230,10 +238,10 @@ export const abandon = (cwd, issue, mark, made, text) =>
 
 // `branch` on GitHub, when it has commits beyond `base`; whether it has.
 // shortcut: the remote is `origin`; take the address from gh once a checkout names its GitHub remote otherwise.
-export const push = (cwd, branch, base) =>
+export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
   Effect.gen(function* () {
-    if ((yield* git(cwd, "rev-list", "--count", `${base}..${branch}`)) === "0") return false;
-    yield* git(cwd, "push", "origin", `refs/heads/${branch}:refs/heads/${branch}`);
+    if ((yield* git(cwd, "rev-list", "--count", `${base}..${head}`)) === "0") return false;
+    yield* git(cwd, "push", "origin", `${head}:refs/heads/${branch}`);
     return true;
   });
 

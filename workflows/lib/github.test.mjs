@@ -44,7 +44,6 @@ assert.deepEqual(
   ]),
   ["m1", "m1-api"],
 );
-console.log("ok");
 
 // Pages and marker authors are checked as GitHub reports them.
 const childProcess = (await import("node:child_process")).default;
@@ -60,14 +59,22 @@ const pages = [[old, ...Array.from({ length: 99 }, (_, n) => c(n + 10, `message 
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   assert.equal(file, "gh");
   const line = args.join(" ");
-  if (line.startsWith("issue list")) return done(null, JSON.stringify([{ url: "fake", body: "<!-- t3 epic abc -->" }, { url: "real", body: "<!-- t3 epic abc -->" }]), "");
-  if (line.includes("body state viewerDidAuthor")) return done(null, JSON.stringify({ data: { resource: { body: "<!-- t3 epic abc api -->", state: "OPEN", viewerDidAuthor: line.includes("url=real") } } }), "");
-  if (line.includes("... on Issue { viewerDidAuthor")) return done(null, JSON.stringify({ data: { resource: { viewerDidAuthor: line.includes("url=real") } } }), "");
+  if (line.startsWith("issue list")) {
+    assert.ok(!args.includes("--search"), "a recent issue needs no search");
+    return done(null, JSON.stringify(["fake", "real"].map((url) => ({ url, body: "<!-- t3 epic abc -->" }))), "");
+  }
+  if (line.includes("subIssues(first:")) {
+    const nodes = ["fake", "real"].map((url) => ({ url, body: "<!-- t3 epic abc api -->", state: "OPEN", viewerDidAuthor: url === "real" }));
+    return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes } } } }), "");
+  }
+  if (line.includes("url title body viewerDidAuthor")) {
+    const url = args.at(-1).slice(4);
+    return done(null, JSON.stringify({ data: { resource: { url, body: "<!-- t3 epic abc -->", viewerDidAuthor: url === "real" } } }), "");
+  }
   if (line.includes("comments(first:")) {
     const second = line.includes("cursor=next");
     return done(null, JSON.stringify({ data: { resource: { title: "Goal", body: "Goal body", viewerDidAuthor: false, comments: { nodes: pages[Number(second)], pageInfo: { hasNextPage: !second, endCursor: "next" } } } } }), "");
   }
-  if (line.endsWith("--json subIssues")) return done(null, JSON.stringify({ subIssues: { nodes: [{ url: "fake" }, { url: "real" }] } }), "");
   if (line.startsWith("issue comment")) return done(null, `posted-${++posted}`, "");
   if (line.startsWith("issue close")) return closed.push(args[2]), done(null, "", "");
   throw new Error(`unexpected gh ${line}`);

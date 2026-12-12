@@ -56,7 +56,7 @@ export const seenBy = (epic, repo) =>
   }));
 
 // Inside a step: a repository's coder was shown `rows` of the board (its own answered requests).
-export const markSeen = (epic, repo, rows) =>
+const markSeen = (epic, repo, rows) =>
   T3.store.entry(key(epic, "seen", repo), S.Array(S.String)).set(
     rows.filter((q) => q.from === repo && q.answer).map(receipt),
   );

@@ -48,8 +48,10 @@ globalThis.T3 = {
   tags: () => Effect.void,
   step: (_name, _options, body) => body,
   store: {
+    transaction: (body) => body,
     entry: (key) => ({
       get: effect(() => records.has(key) ? { value: records.get(key) } : null),
+      update: (f) => effect(() => { records.set(key, f(records.has(key) ? { value: records.get(key) } : null)); }),
       set: (value) => effect(() => { records.set(key, value); }),
       delete: effect(() => { records.delete(key); }),
     }),
