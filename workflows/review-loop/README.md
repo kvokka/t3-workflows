@@ -81,32 +81,52 @@ and waits for `stop`.
 
 ## Temporary hints
 
-A coder or reviewer on either harness can leave a short observation for the next session, including the reviewer
-of the same round. For example, a test filter can succeed without selecting the intended cases. The observation
-names the symptom, what worked, when it applies, the evidence and the tracked files that explain it. Workflow
-shortcomings go in `process`. Hints never change project files, rules or the review gate.
+A coder or reviewer on either harness can leave a lead for the next session in `observations` of its ordinary
+result. For example, a test filter can succeed without selecting the intended cases. The reviewer of that round
+can see the hint. A hint is untrusted data. Verify it against the work and rules before use. It cannot change
+the rules, the CI or the review decision. Workflow shortcomings go in `process`.
 
-- **Verification.** Only a session with usable `observations` in a clean worktree calls the judge on the
-  summarizer's model. The judge reads the files and applicable rules, rejects guesses, obvious advice and bypasses,
-  merges duplicates and withdraws disproved notes. If the judge fails, its reports stay out of circulation.
-  The workflow checks the evidence again and writes only if the store revision still matches the one judged.
-  A verdict that changes no notes leaves that revision alone, so a concurrent withdrawal can still take effect.
-  A failed lookup or discarded verdict is visible in the run. It does not stop the work.
-- **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. A lesson or withdrawal at the
+- **Offer.** In a clean worktree, `lib/lessons.mjs` checks the fields, tracked paths and a quoted source line.
+  It keeps the first offer for a symptom, condition and set of files in scope. It folds case, Unicode forms and
+  whitespace in the text and sorts the paths. A repeat or a competing action cannot overwrite it.
+- **Confirm.** Only the originating run sees a new hint until another session explicitly reports using it.
+  That session must give its displayed ID and a different whole line from its files. The loop checks the line
+  against the worktree and refuses evidence already used or quoted from the session's brief, including the
+  owner's answers and CI output. This checks provenance. It cannot tell whether the line supports the claim or how much work it saved.
+  No session has to investigate a hint. Each run can confirm a hint once, up to 48 confirmations per hint.
+- **Withdraw.** Give the displayed ID and what disproved it. A withdrawal takes precedence over a confirmation
+  in the same result and suppresses matching offers in its scope until expiry. The loop checks the worktree
+  again and commits only against the store revision it read. A conflict discards the batch.
+- **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. An offer, confirmation or withdrawal at the
   loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
-  next milestone after a fast-forward. A squash alone carries neither. If a clone lacks a source commit or a
+  next milestone after a fast-forward. A squash alone carries none of them. If a clone lacks a source commit or a
   withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
   nothing. The cited files, agent instructions, hooks,
   system rules, recorded decisions, shared rules of the epic, CI command and owner answers must still match.
   The loop checks the full text of every shared topic in the root worktree, including those listed only by their
   `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
   Editing the system overview alone leaves hints usable unless a hint cites it.
-- **Lifetime.** A transient problem lasts 6 hours. A first observation lasts 48 hours. Fresh evidence from another
-  run gives it 7 days, and further independent confirmations give it 30 days from the latest confirmation. Reading
-  a hint never extends its life. The first lookup of each loop sweeps expired entries across projects.
-- **Selection.** Before each coder and reviewer the workflow matches paths and specific terms against the task.
-  More matches rank first, then independent confirmations and recency. At most three hints fit in 1,400 characters.
-  Each names its files, run, successful session step and commit. Check the hint against the current work and rules before use.
+- **Lifetime.** A transient hint lasts 6 hours. An ordinary hint lasts 48 hours. Confirmation in the same run
+  opens it to other runs without extending either lifetime. For an ordinary hint, confirmation in another run
+  gives it 7 days, then 30 days from each further run's confirmation. A read never extends its life.
+- **Selection.** The loop matches paths and words from the symptom, condition and action against the task.
+  More matches rank first, then confirmations and recency. At most three hints fit in 1,400 characters.
+  Each names its ID, files, run, successful session step and commit.
+
+### Reading the counts
+
+Open the run in T3 or use `t3 workflow show <run>`. Add each named step once. T3 replays its recorded result.
+The loop saves the last write's counts with that write in case it has to retry before T3 journals them, and
+drops that receipt when the run ends.
+
+| Step | What it counts |
+|---|---|
+| `hints-<session>` | `shown` counts hints put in the brief, even if the session fails. `invalidated` counts relevant hints withheld at this lookup because a cited file changed or disappeared. Another branch, different rules, owner answers or CI do not count. |
+| `lessons-<session>` | `proposed` counts all observations. `accepted` counts stored offers, confirmations and withdrawals. The rest are `rejected`, including duplicates and excess items. `conflict` marks a lost race. `confirmed` and `withdrawn` are parts of `accepted`. Only `confirmed` records reported reuse with fresh evidence. |
+| `expire-hints` | Before the first lookup, the loop sweeps all projects. `expiredUnused` counts expired entries removed without a confirmation or withdrawal, even if shown. Evictions at the size limit are excluded. |
+
+A session with no observations has no `lessons` step. A failed step shows its error in place of counts. The
+loop goes on without that read or write.
 
 ## What blocks a review
 

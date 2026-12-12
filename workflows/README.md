@@ -238,7 +238,7 @@ list of pull requests.
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
-| [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/lessons/<project hash>` and `review-loop/runs/<run id>` |
+| [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
 | The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
@@ -268,7 +268,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | a scout | 30 minutes | the architect is told that its digest is missing |
 | a review of a plan, of a seam | 30 minutes | the run goes on without it and says so |
 | QA | 1 hour | the milestone counts as not checked |
-| a summary or the judge of observations | 20 minutes | the loop goes on without the summary or discards the reports |
+| a summary | 20 minutes | the loop goes on without the summary |
 | the silence between its turns of a coder, a reviewer, an architect, a scout, a session of a seam, QA | 30 minutes in a loop, 10 in an epic and a program | it is asked for its result |
 | the full CI | [the project's budget](review-loop/README.md#the-budgets-of-time) | it is red |
 | a run a session asked for in `checks` | 1 hour, 3 per session | it is stopped and shown as it is; one too many is not made |
@@ -297,6 +297,10 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 
 The rules of a change are in the `AGENTS.md` of the dotfiles repository, "T3 Code". The prompts are the `.md` files of
 a workflow's folder, read at the start of each run.
+
+Use code for anything it can reliably determine, compute, check, transform or carry out. An agent is for judgement.
+Before adding a call, check whether an existing step, a function or a field in the structured result of a session
+already doing the work will do. Keep bookkeeping, routing, counting, deduplication, expiry and metrics in code.
 
 The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreutils;
 `.github/workflows/t3-workflows.yaml` runs them on a change of the workflows:

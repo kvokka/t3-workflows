@@ -2,7 +2,6 @@
 // and the place it works in.
 import { Model } from "./sessions.mjs";
 import { Waited } from "./shell.mjs";
-import { Observations } from "./lessons.mjs";
 import { findingFields } from "./findings.mjs";
 import { Answers, Requests } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
@@ -36,6 +35,17 @@ export const Payload = S.Struct({
   reviewer: S.optional(Model),
   summarizer: S.optional(Model),
 });
+
+const Observations = S.Array(S.Struct({
+  kind: S.Literals(["offer", "confirm", "withdraw"]),
+  evidence: S.String,
+  id: S.optional(S.String), // a hint in this session's brief, for confirm and withdraw
+  symptom: S.optional(S.String),
+  action: S.optional(S.String),
+  when: S.optional(S.String),
+  files: S.optional(S.Array(S.String)),
+  transient: S.optional(S.Boolean),
+}));
 
 export const CoderResult = S.Struct({
   status: S.Literals(["done", "partial", "blocked"]),

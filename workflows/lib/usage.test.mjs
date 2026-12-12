@@ -44,7 +44,7 @@ step("l", "coder-2-again", "t3");
 step("other", "coder-1", "t4");
 // The planner's rounds share a thread, and the second took two turns: its first wrote again a context its cache lost.
 step("l", "code-1", "t5", 1);
-step("l", "lessons-1", "t5", 2);
+step("l", "reviewer-1", "t5", 2);
 turn("t1", 1, u("opus", 100, 60, 30, 5));
 turn("t2", 1, u("opus", 2000, 1500, 400, 50));
 turn("t3", 1, u("opus", 1000, 900, 0, 10, "partial"));
@@ -63,13 +63,13 @@ assert.deepEqual(got.rows.get("program · milestone\topus"), [10, 60, 30, 0, 5, 
 assert.deepEqual(got.totals.get("opus"), [210, 2460, 430, 0, 65, 3, 0]);
 // Each turn of a shared thread is counted once, for its own step; `rewrite` is what a turn wrote beyond its growth.
 assert.deepEqual(got.rows.get("review-loop build/root · code\topus (5m cache)"), [100, 0, 900, 0, 10, 1, 0]);
-assert.deepEqual(got.rows.get("review-loop build/root · lessons\topus (5m cache)"), [50, 1200, 1250, 950, 10, 2, 1]);
+assert.deepEqual(got.rows.get("review-loop build/root · reviewer\topus (5m cache)"), [50, 1200, 1250, 950, 10, 2, 1]);
 assert.equal(got.missing, 3);
 // A turn whose count names no model is a row of its own.
 assert.deepEqual(got.rows.get("review-loop build/root · coder\t—"), [10, 0, 0, 0, 1, 1, 0]);
 const text = markdown(got, "t3 v0");
 assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 400 \| 0 \| 60 \| 2 \|/);
-assert.match(text, /\| review-loop build\/root · lessons \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
+assert.match(text, /\| review-loop build\/root · reviewer \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
 assert.match(text, /3 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
 assert.throws(() => usage(db, "none"), /no run none/);
 // A provider that reports no cache counters has read and written none: all its input is uncached.
@@ -126,7 +126,7 @@ rmSync(projects, { recursive: true });
 const row = (label) => sessions.find((r) => r.label === label);
 // A shared thread's calls go to the step whose turn they are in; a session T3 no longer keeps has no size.
 assert.deepEqual(row("review-loop build/root · code-1"), { label: "review-loop build/root · code-1", model: "opus", start: 500, peak: 1000, window: 1e6, compactions: 0 });
-assert.deepEqual(row("review-loop build/root · lessons-1"), { label: "review-loop build/root · lessons-1", model: "opus", start: 1100, peak: 1300, window: 1e6, compactions: 1 });
+assert.deepEqual(row("review-loop build/root · reviewer-1"), { label: "review-loop build/root · reviewer-1", model: "opus", start: 1100, peak: 1300, window: 1e6, compactions: 1 });
 assert.equal(row("review-loop build/root · coder-2-again").start, undefined);
 // Subagents follow their session.
 assert.deepEqual(
@@ -139,7 +139,7 @@ assert.equal(row("↳ codex").start, undefined);
 // A run nobody started under the program has no rows.
 assert.equal(sessions.length, 8);
 const table = contextMarkdown(sessions);
-assert.match(table, /\| review-loop build\/root · lessons-1 \| opus \| 1k \| 1k \/ 1\.00M \| 1 \|/);
+assert.match(table, /\| review-loop build\/root · reviewer-1 \| opus \| 1k \| 1k \/ 1\.00M \| 1 \|/);
 assert.match(table, /\| ↳ tests \\\| docs \| sonnet \| 300 \| 700 \/ 1\.00M \| 1 \|/);
 assert.match(table, /\| ↳ walk \| haiku \| 200 \| 600 \| 1 \|/);
 assert.match(table, /\| review-loop build\/root · coder-2-again \| — \| — \| — \| 0 \|/);
