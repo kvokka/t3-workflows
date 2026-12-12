@@ -85,6 +85,11 @@ try {
   const api = join(tmp, "o", "api");
   mkdirSync(api);
   git(api, "init", "-q");
+  // An array index would pass the name check and give the neighbour a loop named "0".
+  config({ repos: [{ name: "service", path: "../api" }] });
+  await assert.rejects(configOf(root).run(), /repos must be an object keyed by repository name/);
+  config({ repos: [{ name: "root", path: "." }, { name: "service", path: "../api" }] });
+  await assert.rejects(setupOf(root, "program/test").run(), /repos must be an object keyed by repository name/);
   config({ repos: { service: { path: "../api" }, billing: { path: "../payments/api" } } });
   await assert.rejects(setupOf(root, "program/collision").run(), /service .*\/api\) and billing .*payments\/api\) share the worktree folder/);
   assert.equal(git(root, "branch", "--list", "program/collision"), "");
