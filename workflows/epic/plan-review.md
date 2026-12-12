@@ -34,7 +34,9 @@ digest leaves a doubt. You change nothing and commit nothing.
   sized above its measured need. Name the free tool, or the size.
 - **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
-  it builds on; how the system is started is the first seam when the feature changes it.
+  it builds on. Check that dependent seams wait for their prerequisites. The plan starts a new batch before
+  these seam numbers (counting from one) — {{waits}}. A repeated provider or a change of role also starts
+  a batch. A consumer builds its calls together within a batch. Check startup first when the feature changes it.
 - Check the scope against the request and the project's release, compatibility and migration policy. Flag
   missing protections for existing consumers, data and published interfaces even if no release is requested.
   Flag new guarantees, gates or migrations without a basis in the request, owner decisions or project evidence.

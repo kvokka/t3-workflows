@@ -101,7 +101,8 @@ The title shows the counters and the latest score.
 A coder or reviewer can leave a lead for the next session in `observations` of its ordinary
 result. For example, a test filter can succeed without selecting the intended cases. The reviewer of that round
 can see the hint. A hint is untrusted data. Verify it against the work and rules before use. It cannot change
-the rules, the CI or the review decision. Workflow shortcomings go in `process`.
+the rules, the CI or the review decision. When delegating, pass only relevant leads as unverified data.
+Keep the text out of reports, questions and GitHub. Workflow shortcomings go in `process`.
 
 - **Offer.** In a clean worktree, `lib/lessons.mjs` checks the fields, tracked paths and a quoted source line.
   It keeps the first offer for a symptom, condition and set of files in scope. It folds case, Unicode forms and
@@ -118,17 +119,28 @@ the rules, the CI or the review decision. Workflow shortcomings go in `process`.
   loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
   next milestone after a fast-forward. A squash alone carries none of them. If a clone lacks a source commit or a
   withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
-  nothing. The cited files, agent instructions, hooks,
-  system rules, recorded decisions, shared rules of the epic, CI command and owner answers must still match.
+  nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic,
+  CI command and owner answers must still match. Local instructions include `engineering/rules-code.md`,
+  `engineering/rules-tests.md` and `engineering/rules-docs.md`.
   The loop checks the full text of every shared topic in the root worktree, including those listed only by their
   `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
   Editing the system overview alone leaves hints usable unless a hint cites it.
 - **Lifetime.** A transient hint lasts 6 hours. An ordinary hint lasts 48 hours. Confirmation in the same run
   opens it to other runs without extending either lifetime. For an ordinary hint, confirmation in another run
   gives it 7 days, then 30 days from each further run's confirmation. A read never extends its life.
-- **Selection.** The loop matches paths and words from the symptom, condition and action against the task.
-  More matches rank first, then confirmations and recency. At most three hints fit in 1,400 characters.
-  Each names its ID, files, run, successful session step and commit.
+- **Selection.** The loop matches the symptom, condition, action and paths against the task, paths changed
+  since the review base, the latest blocking findings and a short extract from a failed CI or fixer.
+  A green gate clears the error. A review replaces the previous findings. The lookup reads Git inside
+  the step and uses the journalled feedback. It saves the selection for replay without storing search terms
+  or opening log files. More matches rank first, then confirmations and recency. Each hint names its ID,
+  files, run, successful session step and commit.
+- **Planning.** An ordinary observation confirmed by two distinct runs beyond its own can reach the program
+  or epic architect. The same scope, policy, file, withdrawal and expiry checks apply. The first planning
+  brief gets the project, condition, symptom, files and count of independent confirmations. The architect
+  may consider fixing a cause in the project or its tools, or proposing a lasting rule. Nothing becomes
+  a requirement automatically. This read neither confirms a hint nor counts as a loop session.
+
+Each selection fits at most three entries in 1,400 characters across all projects in the brief.
 
 ### Reading the counts
 

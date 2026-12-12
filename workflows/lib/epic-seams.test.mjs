@@ -1,68 +1,146 @@
-// The seams of an epic (lib/epic-seams.mjs) built by sessions that answer at once, the order its pull requests merge in
-// and the end its loops and its board give it, without T3: `node lib/epic-seams.test.mjs`.
+// Exercise the actual plan, seam briefs and loop inputs with disposable checkouts and fake T3.
 import assert from "node:assert/strict";
-import "./test-runtime.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fakeStep, records } from "./test-runtime.mjs";
 
-let answers = {}; // step -> what its session returns, over a side with nothing to say; null: the session dies
-let steps = [];
-let models;
-let word = null; // the owner's choice about a session that died twice
-const named = (name, value) => (assert.ok(!steps.includes(name), `two steps are named ${name}`), steps.push(name), Effect.succeed(value));
-const side = { summary: "built", files: [], gaps: [] };
+const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
+const names = ["root", "prices", "stock", "web", "mobile"];
+const worktrees = Object.fromEntries(names.map((repo) => [repo, join(tmp, "o", repo)]));
+const root = worktrees.root;
+const repos = names.map((repo) => ({ repo, task: "build", done: "built", rules: [] }));
+const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
+  ({ provider, consumers, need: `Get ${provider}`, afterPrevious });
+const independent = ["root", "prices", "stock"].map((name) => link(name));
+const plan = { title: "Inventory", root: "", criteria: ["Items listed"], repos, seams: independent };
+const briefs = new Map();
+const models = new Map();
+const custom = (model) => ({ instanceId: "local", model });
+const loops = new Map();
+const active = new Set();
+let answers;
+const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
+const { step } = T3;
 Object.assign(T3, {
-  step: Object.assign((name) => named(name, { dead: true, details: "failed" }), { try: (name) => named(name, { outcome: "done", value: 0 }) }),
-  ask: (name) => named(name, { value: { choice: word } }),
-  agent: { try: (name, { model }) => {
-    models[name] = model;
-    return named(name, answers[name] === null ? { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } } : { outcome: "done", value: { ...side, ...answers[name] } });
-  } },
+  step: fakeStep((name, opts, body) => {
+    if (name.includes("/diagnosis-")) return Effect.succeed({ dead: true, details: "failed" });
+    return /^loop-build-[^/]+$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, opts, body);
+  }),
+  ask: () => Effect.succeed({ value: { choice: "stop" } }),
+  stop: (reason) => Effect.fail(new Error(reason)),
+  agent: { try: (name, { brief, returns, project, model }) => Effect.promise(async () => {
+    assert.ok(!briefs.has(name), name);
+    briefs.set(name, brief);
+    models.set(name, model);
+    if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
+    if (name === "plan-1") return { outcome: "done", value: plan };
+    if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
+    assert.ok(!active.has(project), name);
+    active.add(project);
+    await Promise.resolve();
+    active.delete(project);
+    if (answers[name] === null) return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
+    const value = answers[name] ?? (name.endsWith("-review") ? { fixes: [], note: "" } : {
+      contracts: [...brief.matchAll(/^### Seam (\d+)/gm)].map(([, n]) => row(Number(n), `${name}-item${n}`)).reverse(),
+    });
+    assert.equal(returns.validate(value), true, name);
+    return { outcome: "done", value };
+  }) },
+  start: ({ name }, { epic, task }) => Effect.sync(() => {
+    assert.equal(name, "review-loop");
+    assert.equal(active.size, 0);
+    loops.set(epic.repo, task);
+    records.set(`run-results/${epic.repo}`, { disposition: "passed", head: "tested", outcome: "passed", summary: "done" });
+    return { runId: epic.repo };
+  }),
 });
-const { seamsOf } = await import("./epic-seams.mjs");
+const { default: epic } = await import("../epic.mjs");
+const { sideResult, seamReview } = await import("./epic-schema.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");
-
-const build = (given, choice, input = {}, coder) => {
-  models = {};
-  [answers, steps, word] = [given, [], choice];
-  const one = (value) => ({ api: value, web: value });
-  return seamsOf({
-    input: { root: "/root", ...input },
-    run: { id: "run" },
-    plan: { repos: [{ repo: "api", task: "" }, { repo: "web", task: "" }], seams: [{ provider: "api", consumers: ["web"], need: "orders" }] },
-    repos: { api: { path: "/api" }, web: { path: "/web", coder } },
-    places: one({ path: "/w" }),
-    inRepo: () => ({}),
-    neighbours: () => "",
-    rulesFor: () => "",
-    prompts: { seam: "", "seam-review": "" },
-    log: [],
-    end: (reason) => Effect.fail(new Error(reason)),
-  }).run();
+const build = async (id, given = {}, seams = independent, input = {}) => {
+  models.clear();
+  briefs.clear();
+  loops.clear();
+  answers = given;
+  plan.seams = seams;
+  await epic.body({ root, task: "List items", planReviewers: [], worktrees, ...input }, { id }).run();
+  await epic.onEnd({}, { id, outcome: "completed" }).run();
+  return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
-const review = { fixes: [{ repo: "web", fix: "read the total" }], note: "" };
-// What a using side lacks goes to the serving side; what it still lacks after the review stays with the seam.
-const [seam] = await build({ "seam-1-consumer-web": { gaps: ["a total"] }, "seam-1-review": review, "seam-1-consumer-review-web": { gaps: ["a currency"] } });
-assert.deepEqual([seam.gaps, seam.open], [["`web`: a total"], ["`web`: a currency"]]);
-const { CODER, ARCHITECT } = await import("./sessions.mjs");
-assert.deepEqual(models["seam-1-review"], CODER);
-assert.deepEqual(models["seam-1-provider"], ARCHITECT);
 
-const custom = (model) => ({ instanceId: "local", model });
-const input = { seam: custom("side"), seamReviewer: custom("review") };
-await build({ "seam-1-review": review }, null, input, custom("web"));
-assert.deepEqual(models["seam-1-review"], input.seamReviewer);
-assert.deepEqual(models["seam-1-provider"], input.seam);
-assert.deepEqual(models["seam-1-consumer-web"], custom("web"));
-assert.deepEqual(models["seam-1-consumer-review-web"], custom("web"));
-await build({}, null, { seamReviewer: null });
-assert.ok(!steps.includes("seam-1-review"));
+try {
+  for (const [repo, cwd] of Object.entries(worktrees)) {
+    mkdirSync(cwd, { recursive: true });
+    const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
+    git("init", "-qb", "main");
+    git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(cwd, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+    if (repo === "root") writeFileSync(join(root, "epic.json"), JSON.stringify({
+      repos: Object.fromEntries(names.map((n) => [n, { path: n === "root" ? "." : `../${n}`, about: n, coder: n === "web" ? custom("web") : undefined }])),
+    }));
+    git("add", ".");
+    git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "base");
+  }
+  assert.deepEqual(await build("simple"), [
+    "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve",
+    "seam-1-web/use", "seam-1-mobile/use", "seam-1-review", "seam-2-review", "seam-3-review",
+  ]);
+  const { CODER, ARCHITECT } = await import("./sessions.mjs");
+  assert.deepEqual(models.get("seam-1-review"), CODER);
+  assert.deepEqual(models.get("seam-1-root/serve"), ARCHITECT);
+  assert.equal(loops.size, 5);
+  for (const n of [1, 2, 3]) {
+    assert.match(briefs.get(`seam-${n}-review`), new RegExp(`web/use-item${n}.*mobile/use-item${n}`, "s"));
+    assert.match(loops.get("web"), new RegExp(`verify seam-1-web/use-item${n}`));
+  }
+  assert.doesNotMatch(loops.get("web"), /mobile\/use/);
+  const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
+  const input = { seam: custom("side"), seamReviewer: custom("review") };
+  await build("repairs", {
+    "seam-1-web/use": { contracts: [row(3, "list", ["quantity"]), row(1, "ids"), row(2, "old", ["currency"])] },
+    "seam-2-review": review("prices", "web"),
+    "seam-3-review": review("mobile", "web"),
+    "seam-2-web/fix-consumer": { contracts: [row(3, "counts", ["unit"]), row(2, "money")] },
+  }, independent, input);
+  assert.deepEqual(models.get("seam-1-review"), input.seamReviewer);
+  assert.deepEqual(models.get("seam-1-root/serve"), input.seam);
+  assert.deepEqual(models.get("seam-1-web/use"), custom("web"));
+  assert.deepEqual(models.get("seam-2-web/fix-consumer"), custom("web"));
+  assert.match(briefs.get("seam-2-prices/gaps"), /web.*currency/s);
+  assert.doesNotMatch(briefs.get("seam-2-prices/gaps"), /quantity/);
+  assert.match(briefs.get("seam-3-stock/gaps"), /quantity/);
+  assert.match(briefs.get("seam-2-web/fix-consumer"), /prices\/fix-provider.*repair web.*Seam 3/s);
+  assert.doesNotMatch(briefs.get("seam-2-web/fix-consumer"), /repair mobile|repair prices|Seam 1/);
+  assert.doesNotMatch(briefs.get("seam-3-mobile/fix-consumer"), /Seam 2/);
+  assert.match(loops.get("web"), /money\.ts.*verify money.*counts\.ts.*verify counts.*unit/s);
+  assert.doesNotMatch(loops.get("web"), /old\.ts|list\.ts/);
+  assert.match(loops.get("stock"), /unit/);
+  assert.doesNotMatch(loops.get("prices"), /unit/);
 
-// A session that dies is started again, under a name no other session of the seam has.
-await build({ "seam-1-provider": null, "seam-1-consumer-web": { gaps: ["a total"] }, "seam-1-review": { fixes: [] } });
-assert.ok(steps.includes("seam-1-provider-again") && steps.includes("seam-1-provider-gaps"));
-// One that dies twice waits for the owner, who may end the epic there.
-await assert.rejects(build({ "seam-1-consumer-web": null, "seam-1-consumer-web-again": null }, "stop"), /the owner ended the run/);
-assert.ok(!steps.includes("seam-1-review"));
+  for (const next of [link("web", ["mobile"]), link("root"), link("prices", ["root"]), link("prices", ["web"], true)]) {
+    const steps = await build("ordered", { "seam-1-review": review("web") }, [link("root"), next]);
+    assert.ok(steps.indexOf("seam-1-web/fix-consumer") < steps.indexOf(`seam-2-${next.provider}/serve`));
+    assert.equal(steps.at(-1), "seam-2-review");
+  }
+  const unreviewed = await build("skip", {}, independent, { seamReviewer: null });
+  assert.ok(!unreviewed.some((name) => name.endsWith("-review")));
+  const retry = await build("retry", { "seam-1-web/use": null });
+  assert.ok(retry.includes("seam-1-web/use-again"));
+  assert.match(loops.get("web"), /use-again-item3/);
+  await assert.rejects(build("stop", { "seam-1-web/use": null, "seam-1-web/use-again": null }), /the owner ended the run/);
+  assert.ok(!briefs.has("seam-1-review") && !loops.size);
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
+
+for (const numbers of [[1], [1, 1], [1, 3], [1, 2, 3]]) {
+  assert.match(sideResult([1, 2], false).validate({ contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
+}
+assert.match(sideResult([1], true).validate({ contracts: [row(1, "built", ["unknown"])] }), /Only consumers/);
+assert.match(seamReview(["web"]).validate({ fixes: [{ repo: "outside", fix: "check" }] }), /side/);
 
 // The root goes first only while it has no task; with one, a seam it uses holds it back like any other.
 const seams = [{ provider: "api", consumers: ["web", "root"] }];

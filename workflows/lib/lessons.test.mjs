@@ -43,7 +43,7 @@ const record = (name, options, body) => Effect.tap(step(name, options, body), (r
   Effect.sync(() => journal.set(name, row.outcome === "failed" ? row : fromText(row.value))));
 T3.step = fakeStep(record);
 const session = (id, { cwd = project, branch = "main", base = "start", epic, worktree = cwd, query = task, answers = [], ci = "check" } = {}) =>
-  lessons({ input: { project: cwd, epic }, run: { id }, setup: { worktree, branch, base }, task: query, answers, ci });
+  lessons({ input: { project: cwd, epic, ci }, run: { id }, setup: { worktree, branch, base }, task: query, answers });
 const recall = (who, name = "reviewer-1") => who.recall(name).run();
 const learn = async (who, items = [report], name = "coder-1", brief) => {
   await who.learn(name, items, brief).run();
@@ -65,6 +65,7 @@ try {
     write("AGENTS.md", "Use lint --fix", cwd);
     git(cwd, "init", "-qb", "main");
     commit("base", cwd);
+    git(cwd, "tag", "start");
   }
   symlinkSync(join(other, "tasks.sh"), join(project, "outside"));
   commit("link");
@@ -167,6 +168,7 @@ try {
   write("engineering/system/overview.md", "a revised introduction");
   assert.match(await recall(session("overview")), /acceptance/);
   for (const file of ["AGENTS.md", "engineering/system/rules.md", "engineering/system/rules/lint.md",
+    "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
     "engineering/decisions.md", "src/CLAUDE.md", ".codex/hooks.json", "t3.json"]) {
     write(file, "new policy");
     assert.equal(await recall(session(file)), "(none)", file);
