@@ -1,7 +1,7 @@
 // Real worktree contents with a synthetic clock, a local judge and an in-memory T3 store.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { mock } from "node:test";
@@ -192,6 +192,31 @@ try {
   assert.match(await recall(), /feature\/reviewer-1/);
   git(project, "merge", "--ff-only", next);
   assert.equal(await recall(), "(none)");
+
+  // A fresh clone of main after a squash lacks both the source and the withdrawal on the topic branch.
+  records.clear();
+  await learn("shared");
+  await learn("obsolete", { ...report, symptom: "Old filter" });
+  git(project, "switch", "-qc", "topic-work");
+  write("feature", "topic change");
+  commit("topic change");
+  verdict = { outcome: "done", value: { keep: [keep()], withdraw: [1] } };
+  await session("topic", { branch: "topic-work" }).learn("coder-1", [{ ...report, symptom: "New filter" }]).run();
+  git(project, "switch", "-q", "main");
+  git(project, "merge", "--squash", "topic-work");
+  commit("squash");
+  const squashed = await recall();
+  assert.match(squashed, /obsolete\/coder-1/);
+  assert.doesNotMatch(squashed, /topic\//);
+  const source = join(root, "o", "source");
+  renameSync(project, source);
+  git(root, "clone", "--no-local", "--single-branch", source, project);
+  const remaining = await recall();
+  assert.match(remaining, /shared\/coder-1/);
+  assert.doesNotMatch(remaining, /obsolete|topic\//);
+  await learn("fresh", { ...report, symptom: "Another filter" });
+  assert.match(await recall(), /fresh\/coder-1/);
+
   records.clear();
   for (let i = 0; i < 5; i++) await learn(`budget-${i}`, { ...report, symptom: `case ${i}` });
   const shown = await recall();

@@ -7,6 +7,7 @@ import { Said, markRead, unread } from "./github.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
+import { checkGoal, prdGoal } from "./program-completion.mjs";
 import { Milestone } from "./program-keys.mjs";
 import { LOOP_ROUNDS, bullets, fill } from "./shell.mjs";
 import { step } from "./step.mjs";
@@ -14,7 +15,7 @@ import { step } from "./step.mjs";
 const { agent } = T3;
 const S = Schema;
 
-const PLANS = 3; // sessions of the architect on one milestone: the first, and one per answer of the owner
+const PLANS = 3; // includes replies to the owner and corrections to the evidence
 
 // The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
@@ -109,7 +110,19 @@ export const architect = (c) =>
         continue;
       }
       const draft = planned.value;
-      if (reviewed < PLAN_REVIEWS && reviewers.length > 0 && !draft.done && !draft.stop) {
+      if (!draft.stop && (draft.done || prdGoal(input))) {
+        const check = yield* step.try(`goal-${k}`, { returns: S.String }, checkGoal(c, draft));
+        if (check.outcome === "failed") {
+          said = `The workflow refused this plan. ${check.reason}`;
+          if (k === sessions) return yield* end(`${said} ${where}`);
+          continue;
+        }
+        if (draft.done) {
+          milestone = { ...draft, note: [draft.note.trim(), check.value, ...found.missing].join("\n\n") };
+          break;
+        }
+      }
+      if (reviewed < PLAN_REVIEWS && reviewers.length > 0 && !draft.stop) {
         reviewed++;
         if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
         const review = yield* reviewOf({
@@ -159,7 +172,7 @@ export const architect = (c) =>
       // The architect's dispute with its reviewers, or `approvePlan` of the epics' input, in a root that is the only
       // repository: no epic puts a plan before the owner there, and the milestone's task is the plan its loop builds.
       const question =
-        setup.loop && !draft.done && !draft.stop
+        setup.loop && !draft.stop
           ? planQuestion({
               found,
               replies: draft.replies,

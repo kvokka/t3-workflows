@@ -43,17 +43,32 @@ flowchart TD
   open questions, live constraints and owner directions with their end conditions. It links to the goal and
   `engineering/decisions.md`. Completed work leaves the plan. Git and issues keep the history.
 - **A PRD is planning input.** Keep it through every milestone, interruption and retry. Each task says how the
-  reader's scenario changes. Before declaring success the architect checks each criterion against the merged
-  documentation or tests in the owning repositories. Missing evidence goes back into the plan. Behaviour needs
-  tests. The final planning commit preserves unresolved questions in `engineering/assumptions.md`, removes the
-  temporary PRD and its pointers, and clears the program's work from the roadmap. The final note names the
-  evidence and the source commit. A run interrupted at that commit can read the goal from its parent.
+  reader's scenario changes. Missing evidence goes back into the plan. The architect keeps unresolved questions
+  in `engineering/assumptions.md` and clears the program's work from the roadmap at completion.
 - **A milestone is no release.** What an earlier milestone wrote (a format, stored data, a binary) binds no later
   one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
   guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
   the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
   owner with its `note` (one comment on the program's issue, named after the milestone, and a message to `thread`)
   and goes on.
+
+## Finishing a goal
+
+For every goal, including plain text, the architect returns a final note and `coverage` linking each criterion
+to a test or manual page. Behaviour needs tests. The architect judges completeness and what the evidence proves.
+The workflow checks that the note and list have content and each entry names a criterion and a nonblank line
+in a file on the owning repository's `program/<id>` branch. It adds the addresses to the note. Keep the mapping
+out of the repository.
+
+When the goal names the root `PRD.md`, the file must be present on the program branch to plan another build.
+The architect retires it only after checking coverage and removing pointers. The workflow checks its absence,
+verifies `prdSource` against the parent of the deletion on the program branch and reads the file at that commit.
+It checks local Markdown links in the root repository, plus references by name in the roadmap, `AGENTS.md` and
+`CLAUDE.md`. A run interrupted after deletion checks the same source again. If work remains, the architect
+restores the input before continuing. Other goals leave the PRD alone.
+
+A failed check returns the reason to the architect within the planning limit. If attempts run out, the program
+ends with the reason and leaves its pull requests in draft.
 
 ## Building a milestone
 
