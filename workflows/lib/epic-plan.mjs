@@ -9,10 +9,11 @@ import { PLAN_REVIEWERS, PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, revi
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { Topics, topicLines, topicsOf } from "./epic-rules.mjs";
+import { checkProjects } from "./project.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
-import { step } from "./step.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const { agent } = T3;
 
@@ -45,13 +46,15 @@ export const planOf = (ctx) =>
       planner = session.thread;
       return session.value;
     });
+    // Check the worktrees selected by base before even the selection turn or the first scout.
+    const paths = names.map((name) => places[name]?.path ?? ctx.repos[name].path);
+    const known = yield* step.try("rules-plan", { returns: Topics, retry: READ_RETRY },
+      Effect.tryPromise({ try: () => checkProjects(places.root.path, paths), catch: (cause) => cause }));
+    if (known.outcome === "failed") return { stop: known.reason };
     const scouts = yield* scoutsOf(ctx, turn);
     if (scouts.stop) return scouts;
     let plan = null;
     let outline = "";
-    // The plan: one thread of the architect, which goes on for each answer of the owner.
-    const known = yield* step.try("rules-plan", { returns: Topics }, topicsOf(places.root.path));
-    if (known.outcome === "failed") return { stop: known.reason };
     const topics = topicLines(known.value) || "(none: the root keeps no topics of rules)";
     let said = "(nothing yet)";
     const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
@@ -70,7 +73,7 @@ export const planOf = (ctx) =>
       const draft = yield* turn(`plan-${n}`, Plan, brief);
       if (!draft) return { stop: "the owner ended the run when the architect died" };
       // The architect may add a topic in its commit: the names are checked against the root as it left it.
-      const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics }, topicsOf(places.root.path));
+      const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics, retry: READ_RETRY }, topicsOf(places.root.path));
       if (drafted.outcome === "failed") return { stop: drafted.reason };
       const errors = planErrors(draft, names, drafted.value.map((t) => t.name));
       if (errors.length) {

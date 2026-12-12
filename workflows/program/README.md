@@ -47,12 +47,9 @@ flowchart TD
 - **A PRD is planning input.** Keep it through every milestone, interruption and retry. Each task says how the
   reader's scenario changes. Missing evidence goes back into the plan. The architect keeps unresolved questions
   in `engineering/assumptions.md` and clears the program's work from the roadmap at completion.
-- **A milestone is no release.** What an earlier milestone wrote (a format, stored data, a binary) binds no later
-  one, until the goal names a release. An obligation the goal does not state (a compatibility, a migration, a
-  guarantee, a supported version) is the owner's to take on: the architects leave it out and name it in `decisions`,
-  the plan's reviewers send back a plan that takes one on, and the run puts the program architect's before the
-  owner with its `note` (one comment on the program's issue, named after the milestone, and a message to `thread`)
-  and goes on.
+- **Compatibility follows project policy.** The architect and reviewers check owner decisions, supported
+  versions, actual consumers, data and interfaces. A goal silent about releases leaves these protections in
+  place. The architect lists proposed new obligations in `decisions` for the owner.
 
 ## Finishing a goal
 
@@ -95,7 +92,7 @@ with no epic between:
 - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
   again), in the program's worktree; the loop is reviewed from `program/<id>`, so its reviewer sees the whole
   milestone.
-- `epic.json` may still give the root's loop its `ci`, and name the `roadmap`. Of
+- The optional `epic.json` can name the `roadmap`. The loop uses the root's `t3.json`. Of
   `epic` of the program's input the loop takes `ciCycles`, `reviews` and `passScore`, `planReviewers` are the reviewers of
   the milestone's task (`[]`: no review), and `approvePlan` puts the reviewed task before the owner, who
   approves it, answers (the architect plans again) or stops.
@@ -217,6 +214,7 @@ builds ahead (`stack-build`, optional) and run the end-to-end tests on it (`stac
 ```json
 {
   "scripts": [
+    { "name": "ci", "command": "mise run ci" },
     { "name": "stack-up", "command": "./scripts/stack-up.sh" },
     { "name": "stack-down", "command": "./scripts/stack-down.sh" },
     { "name": "stack-build", "command": "./scripts/stack-build.sh" },
@@ -284,11 +282,13 @@ starts outlives it.
   its reported head differs, its work stays on the milestone branch for the owner to decide; it is not treated as a
   stand failure to merge automatically. After a repair, the old stand is stopped with its own command before the
   commands are read again for a new start. A failed stop prevents a restart.
-- `stack-down` stops the stand and exits 0 once it is gone. One that exits otherwise, or a root that has none, leaves
+- `stack-down` stops the stand and exits 0 once it is gone. A failed stop leaves
   the stand up, which the run says on the milestone's issue and in its report. The run keeps the stand's record and
   tries again at its next stop, and a cancel does.
 
-A root that has no `stack-up` by then leaves no stand: the owner is shown none, and a milestone with QA or end-to-end
+Define `stack-up` and `stack-down` together. The project check rejects a partial pair before startup.
+Both may be absent while a milestone or the loop writing the tests creates the stand. The program reads
+the scripts again from the resulting worktree. A root that still has no pair leaves no stand: the owner is shown none, and a milestone with QA or end-to-end
 tests to run is not checked. At its [time limit](../README.md#limits), a script is stopped with its process group,
 including a background server that `stack-up` started in that group. A `stack-up` or `stack-e2e` cut short leaves
 the milestone not checked. A timed-out `stack-build` is reported and startup goes ahead. A timed-out `stack-down`

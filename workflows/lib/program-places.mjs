@@ -1,5 +1,6 @@
 // The program's branches and the worktrees its milestones are built in (program.mjs).
 import { prepareWorktree, readConfig } from "./epic-repos.mjs";
+import { checkProjects } from "./project.mjs";
 import { exec, git, hasBranch } from "./shell.mjs";
 
 // What is uncommitted in `path`, on the branch `on`, in a stash named after it, where `leftOf` of lib/program-left.mjs
@@ -43,20 +44,20 @@ export const recover = (path, names) =>
 // epic plans across repositories there, and a review loop of the root builds each milestone (`loop`).
 export const setupOf = (root, branch, base) =>
   Effect.gen(function* () {
-    const config = yield* readConfig(root, false);
+    const config = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : base);
     const repos = Object.fromEntries(Object.entries(config.repos).map(([name, repo]) => [name, repo.path]));
     const alone = Object.keys(repos).every((name) => name === "root");
-    const { ci } = config.repos.root ?? {};
     const places = {};
     for (const [name, path] of Object.entries({ ...repos, root })) {
       places[name] = yield* prepareWorktree(path, branch, base);
       yield* home(places[name], branch);
     }
+    yield* Effect.tryPromise({ try: () => checkProjects(places.root, places), catch: (cause) => cause });
     return {
       worktree: places.root,
       roadmap: config.roadmap,
       repos,
       places,
-      ...(alone ? { loop: ci ? { ci } : {} } : {}),
+      loop: alone,
     };
   });

@@ -25,7 +25,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 34,
+    version: 35,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -98,7 +98,7 @@ export default workflow(
       const asking = questions(input.root, issue, run.id, input);
       const owner = (question) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` });
 
-      const config = yield* step.try("config", { returns: Config }, configOf(input.root));
+      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.root, input.base));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
       if (!task.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");

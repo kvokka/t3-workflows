@@ -1,6 +1,6 @@
 // Exercise the whole loop with scripted agents, CI, worktree snapshots and owner answers.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeStep, records } from "./test-runtime.mjs";
@@ -8,6 +8,7 @@ import { fakeStep, records } from "./test-runtime.mjs";
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const project = join(root, "o", "paint");
 mkdirSync(project, { recursive: true });
+const writeGate = (command) => writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
 const blocked = { status: "blocked", question: "Which colour?", report: "", observations: [] };
 const done = { status: "done", report: "ready", observations: [] };
 const feedback = { ...done, status: "ci", report: "check the palette" };
@@ -39,10 +40,12 @@ T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
     : { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] });
   assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
-  return { outcome: "done", value: sessions[name] };
+  const session = sessions[name];
+  return { outcome: "done", value: typeof session === "function" ? session() : session };
 }) };
 const loop = (await import("../review-loop.mjs")).default;
 const run = (agents, results = {}, input = {}) => {
+  writeGate("check");
   briefs = {};
   calls = [];
   sessions = agents;
@@ -52,10 +55,22 @@ const run = (agents, results = {}, input = {}) => {
     "end-tree": clean,
     ...results,
   };
-  return loop.body({ project, task: "paint it", ci: "check", ...input }, { id: "loop-test" }).run();
+  return loop.body({ project, task: "paint it", ...input }, { id: "loop-test" }).run();
 };
 
 try {
+  // The coder edits the candidate after setup. Let the loop read the resulting project file.
+  const changeGate = (command) => () => {
+    writeGate(command);
+    return done;
+  };
+  await run({ "coder-1": changeGate("new gate"), "reviewer-1": pass });
+  assert.match(briefs["coder-1"], /`check`/);
+  assert.match(briefs["reviewer-1"], /new gate/);
+  await run({ "coder-1": changeGate(""), "reviewer-1": pass }, {}, { ci: "one-off" });
+  assert.match(briefs["reviewer-1"], /one-off/);
+  assert.match(await run({ "coder-1": changeGate("") }, {}, { ciCycles: 1 }), /t3\.json:.*nonblank command/);
+  assert.deepEqual(calls, ["coder-1", "summary"]);
   owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
   const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
@@ -65,17 +80,17 @@ try {
 
   // Green feedback on the final allowed CI cycle still permits confirmation and review.
   const confirm = { "coder-1": feedback, "coder-2": done, "reviewer-2": pass };
-  const result = await run(confirm, { "ci-1": { ...green, seconds: 249 } }, { ciCycles: 1 });
+  const result = await run(confirm, { "ci-1": { ...green, seconds: 23 } }, { ciCycles: 1 });
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "reviewer-2", "summary"]);
-  assert.match(briefs["coder-2"], /249 seconds.*may also run the whole test suite.*check the palette/s);
+  assert.match(briefs["coder-2"], /targeted tests only.*check the palette.*23 seconds/s);
   assert.equal(result.ciCycles, 1);
   assert.equal(result.reviews, 1);
 
   const moved = { head: "new", dirty: 0 };
   await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
     "ready-2": moved, "tree-2": moved, "end-tree": moved });
-  assert.match(briefs["coder-1"], /249 seconds.*may also run the whole test suite/s);
-  assert.match(briefs["coder-2"], /600 seconds.*targeted tests only/s);
+  assert.match(briefs["coder-1"], /targeted tests only/);
+  assert.match(briefs["coder-2"], /targeted tests only.*10 minutes/s);
   assert.ok(calls.includes("ci-2"));
 
   // Red cycles never buy a review. They spend the same budget before and after a review.

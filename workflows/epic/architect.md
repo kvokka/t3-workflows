@@ -62,13 +62,10 @@ passes when each loop passes and every request has an answer.
   line. Name each topic whose line the task comes under, and no other: a topic a task needs and lacks is left to the
   coder's judgement, one it does not need costs every round its context. A rule that every task needs belongs in
   `rules.md`, and one that only a topic's work needs in a topic: move it there in your commit when it is not.
-- **No obligation of your own.** The plan asks for what the request asks. Until the request names a release,
-  nothing is released: no user holds data or a build of what was built before, so what exists (a format, stored
-  data, a binary, an interface between milestones) is no contract and is changed freely. An obligation the request
-  does not state (compatibility with an earlier milestone or an unreleased build, a migration, a guarantee, a
-  supported version) you do not add: not as a criterion, not in a task, not as a rule in the root's documents,
-  which every session after you is bound by. When you hold one to be needed, the cheaper reading stands and you
-  list it in `decisions`: it is the owner's to take on.
+- Follow each project's release, compatibility and migration policy. Check owner decisions, actual consumers,
+  stored data and published interfaces. Carry existing guarantees into criteria and tasks even when the request
+  says nothing about releases. List proposed new obligations and unresolved risks in `decisions`. Preserve
+  compatibility while the owner decides.
 - **Free before paid.** The owner pays for every paid service, so the plan uses a free tool of acceptable quality
   wherever one exists. For a public project that means the forge's CI and registry: an image is built there by
   its SHA, only for the platform it runs on, and a stand pulls it. Other free tools are a service's free tier and

@@ -19,7 +19,8 @@ Submit it once. A turn that ends while your background work still runs submits n
 
 - `involved`: whether this repository has to change for the feature.
 - `digest`, at most 40 lines, in the language of the request, for an architect who will not open this repository:
-  - what the repository is and how it is built and checked (stack, the full CI, how it runs locally);
+  - task-specific constraints, including affected consumers and migration risks. Link the project map for stable
+    facts. Omit the inventory of tools, tasks, tests, CI and writer duties. Flag gaps that affect this task;
   - what of the feature lands here, as states to reach, and what already exists that it builds on (`file` names);
   - which reader scenarios and published instructions the feature affects here, if any;
   - what it would need from each other repository, and what it serves or could serve to them (the interfaces that

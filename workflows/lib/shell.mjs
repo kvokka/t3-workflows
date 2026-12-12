@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
+import { scriptsIn } from "./project.mjs";
 import { live } from "./live.mjs";
 import { step } from "./step.mjs";
 
@@ -87,24 +88,11 @@ export const Tree = S.Struct({ head: S.String, dirty: S.Number });
 export const tree = (cwd) =>
   Effect.gen(function* () {
     const head = yield* git(cwd, "rev-parse", "HEAD");
-    const status = yield* git(cwd, "status", "--porcelain");
+    const status = yield* git(cwd, "status", "--porcelain", "--untracked-files=normal");
     return { head, dirty: status ? status.split("\n").length : 0 };
   });
 
-// The scripts of a project's t3.json; none when it has no t3.json.
-// shortcut: t3.json is read as strict JSON, T3 itself accepts comments in it; parse it leniently once a project has them.
-export const scriptsOf = (project) =>
-  Effect.tryPromise({
-    try: async () => {
-      try {
-        return JSON.parse(await readFile(join(project, "t3.json"), "utf8")).scripts ?? [];
-      } catch (error) {
-        if (error.code === "ENOENT") return [];
-        throw error;
-      }
-    },
-    catch: (cause) => cause,
-  });
+export const scriptsOf = (cwd) => Effect.tryPromise({ try: () => scriptsIn(cwd), catch: (cause) => cause });
 
 // `{{name}}` of a prompt becomes its value. A value is not read again, so a task may hold braces of its own.
 export const fill = (prompt, values) =>
@@ -191,7 +179,7 @@ export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`
 export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).get, Option.getOrNull);
 // The stand of a program's milestone (the root's stack scripts, the folder and the bare environment they run in), kept
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
-export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.NullOr(S.String) });
+export const Stand = S.Struct({ cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.String });
 export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
 export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints });
 

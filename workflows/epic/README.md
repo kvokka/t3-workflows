@@ -12,6 +12,7 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
 ```json
 {
   "repos": {
+    "root": { "path": ".", "about": "Shared checks and documentation" },
     "api": { "path": "../api", "about": "The HTTP API: accounts, orders" },
     "web": {
       "path": "../web",
@@ -28,7 +29,6 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
 | `repos.<name>.path` | the repository's checkout, whose folder name must be unique among the root and its repositories; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
 | `repos.<name>.about` | one line the architect and the neighbours read |
 | `repos.<name>.coder` | the agent for that repository's side of a seam |
-| `repos.<name>.ci` | its full CI, in place of the script named `ci` of its `t3.json` |
 | `roadmap` | the roadmap file of `program`; default `engineering/roadmap.md` |
 
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
@@ -37,9 +37,10 @@ The root and every repository are T3 projects. A repository's full CI is the scr
 An epic needs `epic.json`. [A program](../program/README.md) does not: without it, or with one that names only
 `root`, the root is the only repository.
 
-Include the root as `root` with path `.` when it owns stack scripts, shared checks or a published guide. It then
-gets a scout and can take a task in its own loop. Outside a loop the architect commits only shared rules,
-the map, glossary and owner decisions.
+Include the root as `root` with path `.`. Each path names a distinct Git root. Names must also be unique
+as stand variables. For example, `api-v2` and `api_v2` both yield `EPIC_REPO_API_V2`. The name `constructor`
+is reserved. The root can take a task in its own loop. Outside a loop the architect commits only shared
+rules, the map, glossary and owner decisions.
 
 ### The rules of the system
 
@@ -52,7 +53,7 @@ reaches the sessions that build in their prompts, not at their choice:
 | `engineering/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
 
 The architect assigns topics to tasks and the plan's reviewers check the assignments. An unknown topic sends
-the plan back. A missing or blank condition ends the run. Write the whole condition on the `When:` line.
+the plan back. A missing or blank condition ends the run before scout selection. Write the whole condition on the `When:` line.
 The parser trims surrounding whitespace and leaves later lines in the body. The run
 reads the files in the root's worktree before the seams and before each wave of loops, so what the architect commits
 there, at the plan, reaches the next sessions. In a root without `engineering/system/` the sessions are told that it keeps no
@@ -85,7 +86,8 @@ flowchart TD
    candidates from the system map and repository descriptions. The workflow checks the selection against
    `epic.json`. A plan that adds a repository gets its scout's findings and another planning turn. Each scout
    reads its checkout, or the epic's worktree when given `base`. It reports whether the repository is involved,
-   what it needs from its neighbours, what it provides and what remains unclear.
+   what it needs from its neighbours, what it provides and what remains unclear. The project map holds
+   stable facts about tools, tests and writer duties. Scouts report only constraints affecting this request.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what
    the owner can check, numbered in the plan), a task and a "done when" per affected repository, and the seams.
    Each task names the impact on readers. Behaviour has acceptance scenarios, and instructions have a reader
@@ -98,12 +100,12 @@ flowchart TD
    under the same context budget as it does, which the `context-budget` plugin of the profiles tells each session). It
    sizes each task to at most about 12,000 changed lines with its tests, a task its loop builds in a few rounds,
    ordered so the coders build it piece by piece, and plans a first part that works end to end when the request is
-   larger (`rest` names what it left out). It adds no obligation the request does not state: one it holds to be needed
-   it leaves out and lists in `decisions`, shown "For the owner, left out of the plan".
+   larger (`rest` names what it left out). It carries forward release and migration requirements for existing
+   consumers. It lists proposed new obligations in `decisions` for the owner.
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes to
    `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.3 on `codex-coder`, both on high), in parallel, in the
    root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the tasks, a
-   spend that a free tool would spare, the seams, and that the plan takes on no obligation the request does not state.
+   spend that a free tool would spare, the seams, and the scope against the request and project policy.
    Each finding is `blocking` (what is built would be wrong, unsafe or not finished) or `desirable`. On a blocking one
    the architect's thread gets the findings and plans again, and `replies` says which of the blocking ones it did not
    take and why; the next review sees both. Two reviews at most (`PLAN_REVIEWS`); one without a blocking finding ends
@@ -258,7 +260,7 @@ the place of.
   report to;
 - `continue`, the last loop of that repository in the list that command prints. It brings the task, the reports and
   reviews, the owner's answers and the base;
-- the repository's `ci` from `epic.json`, any custom `passScore`, `ciCycles` or `reviews`, and in `task` as a follow-up,
+- any custom `passScore`, `ciCycles` or `reviews`, and in `task` as a follow-up,
   those of the [rules of the
   system](#the-rules-of-the-system) and of the neighbours' requests that still bind the work: this loop is shown
   neither.

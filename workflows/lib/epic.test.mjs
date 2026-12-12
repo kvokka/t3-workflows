@@ -42,9 +42,13 @@ try {
     const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
     git("init", "-qb", "main");
     git("config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(cwd, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+    git("add", "t3.json");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "project");
   }
-  writeFileSync(join(root, "epic.json"), JSON.stringify({ repos: { api: { path: "../api" } } }));
+  writeFileSync(join(root, "epic.json"), JSON.stringify({ repos: { root: { path: "." }, api: { path: "../api" } } }));
+  execFileSync("git", ["add", "epic.json"], { cwd: root });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "map"], { cwd: root });
   const run = (id, input) => epic.body({ root, issue, thread, planReviewers: [], worktrees: { root, api }, ...input }, { id }).run();
   const stopped = async (id, input, reason, prepared) => {
     await assert.rejects(run(id, input), { message: reason });
@@ -65,10 +69,9 @@ try {
   writeFileSync(join(root, ".git", "refs", "heads", "epic", "locked.lock"), "");
   await assert.rejects(run("locked", { base: "main" }), /cannot lock ref/);
   assert.equal(records.has("run-results/locked"), false);
-  writeFileSync(join(tmp, "epic.json"), JSON.stringify({ repos: { api: { path: "o/api" } } }));
   await assert.rejects(run("nogit", { root: tmp, base: "main" }), /git rev-parse in .*not a git repository/);
-  assert.equal(records.has("run-results/nogit"), false);
-  assert.deepEqual(told, []);
+  assert.equal(records.get("run-results/nogit").disposition, "stopped");
+  assert.deepEqual(told.splice(0).map(([to]) => to), [issue, thread]);
 
   // The branch moved after a loop passed. Both the PR and the program get the commit the loop reviewed.
   const { finishOf } = await import("./epic-finish.mjs");

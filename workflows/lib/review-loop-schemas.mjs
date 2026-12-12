@@ -27,7 +27,7 @@ export const Payload = S.Struct({
   watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
   task: S.optional(S.String), // the task; with `continue`, the owner's follow-up to the task of that run
   continue: S.optional(S.String), // an ended run of review-loop to go on from
-  ci: S.optional(S.String), // the full CI, `sh -c` where the run works; default: the script named `ci` of t3.json
+  ci: S.optional(S.String), // one-off command for a standalone run. Projects define the full gate in t3.json
   base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
   ...loopFields,
   summarizer: S.optional(Model),

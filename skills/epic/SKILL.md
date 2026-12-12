@@ -26,11 +26,10 @@ with its input: read them before you answer a question about how they work. You 
 ## Before you start
 
 1. **The root** is the root checkout of the root repository, a T3 project: the first line of `git worktree list`.
-2. **`epic.json`** at its root names the repositories: `{"repos": {"<name>": {"path": "<relative to the root>",
-   "about": "<what it is>"}}}`. When it is missing, write it with the user: the names and paths are theirs to confirm.
-   Every repository is a T3 project, and its `t3.json` has a script named `ci` (the full CI; `ci` of its entry in
-   `epic.json` takes its place). A root that holds code an epic has to change (the stack scripts, a shared check)
-   names itself there, as `root` with the path `.`: it then gets a task and a loop like the others. A program in a
+2. **`epic.json`** at its root names the repositories: `{"repos": {"root": {"path": "."},
+   "<name>": {"path": "<relative to the root>", "about": "<what it is>"}}}`. When it is missing, write it with the user: the names and paths are theirs to confirm.
+   Every repository is a T3 project with exactly one nonblank `ci` command in strict JSON `t3.json`.
+   Include the root as `root` with path `.`. Check distinct paths, folder names and `EPIC_REPO_*` variables. A program in a
    root that is the only repository needs no `epic.json`: do not write one there. Without it, or with one that names
    only `root`, a review loop of the root builds each milestone.
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's

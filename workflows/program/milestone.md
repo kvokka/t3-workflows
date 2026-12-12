@@ -48,7 +48,7 @@ one.
   the roadmap into it as well, while the part still works end to end.
 - For a new product the first milestone is the skeleton: every repository the goal needs runs together, started by the root's
   `stack-up` script, on the thinnest path through the whole system. It proves the stack and the interfaces before
-  any feature is built on them. Where the root has no `stack-up` yet, writing it is part of this
+  any feature is built on them. Where the root has no stand yet, writing both `stack-up` and `stack-down` is part of this
   milestone, and the part the others build on: say so in the task.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
 - A milestone whose build passed is merged also when its stand showed the task not done, or could not be checked (the
@@ -56,7 +56,7 @@ one.
   dropped it: then `{{branch}}` is without its work, there is nothing of it to repair, and what it was to give is
   planned like any other step. Those who built a merged one tried to repair that and did not manage: now it is yours.
   Before any new scope, this milestone repairs what failed or stood in the way: the start of the stand, a script the
-  root lacks (`stack-up`, `stack-e2e`), the end-to-end tests, what QA found. And it has the work of the milestone
+  root lacks (`stack-up` with `stack-down`, `stack-e2e`), the end-to-end tests, what QA found. And it has the work of the milestone
   before checked with it: `task` names, under a heading of its own and not as work to build, what that one was to let a
   user see or do, to be checked again on the stand; `qa` is `true` when QA was to look at it, and `e2e` writes and runs
   the tests of it that were not written or did not pass. What is missing that no code gives (an access, a budget, a
@@ -69,14 +69,10 @@ one.
 - A milestone may have been built in part: the report then names what was left out. That is not done. It is the
   next milestone, unless the roadmap must put something before it, and the roadmap lists it until it is built or
   the owner drops it.
-- A milestone is no release. Until the goal names a release, no user holds data or a build of an earlier milestone:
-  what it wrote (a format, stored data, a binary, an interface) is no contract, and the next one changes it freely.
-  A task asks for no migration from, and no compatibility with, the state of an earlier milestone; "survive an
-  upgrade" in a goal speaks of the releases it names.
-- An obligation the goal does not state (a compatibility, a guarantee, a limit, a supported version, a gate a
-  milestone has to pass) is the owner's to take on, not yours and not the build's: leave it out of the task and the
-  roadmap, the cheaper reading stands, and list it in `decisions`. An owner's word on a fault asks for its repair,
-  not for a new gate.
+- Follow the project's release, compatibility and migration policy across milestones. Check owner decisions,
+  supported versions, published interfaces, consumers and stored data even when the goal says nothing about
+  releases. Include required migrations and tests. Preserve existing guarantees while resolving uncertainty.
+  List proposed new obligations in `decisions` for the owner. A request to repair a fault alone creates no gate.
 - A direction of the owner to the program outweighs what this prompt would have you choose, for the work it names:
   what it puts first comes first, the size it gives is the size, a milestone it asks QA for gets `qa`. It is
   carried out, not weighed like a wish, and it is no rule of the product: no task repeats it as one.

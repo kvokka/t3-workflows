@@ -198,7 +198,7 @@ Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.
 for (const path of [root, join(home, "o", "api")]) {
   mkdirSync(path, { recursive: true });
   git(path, "init", "-qb", "main");
-  writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"}}}');
+  writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"},"root":{"path":"."}}}');
   git(path, "add", "-A");
   git(path, "commit", "-qm", "start");
 }

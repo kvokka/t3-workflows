@@ -7,7 +7,7 @@ import { leftOf } from "./program-left.mjs";
 import { recover, setupOf } from "./program-places.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, runsOf, showRun } from "./shell.mjs";
+import { LOOP, bullets, hasBranch, runsOf, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -83,9 +83,10 @@ export const Resume = S.Struct({
 });
 export const resumeOf = (id, branch, root, base, issue, ended) =>
   Effect.gen(function* () {
-    const { repos } = yield* readConfig(root, false);
+    yield* recover(root, [branch]);
+    const { repos } = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : base);
     const paths = [...new Set([root, ...Object.values(repos).map((repo) => repo.path)])];
-    for (const path of paths) yield* recover(path, [branch]);
+    for (const path of paths.slice(1)) yield* recover(path, [branch]);
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
     const runs = yield* milestoneEpics(id);
     const n = Math.max(0, ...(issue ? milestones.map((m) => m.n) : runs.map((r) => attemptOf(r.key).n)));

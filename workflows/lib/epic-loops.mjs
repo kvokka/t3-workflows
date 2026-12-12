@@ -51,7 +51,6 @@ export const loopsOf = (ctx) =>
                 task,
                 ...(before ? { continue: before } : { base: places[repo].base }),
                 ...loopLimits(input),
-                ...(repos[repo].ci ? { ci: repos[repo].ci } : {}),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
               });
