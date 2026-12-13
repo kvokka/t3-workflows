@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { records } from "./test-runtime.mjs";
+import { assertReviewBrief, records } from "./test-runtime.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "program-flow-"));
 const root = join(dir, "o", "product");
@@ -30,7 +30,12 @@ try {
   const limits = { ciCycles: 5, reviews: 2, passScore: 0 };
   let checked;
   Object.assign(T3, {
-    agent: { try: (name) => {
+    agent: { try: (name, { brief }) => {
+      if (name === "milestone-1-review-1") {
+        assertReviewBrief(brief);
+        assert.match(brief, /Export orders/);
+        return Effect.succeed({ outcome: "done", value: { findings: [] } });
+      }
       assert.equal(name, "milestone-1");
       return Effect.succeed({ outcome: "done", thread: "plan", value: {
         done: false, title: "Export", task: "Export orders", note: "", e2e: { write: "", run: ["export"] },
@@ -64,7 +69,7 @@ try {
     }),
   });
   const { default: program } = await import("../program.mjs");
-  const result = await program.body({ root, base: "feature", goal: "Export orders", epic: { planReviewers: [], ...limits } }, { id: "parent" }).run();
+  const result = await program.body({ root, base: "feature", goal: "Export orders", epic: limits }, { id: "parent" }).run();
   assert.equal(result.choice, "merge");
   assert.equal(result.next, "next");
   assert.equal(git(root, "rev-parse", "program/parent"), checked);

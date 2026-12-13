@@ -27,7 +27,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 40,
+    version: 41,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -128,7 +128,7 @@ export default workflow(
         for (const name of names)
           places[name] ??= yield* worktree(name, repos[name].path);
 
-      const planning = yield* planOf({ input, run, id, branch, task, headline, issue, architect, prompts, places, inRepo, repos, names, about, owner, log });
+      const planning = yield* planOf({ input, run, branch, task, headline, issue, architect, prompts, places, inRepo, repos, names, about, owner, log });
       if (planning.stop) return yield* end(planning.stop);
       const working = planning.plan.repos.map((r) => r.repo);
       for (const repo of working)

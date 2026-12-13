@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
 const names = ["root", "prices", "stock", "web", "mobile"];
@@ -35,6 +35,7 @@ Object.assign(T3, {
     briefs.set(name, brief);
     models.set(name, model);
     if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
+    if (name === "plan-1-review-1") return { outcome: "done", value: { findings: [] } };
     if (name === "plan-1") return { outcome: "done", value: plan };
     if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
     assert.ok(!active.has(project), name);
@@ -66,7 +67,7 @@ const build = async (id, given = {}, seams = independent, input = {}) => {
   loops.clear();
   answers = given;
   plan.seams = seams;
-  await epic.body({ root, task: "List items", planReviewers: [], worktrees, ...input }, { id }).run();
+  await epic.body({ root, task: "List items", worktrees, ...input }, { id }).run();
   await epic.onEnd({}, { id, outcome: "completed" }).run();
   return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
@@ -88,9 +89,14 @@ try {
     "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve",
     "seam-1-web/use", "seam-1-mobile/use", "seam-1-review", "seam-2-review", "seam-3-review",
   ]);
-  const { CODER, ARCHITECT } = await import("./sessions.mjs");
-  assert.deepEqual(models.get("seam-1-review"), CODER);
-  assert.deepEqual(models.get("seam-1-root/serve"), ARCHITECT);
+  const { SEAM_REVIEWER, SEAM, ARCHITECT } = await import("./sessions.mjs");
+  assert.deepEqual(models.get("plan-1"), ARCHITECT);
+  assertReviewBrief(briefs.get("plan-1-review-1"));
+  assertReviewBrief(briefs.get("seam-1-review"));
+  assert.match(briefs.get("seam-1-review"), /verify seam-1-root\/serve-item1/);
+  assert.doesNotMatch(briefs.get("seam-1-root/serve"), /Never run tests/);
+  assert.deepEqual(models.get("seam-1-review"), SEAM_REVIEWER);
+  assert.deepEqual(models.get("seam-1-root/serve"), SEAM);
   assert.equal(loops.size, 5);
   for (const n of [1, 2, 3]) {
     assert.match(briefs.get(`seam-${n}-review`), new RegExp(`web/use-item${n}.*mobile/use-item${n}`, "s"));
@@ -98,13 +104,14 @@ try {
   }
   assert.doesNotMatch(loops.get("web"), /mobile\/use/);
   const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
-  const input = { seam: custom("side"), seamReviewer: custom("review") };
+  const input = { architect: custom("planner"), seam: custom("side"), seamReviewer: custom("review") };
   await build("repairs", {
     "seam-1-web/use": { contracts: [row(3, "list", ["quantity"]), row(1, "ids"), row(2, "old", ["currency"])] },
     "seam-2-review": review("prices", "web"),
     "seam-3-review": review("mobile", "web"),
     "seam-2-web/fix-consumer": { contracts: [row(3, "counts", ["unit"]), row(2, "money")] },
   }, independent, input);
+  assert.deepEqual(models.get("plan-1"), input.architect);
   assert.deepEqual(models.get("seam-1-review"), input.seamReviewer);
   assert.deepEqual(models.get("seam-1-root/serve"), input.seam);
   assert.deepEqual(models.get("seam-1-web/use"), custom("web"));

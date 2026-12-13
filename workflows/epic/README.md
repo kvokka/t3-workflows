@@ -69,7 +69,7 @@ flowchart TD
   start([task at the root]) --> scouts["Scouts<br/>read-only sessions in selected repositories, in parallel"]
   scouts --> plan["Architect: the plan<br/>criteria, a task per repository, the seams"]
   plan -->|an open question| askPlan{{Owner}}
-  plan -->|a draft without one| review["Plan review<br/>Fable and Astra read it, in parallel"]
+  plan -->|a draft without one| review["Plan review<br/>Fable reads the draft"]
   review -->|blocking findings, 2 reviews at most| plan
   review -->|a blocking finding the architect refuses, or approvePlan| askPlan
   askPlan -->|an answer| plan
@@ -105,8 +105,8 @@ flowchart TD
    larger (`rest` names what it left out). It carries forward release and migration requirements for existing
    consumers. It lists proposed new obligations in `decisions` for the owner.
 3. **Plan review.** Before the owner sees it and before anything is built, each draft without an open question goes to
-   `planReviewers` (Fable 5.2 on `claude-coder` and Astra 6.3 on `codex-coder`, both on high), in parallel, in the
-   root's worktree, changing nothing. They check the size of each task against its loop, the criteria, the tasks, a
+   `planReviewers` in the root's worktree. Fable reviews by default. Explicitly selected reviewers work in
+   parallel. They check the size of each task against its loop, the criteria, the tasks, a
    spend that a free tool would spare, the seams, and the scope against the request and project policy.
    Each finding is `blocking` (what is built would be wrong, unsafe or not finished) or `desirable`. On a blocking one
    the architect's thread gets the findings and plans again, and `replies` says which of the blocking ones it did not
@@ -115,9 +115,10 @@ flowchart TD
    review to follow stands: the owner is asked, with what is disputed, the risk, the reason and the cost as the
    architect gives them, and approves, answers or stops. One it took, however often it was found, asks no one. The
    desirable findings of the last review ask no one: they stand under each repository's task and under the plan on
-   the issue. A reviewer that gives no result, and a review in which none did, which is no review, are named under
-   the plan, in the run's log and before the owner, and the run goes on. While a long review runs, the architect's
-   thread is kept warm (`lib/plan-review.mjs`).
+   the issue. Each enabled round requires at least one valid result. An empty findings list counts.
+   The plan names any missing reviewers. If everyone fails, [session recovery](../README.md#limits) handles
+   the first configured reviewer in that round. Stopping or withdrawing the question ends the run before
+   approval or implementation. Set `planReviewers` to `[]` to skip plan review explicitly.
 4. **Seams.** See below.
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
@@ -165,8 +166,8 @@ with catalog, prices and stock serving both web and mobile, each client team bui
 Each answer names the seam number and gives the summary, files, checks and gaps for that interface. T3
 asks for a corrected answer if any number is missing, repeated or unexpected.
 
-A provider addresses its own gaps. The reviewer checks each seam separately, in sequence because builds
-can share a consumer's worktree. Providers fix their defects first. Consumers then fix theirs together per
+A provider addresses its own gaps. The reviewer reads each seam in turn, comparing the committed code with
+each side's reports, test results and outstanding checks. Providers fix their defects first. Consumers then fix theirs together per
 repository. A repair replaces the previous answer for that side of that seam. The loop gets the latest
 provider result and its own client result, including files and checks. Remaining gaps go on the request board.
 
@@ -311,8 +312,8 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The supplied folder must be a registered clean worktree. The epic checks [ownership](../README.md#worktree-ownership) and uncommitted paths before creating or switching branches. A program lends its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
-| `architect`, `scout` | Opus and Sonnet respectively on `claude-coder`, high | model selections with `instanceId`, `model` and optional `options` |
+| `architect`, `scout` | Astra on `codex-coder` and Sonnet on `claude-coder`, both high | model selections with `instanceId`, `model` and optional `options` |
 | `seam` | Opus on `claude-coder`, high | builds each side unless that repository sets its own `coder` in `epic.json` |
 | `summarizer` | Terra on `codex-coder`, high | writes the epic summary |
-| `planReviewers` | Fable 5.2 on `claude-coder`, Astra 6.3 on `codex-coder`, both high | the reviewers of the plan, a list of models; `[]`: no review |
+| `planReviewers` | Fable on `claude-coder`, high | the reviewers of the plan, a list of models; `[]`: no review |
 | `seamReviewer` | Astra 6.3 on `codex-coder`, high | the reviewer of each seam; `null`: no review |

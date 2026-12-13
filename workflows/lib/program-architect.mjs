@@ -1,7 +1,5 @@
 // The architect of a program (program.mjs): the session that reads the goal, the roadmap, how the milestone before
 // ended and what the owner said on the program's issue, and plans the next milestone.
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { Said, markRead, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
@@ -42,6 +40,7 @@ export const architect = (c) =>
     });
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     let milestone = null;
+    const tell = { runId: run.id, cwd: input.root, issue, thread: input.thread, where };
     let planner = null;
     let said = "";
     // Where a review loop builds the milestone with no epic between, the milestone's task is reviewed as an epic's
@@ -93,7 +92,7 @@ export const architect = (c) =>
                     quiet: QUIET,
                   })) + more,
           }),
-        { runId: run.id, who: "the architect of the milestone", cwd: input.root, issue, thread: input.thread, where },
+        { ...tell, who: "the architect of the milestone" },
       );
       if (planned === null) return yield* end(`the owner ended the program or withdrew the question when the architect gave no result. ${where}`);
       planner = planned.thread;
@@ -163,9 +162,7 @@ export const architect = (c) =>
         if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
         const review = yield* reviewOf({
           name: `milestone-${k}`,
-          run,
-          planner,
-          folder: join(tmpdir(), `program-${run.id.slice(0, 8)}`),
+          tell,
           reviewers,
           reviewed,
           found,
@@ -173,7 +170,6 @@ export const architect = (c) =>
             project: input.root,
             workspace,
             title: `${headline} · milestone ${n} review ${reviewed}`,
-            quiet: QUIET,
           },
           brief: fill(prompts["plan-review"], {
             goal: input.goal,
@@ -198,6 +194,7 @@ export const architect = (c) =>
             quiet: QUIET,
           }),
         });
+        if (review.stop) return yield* end(`${review.stop} ${where}`);
         found = review.found;
         if (review.back) {
           ({ earlier, said } = review.back);

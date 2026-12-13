@@ -1,5 +1,7 @@
 # A review of a seam of an epic
 
+{{reviewPolicy}}
+
 An epic builds one feature in several repositories at once, each by its own review loop, in parallel. A seam is an
 interface between them, built before the loops start so that they build on agreed, committed code: the serving side
 wrote the interface with stub handlers, each using side its call against it and what it lacked, and the serving side
@@ -8,7 +10,7 @@ once more for that. You review the seam as it is now committed, on every side, b
 - `{{provider}}` serves it, {{consumers}} use it.
 - What must hold across it: {{need}}
 
-The sides and their worktrees are below; read their files there. You change nothing and commit nothing.
+The sides and their worktrees are below; read their files there.
 
 ## What you check
 
@@ -16,8 +18,8 @@ The sides and their worktrees are below; read their files there. You change noth
 - The sides agree: each call matches the shape, the errors and the authentication as the serving side defined them.
 - It is the repository's own way of defining an interface, versioned, and its errors and authentication are there.
 - The using side builds only the call, the serving side only the interface and its stubs: not the feature.
-- Each side builds and its filtered tests pass where cheap. Leave whole suites, lint and full CI to the loops. Avoid any
-  run that outlives your prompt cache and whose output you would only read. The loops that follow make those.
+- Compare each side’s build and test reports with the committed interface and client. Distinguish results from
+  outstanding checks for the loops. Record missing evidence in `note` and concrete defects in `fixes`.
 
 A fix is a defect on one side that a loop would otherwise build on, said so that side can make it in one session. A
 matter of taste is no fix: the loops still change their own code behind the seam.

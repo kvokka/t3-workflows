@@ -43,8 +43,8 @@ and warns before compaction is needed. At that signal the coder commits a checkp
 work, records the next action and returns `ci`. Only a real dependency on the owner warrants `blocked`.
 
 Full CI can take twenty minutes. Agents repeatedly ran whole suites despite instructions to leave them
-to the workflow. Keep `gate-guard` enabled and allow only targeted tests with filters in sessions, including
-subagents. The workflow runs suites and lint between sessions. Durations belong to the logs and feedback.
+to the workflow. Keep `gate-guard` enabled. The coder and its subagents can run targeted tests with filters.
+The workflow runs suites and lint between sessions. Reviewers only read existing evidence.
 
 1. **Full CI** runs in the worktree under [the project's time budget](#the-budgets-of-time).
    Small mechanical corrections repeatedly consumed 3–5k tokens of context. Commit hooks format the
@@ -57,25 +57,25 @@ subagents. The workflow runs suites and lint between sessions. Durations belong 
    The full gate runs on the final clean commit. Nothing written by that command is ever auto-committed.
    Each attempt writes its own file under
    `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The next coder and the reviewer get each
-   attempt's exit code, duration and log path, and the final commit. Of a red final attempt they also get the lines of
-   it that name a result or an error (picked by their words: `test result`, `failed`, `error:` and the like) and its
-   end. If reading the final log fails, the result includes the error, even for a green CI.
+   attempt's exit code, duration, log path and commit. For a failed final attempt the next coder also gets
+   result and error lines plus the end of the log. If reading the final log fails, the result includes the
+   error, even for a green CI.
 
-   **No session waits for a run whose output it would only read.** A session runs no test to learn what the CI already
-   showed: it reads the log. A run that outlives its prompt cache and that the CI does not make (a build of an
-   artifact, a soak, one slow scenario) it names in `checks` of its result, each a command and why, as many as [the
-   limit](../README.md#limits) takes; one too many is named and not made. The workflow makes them after the CI, one by
-   one in its worktree, each into a file of its own under the same run directory, and the reviewer and the next coder
-   get them with the CI's result. A reviewer's are made after the next coder. They gate nothing: the reviewer judges
-   what they show, and says when one was not worth its time. A round with none has no such step. A session
-   waits only for work it has to drive, such as probing a service it starts.
+   Only the coder can request extra runs in `checks`. For a slow check outside CI, it supplies the command
+   and what the result will show. The workflow runs the commands in sequence after CI in the same worktree,
+   up to [the limit](../README.md#limits). The next coder and reviewer get the results, log paths and any
+   reasons for skipping a check. These runs supply evidence without deciding the verdict.
 
    What the workflow failed to give a session (a result the log does not hold, a test every round needs that is too
    slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow suite
    split, a faster check).
 2. **Review** runs on Claude Fable 5.2 on `claude-coder` at high effort, including retries. It checks the
-   whole task, simplifications and prior findings against the diff and the logs. The owner uses the score
+   whole task, simplifications and prior findings against the diff, tests, coder reports and logs.
+   The reviewer gets the current CI and checks plus summaries of recent cycles, including those inherited
+   through `continue`. Each result identifies its own revision and flags a dirty or changed tree. Earlier
+   results provide context only. Long logs stay in their files. Missing evidence goes under "Unverified"
+   and the usual rules for required coverage still apply. The owner uses the score
    out of ten as a quick indicator of the work's state. [The score](reviewer.md#the-score) ranges from
    a missing core (0–3) through partial work (4–6) and a working core with blockers (7–8) to requirements
    met (9) and no material concerns (10). A pass requires both the configured `passScore` and no blockers.
@@ -181,8 +181,9 @@ Call the native Codex `writer` with `docs-writing` only for changes to
 Where a profile lacks the named role, a separate native subagent can act as writer with that skill unless the
 project opted in with `.writer-guard`. The coder gives it the audience, change, evidence and diff in the brief,
 checks its edits in the same worktree and commits them before CI. Code, comments and generators stay with the coder.
-There is no separate workflow step. The reviewer follows the affected scenario independently. A demonstrated error that
-misleads a reader or prevents completion can block. Style preferences have no effect on the score.
+There is no separate workflow step. The reviewer traces the scenario through the instructions, code and
+recorded evidence. A demonstrated error that misleads a reader or prevents completion can block. Style
+preferences have no effect on the score.
 
 ## The owner
 
@@ -241,8 +242,9 @@ no summary.
 ## `continue`
 
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports and
-reviews with scores, the owner's answers and the base. Round numbers continue and both budgets start fresh. A `task` given with it is a
-follow-up added to the old task. A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
+reviews with scores, recent CI and check results with log paths, the owner's answers and the base.
+Round numbers continue and both budgets start fresh. A `task` given with it is a follow-up added to the old task.
+A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
 `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
 T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
 committed is committed or stashed first too, since a standalone run starts from a clean tree.

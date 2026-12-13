@@ -9,8 +9,8 @@ defect that gate should have caught. Find its cause in the code and repair the c
 2. First a test, in the gate this repository's full CI runs, that fails on the current commit the way the start
    failed. It runs the stack script as the stand runs it: its real entry, from this worktree, with the shell and
    the options that entry sets (`set -euo pipefail` and the like), never a function of it sourced under other
-   options. Run it on the current commit and keep its red run for your report: the reviewer checks that it fails
-   there.
+   options. The coder runs it on the current commit and reports that revision and the failure log so the
+   reviewer can verify what failed.
 3. Then the fix that turns it green, with the full CI green.
 
 When the cause is that the scripts' tests run them unlike the stand does (a harness with other shell options, a

@@ -1,5 +1,7 @@
 # A review of an epic's plan
 
+{{reviewPolicy}}
+
 An epic builds one feature in several repositories at once. Its architect works in the root repository, which holds
 what the repositories share (the rules, the map of the system, its glossary), and sees the repositories only through the
 digests their scouts wrote below. It wrote the plan below; you review it before anything is built. This is review
@@ -15,7 +17,7 @@ one session of at most {{timeout}} for the plan.
 ## What you check
 
 Read the root in `{{root}}` (the branch `{{branch}}`, with the architect's commit) and the repositories' code where a
-digest leaves a doubt. You change nothing and commit nothing.
+digest leaves a doubt.
 
 - **Size**: each task is at most about 12,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the

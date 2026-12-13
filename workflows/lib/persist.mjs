@@ -60,9 +60,10 @@ const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, c
     return !large && Option.isSome(answer) && answer.value.choice === "again" ? answer.value.reason?.trim() ?? "" : null;
   });
 
-export const persist = (name, start, tell) =>
+// A parallel review can supply its first attempt once all reviewers have answered.
+export const persist = (name, start, tell, first) =>
   Effect.gen(function* () {
-    let result = yield* start(name, "");
+    let result = first ?? (yield* start(name, ""));
     for (let n = 1; result.outcome === "failed"; n++) {
       const { details, dead } = yield* step(`${name}/diagnosis-${n}`, { returns: Diagnosis }, diagnosis(result));
       const kind = failureOf(result);

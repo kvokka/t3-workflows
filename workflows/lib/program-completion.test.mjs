@@ -4,11 +4,16 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import "./test-runtime.mjs";
+import { assertReviewBrief } from "./test-runtime.mjs";
 
-let drafts, briefs, reviews, reviewBriefs;
-T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+const { readPrompts } = await import("./shell.mjs");
+const { ARCHITECT } = await import("./sessions.mjs");
+let drafts, briefs, reviews, reviewBriefs, override;
+T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
+  if (!thread) assert.deepEqual(model, override ?? ARCHITECT);
   if (name.startsWith("completion-")) {
+    assert.equal(thread, undefined);
+    assertReviewBrief(brief);
     reviewBriefs.push(brief);
     return reviews.shift() ?? { outcome: "done", value: { gaps: [] } };
   }
@@ -38,13 +43,13 @@ const setup = { worktree: root, places: { root, service: peer }, repos: { servic
 const plan = { done: false, title: "Build", task: "Export", note: "In progress" };
 const address = { criterion: "Export", repo: "service", file: "tests/export.js", line: 3 };
 const done = { done: true, title: "", task: "", note: "Export verified", coverage: [address] };
-const completion = readFileSync(new URL("../program/completion.md", import.meta.url), "utf8");
+const { completion } = await readPrompts(new URL("../program/", import.meta.url), ["completion"]).run();
 const run = (goal, ...answers) => {
   drafts = answers;
   briefs = [];
   reviewBriefs = [];
   return architect({
-    input: { root, goal, base: "main", epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
+    input: { root, goal, base: "main", architect: override, epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
     prompts: { completion, milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
@@ -91,7 +96,9 @@ try {
   reviews = [{ outcome: "done", value: { gaps: [""] } }];
   await assert.rejects(run(text, done), /invalid gaps/);
   reviews = [];
+  override = { instanceId: "local", model: "planner" };
   const checked = await run(text, { ...done, coverage: [page, address] });
+  override = undefined;
   assert.match(reviewBriefs[0], /Add export.*Previous report.*Export verified.*Claimed coverage.*service\/tests\/export.js:3/s);
   assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
 

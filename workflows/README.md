@@ -306,7 +306,7 @@ pull requests remain best effort.
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
-| The output of a loop's CI and of the runs its sessions asked for | `$TMPDIR/review-loop-<id>/` |
+| The output of a loop's CI and of the checks its coders requested | `$TMPDIR/review-loop-<id>/` |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
 
@@ -338,13 +338,14 @@ failures and missing results all go to the owner. A second failure also goes to 
 | a coder | 2 hours | T3 requests a stop and the owner is asked before another session starts |
 | a reviewer of a loop; an architect; a session of a seam | 1 hour | the same |
 | a scout | 30 minutes | the architect is told that its digest is missing |
-| a review of a plan, of a seam | 30 minutes | the run goes on without it and says so |
+| a review of a plan | 30 minutes | [session recovery](#questions-to-the-owner) if the round has no valid result, otherwise the plan names any missing reviewers |
+| a review of a seam | 30 minutes | the run goes on without it and says so |
 | a review of goal completion | 30 minutes | the program stops and leaves its pull requests in draft |
 | QA | 1 hour | the milestone counts as not checked |
 | a summary | 20 minutes | the loop goes on without the summary |
 | the silence between its turns of a coder, a reviewer, an architect, a scout, a session of a seam, QA | 30 minutes in a loop, 10 in an epic and a program | it is asked for its result |
 | the full CI | [the project's budget](review-loop/README.md#the-budgets-of-time) | it is red |
-| a run a session asked for in `checks` | 1 hour, 3 per session | it is stopped and shown as it is; one too many is not made |
+| a run a coder asked for in `checks` | 1 hour, 3 per session | it is stopped and shown as it is; one too many is not made |
 | a script of the stand, a `runOnWorktreeCreate` script | 1 hour each | its process group is stopped. Worktree setup stays pending. A stand whose start or end-to-end tests ran out of time counts as not checked |
 
 | What is counted | At most | Then |
@@ -358,8 +359,7 @@ failures and missing results all go to the owner. A second failure also goes to 
 | builds of a milestone again after its stand | 2 | it [fell on its stand](program/README.md#the-owner-and-the-program) |
 | milestones | `milestones` from a run on, default 10; on GitHub also the 100 sub-issues one issue takes, those already under the program's issue included, whoever made them (a milestone planned again keeps its own) | the program ends: [`"program": "<id>"`](program/README.md#going-on-with-a-program) goes on after the first limit, a new program with `base` on `program/<id>` after the second |
 
-- A round of planning is one turn of the architect's thread. A retry can follow a failed turn, and while
-  a long review runs a turn that keeps the thread's cache warm may come between: neither counts.
+- A round of planning is one turn of the architect's thread. Retrying a failed session uses the same round.
 - A branch that adds a file under `.github/workflows/` needs a token with the `workflow` scope to be pushed.
 - [Stand diagnostics](lib/stand-diagnostics.md) reports independent evidence about remaining resources without changing them.
 - A pull request goes into the repository's default branch, also when the run started from another `base`, and the
@@ -407,8 +407,10 @@ program](program/README.md#going-on-with-a-program).
 when updating them. Runs use these defaults unless the input selects a model. The native `writer` and `helper`
 roles live in the [coder profiles](../README.md#subagents).
 
-Claude's five-minute prompt cache keeps writes cheap. During long plan reviews the keeper refreshes the
-architect's cache between turns. [Plan review](lib/plan-review.mjs) explains the timing and why it uses `T3.wait`.
+Each reviewer prompt includes `{{reviewPolicy}}`. The [prompt loader](lib/shell.mjs) expands it from
+[the shared review instructions](lib/review.md) in the journalled prompts step. Reviewers inspect code,
+tests, diffs and existing results. They leave worktrees unchanged and never run or commission checks.
+The coder, the workflow and QA keep their own verification duties.
 
 To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
 workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.

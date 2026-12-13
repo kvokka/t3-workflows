@@ -57,7 +57,7 @@ flowchart TD
 ## Finishing a goal
 
 For every goal, including plain text, the architect returns a final note and `coverage` linking each criterion
-to a test or manual page. Behaviour needs tests. When the architect claims completion, a separate session
+to a test or manual page. Behaviour needs tests. When the architect claims completion, a separate session on the architect’s model
 [reviews the goal](completion.md) against the code, the evidence, owner decisions and unresolved stand results.
 It returns concrete gaps to the architect. If the review cannot run, the program stops with its reason.
 
@@ -89,7 +89,8 @@ with no epic between:
 - The task is reviewed before it is built, as an epic's plan is and by the same code ([Plan
   review](../epic/README.md#an-epic-phase-by-phase)), here against the goal, the roadmap and the code
   ([plan-review.md](plan-review.md)). What does not block goes with the task to its loop and onto the milestone's
-  issue; a reviewer that gave no result is named in the architect's `note`. A draft with a question to the owner is
+  issue. Each enabled round needs a valid review. If all reviewers fail, the first goes through session
+  recovery before the build can start. The architect's `note` names missing reviewers. A draft with a question to the owner is
   answered first; a milestone its stand sends back is not planned again, so not reviewed again. In a root of several
   repositories the milestone's task has no review of its own: the epic's plan of it has.
 - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
@@ -395,7 +396,7 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 | `autoMerge` | `true` | `false`: show the owner each milestone that passed and has something to see, on its stand, before it is merged |
 | `milestones` | `10` | at most this many milestones from this run on |
 | `base` | each checkout's `HEAD` | where the program's branches start |
-| `architect` | Opus on `claude-coder` | the program's architect |
+| `architect` | Astra on `codex-coder`, high | the program's architect and independent completion review |
 | `epic` | | fields of each milestone's epic. A loop takes `ciCycles`, `reviews` and `passScore`. The milestone plan takes `planReviewers` and `approvePlan`. |
 | `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
 | `program` | | the id of a program to [go on with](#going-on-with-a-program) |

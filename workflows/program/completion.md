@@ -1,6 +1,8 @@
 # Review the claim that the goal is complete
 
-Work read-only on the merged program branches. Read the original goal, the roadmap and relevant decisions.
+{{reviewPolicy}}
+
+Read the original goal, the roadmap and relevant decisions on the merged program branches.
 {{source}}
 Check each criterion against the code and what the cited tests or documentation actually prove. Look for open
 obligations and unresolved failures or missing checks in the milestone reports, including earlier milestones.
