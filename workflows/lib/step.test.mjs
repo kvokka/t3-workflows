@@ -1,7 +1,7 @@
 // The text a step's result is stored and shown as, and that it is read back as it was (lib/step.mjs):
 // `node lib/step.test.mjs`.
 import assert from "node:assert/strict";
-import "./test-runtime.mjs";
+import { replay } from "./test-runtime.mjs";
 
 const { fromText, toText, step, READ_RETRY } = await import("./step.mjs");
 
@@ -49,3 +49,16 @@ const offline = Effect.fail(Error("offline"));
 assert.deepEqual(await step.try("write", { returns }, offline).run(), { outcome: "failed", reason: "offline" });
 assert.deepEqual(await step.try("read", { returns, retry }, offline).run(), { outcome: "failed", reason: "offline" });
 assert.deepEqual(attempts, [0, 1]);
+
+const history = replay();
+const saved = T3.store.entry("trial", Schema.Json);
+const original = { nested: ["accepted"] };
+await saved.set(original).run();
+original.nested.push("later");
+(await saved.get.run()).value.nested.length = 0;
+await assert.rejects(T3.store.transaction(Effect.andThen(saved.set({}), offline)).run(), /offline/);
+assert.deepEqual((await saved.get.run()).value, { nested: ["accepted"] });
+const first = await history.run(T3.step("one", {}, Effect.succeed(original)));
+first.nested.length = 0;
+assert.deepEqual(await history.run(T3.step("one", {}, offline)), original);
+await assert.rejects(history.run(Effect.all([T3.step("one", {}, offline), T3.step("one", {}, offline)])), /duplicate step one/);

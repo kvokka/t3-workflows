@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { replay, fakeStep, records } from "./test-runtime.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "program-history-"));
 const root = join(dir, "o", "shop");
@@ -55,14 +55,14 @@ try {
   assert.equal(calls, 0);
 
   // Only the failed issue step runs again on resume. Nothing can start a local milestone.
-  const journal = new Map();
+  const history = replay();
+  const step = T3.step;
   T3.step = fakeStep((name, options, body) => {
-    if (journal.has(name)) return Effect.succeed(journal.get(name));
     if (name === "gh-type") return Effect.fail(new Error("issue ready"));
     assert.ok(["headline", "history", "issue"].includes(name), name);
-    return Effect.map(body, (value) => (journal.set(name, value), value));
+    return step(name, options, body);
   });
-  const run = () => program.body(input, { id: "aa001122dead" }).run();
+  const run = () => history.run(program.body(input, { id: "aa001122dead" }));
   await assert.rejects(run(), /service unavailable/);
   outage = false;
   await assert.rejects(run(), /response lost/);

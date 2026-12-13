@@ -67,7 +67,7 @@ try {
       ours("Merged into `program/aaaa`:\n\n- `root` at " + git(origin, "rev-parse", "program/aaaa") + "\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n" + proofOf(true, "the cart")),
       ours("Dropped\n\n" + closureMark("aaaa", "m1", "drop", false, [], null), false),
     ],
-    [ISSUE]: [ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
+    [ISSUE]: [ours(`<!-- t3 program aaaa bases root=${git(origin, "rev-parse", "main")} -->`), ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
   };
   records.set("program/aaaa/m1", "merged"); // T3's store is not asked
   const next = await goesOn();
@@ -87,7 +87,7 @@ try {
   // One that is open is planned again, with the work that was pushed and after the attempts GitHub knows.
   milestones[1] = milestone(2, "OPEN", null);
   comments[`${ISSUE}2`] = [ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"), ours("<!-- t3 epic e2 plan -->")];
-  const prepare = (resume) => setupOf(root, "program/aaaa", undefined, "resume", resume).run();
+  const prepare = (resume) => setupOf(root, "program/aaaa", undefined, "resume", resume, ISSUE).run();
   maps = homes = 0;
   const again = await goesOn();
   assert.deepEqual([maps, homes], [1, 0]);

@@ -49,7 +49,8 @@ last to read it before it is built on.
   the work already runs on), or sizes a paid resource above its measured need. Name the free tool, or the size.
 - **The stand**: QA is asked for exactly when the milestone gives a user something new to see or do through a door
   of the product, on what the acceptance tests replace by a double; end-to-end tests only where the owner asked
-  for them. Check that a request for all tests selects the full suite on the built branch. A list of
+  for them. Check that every required user action has a distinct QA id and a testable outcome.
+  Check that a request for all tests selects the full suite on the built branch. A list of
   names can miss additions and renames. For a subset, check that it covers the request with the fewest tests.
 - **Against the project**: read the goal file when named and check the owner's decisions. Preserve required
   PR and release checks, the planning input, open questions and outstanding criteria.

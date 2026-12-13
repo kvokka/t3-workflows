@@ -1,4 +1,6 @@
 // T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run().
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 export const assertReviewBrief = (brief) => {
@@ -7,6 +9,9 @@ export const assertReviewBrief = (brief) => {
   assert.match(brief, /revision and scope.*missing, skipped or inconclusive evidence/s);
   assert.doesNotMatch(brief, /{{reviewPolicy}}|Run targeted tests only|filtered tests pass where cheap|^- `checks`:/m);
 };
+
+export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
+  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
 const effect = (body) => ({
   run: async () => body(),
@@ -63,6 +68,26 @@ const coders = {
 };
 globalThis.Schema = new Proxy(function () {}, { get: (_, name) => coders[name] ?? Schema, apply: () => Schema });
 
+// Contract runs load the same Schema codecs as T3, only in the isolated test process.
+if (process.env.T3_TEST_EFFECT) {
+  const { Schema: real } = createRequire(process.env.T3_TEST_EFFECT + "/package.json")("effect");
+  Schema = {
+    ...real,
+    encodeEffect: (codec) => (value) => effect(() => real.encodeSync(codec)(value)),
+    decodeEffect: (codec) => (value) => effect(() => real.decodeSync(codec)(value)),
+  };
+}
+
+export const validate = (schema, value) => {
+  if (schema.validate) return schema.validate(value);
+  try {
+    Schema.decodeSync(schema)(value);
+    return true;
+  } catch (error) {
+    return error.message;
+  }
+};
+
 // Tests supply the sessions, runs and owner answers their scenario calls for.
 export const fakeStep = (run) => Object.assign(run, {
   try: (name, options, body) => run(name, options, Effect.catch(
@@ -70,29 +95,64 @@ export const fakeStep = (run) => Object.assign(run, {
     (error) => succeed({ outcome: "failed", reason: error.message }),
   )),
 });
+// Start each pass with a fresh name set. Only settled steps survive a restart.
+export const replay = () => {
+  const journal = new Map();
+  const seen = new Set();
+  const once = (name, _, body) => effect(async () => {
+    assert.ok(!seen.has(name), `duplicate step ${name}`);
+    seen.add(name);
+    if (!journal.has(name)) journal.set(name, structuredClone(await body.run()));
+    return structuredClone(journal.get(name));
+  });
+  T3.step = fakeStep(once);
+  const agent = (reply) => ({ try: (name, options) => once(name, options, effect(async () => {
+    const result = await reply(name, options);
+    if (result.outcome === "done" && options.returns)
+      await Schema.decodeEffect(options.returns)(result.value).run();
+    return result;
+  })) });
+  return { agent, journal, run: (body) => { seen.clear(); return body.run(); } };
+};
+
 export const records = new Map();
+let pending = Promise.resolve();
+const transaction = (body) => effect(() => {
+  const result = pending.then(async () => {
+    const before = structuredClone(records);
+    try {
+      return await body.run();
+    } catch (error) {
+      records.clear();
+      for (const [key, value] of before) records.set(key, value);
+      throw error;
+    }
+  });
+  pending = result.catch(() => {});
+  return result;
+});
 globalThis.T3 = {
   workflow: (name, options, body) => ({ name, ...options, body }),
   title: () => Effect.void,
   tags: () => Effect.void,
   step: fakeStep((_name, _options, body) => body),
   store: {
-    transaction: (body) => body,
+    transaction,
     entry: (key) => ({
-      get: effect(() => records.has(key) ? { value: records.get(key) } : null),
+      get: effect(() => records.has(key) ? { value: structuredClone(records.get(key)) } : null),
       update: (f) => effect(() => {
-        const value = f(records.has(key) ? { value: records.get(key) } : null);
+        const value = f(records.has(key) ? { value: structuredClone(records.get(key)) } : null);
         if (value === undefined) {
           records.delete(key);
           return null;
         }
-        records.set(key, value);
+        records.set(key, structuredClone(value));
         return { value };
       }),
-      set: (value) => effect(() => { records.set(key, value); }),
+      set: (value) => effect(() => { records.set(key, structuredClone(value)); }),
       delete: effect(() => { records.delete(key); }),
     }),
-    entries: (prefix) => effect(() => [...records].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value }))),
+    entries: (prefix) => effect(() => [...records].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) }))),
   },
 };
 

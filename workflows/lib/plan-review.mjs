@@ -1,7 +1,7 @@
 // An epic's plan and a milestone built directly by a loop share the same review rounds.
 import { attempt } from "./brief.mjs";
 import { QUIET, REVIEW_TIMEOUT } from "./sessions.mjs";
-import { checkTurn, persist } from "./persist.mjs";
+import { publicFailure, checkTurn, persist } from "./persist.mjs";
 import { Findings, validFindings, findingsText, repliesText, weighing } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
 
@@ -12,11 +12,17 @@ const PlanReview = S.Struct({ findings: Findings }).check(S.makeFilter(validFind
 
 export const UNREVIEWED = { findings: [], missing: [] };
 
+// Every draft can answer the last review, including a clarification or an invalid draft.
+// A fresh review replaces this state. Only an explicit [] withdraws a refusal between drafts.
+export const answered = (found, draft) => draft.replies === undefined ? found : { ...found, replies: draft.replies };
+export const resolved = ({ findings, missing }) => ({ findings: findings.filter((f) => f.weight !== "blocking"), missing });
+
 // The question to the owner about a plan whose reviews are spent, for `questions` of lib/github.mjs; null when there is
 // none. It is asked when the architect refuses a blocking finding in `replies`, or else to `approve` each plan; a plan
 // whose architect took every finding, one found before too, is not reviewed again, and leaves nothing to decide.
 // `about`: what the plan is, in short; `plan`: the whole of it; `stop`: what ending the run leaves.
-export const planQuestion = ({ found, replies, approve, about, plan, stop }) => {
+export const planQuestion = ({ found, approve, about, plan, stop }) => {
+  const { replies } = found;
   const blocking = weighing(found.findings, "blocking");
   const disputed = blocking.length > 0 && replies?.length > 0;
   if (!disputed && !approve) return null;
@@ -77,11 +83,11 @@ export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, sessi
       if (!result) return { stop: `no result for review ${reviewed} of the plan. The owner stopped the run or withdrew the question.` };
       reviews[0] = result;
     }
-    const failed = reviews.flatMap((r, i) => r.outcome === "done" ? [] : [`reviewer ${i + 1}: ${r.reason}`]);
+    const failed = reviews.flatMap((r, i) => r.outcome === "done" ? [] : [`reviewer ${i + 1}: ${publicFailure(tell.runId, key(i), r)}`]);
     const found = {
       findings: reviews.flatMap((r) => r.outcome === "done" ? r.value.findings : []),
       missing: failed.length
-        ? [...before.missing, `⚠️ Review ${reviewed} of the plan went without a reviewer, which gave no result (${failed.join("; ")}).`]
+        ? [...before.missing, `⚠️ Plan review ${reviewed} had missing results.\n\n${bullets(failed)}`]
         : before.missing,
     };
     if (weighing(found.findings, "blocking").length === 0) return { found, back: null };

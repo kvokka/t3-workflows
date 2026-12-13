@@ -341,8 +341,13 @@ try {
   records.clear();
   const rule = "engineering/system/rules/lint.md";
   write(rule, "When: linting\nLocal Clippy is allowed.", other);
+  commit("rules", other);
+  const { snapshotOf } = await import("./epic-rules.mjs");
+  const branch = git(other, "branch", "--show-current").toString().trim();
+  T3.step = step;
   const { wave } = await loopsOf({
-    input: {}, run: { id: "parent" }, id: "epic", working: ["app"], plan: { repos: [{ repo: "app", rules: [] }] },
+    branch, snapshot: await snapshotOf(other, branch).run(),
+    input: {}, run: { id: "parent" }, id: "epic", working: ["app", "root"], plan: { repos: [{ repo: "app", rules: [] }] },
     repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
     last: {}, tickets: {}, log: [],
   }).run();
@@ -364,10 +369,12 @@ try {
   const lintId = firstId(await recall(originalLoop));
   await originalLoop.learn("reviewer-1", [confirm(lintId)]).run();
   write("engineering/system/overview.md", "new map", other);
+  commit("overview", other);
   assert.match(await recall(await lintLoop("overview")), /cargo clippy/);
   write(rule, "When: linting\nOnly CI may run Clippy.", other);
   await originalLoop.learn("coder-2", [report]).run();
   assert.equal(book().notes.length, 1);
+  commit("changed", other);
   assert.equal(await recall(await lintLoop("changed")), "(none)");
   assert.equal(await recall(originalLoop), "(none)");
 

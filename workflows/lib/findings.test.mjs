@@ -27,7 +27,8 @@ T3.ask = (name, question) => {
 // Keep thread diagnostics local to the fixture. The plan sees no topics of rules.
 const { step } = T3;
 T3.step = fakeStep((name, options, body) => {
-  if (name.startsWith("rules-plan")) return Effect.succeed({ outcome: "done", value: [] });
+  if (name.startsWith("rules-plan")) return Effect.succeed({ outcome: "done", value: name === "rules-plan" ? [] :
+    { head: "plan", rules: { topics: [{ name: "new", file: "new.md", when: "new topic" }] } } });
   if (name.includes("/diagnosis-")) {
     const session = sessions[name.split("/")[0]];
     if (session.thread?.threadId) return Effect.succeed({ dead: false, details: session.reason });
@@ -54,7 +55,7 @@ const epic = async (results, input = {}, choices = []) => {
   const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: choices.shift() ?? answer }));
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
-    prompts: { scout: "", architect: "{{digests}}", "plan-review": "{{answers}}" },
+    prompts: { scout: "", architect: "{{digests}}", "plan-review": "{{answers}} {{topics}}" },
     places: { root: { path: "/r" }, web: { path: "/web" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
     names: ["web"], about: () => "", owner, log: [],
   };
@@ -62,11 +63,11 @@ const epic = async (results, input = {}, choices = []) => {
   return { ...result, log: ctx.log };
 };
 // A milestone's task, built by a review loop, likewise.
-const milestone = (results, epic = {}) => {
+const milestone = (results, epic = {}, choices = []) => {
   sessions = results;
   asked = [];
   calls = {};
-  const asking = (name, question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
+  const asking = (name, question) => (asked.push(textOf(question)), Effect.succeed({ value: choices.shift() ?? answer }));
   return architect({
     input: { goal: "g", epic }, run: { id: "findings-test" }, n: 1, headline: "h",
     setup: { loop: true, repos: {}, places: {} }, prompts: { milestone: "", "plan-review": "" },
@@ -79,6 +80,7 @@ await epic({ "plan-1": done({ ...task, repos: [task.repos[0], task.repos[0]] }),
 assert.match(calls["plan-1"].brief, /web/);
 assert.match(calls["plan-2"].brief, /more than one task for web/);
 assert.equal(calls["plan-1-review-1"], undefined);
+assert.match(calls["plan-2-review-1"].brief, /new topic/);
 
 const { REVIEWER, ARCHITECT } = await import("./sessions.mjs");
 assert.deepEqual(ARCHITECT, { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] });
@@ -152,7 +154,7 @@ got = await epic({
 }, multiple);
 assert.deepEqual(calls["plan-1-review-1-again"].model, custom);
 assert.deepEqual(got.plan, task);
-assert.match(got.outline, /reviewer 2: the provider is down/);
+assert.match(got.outline, /reviewer 2: Session state unknown.*plan-1-review-2/);
 
 const first = { done: false, title: "M", task: "the task", note: "n" };
 choice = "stop";
@@ -169,7 +171,8 @@ let m = await milestone({
 }, multiple);
 assert.equal(asked.length, 0);
 assert.match(m.task, /^the task\n\n.*a comma/s);
-assert.match(m.note, /^n\n\n.*went without a reviewer.*reviewer 1: the provider is down/s);
+assert.doesNotMatch(m.note, /provider is down/);
+assert.match(m.note, /^n\n\n.*had missing results.*reviewer 1: Session state unknown.*milestone-1-review-1/s);
 const block = review(["blocking", "cannot be built"]);
 m = await milestone({
   "milestone-1": done(first), "milestone-1-review-1": block, "milestone-2": done(first),
@@ -179,6 +182,22 @@ assert.equal(calls["milestone-2"].thread, "t");
 assert.match(calls["milestone-2"].brief, /cannot be built/);
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
+
+for (const [name, plan, run] of [["milestone", first, milestone], ["plan", task, epic]]) {
+  for (const replies of [undefined, []]) {
+    await run({
+      [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,
+      [`${name}-2`]: done(plan), [`${name}-2-review-1`]: block,
+      [`${name}-3`]: done({ ...plan, replies: refused("it can"), question: "Which currency?" }),
+      [`${name}-4`]: done({ ...plan, replies }),
+    }, {}, [currency]);
+    assert.match(calls[`${name}-4`].brief, /EUR/);
+    assert.equal(asked.length, replies ? 1 : 2);
+    if (!replies) assert.match(asked[1], /it can.*cannot be built/s);
+  }
+}
+await epic({ ...twice, "plan-2-review-1": block, "plan-3": done({ ...task, title: "", replies: refused("it can") }), "plan-4": done(task) });
+assert.match(asked[0], /it can.*cannot be built/s);
 
 assert.match(reviewEntry(3, { score: 8, findings: [{ weight: "desirable", text: "a comma" }], review: "" }), /^### Round 3, review: 8\/10\nBlocking:\n\(none\)\n\nDesirable:\n- a comma/);
 console.log("ok");

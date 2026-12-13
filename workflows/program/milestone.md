@@ -58,7 +58,7 @@ one.
   Before any new scope, this milestone repairs what failed or stood in the way: the start of the stand, a script the
   root lacks (`stack-up` with `stack-down`, `stack-e2e`), the end-to-end tests, what QA found. And it has the work of the milestone
   before checked with it: `task` names, under a heading of its own and not as work to build, what that one was to let a
-  user see or do, to be checked again on the stand; `qa` is `true` when QA was to look at it, and `e2e` writes and runs
+  user see or do, to be checked again on the stand; `qa` includes each action QA was to check, and `e2e` writes and runs
   the tests of it that were not written or did not pass. What is missing that no code gives (an access, a budget, a
   tool of the host) is the owner's: name it in your `note`, with where they get it.
 - A milestone that did not end (the report says so) is this milestone, and it goes on with the work begun: the report
@@ -140,14 +140,16 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `review`: `true` when after this milestone the owner can see or try something new, on the stand or in the
   application; `false` for one only the agents need (groundwork, a refactor, an update of a dependency). An owner
   who asked to see the milestones is shown only those with `true`.
-- `qa`: `true` when the milestone built something new that a user sees or does on the running system through a
+- In `qa`, list every required user scenario with a unique short `id` (1–32 lowercase letters, digits, underscores
+  or hyphens) and an `action` describing the action and expected result. Include each new thing a user sees
+  or does on the running system through a
   door of the product: a page, a screen or a flow of a user interface, a command of its CLI, a call of its API or
   its MCP server. QA then uses it once on the stand, as its user would: the proof that it works deployed, on what
-  the acceptance tests replace by a double (a cloud, a network, a real browser). `false` for what has no such door
+  the acceptance tests replace by a double (a cloud, a network, a real browser). Omit `qa` for what has no such door
   or changes none: a refactor, lints, groundwork, a timer or a recovery (the acceptance tests hold those on a clock
   they move), what only the console of a cloud or a tool of a provider shows; and where the stand holds nothing the
   tests double, since QA would only repeat them.
-  Without `true` no QA runs, and the stand comes up only for an end-to-end run or when the owner is to decide on
+  Without `qa` no QA runs, and the stand comes up only for an end-to-end run or when the owner is to decide on
   the milestone.
 - `e2e`: only when the owner asked for end-to-end tests of this work, in the goal or on the program's issue: tests of
   the whole system as it is deployed, on the milestone's stand. Without their request you leave it out and order

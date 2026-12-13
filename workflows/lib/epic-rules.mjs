@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { topicsIn } from "./project.mjs";
-import { bullets } from "./shell.mjs";
+import { bullets, git, tree } from "./shell.mjs";
 
 const S = Schema;
 
@@ -13,7 +13,7 @@ const S = Schema;
 const OVERVIEW = "engineering/system/overview.md";
 const ALWAYS = ["engineering/system/rules.md", OVERVIEW];
 
-export const SystemRules = S.Struct({
+const SystemRules = S.Struct({
   always: S.Array(S.Struct({ file: S.String, text: S.String })),
   topics: S.Array(S.Struct({ name: S.String, file: S.String, when: S.String, text: S.String })),
 });
@@ -32,6 +32,28 @@ export const rulesOf = (root) =>
     },
     catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
   });
+// A clean tree alone can contain ignored rules or a symlink to another checkout.
+export const rootAt = (path, branch, expected) => Effect.gen(function* () {
+  const { branch: on, head, dirty } = yield* tree(path);
+  if (on !== branch || dirty || (expected && head !== expected))
+    return yield* Effect.fail(new Error(`Expected a clean ${branch} in ${path}${expected ? " at " + expected : ""}, found ${on} at ${head} with ${dirty} uncommitted paths`));
+  return head;
+});
+export const Snapshot = S.Struct({ head: S.String, rules: SystemRules });
+export const snapshotOf = (path, branch, expected) => Effect.gen(function* () {
+  const head = yield* rootAt(path, branch, expected);
+  const rules = yield* rulesOf(path);
+  const files = [...rules.always, ...rules.topics];
+  if (files.length) {
+    const listing = yield* git(path, "--literal-pathspecs", "ls-tree", "-z", head, "--", ...files.map((r) => r.file));
+    const blobs = new Set(listing.split("\0").filter((line) => line.startsWith("100")).map((line) => line.slice(line.indexOf("\t") + 1)));
+    for (const { file } of files)
+      if (!blobs.has(file)) return yield* Effect.fail(new Error(`Commit ${file} as a regular file in ${path}`));
+  }
+  yield* rootAt(path, branch, head);
+  return { head, rules };
+});
+
 // Even topics shown only by their When line bind the work. Only the overview is informational.
 export const rulesStamp = ({ always, topics }) => {
   const files = [...always.filter((r) => r.file !== OVERVIEW), ...topics];

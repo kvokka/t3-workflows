@@ -2,7 +2,7 @@
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
 import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
-import { programHead, programMap } from "./program-places.mjs";
+import { basesOf, programHead, programMap } from "./program-places.mjs";
 import { recover, syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
@@ -68,7 +68,7 @@ export const endStuck = (id, self) =>
     for (const { run: r, retired } of pending) {
       const reason = r.retired
         ? `the T3 server restarted without ${r.workflow}@${r.version}, the version the run started on, so it cannot go on ` +
-          `(it was ${r.status}${r.detail ? `: ${r.detail}` : ""})`
+          `(it was ${r.status})`
         : `it waited for ${retired.map((x) => `${x.workflow} ${x.id}`).join(", ")}, which cannot go on`;
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
@@ -107,13 +107,14 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
       else yield* recover(path, [branch]);
     });
     yield* sync("root", root);
-    const { repos, roadmap, commit } = yield* programMap(root, branch, base);
+    const bases = yield* basesOf(root, branch, issue);
+    const { repos, roadmap, commit } = yield* programMap(root, branch, bases.root ?? base);
     const paths = { root, ...repos };
     const heads = { root: commit };
     for (const [name, path] of Object.entries(repos)) {
       if (name === "root") continue;
       yield* sync(name, path);
-      heads[name] = yield* programHead(path, branch, base);
+      heads[name] = yield* programHead(path, branch, bases[name] ?? base);
     }
     const source = { repos, roadmap, heads };
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
@@ -143,7 +144,7 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`
       : known[0]
-        ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result`
+        ? `its ${by} ${last.id} ended ${last.status} without an accepted result`
         : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
     // The milestone before this one, as the first attempt was told of it.
     const prior = issue ? previous : yield* settledAt(root, issue, id, n - 1);

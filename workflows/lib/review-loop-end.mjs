@@ -28,7 +28,7 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
           history: history.join("\n\n") || "(none)",
           ci,
         });
-        const summed = yield* oneShot("summary", {
+        const summed = yield* oneShot(run.id, "summary", {
           project: input.project,
           workspace: workspaceOf(setup),
           model: input.summarizer ?? SUMMARIZER,
@@ -36,7 +36,7 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
           timeout: SUMMARY_TIMEOUT,
           brief: yield* budget(render(lastCi), () => render(feedback)),
         });
-        summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
+        summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.notice})`;
       }
       // Check inside the write step so a resume cannot reuse a journalled tree inspection.
       outcome = yield* step("result", { returns: S.String }, Effect.gen(function* () {

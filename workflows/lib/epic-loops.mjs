@@ -1,9 +1,9 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, bullets, child, git, loopLimits, loopPassed, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, childResult } from "./shell.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
-import { SystemRules, rulesOf, rulesStamp, rulesText } from "./epic-rules.mjs";
+import { Snapshot, snapshotOf, rootAt, rulesStamp, rulesText } from "./epic-rules.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -26,21 +26,21 @@ export const verdictOf = (failed, rows) => {
 export const loopsOf = (ctx) =>
   Effect.gen(function* () {
     const { input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end } = ctx;
-    // The rules as the plan left the root; each wave reads them again, with what was committed there since.
-    // Rules that cannot be read (a topic without its line `When:`) end the run with that reason.
-    const readRules = (name) =>
-      Effect.flatMap(step.try(name, { returns: SystemRules }, rulesOf(places.root.path)), (read) =>
-        read.outcome === "done" ? Effect.succeed(read.value) : end(read.reason),
-      );
-    let rules = yield* readRules("rules");
+    // Seams use the accepted plan. Later waves may take committed changes from root work.
+    const { snapshot } = ctx;
+    let rules = snapshot.rules;
+    yield* step("rules", { returns: S.String, retry: READ_RETRY }, rootAt(places.root.path, branch, snapshot.head));
     const givenTo = (...names) => [...new Set(plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules))];
     const rulesFor = (...names) => rulesText(rules, givenTo(...names), places.root.path);
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks) =>
       Effect.gen(function* () {
-        rules = yield* readRules(`rules-${tag}`);
+        const expected = working.includes("root") ? last.root?.result?.head : snapshot.head;
+        const read = yield* step.try(`rules-${tag}`, { returns: Snapshot, retry: READ_RETRY }, snapshotOf(places.root.path, branch, expected));
+        if (read.outcome === "failed") return yield* end(read.reason);
+        rules = read.value.rules;
         const stamp = rulesStamp(rules);
-        const rootHead = yield* step(`root/${tag}`, { returns: S.String, retry: READ_RETRY }, git(places.root.path, "rev-parse", "HEAD"));
+        const rootHead = read.value.head;
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
@@ -69,7 +69,7 @@ export const loopsOf = (ctx) =>
               const stored = yield* step(
                 `${path}/result`,
                 { returns: S.NullOr(LoopResult), retry: READ_RETRY },
-                readResult(ran.runId, LoopResult),
+                childResult(ran, LoopResult),
               );
               last[repo] = { ...ran, result: stored, source: next };
             }),
@@ -78,7 +78,7 @@ export const loopsOf = (ctx) =>
         );
         const lines = Object.keys(tasks).map((repo) => {
           const { result, outcome, runId } = last[repo];
-          return `## \`${repo}\`: ${result ? `${result.disposition} (${result.outcome})` : `the run ${runId} ${outcome} with no result`}\n${result?.summary ?? ""}`;
+          return `## \`${repo}\`: ${result ? `${result.disposition} (${result.outcome})` : `the run ${runId} ${outcome} without an accepted result`}\n${result?.summary ?? ""}`;
         });
         log.push(`# The loops of ${tag}\n\n${lines.join("\n\n")}`);
         return Object.keys(tasks).filter((repo) => !loopPassed(last[repo].result));

@@ -57,9 +57,10 @@ may link the wave’s copy of the rules. Read that copy and any applicable topic
 
 The architect assigns topics to tasks and the plan's reviewers check the assignments. An unknown topic sends
 the plan back. A missing or blank condition ends the run before scout selection. Write the whole condition on the `When:` line.
-The parser trims surrounding whitespace and leaves later lines in the body. The run
-reads the files in the root's worktree before the seams and before each wave of loops, so what the architect commits
-there, at the plan, reaches the next sessions. In a root without `engineering/system/` the sessions are told that it keeps no
+The parser trims surrounding whitespace and leaves later lines in the body.
+Each draft without a question needs a clean root on the epic branch. Validation and review use the topics
+from the same snapshot. Seams receive its rules. Each wave checks the root again for committed changes.
+When the root has no loop, the accepted plan commit remains required through publication. In a root without `engineering/system/` the sessions are told that it keeps no
 shared rules. What is the root's alone stays in its own `engineering/` and goes to no other repository. Since
 `rules.md` and `overview.md` go whole into every session, the prompts keep them small: the architect, the plan's
 reviewers, the milestone's architect and every loop are told that how a feature works goes into the documents of the
@@ -263,6 +264,10 @@ leaves branches. With it:
   owner owes, then the details), what the plan left for a later epic, the pull requests in the order to merge (a
   serving repository before those that use it, and first of all a root without a task). The run's result names each
   repository's issue and pull request.
+- The final comment of a standalone epic records its disposition in a marker. A failed comment pauses
+  delivery before the workflow records the result. On `/t3 resume`, a passed marker prevents a replacement
+  even on a new T3. If the markers, local result or terminal state disagree, the command leaves the epic
+  and its sub-issues alone. Check the final comments and the run journal.
 - A repository with no new commits needs no pull request. If a required push or pull request fails,
   resume the paused step. The run keeps the review results and completed deliveries.
 - **`push: false`** leaves the branches where they are and opens no pull request.
