@@ -374,9 +374,10 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   hints stays out of the table. Tokens counts each provider turn once, including child threads. For Claude
   children without turn counts it reads local transcripts. Claude's ledger can also cover compaction and
   background work. Only the excess over recorded native child usage appears below the table, with cache
-  included in input. **Tokens · partial** means some turns or sessions lack full counts. Missing Context
-  events alone leave a dash and do not affect token totals. Run `node ~/.t3/workflows/lib/usage.mjs <runId>`
-  for the tables of any run.
+  included in input. The report includes automatic retries. **Tokens · partial** means a turn, session or
+  attempt lacks full counts. Missing Context events alone leave a dash and do not affect token totals.
+  Context identifies subagents by step and number. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for
+  the tables of any run. Add `--titles` only for local diagnosis. The titles may contain private details.
 - **A merged milestone** first fast-forwards the local branches, then publishes each accepted commit to
   `program/<id>` on that repository's `origin`. A failed push pauses the run with the milestone open.
   Fix the failure and use `/t3 resume`. A retry skips commits already reachable, including those under newer

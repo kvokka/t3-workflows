@@ -357,7 +357,7 @@ try {
     epic = input.epic;
     return { runId: "child" };
   });
-  T3.step = fakeStep((name, options, body) => /^loop\/[^/]+\/app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body));
+  T3.step = fakeStep((name, options, body) => /^loop\/[^/]+\/app$/.test(name) ? Effect.succeed({ title: "Build", outcome: "completed" }) : step(name, options, body));
   const lintLoop = async (tag) => {
     await wave(tag, { app: "Lint the module" }).run();
     assert.doesNotMatch(epic.rules, /Clippy/);
@@ -414,8 +414,8 @@ try {
   assert.match(await recall(session("reader")), /retry\/coder-1-again\/1@/);
   assert.ok(book().notes.some((n) => n.source.includes("retry/reviewer-1-again/2@")));
   const storeEntry = T3.store.entry;
-  T3.store.entry = (k) => k.startsWith("review-loop/hints/")
-    ? { ...storeEntry(k), set: () => Effect.fail(new Error("storage unavailable")) } : storeEntry(k);
+  T3.store.entry = (k, schema) => k.startsWith("review-loop/hints/")
+    ? { ...storeEntry(k, schema), set: () => Effect.fail(new Error("storage unavailable")) } : storeEntry(k, schema);
   await assert.rejects(loop.onEnd(input, { id: "retry", outcome: "completed" }).run(), /storage unavailable/);
   assert.ok(records.has("review-loop/receipt/retry"));
   T3.store.entry = storeEntry;

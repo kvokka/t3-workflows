@@ -2,9 +2,9 @@
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { worktreesIn } from "./project.mjs";
+import { commonDir, worktreesIn } from "./project.mjs";
 import { step } from "./step.mjs";
-import { Stand, binding, findRun, git, settled, showRun } from "./shell.mjs";
+import { Stand, binding, findRun, settled, showRun } from "./shell.mjs";
 
 export const worktrees = (path) => Effect.tryPromise({ try: () => worktreesIn(path), catch: (cause) => cause });
 
@@ -16,16 +16,12 @@ export const canonical = (path) => Effect.tryPromise({
   catch: (cause) => cause,
 });
 
-const commonDir = (path) => Effect.gen(function* () {
-  const [top, common] = (yield* git(path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")).split("\n");
-  if (top !== path) return yield* Effect.fail(new Error(`${path} is not a Git root`));
-  return yield* canonical(common);
-});
+const commonOf = (path) => Effect.tryPromise({ try: () => commonDir(path), catch: (cause) => cause });
 
 // Check both roots even if Git lists the path. A folder may have been replaced on disk.
 export const verifyTree = (repo, path) => Effect.gen(function* () {
-  const common = yield* commonDir(yield* canonical(repo));
-  if ((yield* canonical(path)) !== path || (yield* commonDir(path)) !== common)
+  const common = yield* commonOf(yield* canonical(repo));
+  if ((yield* canonical(path)) !== path || (yield* commonOf(path)) !== common)
     return yield* Effect.fail(new Error(`${path} is not a worktree of ${repo}`));
   return common;
 });

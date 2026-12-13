@@ -448,9 +448,12 @@ The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreuti
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
 
-CI also runs workflow contract tests with Effect installed in a temporary directory. See
-`t3-workflows.yaml` for the command. The test runtime copies stored values and its replay helper
-checks names within a pass and reuses saved results across passes.
+CI repeats the whole suite with `T3_TEST_EFFECT` pointing to a temporary installation of Effect.
+See [t3-workflows.yaml](../../../.github/workflows/t3-workflows.yaml) for the commands.
+Real Schema codecs check step results and store reads and writes, including after a pause.
+Both modes simulate T3 and GitHub. The replay helper checks step names within each pass and reuses
+saved results across passes. Neither mode runs T3’s scheduler.
+
 To exercise QA delivery with the managed Git hooks and secret scanner, run from the repository root
 
 ```sh
