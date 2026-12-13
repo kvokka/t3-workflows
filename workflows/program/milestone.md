@@ -28,6 +28,7 @@ one.
 2. Commit only the current plan to `{{roadmap}}`. Link the goal and binding decisions. Keep active directions in
    the owner's words with their date and end condition, unresolved questions, constraints, unfinished work and
    the next milestones in order. Remove completed items and expired directions. Issues and git hold the history.
+   {{commits}}
    A dropped or failed milestone leaves work open until the owner drops that scope or a later milestone delivers it.
 3. Detail only the next milestone. Pass its criteria through to the build. Keep the original PRD available to
    every planner through stops, retries and partial builds. Never copy it into a second specification.

@@ -1,7 +1,8 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
-import { attempt } from "./brief.mjs";
+import { attempt, commitsOf } from "./brief.mjs";
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
+import { EPIC } from "./program-keys.mjs";
 import { oneShot, persist } from "./persist.mjs";
 import { bullets, fill, showRun } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -90,6 +91,7 @@ export const seamsOf = (ctx) =>
               neighbours: neighbours(repo),
               rules: rulesFor(repo),
               quiet: QUIET,
+              commits: commitsOf(EPIC, run.id, issue),
             }) + more,
           }),
         {

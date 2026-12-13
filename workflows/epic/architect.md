@@ -56,7 +56,7 @@ passes when each loop passes and every request has an answer.
   If it is the only repository needed, leave `repos` empty until the owner answers. Keep required PR and release checks.
 - **The root**. Read `engineering/system/` and the relevant `engineering/decisions.md` in `{{root}}` on
   `{{branch}}`. Commit only changes to shared rules, ownership, glossary and lasting owner decisions there.
-  Leave the root clean on `{{branch}}` before submitting your plan. Push nothing. Leave product details to the owning repository's loop, including the root's own code or manual.
+  Leave the root clean on `{{branch}}` before submitting your plan. Push nothing. {{commits}} Leave product details to the owning repository's loop, including the root's own code or manual.
   Leave program inputs and retirement of the PRD to the program architect.
 - **The rules of each task**: every session that builds gets the root's rules for all repositories
   (`engineering/system/rules.md`, `engineering/system/overview.md`) whole. A topic of `engineering/system/rules/` (listed below, each
