@@ -4,21 +4,38 @@ name: t3-workflows
 on:
   push:
     branches: [master]
-    paths:
+    paths: &paths
     - .github/workflows/t3-workflows.yaml
+    - .review-guard.json
+    - tools/t3-context.py
+    - tools/t3_context_index.py
+    - tests/test_t3_context.py
+    - homedir/dot_t3/claude-coder/**
+    - homedir/dot_t3/codex-coder/**
     - homedir/dot_t3/workflows/**
     - homedir/dot_claude/skills/project-bootstrap/**
     - homedir/dot_agents/skills/symlink_project-bootstrap
     - homedir/dot_agents/skills/project-bootstrap/**
   pull_request:
-    paths:
-    - .github/workflows/t3-workflows.yaml
-    - homedir/dot_t3/workflows/**
-    - homedir/dot_claude/skills/project-bootstrap/**
-    - homedir/dot_agents/skills/symlink_project-bootstrap
-    - homedir/dot_agents/skills/project-bootstrap/**
+    paths: *paths
 
 jobs:
+  navigation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Install the JavaScript parser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/context" @ast-grep/cli@0.51.3
+          echo "$RUNNER_TEMP/context/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Check navigation against the checkout
+        run: python3 tools/t3-context.py --check
+      - name: Exercise navigation in disposable projects
+        run: python3 tests/test_t3_context.py
+
   test:
     runs-on: ubuntu-latest
     steps:

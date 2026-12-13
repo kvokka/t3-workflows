@@ -448,10 +448,11 @@ Call an agent for judgement or when automation would be too expensive to build o
 Before adding a call, check whether an existing step, a function or a field in the structured result of a session
 already doing the work will do. Keep bookkeeping, routing, counting, deduplication, expiry and metrics in code.
 
-The tests use node, git, jq, `flock`, `timeout` and `tail`. Both GNU coreutils and uutils run the project scripts.
-`.github/workflows/t3-workflows.yaml` runs them on a change of the workflows:
+Keep [navigation](../../../tools/t3-context.py) and its [index](../../../tools/t3_context_index.py) in sync with paths, module syntax and review evidence.
+CI checks the checkout with Node and ast-grep, then exercises the CLI in disposable projects. Workflow tests use Node, Git, jq, `flock`, `timeout` and `tail` with GNU coreutils or uutils.
 
 ```sh
+python3 tools/t3-context.py --check && python3 tests/test_t3_context.py
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
 
