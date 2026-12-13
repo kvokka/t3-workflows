@@ -61,7 +61,6 @@ globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getO
 const coders = {
   String: { ast: { _tag: "String" } },
   Struct: (fields) => ({ ast: {}, fields, check: (validate) => ({ fields, validate }) }),
-  optional: (schema) => ({ optional: schema }),
   makeFilter: (validate) => validate,
   encodeEffect: () => succeed,
   decodeEffect: () => succeed,
@@ -69,8 +68,16 @@ const coders = {
 globalThis.Schema = new Proxy(function () {}, { get: (_, name) => coders[name] ?? Schema, apply: () => Schema });
 
 // Contract runs load the same Schema codecs as T3, only in the isolated test process.
+let storeCodec = () => ({ encode: structuredClone, decode: structuredClone });
 if (process.env.T3_TEST_EFFECT) {
   const { Schema: real } = createRequire(process.env.T3_TEST_EFFECT + "/package.json")("effect");
+  // Keep records as encoded JSON values so a test can seed or damage the store between passes.
+  storeCodec = (schema) => {
+    const codec = real.fromJsonString(real.toCodecJson(schema));
+    const encode = real.encodeSync(codec);
+    const decode = real.decodeSync(codec);
+    return { encode: (value) => JSON.parse(encode(value)), decode: (value) => decode(JSON.stringify(value)) };
+  };
   Schema = {
     ...real,
     encodeEffect: (codec) => (value) => effect(() => real.encodeSync(codec)(value)),
@@ -138,21 +145,29 @@ globalThis.T3 = {
   step: fakeStep((_name, _options, body) => body),
   store: {
     transaction,
-    entry: (key) => ({
-      get: effect(() => records.has(key) ? { value: structuredClone(records.get(key)) } : null),
-      update: (f) => effect(() => {
-        const value = f(records.has(key) ? { value: structuredClone(records.get(key)) } : null);
-        if (value === undefined) {
-          records.delete(key);
-          return null;
-        }
-        records.set(key, structuredClone(value));
-        return { value };
-      }),
-      set: (value) => effect(() => { records.set(key, structuredClone(value)); }),
-      delete: effect(() => { records.delete(key); }),
+    entry: (key, schema) => {
+      const { encode, decode } = storeCodec(schema);
+      const read = () => records.has(key) ? { value: decode(records.get(key)) } : null;
+      return {
+        get: effect(read),
+        update: (f) => effect(() => {
+          const value = f(read());
+          if (value === undefined) {
+            records.delete(key);
+            return null;
+          }
+          records.set(key, encode(value));
+          return { value };
+        }),
+        set: (value) => effect(() => { records.set(key, encode(value)); }),
+        delete: effect(() => { records.delete(key); }),
+      };
+    },
+    entries: (prefix, schema) => effect(() => {
+      const { decode } = storeCodec(schema);
+      return [...records].filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value: decode(value) }));
     }),
-    entries: (prefix) => effect(() => [...records].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) }))),
   },
 };
 

@@ -19,7 +19,21 @@ const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
 export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
 // The start of the marker of everything a run made whose marker begins with `parts` (`epic <run id>`).
 export const madeBy = (...parts) => `<!-- t3 ${parts.join(" ")} `;
-const marked = (body, mark) => `${body.slice(0, BODY_LIMIT)}\n\n${mark}`;
+const cut = "… [text shortened]";
+const space = (mark) => 65_536 - mark.length - 2;
+export const fitsMarker = (mark) => space(mark) >= cut.length && Buffer.byteLength(mark + cut) + 2 <= 131_071;
+export const marked = (body, mark) => {
+  if (!fitsMarker(mark)) throw new Error("The record exceeds the GitHub comment limit");
+  // Keep the whole marker and stay under Linux's per-argument byte limit for gh.
+  const limit = Math.min(BODY_LIMIT, space(mark));
+  const bytes = 131_071 - Buffer.byteLength(mark) - 2;
+  if (body.length > limit || Buffer.byteLength(body) > bytes) {
+    let part = body.slice(0, limit - cut.length);
+    while (Buffer.byteLength(part + cut) > bytes) part = part.slice(0, Math.floor(part.length * 0.9));
+    body = part.replace(/[\uD800-\uDBFF]$/, "") + cut;
+  }
+  return `${body}\n\n${mark}`;
+};
 
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean });
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
@@ -94,7 +108,8 @@ export const sign = (cwd, issue, { type, status }) =>
 export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
-// marker, and one a run has read carries its 👀 (`markRead`). A command to the workflows is none of them. A passer-by's comment on a public issue decides nothing.
+// marker. A reaction acknowledges the original text, and a receipt identifies an edit.
+// Commands and comments by passers-by are excluded.
 // Keep long comments bounded in the journal, with the command that prints each one whole.
 const WHOLE = 4000;
 const said = ({ url, body }) =>
@@ -124,25 +139,52 @@ export const issueComments = (cwd, issue) =>
   });
 export const COMMENT_BATCH = 20;
 export const Said = S.Struct({
-  comments: S.Array(S.Struct({ id: S.String, url: S.String, by: S.String, at: S.String, body: S.String })),
+  comments: S.Array(S.Struct({ id: S.String, lastEditedAt: S.NullOr(S.String), url: S.String, by: S.String, at: S.String, body: S.String })),
   remaining: S.Number,
 });
+export const revision = ({ id, lastEditedAt }) => lastEditedAt ? `${id}/${lastEditedAt}` : id;
+const receipt = (id) => T3.store.entry(`comment-edits/${id}`, S.String);
+const eyes = (c) => c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted);
 export const fresh = (comments, shown = new Set()) => {
   const next = comments.filter(
     (c) =>
-      !shown.has(c.id) && !(c.viewerDidAuthor && c.body.includes("<!-- t3 ")) &&
+      !shown.has(revision(c)) && !(c.viewerDidAuthor && c.body.includes("<!-- t3 ")) &&
       !isCommand(c.body) &&
       ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
-      !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
+      (c.lastEditedAt || !eyes(c)),
   );
   const batch = next.slice(0, COMMENT_BATCH);
   return {
-    comments: batch.map((c) => ({ id: c.id, url: c.url, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) })),
+    comments: batch.map((c) => ({ id: c.id, lastEditedAt: c.lastEditedAt ?? null, url: c.url, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) })),
     remaining: next.length - batch.length,
   };
 };
+// A reaction survives edits. A fresh T3 without the receipt safely re-reads an edited comment.
 export const unread = (cwd, issue, shown) =>
-  Effect.map(issueComments(cwd, issue), (r) => fresh(r.comments.nodes, shown));
+  Effect.gen(function* () {
+    const { comments } = yield* issueComments(cwd, issue);
+    const seen = new Set(shown);
+    for (const c of comments.nodes)
+      if (c.lastEditedAt && eyes(c) && Option.getOrNull(yield* receipt(c.id).get) === c.lastEditedAt)
+        seen.add(revision(c));
+    return fresh(comments.nodes, seen);
+  });
+
+const EDIT = "query($id: ID!) { node(id: $id) { ... on IssueComment { id lastEditedAt } } }";
+export const acknowledge = (cwd, messages) =>
+  Effect.gen(function* () {
+    let made = 0;
+    for (const message of new Map(messages.map((c) => [c.id, c])).values()) {
+      const { id, lastEditedAt } = message;
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${EDIT}`, "-f", `id=${id}`);
+      if (!data.node || revision(data.node) !== revision(message)) continue;
+      if (yield* markRead(cwd, [id])) {
+        if (lastEditedAt) yield* receipt(id).set(lastEditedAt);
+        made++;
+      }
+    }
+    return made;
+  });
 // 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
 // fails costs only that: the comment is read once more. How many were made.
 export const markRead = (cwd, ids) =>
@@ -273,28 +315,63 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
     const open = list.find((p) => matches(p, target, branch));
     if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
     if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
+    if (draft && !open.isDraft) return yield* Effect.fail(new Error(`${open.url} is already ready for review`));
     yield* gh(cwd, "pr", "edit", open.url, ...text);
-    if (draft && !open.isDraft) yield* gh(cwd, "pr", "ready", open.url, "--undo");
     return open.url;
   });
 
-// Reconcile every PR, including any already changed before a pause. A withdrawn goal cannot close its issue.
-export const setPulls = (branch, pulls, backToDraft) =>
+const publication = (run) => T3.store.entry(`pulls/${run}`, S.Array(S.Struct({
+  url: S.String, head: S.String, changed: S.Boolean,
+})));
+export const forgetPulls = (run) => publication(run).delete;
+const viewPull = (path, url) => json(path, "pr", "view", url, "--json", fields);
+export const cancelledPulls = (root, run) => Effect.gen(function* () {
+  const lines = [];
+  for (const { url, head } of Option.getOrNull(yield* publication(run).get) ?? []) {
+    const p = yield* Effect.orElseSucceed(viewPull(root, url), () => null);
+    const state = !p ? "state unavailable" : `${p.state === "OPEN" ? (p.isDraft ? "draft" : "ready") : p.state} at ${p.headRefOid}`;
+    lines.push(`${url} — ${state}${p?.headRefOid === head ? "" : ` (expected ${head})`}`);
+  }
+  return lines.length ? `\n\n## Pull requests at cancellation\n\n${bullets(lines)}` : "";
+});
+
+// GitHub has no transaction across repositories. Revalidate the whole set on both
+// sides of the writes, and each head immediately before its own transition.
+export const setPulls = (run, branch, pulls, backToDraft) =>
   Effect.gen(function* () {
-    for (const { path, head, url } of pulls) {
+    if (!pulls.length) return;
+    const entry = publication(run);
+    const prior = Option.getOrNull(yield* entry.get) ?? [];
+    const tracked = pulls.map(({ head, url }) => ({
+      head, url, changed: prior.some((p) => p.url === url && p.head === head && p.changed),
+    }));
+    yield* entry.set(tracked);
+    const read = ({ path, head, url }) => Effect.gen(function* () {
       const target = yield* targetOf(path);
-      const read = () => json(path, "pr", "view", url, "--json", fields);
-      const valid = (p) => p.url === url && matches(p, target, branch) && p.headRefOid === head;
-      const open = yield* read();
-      if (!valid(open)) return yield* mismatch(url, branch, head);
-      const draft = Boolean(backToDraft);
-      if (open.isDraft !== draft) yield* gh(path, "pr", "ready", url, ...(draft ? ["--undo"] : []));
-      const closes = `Closes ${backToDraft}.`;
-      const edit = draft && open.body.includes(closes);
-      if (edit) yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));
-      if (!edit && open.isDraft === draft) continue;
-      const after = yield* read();
-      if (!valid(after) || after.isDraft !== draft || (draft && after.body.includes(closes))) return yield* mismatch(url, branch, head);
+      const open = yield* viewPull(path, url);
+      if (open.url !== url || !matches(open, target, branch) || open.headRefOid !== head)
+        return yield* mismatch(url, branch, head);
+      return open;
+    });
+    const draft = Boolean(backToDraft);
+    const closes = `Closes ${backToDraft}.`;
+    for (const pull of pulls) yield* read(pull);
+    for (const [i, pull] of pulls.entries()) {
+      const { path, url } = pull;
+      const open = yield* read(pull);
+      if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
+        yield* gh(path, "pr", "ready", url, ...(draft ? ["--undo"] : []));
+        tracked[i].changed = !draft;
+        yield* entry.set(tracked);
+      }
+      if (draft && open.body.includes(closes))
+        yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));
+    }
+    for (const pull of pulls) {
+      const after = yield* read(pull);
+      if (draft && !after.isDraft)
+        return yield* Effect.fail(new Error(`${pull.url} is still ready. Check its head and return it to draft before resuming.`));
+      if (after.isDraft !== draft || (draft && after.body.includes(closes))) return yield* mismatch(pull.url, branch, pull.head);
     }
   });
 
@@ -302,11 +379,24 @@ export const setPulls = (branch, pulls, backToDraft) =>
 // that use it, and first of all a root without a task, which holds only what the others share.
 export const mergeOrder = (tasked, seams) => {
   const names = tasked.includes("root") ? tasked : ["root", ...tasked];
+  // Mutual reachability partitions the plan into groups. Keep plan order inside
+  // each group, and wait for every provider outside it before landing any member.
+  const providers = new Map(names.map((name) => [name, new Set()]));
+  for (const { provider, consumers } of seams)
+    for (const consumer of consumers) providers.get(consumer).add(provider);
+  for (const via of names)
+    for (const deps of providers.values())
+      if (deps.has(via)) for (const dep of providers.get(via)) deps.add(dep);
   const order = [];
-  while (order.length < names.length) {
-    const rest = names.filter((name) => !order.includes(name));
-    const free = rest.filter((name) => !seams.some((s) => s.consumers.includes(name) && s.provider !== name && rest.includes(s.provider)));
-    order.push(...(free.length > 0 ? free : rest)); // repositories that serve each other stay as listed
+  const waiting = new Set(names);
+  while (waiting.size) {
+    const free = [...waiting].filter((name) =>
+      [...providers.get(name)].every((dep) => !waiting.has(dep) || providers.get(dep).has(name)));
+    for (const name of free) {
+      if (!waiting.has(name)) continue;
+      for (const peer of free)
+        if ((name === peer || providers.get(name).has(peer)) && waiting.delete(peer)) order.push(peer);
+    }
   }
   return order;
 };

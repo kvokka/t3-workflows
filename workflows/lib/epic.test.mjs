@@ -101,7 +101,10 @@ try {
     started.push(input);
     const runId = `attempt-${started.length}`;
     runs.push({ id: runId, workflow, key, title: "Build", status: started.length === 4 ? "completed" : "stopped", endedAt: "then" });
-    if (started.length === 2) records.set(keptKey(runId), { task: input.task });
+    if (started.length === 2) records.set(keptKey(runId), {
+      task: input.task, base: input.base, worktree: api, common: join(api, ".git"), branch: "epic/trial",
+      history: [], evidence: [], feedback: "", gaps: [], answers: [], round: 1,
+    });
     else records.set(`run-results/${runId}`, {
       worktree: api, branch: "epic/trial", head: git(api, "rev-parse", "HEAD"), score: null, summary: null,
       ...(started.length === 4

@@ -27,6 +27,41 @@ filter with the cases it selects. Include measured times where available.>
 
 Follow the [test rules](rules-tests.md#what-to-run-and-when) before running a command.
 
+## Stand
+
+<Keep this section in the repository that runs the stand. Link the commands and their tests.
+Describe the services, their startup order and what the stand provides.>
+
+- Define `stack-up` and `stack-down` together in the root's `t3.json`. Use synthetic data and stand-only
+  credentials. Keep the environment small. `EPIC_ROOT` and `EPIC_REPO_ROOT` point to the root worktree
+  even without a repository map. Each `EPIC_REPO_<NAME>` points to the supplied checkout, with the
+  name uppercased and hyphens replaced by underscores. Use the supplied revisions.
+- Scope ports, processes, data and infrastructure by `EPIC_ID`. Record resource IDs as they are allocated
+  in the private `EPIC_STATE` directory. A repeated `stack-up` with the same ID and state must find the
+  existing resources, finish a partial start and reuse a ready stand, even after a lost reply.
+- Build locally where possible. For cloud deployment use CI images keyed by commit SHA. Only the optional
+  `stack-build` receives the forge token. Request missing images once per SHA, skip pending and ready
+  images and return immediately. The workflow can call it before tests are written and again at the
+  revisions to deploy. Keep the token out of services. `stack-up` waits for the requested images.
+- Return from `stack-up` once an external readiness check passes. Bound the wait and name any service
+  that did not answer. Save addresses, logins and approved QA commands under `EPIC_STATE` and print
+  them on stdout. Keep logs on stderr and credentials out of logs, tests, Git and `EPIC_EVIDENCE`,
+  the directory for QA captures. Give QA narrow commands for any private operations it needs.
+- When requested, `stack-e2e` reads connection details from state in a separate process. Run each named
+  test passed as an argument, or discover all with no arguments. Leave the stand running. Keep the
+  live suite outside the gate. QA follows changed instructions through the user's entry point and
+  reports misleading steps with evidence. QA uses only the advertised entry points, never a provider
+  console or production access. Keep fault injection and timers in acceptance tests with doubles.
+  A documentation change alone needs no stand.
+- Reserve exit 75 in build, start and E2E for missing access, budget or host tools. End stderr with
+  the missing prerequisite, a provider link or command and the steps to enable it. Keep secrets out.
+  The owner can retry the same commits. Use a different failure code for product defects.
+- Run `stack-down` from a fresh checkout of the start commit, including its dependencies. Both root
+  variables point there. Use the ID and saved state to remove all resources of this stand alone,
+  even after a partial start or stop. Return success only when none remain, including on a repeated stop.
+- Check the scripts under the gate's budget using isolated service doubles. Reproduce any startup
+  defect there before repairing it. Keep existing checks and time limits.
+
 ## Time limits
 
 <Use the project's actual limits and link the runner that enforces them.>

@@ -1,6 +1,6 @@
 // The hint counts, tokens and context of a run and the runs it started, as Markdown tables.
 //
-//   node ~/.t3/workflows/lib/usage.mjs <runId>
+//   node ~/.t3/workflows/lib/usage.mjs <runId> [--titles]
 //
 // A plain node script, not imported by T3: a workflow runs it with `exec`, and a change needs no restart. It reads
 // T3's own database, not an API: the footer names the T3 version it ran on, for when an update moves the tables.
@@ -8,10 +8,12 @@
 // tokens are T3's count of each of its turns, with the size of its context at the turn's last call. Its context is
 // T3's record of each call, kept for a day or two.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { parseArgs } from "node:util";
 import { fromText } from "./step.mjs";
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
@@ -19,7 +21,27 @@ const COLUMNS = ["input", "cache read", "cache write", "rewrite", "output", "rea
 const ttl = (ms) => (ms >= 36e5 ? `${ms / 36e5}h` : `${ms / 6e4}m`);
 // The number at the end of a step's turn_id or of an item's run_id is the turn of its thread.
 const ordinal = (id) => Number(id?.match(/:ordinal:(\d+)$/)?.[1] ?? 0);
-const STEPS = "SELECT name, thread_id, turn_id FROM workflow_steps WHERE run_id = ? AND kind = 'agent' ORDER BY rowid";
+// T3 replaces the thread on the step when it retries. The opening message of each
+// round keeps its own id (WorkflowAgentThreads.idOf), even on a continued thread.
+const agentStarts = (db) => {
+  const steps = db.prepare("SELECT name, attempts, thread_id, turn_id FROM workflow_steps WHERE run_id = ? AND kind = 'agent' ORDER BY rowid");
+  const message = db.prepare("SELECT thread_id, run_id AS turn_id FROM orchestration_v2_projection_messages WHERE message_id = ?");
+  return function* (id) {
+    for (const step of steps.all(id)) {
+      const { name, attempts } = step;
+      for (let round = 0; round < attempts; round++) {
+        const key = `${id}/${name}/${round}`;
+        const messageId = "workflow:" + createHash("sha256").update(key).digest("hex");
+        // The step only identifies the last round. A fresh thread also has
+        // the id of its opening message, even if only its provider turns remain.
+        const last = round === attempts - 1 ? step : undefined;
+        const link = message.get(messageId) ?? last;
+        const label = attempts > 1 ? `${name} (attempt ${round + 1})` : name;
+        yield { name, label, attempts, thread: link?.thread_id ?? messageId, turn: link?.turn_id };
+      }
+    }
+  };
+};
 
 // A provider turn is a count for the main agent. Claude's native children can have
 // only a transcript. Read each once and use its calls for both tables.
@@ -139,7 +161,7 @@ export const usage = (db, runId, projects = join(homedir(), ".claude/projects"))
     map.set(key, sum);
   };
   const runs = tree(db, runId);
-  const steps = db.prepare(STEPS);
+  const steps = agentStarts(db);
   const read = sources(db, projects);
   const session = (label, key, start = 0) => ({
     key, start, children: [], context: { label, model: undefined, start: undefined, peak: undefined, window: undefined, compactions: 0 },
@@ -147,17 +169,17 @@ export const usage = (db, runId, projects = join(homedir(), ".claude/projects"))
   const sessions = [];
   const starts = new Set();
   for (const run of runs) {
-    for (const s of steps.all(run.id)) {
-      if (!s.thread_id) {
-        missing++;
+    for (const s of steps(run.id)) {
+      const start = `${s.thread}\t${s.turn}`;
+      if (starts.has(start)) {
+        // A failed restart can leave the previous attempt's link in the step.
+        if (s.attempts > 1) missing++;
         continue;
       }
-      const start = `${s.thread_id}\t${s.turn_id}`;
-      if (s.turn_id && starts.has(start)) continue;
       starts.add(start);
       const role = s.name.replace(/-again(-\d+)?$/, "").replace(/-\d+/g, "");
-      const root = session(`${run.label} · ${s.name}`, `${run.label} · ${role}`, ordinal(s.turn_id));
-      sessions.push({ ...root, thread: s.thread_id });
+      const root = session(`${run.label} · ${s.label}`, `${run.label} · ${role}`, ordinal(s.turn));
+      sessions.push({ ...root, thread: s.thread, step: s.label });
     }
   }
   const threads = Map.groupBy(sessions, (s) => s.thread);
@@ -185,7 +207,7 @@ export const usage = (db, runId, projects = join(homedir(), ".claude/projects"))
     let context = 0;
     for (const { ordinal, model, turnTokenUsage: u, tokenUsage: last } of counts) {
       const s = owner(ordinal);
-      s.measured = true;
+      if (!s.start || ordinal === s.start) s.measured = true;
       if (u?.usageStatus !== "complete" || u.inputTokens == null || u.outputTokens == null) missing++;
       if (u?.hasSubagents) s.expectsChildren = true;
       if (u?.otherUsage) {
@@ -215,7 +237,10 @@ export const usage = (db, runId, projects = join(homedir(), ".claude/projects"))
       if (seen.has(child) || native.has(id)) continue;
       if (child) seen.add(child);
       if (id) native.add(id);
-      const sub = session(`↳ ${p.title}`, s.thread ? `${s.key} ↳ subagents` : s.key);
+      const step = `${s.step}${s.thread ? " #" : "."}${s.children.length + 1}`;
+      const sub = session(`↳ ${step}`, s.thread ? `${s.key} ↳ subagents` : s.key);
+      sub.step = step;
+      sub.context.title = p.title;
       s.children.push(sub);
       const nested = visit(child, [sub], id);
       // Claude's otherUsage spans native descendants and compaction. App-owned
@@ -265,7 +290,8 @@ export const markdown = ({ rows, totals, missing, extra }, version) => {
   ].join("\n");
 };
 
-export const contextMarkdown = (rows) => {
+export const contextMarkdown = (rows, titles = false) => {
+  const label = (r) => titles && r.title ? `↳ ${r.title.replace(/[\r\n]+/g, " ")}` : r.label;
   const cell = (n) => (n === undefined ? "—" : k(n));
   return [
     "<details><summary>Context</summary>",
@@ -274,7 +300,7 @@ export const contextMarkdown = (rows) => {
     "| --- | --- | ---: | ---: | ---: |",
     ...rows.map(
       (r) =>
-        `| ${r.label.replaceAll("|", "\\|")} | ${r.model ?? "—"} | ${cell(r.start)} | ${cell(r.peak)}${r.window && r.peak !== undefined ? ` / ${k(r.window)}` : ""} | ${r.compactions} |`,
+        `| ${label(r).replaceAll("|", "\\|")} | ${r.model ?? "—"} | ${cell(r.start)} | ${cell(r.peak)}${r.window && r.peak !== undefined ? ` / ${k(r.window)}` : ""} | ${r.compactions} |`,
     ),
     "",
     "`start` is a session's context at its first call, the system prompt included, and `peak` its largest, of the" +
@@ -344,12 +370,13 @@ const tilMarkdown = (db, runs) => {
   ].join("\n");
 };
 
+export const reportMarkdown = (report, version, { titles = false } = {}) =>
+  [report.til, markdown(report, version), contextMarkdown(report.contexts, titles)].filter(Boolean).join("\n\n");
+
 if (import.meta.main) {
-  const [runId, file = join(homedir(), ".t3/userdata/statev2.sqlite")] = process.argv.slice(2);
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { titles: { type: "boolean" } } });
+  const [runId, file = join(homedir(), ".t3/userdata/statev2.sqlite")] = positionals;
   const db = new DatabaseSync(file, { readOnly: true });
-  const report = usage(db, runId);
-  const { til } = report;
-  if (til) console.log(til + "\n");
-  console.log(markdown(report, execFileSync("t3", ["--version"], { encoding: "utf8" }).trim()));
-  console.log(`\n${contextMarkdown(report.contexts)}`);
+  const version = execFileSync("t3", ["--version"], { encoding: "utf8" }).trim();
+  console.log(reportMarkdown(usage(db, runId), version, values));
 }

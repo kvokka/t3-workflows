@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { toText } from "./step.mjs";
-import { contextMarkdown, markdown, usage } from "./usage.mjs";
+import { contextMarkdown, markdown, reportMarkdown, usage } from "./usage.mjs";
 
 const projects = mkdtempSync(join(tmpdir(), "usage-"));
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
-  CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT, status TEXT, result_json TEXT, PRIMARY KEY (run_id, name));
+  CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT, attempts INTEGER DEFAULT 1, status TEXT, result_json TEXT, PRIMARY KEY (run_id, name));
+  CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT);
   CREATE TABLE orchestration_v2_projection_provider_turns (thread_id TEXT, ordinal INTEGER, started_at TEXT, payload_json TEXT);
   CREATE TABLE orchestration_events (sequence INTEGER PRIMARY KEY, stream_id TEXT, application_event_version INTEGER, aggregate_kind TEXT, event_type TEXT, payload_json TEXT);
   CREATE TABLE orchestration_v2_projection_turn_items (thread_id TEXT, run_id TEXT, type TEXT, ordinal INTEGER, payload_json TEXT);`);
@@ -97,7 +98,7 @@ item("t5", 3, "compaction");
 call("c1", 1, 300, "sonnet");
 call("c1", 1, 700, "sonnet");
 item("c1", 1, "compaction");
-item("t2", 1, "subagent", { title: "tests | docs", childThreadId: "c1", driver: "claudeAgent" });
+item("t2", 1, "subagent", { title: "tests | docs\n@private-title", childThreadId: "c1", driver: "claudeAgent" });
 item("t2", 1, "subagent", { title: "walk", childThreadId: "s1", driver: "claudeAgent", nativeItemRef: { nativeId: "a1" } });
 item("t2", 1, "subagent", { title: "codex", childThreadId: "s2", driver: "codex", nativeItemRef: { nativeId: "x" } });
 mkdirSync(join(projects, "p/s/subagents"), { recursive: true });
@@ -132,17 +133,17 @@ assert.equal(row("review-loop build/root · coder-2-again").start, undefined);
 // Subagents follow their session.
 assert.deepEqual(
   sessions.map((r) => r.label).slice(1, 5),
-  ["review-loop build/root · coder-1", "↳ tests | docs", "↳ walk", "↳ codex"],
+  ["review-loop build/root · coder-1", "↳ coder-1 #1", "↳ coder-1 #2", "↳ coder-1 #3"],
 );
-assert.deepEqual(row("↳ tests | docs"), { label: "↳ tests | docs", model: "sonnet", start: 300, peak: 700, window: 1e6, compactions: 1 });
-assert.deepEqual(row("↳ walk"), { label: "↳ walk", model: "haiku", start: 200, peak: 600, window: undefined, compactions: 1 });
-assert.equal(row("↳ codex").start, undefined);
+assert.deepEqual(row("↳ coder-1 #1"), { label: "↳ coder-1 #1", title: "tests | docs\n@private-title", model: "sonnet", start: 300, peak: 700, window: 1e6, compactions: 1 });
+assert.deepEqual(row("↳ coder-1 #2"), { label: "↳ coder-1 #2", title: "walk", model: "haiku", start: 200, peak: 600, window: undefined, compactions: 1 });
+assert.equal(row("↳ coder-1 #3").start, undefined);
 // A run nobody started under the program has no rows.
 assert.equal(sessions.length, 8);
 const table = contextMarkdown(sessions);
 assert.match(table, /\| review-loop build\/root · reviewer-1 \| opus \| 1k \| 1k \/ 1\.00M \| 1 \|/);
-assert.match(table, /\| ↳ tests \\\| docs \| sonnet \| 300 \| 700 \/ 1\.00M \| 1 \|/);
-assert.match(table, /\| ↳ walk \| haiku \| 200 \| 600 \| 1 \|/);
+assert.match(table, /\| ↳ coder-1 #1 \| sonnet \| 300 \| 700 \/ 1\.00M \| 1 \|/);
+assert.match(table, /\| ↳ coder-1 #2 \| haiku \| 200 \| 600 \| 1 \|/);
 assert.match(table, /\| review-loop build\/root · coder-2-again \| — \| — \| — \| 0 \|/);
 
 // A run of the program includes both an epic's loops and its own stand work. Only the counters are public.
@@ -160,7 +161,10 @@ counts("l", "lessons-coder-1", { ...offers, confirmed: 1, reused: 1 });
 counts("l", "hints-reviewer-1-again", { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] });
 counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
 counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
-const til = usage(db, "p", projects).til;
+const report = usage(db, "p", projects);
+const { til } = report;
+assert.doesNotMatch(reportMarkdown(report, "t3"), /private-title|tests|walk|lost/);
+assert.match(reportMarkdown(report, "t3", { titles: true }), /tests .*docs @private-title/);
 assert.match(til, /^<details><summary>TIL · 1 reused in other runs · 3 shown<\/summary>/);
 assert.ok(til.includes("| Activity | Coder | Reviewer | Total |"));
 assert.ok(til.includes("| proposed | 3 | 3 | **6** |"));
@@ -207,6 +211,7 @@ item("root", 2, "subagent", helper);
 const nested = usage(db, "separate", projects);
 assert.equal(nested.totals.get("codex")[0], 1350);
 assert.equal(nested.contexts.length, 4);
+assert.equal(nested.contexts[2].label, "↳ coder-1 #1.1");
 assert.equal(nested.missing, 0);
 
 // Claude's ledger can include both the native calls and compaction. Keep only
@@ -253,4 +258,34 @@ call("unavailable", 1, 1000, "codex");
 assert.equal(usage(db, "lost", projects).missing, 2);
 step("lost", "summary", null);
 assert.equal(usage(db, "lost", projects).missing, 3);
+
+// The step now points at the retry. Its original launch is still in the indexed message projection.
+run("retry", "review-loop", "retry");
+step("retry", "coder-1", "second");
+db.exec("UPDATE workflow_steps SET attempts = 2 WHERE run_id = 'retry'");
+turn("first", 1, u("codex", 1000, 0, 0, 10));
+turn("second", 1, u("codex", 200, 0, 0, 10));
+const retried = () => usage(db, "retry", projects);
+assert.match(markdown(retried(), "t3"), /Tokens · partial/);
+// SHA-256 of retry/coder-1/0, the key T3 gives the first turn.
+const original = "workflow:7919cc8b93b74ba3b69471f66c0a502eea7462ffce9616a0d7e22a476c8716be";
+db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES (?, 'first', 'run:thread:first:ordinal:1')").run(original);
+assert.deepEqual(retried().totals.get("codex"), [1200, 0, 0, 0, 20, 2, 0]);
+assert.equal(retried().missing, 0);
+// A failed start leaves the same link. A successful retry can continue that very thread.
+db.exec("UPDATE workflow_steps SET thread_id = 'first', turn_id = 'run:thread:first:ordinal:1' WHERE run_id = 'retry'");
+assert.equal(retried().totals.get("codex")[0], 1000);
+assert.equal(retried().missing, 1);
+turn("first", 2, u("codex", 200, 0, 0, 10));
+db.exec("UPDATE workflow_steps SET turn_id = 'run:thread:first:ordinal:2' WHERE run_id = 'retry'");
+assert.deepEqual(retried().totals.get("codex"), [1200, 0, 0, 0, 20, 2, 0]);
+assert.equal(retried().missing, 0);
+// A later turn cannot fill a gap left by a missing start.
+db.exec("DELETE FROM orchestration_v2_projection_provider_turns WHERE thread_id = 'first' AND ordinal = 1");
+assert.equal(retried().missing, 1);
+// A fresh thread can survive the loss of the original message.
+db.exec("DELETE FROM orchestration_v2_projection_messages");
+turn(original, 1, u("codex", 1000, 0, 0, 10));
+assert.deepEqual(retried().totals.get("codex"), [1200, 0, 0, 0, 20, 2, 0]);
+assert.equal(retried().missing, 0);
 console.log("ok");

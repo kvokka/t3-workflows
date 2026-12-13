@@ -63,25 +63,23 @@ checks. Keep unrelated scripts. Use `runOnWorktreeCreate: true` only for repeata
 
 ## Stand scripts
 
-Install this contract in the stand repository's development guide and gate, even for a single project.
-Exercise the actual commands from `t3.json` in separate shells under the project budget. Supply synthetic
-data, isolated service doubles and a minimal environment. Keep real infrastructure out of setup tests.
+Exercise the [stand contract](development.md#stand) in the root gate. Run the actual `t3.json`
+commands in separate shells with the workflow's minimal environment and isolated service doubles.
 
-- Give each stand its own `EPIC_ID`, `EPIC_STATE` directory and `EPIC_EVIDENCE` directory. Pass
-  `EPIC_ROOT` and each `EPIC_REPO_<NAME>` explicitly. Only `stack-build` can receive the forge token.
-- Register resources under `EPIC_ID` as they are created. Save identifiers in `EPIC_STATE` so
-  `stack-down` can clean up a partial start from a fresh checkout of the start commit. Keep the
-  command and its dependencies in that commit. Use relative paths or `EPIC_ROOT`.
-- Start adjacent IDs. Interrupt one start after the first resource. Stop it twice, verifying both
-  stops succeed, all its resources are gone and the neighbour still answers. A failed removal must
-  return a nonzero status. Exercise retry after a partial stop.
-- Have `stack-up` return after a bounded readiness check. Save addresses and stand-only logins
-  privately under `EPIC_STATE` and print them on stdout for QA. Check that `stack-e2e` can read
-  them in a separate process without starting or stopping anything. Check named tests and discovery
-  with no arguments. Keep logins out of stderr, test output, evidence and source control.
-- For a missing access, budget or host tool, verify exit 75 from the affected build, start or E2E
-  command. End stderr with the missing item, provider link or command and steps to resolve it.
-  Use a different error code for product failures. Stop the remaining stand and verify cleanup.
+- Check both root variables with and without a map. Verify the supplied paths for all mapped services.
+  In a cloud setup, order builds twice, then change the root SHA and order again. Only the missing
+  image should be requested. Only the build process may receive the test token.
+- Start neighbouring IDs. Interrupt one after allocating a resource, then repeat startup with the
+  same `EPIC_ID` and `EPIC_STATE`. Lose a successful reply and repeat again. Inspect the service
+  double's inventory for duplicates and preserved IDs. Stop once from a fresh checkout of the start
+  commit. Verify the inventory is empty for that ID and the neighbour still answers.
+- Stop a partial start directly. Repeat the stop and check success. Inject a removal failure,
+  check the nonzero status and retry cleanup. Verify the neighbour after each case.
+- Check readiness and its timeout, stdout and stderr separately, private state and absence of
+  credentials from logs and evidence. Run named tests and discovery without arguments. Verify
+  E2E neither starts nor stops services.
+- Simulate missing prerequisites, check exit 75 and actionable stderr, and distinguish a product
+  failure. Stop the remaining stand and verify cleanup.
 
 ## First cloud apply
 

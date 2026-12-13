@@ -40,8 +40,13 @@ export const readComment = (cwd, repo, id) =>
 const MADE = /<!-- t3 (program|epic|review-loop) ([0-9a-f]+)(?: (\w\S*)[^\n]*)? -->$/;
 export const foundIn = ({ viewerDidAuthor, body, comments }) => {
   const made = viewerDidAuthor ? MADE.exec(body.trimEnd()) : null;
-  const [, workflow, id] = made ?? comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => MADE.exec(c.body.trimEnd())).findLast(Boolean) ?? [];
-  return workflow ? { workflow, id, part: Boolean(made?.[3]) } : null;
+  const ours = comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body.trimEnd());
+  const [, workflow, id] = made ?? ours.map((body) => MADE.exec(body)).findLast(Boolean) ?? [];
+  if (!workflow) return null;
+  if (workflow !== PROGRAM) return { workflow, id, part: Boolean(made?.[3]) };
+  const start = new RegExp(`<!-- t3 ${workflow} ${id} started ([\\w-]+) -->$`);
+  const started = start.exec(ours.findLast((body) => start.test(body)))?.[1];
+  return { workflow, id, part: Boolean(made?.[3]), ...(started ? { started } : {}) };
 };
 // A run can be cancelled between the final comment, its store write and onEnd.
 export const epicOutcome = (id, run, marked) => Effect.gen(function* () {

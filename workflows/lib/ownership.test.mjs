@@ -32,7 +32,7 @@ const { claim, release } = await import("./ownership.mjs");
 const { worktreeOf } = await import("./epic-repos.mjs");
 const { placeOf } = await import("./review-loop-setup.mjs");
 const { inherit, keptKey } = await import("./review-loop-continue.mjs");
-const { settled } = await import("./shell.mjs");
+const { settled, git: workflowGit, tree } = await import("./shell.mjs");
 const place = (id, extra = {}, previous) => placeOf({ project, worktree, ...extra }, previous, id).run();
 const parent = (id, child) => {
   const workflow = id === "program" ? "epic" : "review-loop";
@@ -53,6 +53,19 @@ try {
   }
   git(project, "worktree", "add", "-qb", "topic", worktree);
   symlinkSync(worktree, alias);
+  const head = git(worktree, "rev-parse", "HEAD");
+  const trace = process.env.GIT_TRACE;
+  try {
+    process.env.GIT_TRACE = "1";
+    assert.deepEqual(await tree(worktree).run(), { head, branch: "topic", dirty: 0 });
+    assert.equal(await workflowGit(worktree, "rev-parse", "HEAD").run(), head);
+    assert.equal((await place("traced")).common, join(project, ".git"));
+    await release("traced").run();
+    await assert.rejects(workflowGit(worktree, "rev-parse", "--verify", "absent").run(), /fatal:/);
+  } finally {
+    if (trace === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = trace;
+  }
   threadPath = other;
   await assert.rejects(place("wrong", { thread: "thread", worktree: undefined }), /not a worktree/);
   mkdirSync(join(worktree, "sub"));
@@ -71,7 +84,7 @@ try {
   await assert.rejects(place("forged", { waited: { run: first } }), /did not hand/);
   await release(first).run();
 
-  records.set(keptKey(first), { ...setup, task: "paint", history: [], evidence: [], answers: [], round: 1 });
+  records.set(keptKey(first), { ...setup, task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1 });
   runs.set(first, cancelled([{ name: "onEnd", status: "completed" }]));
   const previous = await inherit(first).run();
   assert.deepEqual(await place("next", { worktree: alias }, previous), setup);

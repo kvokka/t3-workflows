@@ -28,7 +28,11 @@ Object.assign(T3, {
     assert.equal(name, "review-loop");
     loop = input;
     runs.push({ id: "build", workflow: name, key, title: "Build", status: "completed", endedAt: "now" });
-    records.set("run-results/build", { disposition: "passed", head: git(input.worktree, "rev-parse", "HEAD"), rootHead: input.epic.rootHead });
+    const { worktree, epic } = input;
+    records.set("run-results/build", {
+      disposition: "passed", outcome: "built", score: 10, summary: "",
+      worktree, branch: git(worktree, "branch", "--show-current"), head: git(worktree, "rev-parse", "HEAD"), rootHead: epic.rootHead,
+    });
     return { runId: "build" };
   }),
   ask: (name, options) => {

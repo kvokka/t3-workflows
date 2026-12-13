@@ -10,8 +10,8 @@ const S = Schema;
 export const EPIC = "epic"; // the workflow that builds a milestone in a root of several repositories
 export const PROGRAM = "program"; // this workflow, as the next run is started
 export const tagOf = (id) => `program-${id}`; // every run of a program carries it
-// The key of the run that builds a milestone (an epic, or a review loop of the root), and of the program run that
-// plans it: <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
+// The key of the run that builds a milestone (an epic, or a review loop of the root):
+// <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
 // that builds it again after QA.
 export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?(?:\/qa(\d+))?$/;
 export const attemptOf = (key) => {
@@ -32,9 +32,8 @@ export const Before = S.Struct({ issue: S.String, rest: S.String });
 // what the next milestone gets of it, from the run that settled it and from one that goes on with the program alike.
 const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
-// The comment by which the owner asked the run of a program to be its last (`/t3 stop`, github-comment.mjs).
-export const stopOf = (runId) => T3.store.entry(`program-stops/${runId}`, S.String);
 
+export const LoopIntent = S.Struct({ parent: S.String, root: S.String });
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
 // milestone again (`/qa<k>`) goes on with.
@@ -57,6 +56,7 @@ export const Payload = S.Struct({
   qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>
+  chain: S.optional(S.String), // full id of the first run since the last explicit start
   milestone: S.optional(S.Number), // the number of this run's milestone
   report: S.optional(S.String), // how the milestone before ended
   before: S.optional(S.NullOr(Before)), // what its epic left out
@@ -74,7 +74,7 @@ export const Setup = S.Struct({
   left: S.NullOr(S.String),
 });
 // Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
-const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
+export const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
   .check(S.makeFilter(({ mode, names }) => {
     if (mode !== "named") return names === undefined || "Omit names for all and none.";
     return (names?.length > 0 && names.every((name) => name.trim())) || "In named mode, supply at least one test name and omit blank names.";
@@ -86,8 +86,8 @@ export const scenarios = (qa) => qa?.map(({ id, action }) => `- ${id}: ${action}
 
 export const Milestone = S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone
-  title: S.String,
-  task: S.String, // the task of the milestone, whole, for the run that builds it
+  title: S.optional(S.String),
+  task: S.optional(S.String), // the task of the milestone, whole, for the run that builds it
   // For the owner: the answer to what they said, what the milestone is and why now, what a later one needs of them.
   note: S.String,
   coverage: S.optional(S.Array(S.Struct({ criterion: S.String, repo: S.String, file: S.String, line: S.Number }))),
@@ -103,7 +103,19 @@ export const Milestone = S.Struct({
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
   replies: Replies,
-});
+}).check(S.makeFilter(({ done, title, task, question, stop, note, coverage, prdSource, review, qa, e2e, fresh, decisions }) => {
+  const states = [done, question?.trim(), stop?.trim()].filter(Boolean);
+  if (states.length > 1) return "Choose one of question, stop or completion.";
+  if (!done && (coverage !== undefined || prdSource !== undefined)) return "Only completion carries coverage or prdSource.";
+  if (states.length) {
+    if (title?.trim() || task?.trim() || [review, qa, e2e, fresh, decisions].some((field) => field !== undefined))
+      return "Only a work plan carries a title, task or build instructions.";
+    if (done && (!note.trim() || !coverage?.length)) return "Completion needs a final note and coverage.";
+    return true;
+  }
+  if (!title?.trim() || Array.from(title).length > 70) return "The title must have 1 to 70 characters.";
+  return !!task?.trim() || "Give the milestone a non-empty task.";
+}));
 // How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step.
 export const Ran = S.Struct({ said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null

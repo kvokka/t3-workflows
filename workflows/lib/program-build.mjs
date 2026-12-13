@@ -2,7 +2,7 @@
 // the repositories of the root, or, where the root is the only repository (`loop` of the setup), a review loop of the
 // root, which gets the architect's task as it is, on a branch the program makes for the milestone.
 import { EpicResult } from "./epic-schema.mjs";
-import { EPIC, builtOf, loopBranch, tagOf } from "./program-keys.mjs";
+import { EPIC, LoopIntent, builtOf, loopBranch, tagOf } from "./program-keys.mjs";
 import { LOOP, loopLimits, child, fill, git, hasBranch } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -13,9 +13,16 @@ const S = Schema;
 // again as it was left. A run whose loop could not be started leaves it behind, and the owner may have worked on it
 // since: it takes in what `base` got meanwhile (the roadmap), so the milestone still joins the program's branch
 // forward. What it holds over `base`, for the loop's task; empty for a branch just made.
-const branchFor = (path, name, base) =>
+const branchFor = ({ setup: { worktree: path }, branch: base, m, input: { root }, run: { id: parent } }, key) =>
   Effect.gen(function* () {
+    const name = loopBranch(key);
+    const intent = T3.store.entry(`${base}/loops/${m}`, LoopIntent);
+    const owner = Option.getOrNull(yield* intent.get);
     const exists = yield* hasBranch(path, name);
+    if (owner ? owner.parent !== parent || owner.root !== root : exists)
+      return yield* Effect.fail(new Error(`Cannot take over ${name} in ${path} without a matching build reservation`));
+    // Cancellation can interrupt even the switch itself, before child() has a run to find.
+    if (!owner) yield* intent.set({ parent, root });
     yield* git(path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, base]));
     if (exists) yield* git(path, "merge", "--no-overwrite-ignore", "--no-edit", base);
     const commits = yield* git(path, "rev-list", "--count", `${base}..${name}`);
@@ -39,7 +46,7 @@ export const buildOf = (c) => (suffix, more, before) =>
     const key = `${id}/${m}${suffix}`;
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
-    const here = setup.loop && !before ? yield* step(`${name}/branch`, { returns: S.String }, branchFor(setup.worktree, loopBranch(key), branch)) : "";
+    const here = setup.loop && !before ? yield* step(`${name}/branch`, { returns: S.String }, branchFor(c, key)) : "";
     const task = [milestone.task, more, here].filter(Boolean).join("\n\n");
     yield* title(`${m} · it is built${suffix ? " again" : ""} · ${milestone.title}`);
     const built = yield* child(
