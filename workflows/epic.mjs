@@ -1,6 +1,6 @@
 // epic: one feature built in several repositories at once, from the root repository that describes them: scouts, the
 // architect's plan, the seams between the repositories, a review loop per repository, and their requests of each other.
-// Nothing is merged: the run leaves the branch `epic/<id>` in the root and in each repository with a task (with `base`,
+// Nothing is merged: the run leaves the branch `epic/<id>` in the root and in each scouted repository (with `base`,
 // in every one), a summary and its result.
 //
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
@@ -27,7 +27,7 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 41,
+    version: 42,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
@@ -112,27 +112,25 @@ export default workflow(
       const about = (list) => bullets(list.map((name) => `\`${name}\`: ${repos[name].about}`));
 
       // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
-      const worktree = (name, repo) => Effect.flatMap(
+      const worktree = (name) => Effect.flatMap(
         step(
           `worktree-${name}`,
           { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
-          worktreeOf(repo, branch, input.base, input.worktrees?.[name], { id: run.id, parent: input.waited?.run }),
+          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: input.waited?.run }),
         ),
         (place) => place.stop ? end(place.stop) : Effect.succeed(place),
       );
-      places.root = yield* worktree("root", input.root);
+      places.root = yield* worktree("root");
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // From a `base`, a checkout shows another state than the epic's (a program's milestones are on its branch): every
       // repository gets its worktree first, for its scout, its neighbours and the stack.
       if (input.base)
         for (const name of names)
-          places[name] ??= yield* worktree(name, repos[name].path);
+          places[name] ??= yield* worktree(name);
 
-      const planning = yield* planOf({ input, run, branch, task, headline, issue, architect, prompts, places, inRepo, repos, names, about, owner, log });
+      const planning = yield* planOf({ input, run, branch, task, headline, issue, architect, prompts, places, worktree, inRepo, repos, names, about, owner, log });
       if (planning.stop) return yield* end(planning.stop);
       const working = planning.plan.repos.map((r) => r.repo);
-      for (const repo of working)
-        places[repo] ??= yield* worktree(repo, repos[repo].path);
       plan = planning.plan;
       // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
       const criteria = bullets(plan.criteria);
@@ -174,7 +172,10 @@ export default workflow(
           ...(repo === "root" ? [] : [`the root (what the repositories share): \`${places.root.path}\``]),
           ...names
             .filter((name) => name !== repo && name !== "root")
-            .map((name) => `\`${name}\` (${repos[name].about}): \`${places[name]?.path ?? repos[name].path}\`${working.includes(name) ? "" : ", not part of this epic"}`),
+            .map((name) => {
+              const where = places[name] ? `\`${places[name].path}\`` : `read only commit ${repos[name].base} in \`${repos[name].path}\``;
+              return `\`${name}\` (${repos[name].about}): ${where}${working.includes(name) ? "" : ", not part of this epic"}`;
+            }),
         ]);
 
       const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end });

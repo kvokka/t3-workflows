@@ -68,7 +68,7 @@ try {
 
   await stopped("missing", { base: "feature" }, `the base "feature" names no commit in ${root}`, []);
   execFileSync("git", ["branch", "feature"], { cwd: root });
-  await stopped("partial", { base: "feature" }, `the base "feature" names no commit in ${api}`, ["root"]);
+  await stopped("partial", { base: "feature" }, `the base "feature" names no commit in ${api}`, []);
   await stopped("planned", { worktrees: { root, api: tmp } }, `${tmp} is no worktree of ${api}`, ["root"]);
 
   // Git can resolve the base, but cannot write the branch. The failed step stays retryable.

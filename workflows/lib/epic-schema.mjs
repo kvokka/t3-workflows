@@ -37,12 +37,13 @@ export const Payload = S.Struct({
   ...epicOptions,
 });
 
-// epic.json, with the paths made absolute.
+// epic.json, with absolute paths and the commit each repository starts from.
 export const Config = S.Struct({
   repos: S.Record(
     S.String,
     S.Struct({
       path: S.String,
+      base: S.String,
       about: S.String,
       coder: S.optional(Model),
     }),

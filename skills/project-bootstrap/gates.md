@@ -57,8 +57,37 @@ checks. Keep unrelated scripts. Use `runOnWorktreeCreate: true` only for repeata
    Verify automatic staging is limited to the known fix and a failed test leaves the commit alone. Run full
    checks outside agent sessions. Preserve the failure and its log until the cause is fixed.
 
-Run `node ~/.t3/workflows/lib/project.mjs` from the root with the intended checkouts in place. It reads
-the map, scripts and topic headers without starting services. Add equivalent configuration checks to the
-project's CI using its own test framework. A job with one checkout can validate local scripts, map syntax,
-names and topic conditions. Verify Git paths and member scripts where all checkouts are available.
-Keep machine-specific paths out of project files.
+## Check the working copies
+
+Run `node ~/.t3/workflows/lib/project.mjs` in the root checkout or its linked worktree. It reads the local
+map, scripts and topic headers without running project commands. It resolves map paths from the main
+checkout listed first by Git. With concurrent edits, pass each member's worktree by its map key.
+
+```sh
+node ~/.t3/workflows/lib/project.mjs --worktree worker=/path/to/worker-feature
+```
+
+Repeat `--worktree` for each additional member under development. Other members use their mapped paths.
+Check the paths and revisions in the output against the intended changes. Local edits are included here.
+The workflows start from commits. For a shared `base`, compare `git rev-parse --verify '<base>^{commit}'`
+in each mapped project to the HEAD checked here. Without a base compare each project's HEAD.
+
+Add equivalent checks to the project's CI using its own test framework. A job with one checkout can
+validate local scripts, map syntax, field types, names and topic conditions. Verify Git paths and member
+scripts where all checkouts are available. Keep machine paths and T3 access out of CI.
+
+## Check the launch environment
+
+On the launch machine, call `t3_project_list` for the target environment. Follow `nextCursor` as `cursor`
+until null. Collect the `projects` entries for the mapped paths, including the root, across all pages.
+Keep only `workspaceRoot`, `archivedAt` and `deletedAt` in a temporary JSON array outside the repositories.
+Repeat the local command with the same worktrees and pipe that array to `--t3`.
+
+```sh
+node ~/.t3/workflows/lib/project.mjs --worktree worker=/path/to/worker-feature --t3 < "$projects"
+```
+
+Each project needs an active registration at the mapped absolute path. A matching title, tracked folder
+or linked worktree is insufficient. If the list is unavailable, leave registration unverified. For each
+missing project give the owner the exact `t3 project add '<absolute path>'` command on the launch host.
+For an archived project, point to its entry in T3 and ask the owner to restore it. Recheck after changes.

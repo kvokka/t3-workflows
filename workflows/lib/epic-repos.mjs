@@ -4,11 +4,11 @@ import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { canonical, claim, verifyTree } from "./ownership.mjs";
 import { exec, git, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
-import { projectMap } from "./project.mjs";
+import { gateIn, projectMap } from "./project.mjs";
 
 const commitOf = (repo, base) => Effect.gen(function* () {
   const ref = yield* exec("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], repo);
-  if (ref.code === 1) return null;
+  if (ref.code === 1) return yield* Effect.fail(new Error(`the base "${base}" names no commit in ${repo}`));
   if (ref.code !== 0) return yield* Effect.fail(new Error(`git rev-parse in ${repo}: ${ref.out.trim()}`));
   return ref.stdout.trim();
 });
@@ -17,14 +17,25 @@ const commitOf = (repo, base) => Effect.gen(function* () {
 export const readConfig = (root, required, base = "HEAD") =>
   Effect.gen(function* () {
     const commit = yield* commitOf(root, base);
-    if (!commit) return yield* Effect.fail(new Error(`the base "${base}" names no commit in ${root}`));
     const listed = yield* git(root, "ls-tree", "--name-only", commit, "--", "epic.json");
     const source = listed ? yield* git(root, "show", `${commit}:epic.json`) : undefined;
     if (required && source === undefined) return yield* Effect.fail(new Error(`${root} has no readable epic.json`));
-    return yield* Effect.tryPromise({ try: () => projectMap(root, source), catch: (cause) => cause });
+    const map = yield* Effect.tryPromise({ try: () => projectMap(root, source), catch: (cause) => cause });
+    return { ...map, commit };
   });
 
-export const configOf = (root, base) => Effect.map(readConfig(root, true, base), ({ repos }) => ({ repos }));
+// Journal the commits before setup or planning. A later draft can add any project to the scouts.
+export const configOf = (root, base = "HEAD") => Effect.gen(function* () {
+  const { repos, commit } = yield* readConfig(root, true, base);
+  for (const [name, repo] of Object.entries(repos)) {
+    repo.base = name === "root" ? commit : yield* commitOf(repo.path, base);
+    yield* Effect.tryPromise({
+      try: () => gateIn(repo.path, repo.base),
+      catch: (cause) => new Error(`${name} at ${repo.base} in ${repo.path}: ${cause.message}`),
+    });
+  }
+  return { repos };
+});
 
 const setupLock = "T3 worktree setup";
 
@@ -54,6 +65,8 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     if (listed && !place && branch.startsWith("epic/") && (yield* git(path, "branch", "--show-current")) !== branch)
       return yield* Effect.fail(new Error(`${path} is not on ${branch}`));
     if (!(yield* hasBranch(repo, branch))) yield* git(repo, "branch", branch, `${base ?? "HEAD"}^{commit}`);
+    else if (branch.startsWith("epic/") && (yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
+      return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
     if (!listed) yield* git(repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
     if (!listed || listed.split("\0").includes(`locked ${setupLock}`)) {
       for (const script of (yield* scriptsOf(path)).filter((s) => s.runOnWorktreeCreate)) {
@@ -69,13 +82,10 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
 
 export const worktreeOf = (repo, branch, base, place, owner) =>
   Effect.gen(function* () {
-    let commit;
-    if (base !== undefined) {
-      commit = yield* commitOf(repo, base);
-      if (!commit) return { stop: `the base "${base}" names no commit in ${repo}` };
-    }
-    const path = yield* prepareWorktree(repo, branch, commit, place, owner);
+    const path = yield* prepareWorktree(repo, branch, base, place, owner);
     if (path === null) return { stop: `${place} is no worktree of ${repo}` };
-    // The base is where the branch left the history it started from, also when the step runs again.
-    return { path, base: yield* git(path, "merge-base", "HEAD", commit ?? (yield* git(repo, "rev-parse", "HEAD"))) };
+    const { head, dirty } = yield* tree(path);
+    if (head !== base || dirty)
+      return yield* Effect.fail(new Error(`${path} must be clean at ${base}, found ${head} with ${dirty} uncommitted paths`));
+    return { path, base };
   });

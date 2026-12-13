@@ -67,8 +67,12 @@ Record release and migration policy with its decisions. Link to the stable map o
 and writer responsibilities from the project's instructions. Scouts report how the current request affects
 these areas. Keep `.writer-guard` opt-in.
 
-Run `node ~/.t3/workflows/lib/project.mjs` from the prepared root. It checks the working copies without
-running their scripts. The workflows read the committed map from `base` or HEAD and the program's branch
+Run `node ~/.t3/workflows/lib/project.mjs` from the prepared root or its linked worktree. It reads the
+working map there and resolves paths from the main checkout. Repeat `--worktree name=/path` to check
+members in their own worktrees. It reports the paths, HEADs and local changes without running scripts.
+On the launch host add `--t3` and supply a JSON array of projects from `t3_project_list` on stdin.
+The check matches active `workspaceRoot` entries against mapped project paths, including the root.
+The workflows read the committed map from `base` or HEAD and the program's branch
 when continuing. They check the selected projects and topic headers before planning. Each project has one
 nonblank `ci` command in strict JSON `t3.json`. A single repository needs no `epic.json`. For the Git setup,
 including preserving an existing hooks path and testing Conventional Commits in a worktree, see
@@ -297,7 +301,7 @@ pull requests remain best effort.
 
 | What | Where |
 |---|---|
-| An epic's work | the branch `epic/<id>` of the root and of each repository with a task (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>`; under a program in the program's worktrees |
+| An epic's work | the branch `epic/<id>` of the root and each scouted repository (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>`, or in the program's worktrees for a milestone. The `config` step records each starting commit |
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>`; a milestone that a review loop builds, `milestone/<program id>-m<n>[-<attempt>]` there |
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |

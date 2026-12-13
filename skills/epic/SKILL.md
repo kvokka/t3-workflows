@@ -32,6 +32,9 @@ with its input: read them before you answer a question about how they work. You 
    Include the root as `root` with path `.`. Check distinct paths, folder names and `EPIC_REPO_*` variables. A program in a
    root that is the only repository needs no `epic.json`: do not write one there. Without it, or with one that names
    only `root`, a review loop of the root builds each milestone.
+   Check `t3_project_list` on the launch host through the last page. Match each mapped absolute path,
+   including the root, to an active project's `workspaceRoot`. For a missing registration give the owner
+   the exact `t3 project add '<path>'` command there. Restore archived entries before starting.
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
    `t3.json`: the README of `program` says what they get and must print. They are read after the loops, so a build
    whose task asks for them may write them, an epic's in the root named as above. Without `stack-up` by then a program

@@ -127,13 +127,13 @@ const scoped = (setup, head, notes) => Effect.gen(function* () {
 const inspect = ({ setup, input, answers }, notes, reports) => Effect.gen(function* () {
   const cwd = setup.worktree;
   const branch = yield* git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
-  if (branch === "HEAD" || (!setup.checkout && branch !== setup.branch))
+  if (branch === "HEAD" || branch !== setup.branch)
     return yield* Effect.fail(new Error("The branch changed"));
   const common = (path) => git(path, "rev-parse", "--path-format=absolute", "--git-common-dir");
   if (cwd !== input.project && (yield* common(cwd)) !== (yield* common(input.project)))
     return yield* Effect.fail(new Error("The worktree belongs to another project"));
   const head = yield* git(cwd, "rev-parse", "HEAD");
-  if ((reports.length || setup.checkout) && (yield* git(cwd, "status", "--porcelain")))
+  if (reports.length && (yield* git(cwd, "status", "--porcelain")))
     return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
   const visible = yield* scoped(setup, head, notes);
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
@@ -250,8 +250,7 @@ const candidates = ({ projects, branch, root, task }) => Effect.gen(function* ()
     if (!before.notes.some((n) => !n.transient && independent(n, n.confirmations) >= STABLE)) continue;
     if (root) epic ??= { rulesRoot: root, rulesStamp: rulesStamp(yield* rulesOf(root)) };
     const input = { project, epic };
-    // A scout without an epic worktree reads the checkout. Only evidence portable to the epic branch applies.
-    const setup = { worktree: worktree ?? project, branch, checkout: !worktree };
+    const setup = { worktree, branch };
     const { matching } = yield* inspect({ setup, input, answers: [] }, before.notes, []);
     if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during planning"));
     for (const { n, confirmations, recent } of available(matching)) {
