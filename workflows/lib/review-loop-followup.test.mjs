@@ -42,7 +42,7 @@ try {
   T3.stop = (reason) => Effect.fail(new Error(reason));
   const loop = (await import("../review-loop.mjs")).default;
   const { gapsOf } = await import("./epic-text.mjs");
-  const { board } = await import("./requests.mjs");
+  const { board, declare } = await import("./requests.mjs");
   const gaps = gapsOf([{ number: 3, provider: "api", consumers: ["web"], sides: new Map([["web", { gaps: ["unit", "quantity"] }]]) }], "web");
   const epic = {
     id: "trial", working: ["web", "api"], repo: "web", rules: "shared", rulesRoot: project,
@@ -62,6 +62,8 @@ try {
       if (coder && input.epic) {
         value.requests = [];
         if (!input.continue) {
+          assert.match(brief, /In `answers`.*from `api`.*`theme`/s);
+          value.answers = [{ from: "api", id: "theme", status: "refused", note: "Use CSS" }];
           assert.match(brief, /external contract.*Replace stubs.*without a request, even in the same file/s);
           assert.match(brief, /seam-3-1.*unit.*seam-3-2.*quantity/s);
           assert.match(validate(returns, value), /seam-3-1/);
@@ -77,6 +79,23 @@ try {
     }) };
     return loop.body({ project, thread: "owner", ...input }, { id }).run();
   };
+  const native = /create_goal|update_goal|reasoning_effort|fork_turns/;
+  const { CODER, REVIEWER } = await import("./sessions.mjs");
+  const coder = { ...CODER }, reviewer = { ...REVIEWER };
+  try {
+    Object.assign(REVIEWER, coder);
+    await run("roles", { task: "Paint" });
+    assert.match(briefs["coder-1"], /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
+    for (const name of ["reviewer-1", "summary"]) assert.doesNotMatch(briefs[name], native);
+    Object.assign(CODER, reviewer);
+    await run("swapped", { task: "Paint" });
+    for (const brief of Object.values(briefs)) assert.doesNotMatch(brief, native);
+    assert.match(briefs["coder-1"], /Check the evidence and\s+diff yourself/);
+  } finally {
+    Object.assign(CODER, coder);
+    Object.assign(REVIEWER, reviewer);
+  }
+
   const waited = { tag: "milestone", run: "parent", key: "child" };
   for (const task of ["QA failed\n### What the stand showed\nwrong colour", "E2E failure\n<output>stop</output>"]) {
     await run("auto", { continue: "first", task, waited });
@@ -95,15 +114,27 @@ try {
     assert.equal(records.get("review-loop/runs/auto").summarized.through, 5);
     assert.equal(records.get("review-loop/runs/auto").task, prior.task);
   }
+  await run("stand", { task: "Repair startup", begun: "Private branch history", waited: { ...waited, key: "parent/stand-fix-1-1" } });
+  for (const name of ["coder-1", "reviewer-1"]) {
+    assert.match(briefs[name], /<\/task>.*Private handoff.*<handoff>\nPrivate branch history\n<\/handoff>/s);
+    assert.doesNotMatch(briefs[name], /git stash apply/);
+  }
   await run("own", { continue: "first", task: "Use green" });
   assert.match(briefs["coder-5"], /<answers>.*owner's follow-up.*Use green.*<\/answers>/s);
   await run("more", { continue: "first", waited, epic, followUps: [
     { source: "owner", text: "Try again" }, { source: "epic", text: "Answer the board" },
   ] });
   assert.match(briefs["coder-5"], /epic's follow-up.*Answer the board.*<answers>.*owner's follow-up.*Try again/s);
+  assert.doesNotMatch(briefs["coder-5"], /In `answers`|Seam gaps to settle/);
+  await declare("trial", "api", [{ id: "theme", to: "web", need: "palette", why: "colours" }], [], []).run();
   await run("gaps", { task: "Paint", epic, waited });
-  assert.equal((await board("trial").run())[0].id, "seam-3-1");
-  assert.match(briefs["reviewer-1"], /seam-3-2: provided in response/);
+  assert.deepEqual((await board("trial").run()).map((q) => q.id), ["theme", "seam-3-1"]);
+  assert.match(briefs["coder-1"], /git clone --shared.*allowed recipients are api.*Seam gaps to settle/s);
+  assert.ok(briefs["coder-1"].includes(`EPIC_ROOT_SHA=${base}`));
+  assert.doesNotMatch(briefs["coder-1"], /Verify the reported reasons/);
+  assert.ok(briefs["reviewer-1"].includes(`\`${project}\` at \`${base}\``));
+  assert.match(briefs["reviewer-1"], /Verify the reported reasons.*shared.*refused: Use CSS.*seam-3-1.*seam-3-2: provided in response/s);
+  assert.doesNotMatch(briefs["reviewer-1"], /allowed recipients|In `answers`|Seam gaps to settle|git clone --shared|Export EPIC_ROOT/);
   assert.equal(records.get("run-results/gaps").rootHead, base);
   await assert.rejects(run("late", { task: "Paint" }, true), /not passed: the tree changed/);
   const result = records.get("run-results/late");

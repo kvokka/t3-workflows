@@ -195,8 +195,8 @@ Each epic runs up to four scouts, plan reviewers, seam writers or child starts a
 A failed seam turn gets its recovery after the first attempts finish. Waiting for a loop takes no start slot.
 Providers work in parallel. Then each consumer gets one session for its interfaces in this batch. For example,
 with catalog, prices and stock serving both web and mobile, each client team builds its calls together.
-Each answer names the seam number and gives the summary, files, checks and gaps for that interface. T3
-asks for a corrected answer if any number is missing, repeated or unexpected.
+Each side receives instructions for its current work and reports the seam number, summary, files and checks.
+Only clients report gaps. T3 asks for a corrected answer if any number is missing, repeated or unexpected.
 
 A provider addresses its own gaps. Each seam gets a read-only review comparing the committed code with
 each side's reports, test results and outstanding checks. Up to two reviews in a batch run at once.
@@ -356,8 +356,7 @@ Either loop leaves its commits local. Push the branch only where the epic's work
 open: the pull request takes the commits in and is yours to mark ready. A cancelled or retired epic, one without
 `issue` and one with `push: false` pushed nothing, and their work stays local until you decide otherwise.
 
-**More than that is left:** a new epic. It sees only its `task`, or the title and body of its issue, and nothing tells
-it what is begun (a program writes that for its own milestones, in `lib/program-left.mjs`). So:
+**More than that is left:** start a new epic. When starting by hand, supply the private handoff yourself.
 
 - Wait for cancellation cleanup of the epic and its loops before committing unfinished changes. On the issue,
   `/t3 resume` waits for those scripts and looks up the epic branches in Git's worktree list. It claims
@@ -367,10 +366,10 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
   carry forward or stash other changes yourself, then resume the command run. If you switched a
   supplied directory to another branch, Git no longer identifies it as the epic's checkout. Inspect
   that directory yourself before resuming.
-- Give a `task` that holds the whole feature and, under it, the work begun, in the words of `lib/program-left.mjs`, with
-  the branch `epic/<id>` of each repository.
-- With the same `issue`, give the `task` all the same, since the issue's body does not say what is begun, and give
-  `push: false` and `base` again where the ended epic had them. The new epic makes its own sub-issues and pull requests.
+- Give the whole feature in `task`, or reuse the same `issue` if its title and body describe the whole feature.
+  In `begun`, list each repository's `epic/<id>` branch, commit IDs, stash IDs and any owner decisions that still apply.
+  The workflow gives recovery instructions to the architect and the sessions that can integrate that work.
+- Give `push: false` and `base` again where the ended epic had them. The new epic makes its own sub-issues and pull requests.
 
 **What the plan left out** (`rest`) is the task of another epic, once this one is merged.
 
@@ -380,6 +379,7 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 |---|---|---|
 | `root` | | the absolute path of the root repository's checkout |
 | `task` | the title and body of `issue` | the feature and the state the owner wants, whole |
+| `begun` | | private text describing [earlier work](#going-on-after-an-epic) to recover |
 | `issue` | | the address of the epic's issue in the root repository: the run reports to it on [GitHub](#github) |
 | `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
 | `thread` | | the starting thread id (`$T3CODE_THREAD_ID`) for finding the run and its report |

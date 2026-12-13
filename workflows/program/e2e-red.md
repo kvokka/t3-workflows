@@ -1,17 +1,15 @@
 # Diagnose a failed end-to-end test
 
-The stand of the milestone is up, and the end-to-end tests ran on it and failed. Find out whose fault it is.
+The end-to-end tests failed on the running stand. The evidence must distinguish a test defect from a
+product or stand defect.
 
-- The test's (it asks what the task does not, reads the stand wrong, waits badly): repair the test and check
-  the change against local doubles within the test budget.
-- The product's or the stand's: change nothing, and say in your report what falls short and how the test shows it.
-  The milestone is then built again, told what you found.
+- A test that misreads the stand, waits incorrectly or exceeds the task needs a repair verified against
+  local doubles within the test budget. Only the tests and their runner may change.
+- A product or stand defect needs a report explaining what falls short and how the test shows it.
+  The code stays unchanged for a new build of the milestone.
 
-Change only the tests and what runs them. Do not start or stop the stand: the workflow runs the tests on it once
-more after your loop, and stops it.
-
-Leave live checks to the workflow. Use this invocation to understand the arguments and environment
-of `stack-e2e` in `t3.json`.
+Only the workflow controls the stand and runs live checks. It reruns the tests once and stops the stand.
+The arguments and environment of `stack-e2e` in `t3.json` come from this invocation.
 
 ```sh
 {{bare}} '<the command of stack-e2e> "$@"' sh {{run}}

@@ -78,7 +78,7 @@ export const remarksOf = ({ findings }) => {
 
 // Reviewers run together. One valid result, even an empty findings list, is enough.
 // When all fail, recover the first configured reviewer without repeating the whole round.
-export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief }) =>
+export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief, revise }) =>
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
       attempt(tell.runId, step, {
@@ -117,8 +117,12 @@ export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, sessi
         earlier: `Review ${reviewed}:\n\n${text}`,
         said:
           `(the plan's reviewers, not the owner) Review ${reviewed} of ${PLAN_REVIEWS} of your plan found:\n\n${text}\n\n` +
-          "Of the blocking ones take what holds; each you do not take goes into `replies`, for the owner to decide, and " +
-          "nothing else does. The desirable ones are yours to take or leave without a word.",
+          `Revise ${revise} for blocking findings that hold. Desirable findings are optional. ` +
+          "In `replies`, give one entry per blocking finding you decline. Give [] if you accept them all. " +
+          "Omitting `replies` keeps earlier objections open through clarifications and draft corrections. " +
+          "The owner may decide from this alone. Explain in plain words what is disputed (`dispute`), " +
+          "what goes wrong for whom if the reviewer is right (`risk`), why you decline (`reason`) " +
+          "and what accepting it would change and cost (`cost`).",
       },
     };
   });

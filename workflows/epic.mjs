@@ -7,6 +7,7 @@
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
 import { discardCopies } from "./lib/run-files.mjs";
+import { privateHandoff } from "./lib/brief.mjs";
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
@@ -63,7 +64,7 @@ export default workflow(
       const issue = read?.outcome === "done" ? read.value.url : null;
       const request = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
       if (issue && !input.waited) yield* remember("epic", run.id, run.id, issue, { ...input, task: request });
-      const task = [request, input.begun].filter(Boolean).join("\n\n");
+      const task = [request, privateHandoff(input.begun)].filter(Boolean).join("\n\n");
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const architect = input.architect ?? ARCHITECT;
       const prompts = yield* step(
@@ -75,6 +76,8 @@ export default workflow(
           "architect",
           "plan-review",
           "seam",
+          "seam-serve",
+          "seam-use",
           "seam-review",
           "repo-task",
           "summary",

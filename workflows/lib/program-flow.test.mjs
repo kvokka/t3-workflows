@@ -156,6 +156,7 @@ esac`);
       stash = git(worktree, "rev-parse", "stash");
       assert.match(brief, /Milestone 2 did not end/);
       assert.ok(brief.includes(stash));
+      assert.doesNotMatch(brief, /git stash apply|Who takes it over/);
       assert.match(brief, /last detail.*Which file\?.*private-csv.*review-loop\/runs\/interrupted/s);
       return Effect.succeed({ outcome: "done", thread: "planner", value: {
         done: false, title: "Finish", task: "Finish the export", note: "",
@@ -188,6 +189,7 @@ echo '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":fals
         return Effect.succeed({ outcome: "done", value: "Exported" });
       }
       assert.match(brief, /Finish the export.*last detail.*private-csv/s);
+      assert.equal(brief.includes("git stash apply"), name === "coder-1", name);
       const value = name === "coder-1" ? { status: "blocked", report: "format ready", question: "Which language?" }
         : name === "coder-2" ? { status: "done", report: "built" } : { score: 10, findings: [], review: "verified" };
       return Effect.succeed({ outcome: "done", value: { ...value, observations: [] } });

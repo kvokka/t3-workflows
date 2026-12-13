@@ -96,10 +96,10 @@ if (process.env.T3_TEST_EFFECT) {
   };
 }
 
-export const validate = (schema, value) => {
+export const validate = (schema, value, options) => {
   if (schema.validate) return schema.validate(value);
   try {
-    Schema.decodeSync(schema)(value);
+    Schema.decodeSync(schema)(value, options);
     return true;
   } catch (error) {
     return error.message;

@@ -84,14 +84,14 @@ export const testsToRun = ({ mode, names }) =>
 
 export const scenarios = (qa) => qa?.map(({ id, action }) => `- ${id}: ${action}`).join("\n") ?? "(none)";
 
-export const Milestone = S.Struct({
+export const milestoneResult = (prd, reviewed) => S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone
   title: S.optional(S.String),
   task: S.optional(S.String), // the task of the milestone, whole, for the run that builds it
   // For the owner: the answer to what they said, what the milestone is and why now, what a later one needs of them.
   note: S.String,
   coverage: S.optional(S.Array(S.Struct({ criterion: S.String, repo: S.String, file: S.String, line: S.Number }))),
-  prdSource: S.optional(S.String), // the parent of the commit retiring this goal's PRD.md
+  ...(prd && { prdSource: S.optional(S.String) }), // the parent of the commit retiring this goal's PRD.md
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
   qa: S.optional(S.Array(S.Struct({ id: S.String, action: S.String })).check(S.makeFilter((list) =>
     (list.length > 0 && list.every(({ id, action }) => /^[a-z0-9_-]{1,32}$/.test(id) && action.trim()) &&
@@ -102,7 +102,7 @@ export const Milestone = S.Struct({
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
-  replies: Replies,
+  ...(reviewed && { replies: Replies }),
 }).check(S.makeFilter(({ done, title, task, question, stop, note, coverage, prdSource, review, qa, e2e, fresh, decisions }) => {
   const states = [done, question?.trim(), stop?.trim()].filter(Boolean);
   if (states.length > 1) return "Choose one of question, stop or completion.";

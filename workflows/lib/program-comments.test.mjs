@@ -145,7 +145,7 @@ try {
   await architect({
     input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,
     branch: "program/p", previous, setup: { loop: true, worktree: root, roadmap: "roadmap.md", repos: {}, places: { root } },
-    prompts: await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop"]).run(),
+    prompts: await readPrompts(new URL("../program/", import.meta.url), ["milestone", "prd", "by-loop"]).run(),
   }).run();
   assert.ok(plans[0].length < 120_000);
   const path = /evidence in `([^`]+)`/.exec(plans[0])[1];

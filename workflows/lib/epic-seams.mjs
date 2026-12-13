@@ -1,13 +1,13 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
 import { FAN_OUT } from "./parallel.mjs";
-import { attempt, commitsOf } from "./brief.mjs";
+import { attempt, commitsOf, takeOver } from "./brief.mjs";
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
 import { EPIC } from "./program-keys.mjs";
 import { checkTurn, oneShot, persist } from "./persist.mjs";
 import { bullets, fill, showRun } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
-import { seamReview, sideResult } from "./epic-schema.mjs";
+import { hasOpenGaps, seamReview, sideResult } from "./epic-schema.mjs";
 
 const { title } = T3;
 const REVIEW_CONCURRENCY = 2;
@@ -69,9 +69,15 @@ export const seamsOf = (ctx) =>
     yield* title(`seams · ${headline}`);
     const seams = [];
     const side = (phase, repo, group) => {
+      const recoverWork = input.begun && (phase === "serve" || phase === "use") && !seams.some((s) => s.sides.has(repo));
       const previous = new Map(group.map((s) => [s.number, s.sides.get(repo)?.gaps]));
       const numbers = [...previous.keys()];
       const serves = group[0].provider === repo;
+      const work = phase === "gaps"
+        ? "Address the reported gaps in your interface. Explain any you cannot meet in `summary`."
+        : phase.startsWith("fix-")
+          ? "Fix only the review findings listed for your side. Explain any you decline in `summary`."
+          : prompts[`seam-${phase}`].trim();
       const label = `${numbers.length === 1 ? "seam" : "seams"} ${numbers.join(", ")}`;
       const name = `seam-${numbers[0]}-${repo}/${phase}`;
       const start = (step, more, correction) =>
@@ -88,11 +94,16 @@ export const seamsOf = (ctx) =>
           brief: correction ? more : fill(prompts.seam, {
             task, criteria, repo, branch,
             role: serves ? "serves" : "uses",
+            work: recoverWork ? takeOver + "\n\n" + work : work,
+            gaps: serves ? "" : [
+              "- In `gaps`, list only what you still need from the provider, one checkable item per line. Give [] if none.",
+              hasOpenGaps(previous) && "  Repeat each open gap verbatim or put its exact text in `resolved[].gap` with a `reason` citing the code that covers it or explaining why the need is gone.",
+            ].filter(Boolean).join("\n"),
             contracts: group.map((s) => contract(s, repo)).join("\n\n"),
             worktree: places[repo].path,
             own: plan.repos.find((r) => r.repo === repo).task,
             neighbours: neighbours(repo),
-            rules: rulesFor(repo),
+            rules: rulesFor([repo], true),
             quiet: QUIET,
             commits: commitsOf(EPIC, run.id, issue),
           }) + more,
@@ -158,7 +169,7 @@ export const seamsOf = (ctx) =>
             `### \`${repo}\` ${repo === s.provider ? "serves" : "uses"} it, in \`${places[repo].path}\`\n${sideText(s.sides.get(repo))}`,
           ).join("\n\n"),
           gaps: bullets(s.gaps) || "(none)",
-          rules: rulesFor(...sides),
+          rules: rulesFor(sides),
           quiet: QUIET,
         }),
       });

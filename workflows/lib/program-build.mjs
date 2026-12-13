@@ -12,7 +12,7 @@ const S = Schema;
 // The branch `name` of a milestone checked out in the root's worktree `path`: made from the program's `base`, or found
 // again as it was left. A run whose loop could not be started leaves it behind, and the owner may have worked on it
 // since: it takes in what `base` got meanwhile (the roadmap), so the milestone still joins the program's branch
-// forward. What it holds over `base`, for the loop's task; empty for a branch just made.
+// forward. What it holds over `base`, for the private handoff; empty for a branch just made.
 const branchFor = ({ setup: { worktree: path }, branch: base, m, input: { root }, run: { id: parent } }, key) =>
   Effect.gen(function* () {
     const name = loopBranch(key);
@@ -31,8 +31,8 @@ const branchFor = ({ setup: { worktree: path }, branch: base, m, input: { root }
     if (commits === "0" && stashes.length === 0) return "";
     return (
       `## This branch was begun before\n\n\`${name}\` holds ${commits} commits over \`${base}\` from before this loop` +
-      (stashes.length ? `, and what was not committed on it is in the stash ${stashes.map((s) => `\`${s.split(" ")[0]}\``).join(", ")}: \`git stash apply\` it first, unless its changes are there already` : "") +
-      `. A commit of the owner there is their word, and is kept. Keep what holds, build what is missing or wrong.`
+      (stashes.length ? `, and what was not committed on it is in the stash ${stashes.map((s) => `\`${s.split(" ")[0]}\``).join(", ")}` : "") +
+      `. Owner commits are binding.`
     );
   });
 
@@ -47,7 +47,8 @@ export const buildOf = (c) => (suffix, more, before) =>
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
     const here = setup.loop && !before ? yield* step(`${name}/branch`, { returns: S.String }, branchFor(c, key)) : "";
-    const task = [milestone.task, more, here].filter(Boolean).join("\n\n");
+    const begun = [!milestone.fresh && setup.left, here].filter(Boolean).join("\n\n");
+    const task = [milestone.task, more].filter(Boolean).join("\n\n");
     yield* title(`${m} · it is built${suffix ? " again" : ""} · ${milestone.title}`);
     const built = yield* child(
       { run: run.id, tag: m, parentTag: tagOf(id) },
@@ -65,7 +66,7 @@ export const buildOf = (c) => (suffix, more, before) =>
               ...(ticket ? { issue: ticket } : {}),
             }
           : { ...(input.epic ?? {}), root: input.root, task, base: before?.stored.branch ?? branch, worktrees: setup.places, ...(ticket ? { issue: ticket, push: false } : {}) }),
-        ...(!milestone.fresh && setup.left && { begun: setup.left }),
+        ...(begun && { begun }),
         ...(input.thread ? { watcher: input.thread } : {}),
       },
     );

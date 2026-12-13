@@ -7,7 +7,7 @@ import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
-import { PLANS, Plan } from "./epic-schema.mjs";
+import { PLANS, planResult } from "./epic-schema.mjs";
 import { Snapshot, snapshotOf, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
@@ -71,8 +71,12 @@ export const planOf = (ctx) =>
         : fill(prompts.architect, {
             task, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics: topics(known.value),
             timeout: SESSION_TIMEOUT, quiet: QUIET, commits: commitsOf(EPIC, run.id, issue),
-          });
-      const draft = yield* turn(`plan-${n}`, Plan, brief);
+          }) + (input.begun
+            ? "\n\nPlan the work that remains. Give each repository with commits or stashes to recover a task, " +
+              "even if recovery is all it needs. The exception is a root with only shared documents to recover " +
+              "and no other task. Merge those changes yourself."
+            : "");
+      const draft = yield* turn(`plan-${n}`, planResult(reviewed), brief);
       if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
       found = answered(found, draft);
       // A draft can ask who owns the work before it has a single task to route.
@@ -111,6 +115,7 @@ export const planOf = (ctx) =>
         reviewed++;
         if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
         const review = yield* reviewOf({
+          revise: "the plan",
           name: `plan-${n}`,
           tell,
           reviewers,

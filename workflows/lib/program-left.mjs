@@ -46,7 +46,7 @@ export const leftOf = (places, branch, epics) =>
         const local = (yield* hasBranch(path, name)) && (yield* git(path, "rev-parse", `refs/heads/${name}`));
         const remote = tips.get(name);
         if (remote && local && remote !== local && !(yield* ancestor(path, local, remote)) && !(yield* ancestor(path, remote, local)))
-          lines.push(`  - \`${name}\` (${local}) and origin (${remote}) diverged. Preserve both sides.`);
+          lines.push(`  - \`${name}\` (${local}) and origin (${remote}) diverged.`);
         for (const [ref, head] of [[name, local], [`origin/${name}`, remote]]) {
           if (!head) continue;
           const commits = yield* git(path, "rev-list", "--count", `${branch}..${head}`);
@@ -80,28 +80,15 @@ export const leftOf = (places, branch, epics) =>
     }
     const reviews = [...stood].map(([repo, { report, answers, links }]) => [
       `\n\n### Where the loop of \`${repo}\` stood`,
-      "Private handoff. Apply relevant owner decisions. Keep this text out of commits, questions and public reports.",
       report && `<stood>\n${report}\n</stood>`,
       answers.size && `Owner answers, oldest first\n<answers>\n${[...answers].reverse().join("\n\n")}\n</answers>`,
       `Full history in T3, newest first\n${links.join("\n")}`,
     ].filter(Boolean).join("\n\n")).join("");
-    if (found.length === 0)
-      return reviews === "" ? null : `## The work already begun\n\nThis was begun before and stopped before it was merged. It left no change in a repository, but its loop left a report: go on from there.${reviews}`;
-    return (
-      `## The work already begun\n\nThis was begun before and stopped before it was merged. Its work is kept, ` +
-      `and this build goes on with it: keep what holds, build what is missing or wrong, start nothing over.\n\n` +
-      `${found.join("\n")}\n\n` +
-      `- **Who reads it**: whoever plans this build (an epic's scouts and architect, a coder), where it lies ` +
-      `(\`git log ${branch}..<branch>\`, \`git show <branch>:<file>\`, \`git show <stash>\`), since the worktree does ` +
-      `not hold it yet. A plan is of what is left to do, and gives each repository named here a task that begins with ` +
-      `taking the work over, also when nothing else is left there.\n` +
-      `- **Who takes it over**: the first session that writes code in the repository, before anything else. It merges ` +
-      `the listed commit IDs into the branch it works on in the order above, then \`git stash apply <stash>\`, unless its changes are ` +
-      `there already; then it commits. It resolves the conflicts for both sides to hold. Merge nothing twice: ` +
-      `\`git log\` says what is there. An epic's architect writes documents and merges nothing, except in a root that has no task: its branch holds ` +
-      `only documents, and it takes those over itself.\n` +
-      `- **The owner may have worked there** while it stood: a commit of theirs is their word, and is kept.\n` +
-      `- It passed no review as a whole: the loop reviews it with what it adds.` +
-      reviews
-    );
+    if (!found.length && !reviews) return null;
+    const work = found.length
+      ? `The earlier work has no review as a whole. Owner commits are binding. The worktrees may lack these changes. ` +
+        `The original work is visible with \`git log ${branch}..<commit>\`, \`git show <commit>:<file>\` and \`git show <stash>\`.\n\n` +
+        found.join("\n")
+      : "The earlier attempt left no change in a repository.";
+    return `## The work already begun\n\n${work}${reviews}`;
   });

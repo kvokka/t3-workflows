@@ -40,7 +40,7 @@ const setup = { bases: {}, worktree: root, places: { root, service: peer }, repo
 const plan = { done: false, title: "Build", task: "Export", note: "In progress" };
 const address = { criterion: "Export", repo: "service", file: "tests/export.js", line: 3 };
 const done = { done: true, title: "", task: "", note: "Export verified", coverage: [address] };
-const { completion } = await readPrompts(new URL("../program/", import.meta.url), ["completion"]).run();
+const prompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "prd", "by-epic", "completion"]).run();
 const run = (goal, ...answers) => {
   drafts = answers;
   briefs = [];
@@ -48,7 +48,7 @@ const run = (goal, ...answers) => {
   return architect({
     input: { root, goal, base: "main", architect: override, epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
     land: (goal) => Effect.sync(() => { submitted = goal; return { pulls: "" }; }),
-    prompts: { completion, milestone: "{{goal}}", "by-epic": "" }, end: (reason, _, publicReason) => { notice = publicReason; return Effect.fail(new Error(reason)); },
+    prompts, end: (reason, _, publicReason) => { notice = publicReason; return Effect.fail(new Error(reason)); },
   }).run();
 };
 try {
@@ -162,8 +162,10 @@ try {
   write(root, "brief.md", text);
   const source = commit(root);
   assert.ok((await run("brief.md", done)).done);
+  assert.doesNotMatch(briefs[0], /PRD\.md|prdSource|retirement/);
   const goal = "./PRD.md";
   assert.equal((await run(goal, done, plan)).done, false);
+  assert.match(briefs[0], /Retiring the root `PRD.md`.*`prdSource`/s);
   assert.match(briefs[1], /PRD.md/);
   assert.equal((await run(goal, plan)).done, false);
   assert.match(readFileSync(join(root, "PRD.md"), "utf8"), /Export/);

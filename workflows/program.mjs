@@ -7,6 +7,7 @@
 //
 // Its design and its input: program/README.md. What the workflows share: README.md.
 import { discardCopies } from "./lib/run-files.mjs";
+import { privateHandoff } from "./lib/brief.mjs";
 import { versions } from "./lib/versions.mjs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -139,7 +140,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
+        readPrompts(new URL("./program/", import.meta.url), ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);
@@ -166,7 +167,7 @@ export default workflow(
         );
       const report = input.report ?? resumed?.value.report ?? null;
       const previous = !resumed?.value.builds ? report : report + (setup.left
-        ? `\n\nGo on with the following work. The build receives this private handoff separately.\n\n${setup.left}`
+        ? `\n\n${privateHandoff(setup.left)}`
         : "\nNo work was found outside the program branches.");
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +

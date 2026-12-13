@@ -135,9 +135,8 @@ try {
   owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
   const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
-  // The brief identifies the role. Only the Codex profile supplies the spawn options.
-  assert.match(briefs["coder-1"], /primary review-loop coder.*create_goal.*targeted tests only/s);
-  assert.doesNotMatch(briefs["coder-1"], /Never run tests|reasoning_effort|fork_turns/);
+  assert.match(briefs["coder-1"], /create_goal.*targeted tests only/s);
+  assert.doesNotMatch(briefs["coder-1"], /Never run tests/);
   assert.match(briefs["coder-3"], /paint it blue.*the owner left it unanswered: decide it yourself/s);
   assert.match(ended, /review limit reached.*blocking findings/);
 

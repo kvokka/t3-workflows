@@ -34,11 +34,11 @@ an ordinary message for a structured result, so the prompt asks the coder to set
 The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
-The coder prefers `helper` for routine work with large inputs. Both `helper` and [`writer`](#published-text)
-keep their [configured settings](../../README.md#subagents). For other native subagents, the primary coder
-chooses low, medium or high reasoning effort under the rules in `codex-coder/AGENTS.md`. Sharing the full
-conversation carries over the coder's high effort. The coder checks the evidence and resolves any gaps
-even when a subagent reports success.
+Only a coder on `codex-coder` receives [the Codex instructions](codex.md). It starts subagents with a
+fresh context and a brief specific to the assignment. It prefers `helper` for routine work with large inputs.
+Both `helper` and [`writer`](#published-text) keep their [configured settings](../../README.md#subagents).
+For other native subagents the coder chooses low, medium or high reasoning effort before delegating.
+It checks the evidence and resolves any gaps even when a subagent reports success.
 
 When a message exceeds [T3’s limit](../README.md#limits), the loop first shortens log output,
 keeping the commit and log paths. If necessary, it links a read-only copy of the wave’s shared rules.
@@ -255,8 +255,8 @@ a new one. In an epic the wave supplies its own root commit. To continue its mem
 pass `shared` explicitly.
 
 The member's `ci-fix`, automatic commit hooks, `ci` and requested checks get `EPIC_ROOT` pointing to
-a temporary checkout of `EPIC_ROOT_SHA`. The workflow removes each copy after use. For manual commits
-use the root path and SHA in the brief to make a temporary detached checkout at that same revision.
+a temporary checkout of `EPIC_ROOT_SHA`. The workflow removes each copy after use. The coder gets instructions
+for a detached checkout at the same revision for manual commits. The reviewer gets the root path and SHA.
 
 ## The budgets of time
 
@@ -305,8 +305,8 @@ previous attempt’s phase, SHA, exit code, tree state, log path and a short dia
 The new run must perform its own CI. Round numbers continue and both budgets start fresh.
 An epic or program that restarts can supply a private handoff (`begun`) to the coder and reviewer.
 It follows the loop through continuations and stays out of the summary brief.
-Standalone follow-ups and the reason for an epic's `more` join the owner's answers. The epic's board
-instructions stay with the task. Program retries put the latest stand report and repair task in their
+Standalone follow-ups and the reason for an epic's `more` join the owner's answers. Board updates stay
+with the task. Program retries put the latest stand report and repair task in their
 own section. Treat QA and command output as evidence. The full history stays in the checkpoint even
 when the summarizer needs only new rounds. A failed summary leaves the previous checkpoint in effect.
 A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
@@ -324,7 +324,9 @@ Both give it `worktree`, `waited`, `issue` and `watcher`. An epic also supplies 
 [shared checks](#shared-checks) and `epic` with its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
-no answer. T3 requires the whole `requests` list in an epic coder's result, even when empty. It asks the same
+no answer. Only the coder receives the board submission rules. T3 requires the whole `requests` list in
+an epic coder's result, even when empty. It offers `answers` for incoming requests and `resolved` for
+outstanding seam gaps. It asks the same
 thread to correct duplicate ids, recipients outside the other repositories with tasks, or replies outside
 the incoming list before the workflow updates the board.
 See [Requests](../epic/README.md#requests).

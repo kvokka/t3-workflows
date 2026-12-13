@@ -8,7 +8,7 @@ import { oneShot, persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Goal, checkGoal, finalGate, prdGoal } from "./program-completion.mjs";
-import { CompletionReview, Milestone, PROGRAM, scenarios, testsToRun } from "./program-keys.mjs";
+import { CompletionReview, milestoneResult, PROGRAM, scenarios, testsToRun } from "./program-keys.mjs";
 import { loopLimits, bullets, fill, publicStep, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -23,6 +23,8 @@ const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, 
 export const architect = (c) =>
   Effect.gen(function* () {
     const { input, run, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking } = c;
+    const prd = prdGoal(input);
+    const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Set();
     const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
     const initial = issue ? yield* read("heard") : { comments: [], remaining: 0 };
@@ -45,7 +47,7 @@ export const architect = (c) =>
       if (!batch?.comments.length) return false;
       for (const message of batch.comments) shown.add(revision(message));
       messages.push(...batch.comments);
-      said = `Reconsider completion in light of these owner comments. Restore the goal if work remains.\n\n${commentText(batch.comments)}`;
+      said = `Reconsider completion in light of these owner comments.${restore}\n\n${commentText(batch.comments)}`;
       return true;
     };
     // Where a review loop builds the milestone with no epic between, the milestone's task is reviewed as an epic's
@@ -79,12 +81,13 @@ export const architect = (c) =>
                 }),
             timeout: SESSION_TIMEOUT,
             quiet: QUIET,
-            returns: Milestone,
+            returns: milestoneResult(prd, reviewed),
             brief: correction ? more :
               (planner
                 ? `${said}\n\nGive your result again, whole.`
                 : fill(prompts.milestone, {
                     goal: input.goal,
+                    prd: prd ? prompts.prd : "",
                     hints,
                     n,
                     roadmap: setup.roadmap,
@@ -122,7 +125,7 @@ export const architect = (c) =>
         break;
       }
       if (draft.done && issue && reconsider(yield* read(`heard-plan-${k}`))) continue;
-      if (draft.done || prdGoal(input)) {
+      if (draft.done || prd) {
         const check = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY }, checkGoal(c, draft));
         if (check.outcome === "failed") {
           said = `The workflow refused this plan. ${check.reason}`;
@@ -132,7 +135,7 @@ export const architect = (c) =>
         if (draft.done) {
           const gate = yield* finalGate(c, check.value, `goal-ci-${k}`);
           if (gate.outcome === "failed") {
-            said = `The workflow refused completion. ${gate.reason} Restore the goal if work remains.`;
+            said = `The workflow refused completion. ${gate.reason}${restore}`;
             if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, gate.step, "Final CI failed"));
             continue;
           }
@@ -161,7 +164,7 @@ export const architect = (c) =>
           if (review.value.gaps.some((gap) => !gap.trim()))
             return yield* end(`Completion review returned invalid gaps. ${where}`);
           if (review.value.gaps.length) {
-            said = `The independent completion review found unfinished work. Restore the goal if retired and plan these gaps:\n\n${bullets(review.value.gaps)}`;
+            said = `The independent completion review found unfinished work. Plan these gaps.${restore}\n\n${bullets(review.value.gaps)}`;
             if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `completion-${k}`, "Goal review found gaps"));
             continue;
           }
@@ -177,6 +180,7 @@ export const architect = (c) =>
         reviewed++;
         if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
         const review = yield* reviewOf({
+          revise: "the task and roadmap",
           name: `milestone-${k}`,
           tell,
           reviewers,
