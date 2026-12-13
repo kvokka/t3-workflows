@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
+import { versions } from "./versions.mjs";
 import { records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "owner-"));
@@ -16,11 +17,12 @@ const worktree = join(tmp, "o", "topic");
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
   { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const runs = new Map();
-let threadPath;
+let threadPath, writer;
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
   assert.equal(file, "t3");
+  if (args[0] === "thread" && args[2] === "writer") return done(null, JSON.stringify({ thread: writer }), "");
   if (args[0] === "thread") return done(null, JSON.stringify({ thread: { worktreePath: threadPath } }), "");
   const reply = runs.get(args[2]);
   assert.ok(reply, args[2]);
@@ -38,7 +40,7 @@ const parent = (id, child) => runs.set(id, {
   run: { status: "waiting", endedAt: null },
   steps: [{ name: "build/start", status: "completed", result: child }],
 });
-const cancelled = (steps) => ({ run: { status: "cancelled", workflow: "review-loop" }, steps });
+const cancelled = (steps) => ({ run: { status: "cancelled", workflow: "review-loop", version: versions["review-loop"] }, steps });
 
 try {
   for (const root of [project, other]) {
@@ -117,16 +119,37 @@ try {
   await release("feature").run();
   await assert.rejects(place("outsider"), /belongs to run program/);
   await release("program").run();
+  rmSync(file);
 
-  const now = new Date().toISOString();
+  // A process can restart after cancellation but before T3 starts cleanup.
+  const now = new Date(0).toISOString();
   const script = { name: "ci", status: "failed", startedAt: now };
   const cleanup = (status) => ({ name: "onEnd", status, startedAt: now });
   const pending = [[script], [cleanup("running")], [cleanup("completed"), { kind: "agent", status: "running" }], [cleanup("completed")]];
   runs.set("draining", () => cancelled(pending.shift()));
   await settled("draining", { every: 1 }).run();
   assert.equal(pending.length, 0);
-  runs.set("retired", cancelled([{ ...script, startedAt: new Date(0).toISOString() }]));
+  const retired = cancelled([script]);
+  retired.run.version--;
+  runs.set("retired", retired);
   await settled("retired", { every: 1 }).run();
+  runs.set("missing", cancelled([]));
+  await assert.rejects(settled("missing", { every: 0 }).run(), /Cleanup pending/);
+
+  // A failed step with a thread can still be writing after a stop or a cancel.
+  const agent = { name: "coder", kind: "agent", threadId: "writer", status: "failed" };
+  retired.steps.push({ ...agent, threadId: null, detail: "its turn could not be stopped" });
+  await assert.rejects(settled("retired").run(), /without its thread id/);
+  for (const status of ["stopped", "cancelled"]) {
+    await claim(worktree, { id: "old" }).run();
+    runs.set("old", { run: { status, endedAt: now }, steps: [agent, cleanup("completed")] });
+    writer = { threadId: "writer", status: "running", activeRunId: "turn" };
+    await assert.rejects(place("new"), /Agent stop unconfirmed.*writer/);
+    assert.deepEqual(records.get(`worktrees${worktree}`), ["old"]);
+    writer = { ...writer, status: "interrupted", activeRunId: null };
+    assert.equal((await place("new")).worktree, worktree);
+    await release("new").run();
+  }
   runs.set("broken", cancelled([cleanup("failed")]));
   await assert.rejects(settled("broken", { every: 1 }).run(), /Cleanup failed/);
 } finally {

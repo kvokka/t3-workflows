@@ -8,7 +8,7 @@ import { publishHeads, verifyHeads } from "./program-publish.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
 import { bullets, git } from "./shell.mjs";
-import { step } from "./step.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
 
@@ -68,12 +68,12 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch 
 // checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, id, n, m, branch, headline, issue, read, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end } = c;
+    const { input, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed when they asked to see it or the branch changed after review.
-    const twice = fell && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean }, Effect.map(settledAt(input.root, issue, id, n - 1), (last) => last?.fell === true)));
+    const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.root, issue, id, n - 1), (last) => last?.fell === true)));
     const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || (input.autoMerge === false && milestone.review !== false)));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
@@ -88,7 +88,7 @@ export const settle = (c) =>
           const shown = yield* step.try(`gh-diff-${at}-${r.repo}`, { returns: S.NullOr(S.String) }, compare(r.path, branch, stored.branch, r.head));
           if (shown.outcome === "failed" || shown.value) diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : shown.reason}`);
         }
-      const drafts = yield* publish(`ask-${at}`, false);
+      const drafts = yield* publish(`ask-${at}`);
       yield* status(`gh-review-${at}`, ticket, "In review");
       // The addresses and the logins of the stand, for the owner to try it: in T3 only, never on GitHub.
       const doors = up?.code === 0 ? (yield* step(`doors-${at}`, { returns: S.String }, doorsOf(stand))).trim() : "";
@@ -135,7 +135,7 @@ export const settle = (c) =>
           "The summary of its build": stored.brief && stored.summary,
           "Where the work is":
             `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`))}\n\n` +
-            (issue ? `The program on GitHub: ${issue}${drafts}` : `The program is not on GitHub: ${read.reason}`),
+            (issue ? `The program on GitHub: ${issue}${drafts}` : "The program keeps its history in T3."),
         },
         choices: [
           ...(fell ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] : []),
@@ -150,11 +150,11 @@ export const settle = (c) =>
       if (needsOwner && choice !== "again") choice = "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
     }
-    const down = yield* standDown(c, at);
-    if (choice === "again" && down) return yield* end(`Cannot check ${stored.branch} again while the old stand remains. ${where}${down}`);
-    if (choice === "again") return { choice };
+    yield* standDown(c, at);
+    // The preview can be the first place a prerequisite is missing, including after QA delivery stopped the stand.
+    if (choice === "again") return { choice, pinned: !!needsOwner };
     if (choice === "stop")
-      return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}${down}`);
+      return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     // The milestone's issue and those of its repositories, closed with what became of the work. Its own is what a run
     // that goes on with the program reads (lib/program-told.mjs): the program does not go on before it is closed.
     const closeAll = (reason, note) =>

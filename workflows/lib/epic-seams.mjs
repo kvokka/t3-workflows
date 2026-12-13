@@ -1,7 +1,7 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
-import { persist } from "./persist.mjs";
+import { oneShot, persist } from "./persist.mjs";
 import { bullets, fill, showRun } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 import { seamReview, sideResult } from "./epic-schema.mjs";
@@ -126,7 +126,7 @@ export const seamsOf = (ctx) =>
     const seamReviewer = input.seamReviewer === undefined ? SEAM_REVIEWER : input.seamReviewer;
     const review = (s) => {
       const sides = [s.provider, ...s.consumers];
-      return agent.try(reviewName(s), {
+      return oneShot(reviewName(s), {
         project: repos[s.provider].path,
         workspace: inRepo(s.provider),
         model: seamReviewer,

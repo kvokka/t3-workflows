@@ -23,7 +23,7 @@ flowchart TD
   need -->|"again, same commits"| build
   need -->|stop| halt
   stand -->|"it does not start: a loop of the root repairs the cause, test first"| stand
-  stand -->|"a test fails: back to the loop that wrote it"| stand
+  stand -->|"a test fails: repair on the current branch"| stand
   stand -->|"falls short, twice at most, and the epic left no rest"| again["built again, from the branch of the build before:<br/>a new epic, or the same loop continued"]
   again --> build
   stand --> merge{"passed, and not one the owner asked to see;<br/>or the first in a row to fall on its stand alone?"}
@@ -143,9 +143,10 @@ In both:
   without arguments on the stand, so the suite includes tests added or renamed after planning.
   For `"run":{"mode":"named","names":["export"]}` it receives each name as a separate argument.
   Only `named` takes names and it requires at least one nonblank name.
-  A failure goes back to the writing loop with what the tests printed and the stand running: a fault of the test it
-  repairs, and the tests run once more; a fault of the product it reports, and the milestone is built again as after
-  QA. What the tests printed goes on the milestone's issue. A loop that does not pass fails the milestone, and what it
+  A failure goes back to the writing loop while its branch is current. On a rebuilt epic's new branch
+  a fresh loop gets the original task, test scenarios, reports, failure output and log paths. After a test
+  repair the tests run again. A product fault sends the milestone back for another build as after QA.
+  What the tests printed goes on the milestone's issue. A loop that does not pass fails the milestone, and what it
   changed runs on no stand before another loop that passed has had it reviewed. A project of one repository is the
   same case: its root is the whole product.
 - **QA uses what was built as its user would, and the milestone is built again until it holds.** When the architect
@@ -160,7 +161,9 @@ In both:
   no timer: the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without
   looking for why, and keeps a file of evidence for it: a picture, or what it sent and what came back, logins masked.
   Its checks go on the milestone's issue; the files they name, and no other, the run pushes to a branch of their
-  own in the root, and each check names its file in the folder too, for the session that reads it next.
+  own in the root. Links name the evidence commit. If a named file is missing or delivery fails, the run
+  stops the stand before retrying. Restore a missing original at the reported path or repeat the check in a
+  new run. Resume a failed push to send the recorded commit without repeating QA.
 - **Built again.** When a check fails (or the stand does not start, after the loop that repairs its start), and the
   epic left no `rest`, the milestone is built again from the branch it ended on: by a new epic, the issues of the one
   before closed and its architect told the task, what was built and what the stand showed; or by the same loop
@@ -216,6 +219,10 @@ checks left goes down once the owner answered, or at once when they are not aske
   planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once its plan
   stands, each comment it got is marked with 👀, and no later architect is given a marked one again: what binds the work
   ahead is in the roadmap and the record of decisions. One whose mark failed is read once more.
+  Before completion review, after it and on delivery, the program checks every page for unread IDs absent
+  from the planning thread. The next batch goes to the same architect and invalidates the completion claim.
+  Reviewers see the comments and answers, with links for long entries. A failed read pauses completion.
+  A comment left for a later milestone gets no reaction yet.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
   options, what each changes, a recommendation.
@@ -296,9 +303,10 @@ starts outlives it.
   its reported head differs, its work stays on the milestone branch for the owner to decide; it is not treated as a
   stand failure to merge automatically. After a repair, the old stand is stopped with its own command before the
   commands are read again for a new start. A failed stop prevents a restart.
-- `stack-down` stops the stand and exits 0 once it is gone. A failed stop leaves
-  the stand up, which the run says on the milestone's issue and in its report. The run keeps the stand's record and
-  tries again at its next stop, and a cancel does.
+- `stack-down` must be idempotent and exit 0 only once the stand is gone. A failure goes on the milestone's
+  issue. The run retries the saved stop command once. A further failure pauses the run before any merge,
+  drop, rebuild or handoff. Fix the cause and resume the failed step. Cancellation also retries the stop.
+  The worktrees remain reserved while a stand record remains. A replacement program retries cleanup first.
 
 Define `stack-up` and `stack-down` together. The project check rejects a partial pair before startup.
 Both may be absent while a milestone or the loop writing the tests creates the stand. The program reads
@@ -310,15 +318,16 @@ leaves the stand recorded for another stop.
 
 ## GitHub
 
-What the workflows share there is in [GitHub](../README.md#github). A program without `issue` opens its own in the
-root repository (found again by its marker, so each run of the program reports to the same one). When it can neither
-find nor open that issue, whatever the reason, it goes on without GitHub and says so.
+See [GitHub](../README.md#github) for shared behaviour. A program uses one history location for its id.
+With a GitHub origin and no explicit `issue`, it finds or opens its issue by marker. A GitHub failure pauses
+the step. Resuming looks for the same marker even if the response to creation was lost. A supplied or
+discovered issue remains the program's issue across milestones and restarts. Without either a GitHub
+origin or an explicit issue the program keeps its history in T3, even if an origin is added later.
 
 - **The program's issue** is the owner's page. One the program opened itself is named after the goal (the first
   heading of the file the goal names) and typed "Epic"; the program's id is in its body, as the name of the branch
-  and in the marker, and nowhere in a title. It is "In progress" from the first run until the architect holds the
-  goal reached, then "In review": the state of its sub-issues says nothing of it, since the next milestone is
-  opened only when it is planned.
+  and in the marker, and nowhere in a title. It enters "In review" when the goal passes independent review
+  and the full set of required pull requests is ready. A repository with no new commits needs none.
 - **A milestone** is an issue of the root repository under the program's issue, typed "Feature", "In progress"
   while it is built and "In review" while the owner decides on it. Its epic runs with that issue and
   `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
@@ -347,7 +356,10 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
   stand could not be checked, or the owner asked to see it), and has what its stand showed, the milestone's issue and
   its diff over `program/<id>` (its branch is pushed for that).
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
-  to date: ready when the goal is reached, a draft otherwise. A comment on the program's issue lists them.
+  to date. The program records each branch tip before checking citations and gives those commits to the
+  reviewer. It checks them again before publication and at the ready step. A changed branch pauses delivery.
+  Restore the reviewed tip or cancel and replan. A failed publication resumes at the missing delivery.
+  A stop or milestone limit leaves drafts. A comment on the program's issue lists the pull requests.
 - **What closes the program's issue.** The owner, or their merge of the program's pull request when the
   architect held the goal reached, the program has one pull request, and it opened the issue itself.
   Only then does the pull request say "Closes"; before that, and with several repositories, it says "Part of", so

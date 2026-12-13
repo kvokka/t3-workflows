@@ -64,6 +64,8 @@ try {
   assert.match(next.report, /^Milestone 1: a step: merged\.[^]*issues\/11[^]*The owner said: go on[^]*the cart[^]*It sells\.$/);
   assert.equal(git(root, "rev-parse", "program/aaaa"), git(origin, "rev-parse", "program/aaaa"));
   assert.equal((await settledAt(root, ISSUE, "aaaa", 1).run()).fell, true);
+  // A missing predecessor cannot count as a green stand.
+  await assert.rejects(settledAt(root, ISSUE, "aaaa", 2).run(), /Cannot verify the verdict of milestone 2/);
 
   // One that is open is planned again, with the work that was pushed and after the attempts GitHub knows.
   milestones[1] = milestone(2, "OPEN", null);

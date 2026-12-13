@@ -68,10 +68,11 @@ const reportOf = (id, milestone, closed, reports) => {
 export const settledAt = (cwd, issue, id, n) =>
   Effect.gen(function* () {
     if (!issue) return Option.getOrNull(yield* settledOf(id, n).get);
-    const milestone = (yield* milestonesOf(cwd, issue, id)).find((m) => m.n === n);
-    if (milestone?.state !== "CLOSED") return null;
-    const { closed } = yield* closure(cwd, id, milestone);
-    return reportOf(id, milestone, closed, yield* ownComments(cwd, issue));
+    const matches = (yield* milestonesOf(cwd, issue, id)).filter((m) => m.n === n);
+    if (matches.length !== 1 || matches[0].state !== "CLOSED")
+      return yield* Effect.fail(new Error(`Cannot verify the verdict of milestone ${n} on ${issue}`));
+    const { closed } = yield* closure(cwd, id, matches[0]);
+    return reportOf(id, matches[0], closed, yield* ownComments(cwd, issue));
   });
 
 export const historyOf = (root, issue, id, milestones, paths, origins, latestBuild) =>

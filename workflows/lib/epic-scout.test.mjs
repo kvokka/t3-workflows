@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(os.tmpdir(), "scout-"));
 const owner = join(tmp, "o");
@@ -23,13 +23,14 @@ const commit = (cwd) => {
 };
 const calls = [];
 const plan = { title: "build", root: "", criteria: ["1. Built"], seams: [], repos: [{ repo: "b", task: "build", done: "built", rules: [] }] };
-const { step } = T3;
+const runs = [];
 let loop;
 Object.assign(T3, {
-  step: fakeStep((name, options, body) => name === "loop-build-b" ? Effect.succeed({ outcome: "completed" }) : step(name, options, body)),
-  start: ({ name }, input) => Effect.sync(() => {
+  runs: ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix))),
+  start: ({ name }, input, { key }) => Effect.sync(() => {
     assert.equal(name, "review-loop");
     loop = input;
+    runs.push({ id: "build", workflow: name, key, title: "Build", status: "completed", endedAt: "now" });
     records.set("run-results/build", { disposition: "passed", head: git(input.worktree, "rev-parse", "HEAD") });
     return { runId: "build" };
   }),
@@ -113,6 +114,7 @@ try {
   }
   assert.equal(loop.worktree, seen["scout-b"].workspace.worktreePath);
   assert.equal(loop.base, base);
+  assert.ok(!records.has("children/review-loop/selected/build/b"));
   assert.equal(git(loop.worktree, "rev-parse", "HEAD"), base);
   assert.notEqual(git(b, "rev-parse", "HEAD"), base);
   assert.equal(git(join(owner, "c"), "branch", "--list", "epic/selected"), "");

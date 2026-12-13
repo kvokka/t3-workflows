@@ -8,7 +8,7 @@ import { assertReviewBrief } from "./test-runtime.mjs";
 
 const { readPrompts } = await import("./shell.mjs");
 const { ARCHITECT } = await import("./sessions.mjs");
-let drafts, briefs, reviews, reviewBriefs, override;
+let drafts, briefs, reviews, reviewBriefs, override, submitted;
 T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
   if (!thread) assert.deepEqual(model, override ?? ARCHITECT);
   if (name.startsWith("completion-")) {
@@ -50,6 +50,7 @@ const run = (goal, ...answers) => {
   reviewBriefs = [];
   return architect({
     input: { root, goal, base: "main", architect: override, epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
+    land: (goal) => Effect.sync(() => { submitted = goal; return { pulls: "" }; }),
     prompts: { completion, milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
@@ -100,6 +101,8 @@ try {
   const checked = await run(text, { ...done, coverage: [page, address] });
   override = undefined;
   assert.match(reviewBriefs[0], /Add export.*Previous report.*Export verified.*Claimed coverage.*service\/tests\/export.js:3/s);
+  assert.deepEqual(submitted.heads, { root: git(root, "rev-parse", branch), service: git(peer, "rev-parse", branch) });
+  for (const head of Object.values(submitted.heads)) assert.ok(reviewBriefs[0].includes(head));
   assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
 
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);

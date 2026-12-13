@@ -296,6 +296,7 @@ try {
     last: {}, tickets: {}, log: [],
   }).run();
   let epic;
+  T3.runs = () => Effect.succeed([]);
   T3.start = (_, input) => Effect.sync(() => {
     epic = input.epic;
     return { runId: "child" };

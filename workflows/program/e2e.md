@@ -44,8 +44,8 @@ After your loop the workflow runs on the stand: {{run}}.
   either that you come upon is for your report.
 - Start no stand and run no end-to-end test. Check locally that the tests build, that `stack-e2e`
   selects tests by name and that a call without names
-  discovers the whole suite, including the tests you wrote. A failing test comes back to this loop with
-  what it printed and the stand running.
+  discovers the whole suite, including the tests you wrote. A failing test comes back with its output and
+  the stand running. A rebuilt epic on a different branch gets a new repair loop on that branch.
 
 ## The milestone's task
 

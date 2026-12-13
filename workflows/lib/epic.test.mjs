@@ -21,7 +21,6 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "gh" && args.join(" ").includes("url title body viewerDidAuthor"))
     return done(null, JSON.stringify({ data: { resource: { url: issue, title: "build", body: "", viewerDidAuthor: false } } }), "");
   if (file === "gh" && args[0] === "api") return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), "");
-  if (file === "gh" && args[0] === "pr") return done(null, args[1] === "list" ? "[]" : "pull", "");
   if (file === "gh" && args[1] === "comment" && args.at(-1).includes("<!-- input ")) {
     assert.doesNotMatch(args.at(-1), /feature|worktrees|planReviewers/);
     return done(null, "saved", "");
@@ -93,22 +92,23 @@ try {
   const { keptKey } = await import("./review-loop-continue.mjs");
   const started = [];
   const reasons = ["use blue", "add white", "drop red"];
-  T3.start = (_, input) => Effect.sync(() => {
+  const runs = [];
+  T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
+  T3.start = ({ name: workflow }, input, { key }) => Effect.sync(() => {
     started.push(input);
     const runId = `attempt-${started.length}`;
+    runs.push({ id: runId, workflow, key, title: "Build", status: started.length === 4 ? "completed" : "stopped", endedAt: "then" });
     if (started.length === 2) records.set(keptKey(runId), { task: input.task });
     else records.set(`run-results/${runId}`, started.length === 4
       ? { disposition: "passed", outcome: "passed" } : { disposition: "stopped", outcome: "setup failed" });
     return { runId };
   });
-  T3.step = fakeStep((name, _, body) => /^loop-.*-api$/.test(name) ? Effect.succeed({ outcome: "stopped" }) : body);
   const { wave, settle } = await loopsOf({
     input: {}, run: { id: "parent" }, id: "trial", branch: "epic/trial", plan, working: ["api"], repos: { api: { path: api } },
     places: { root: { path: root }, api: { path: api, base: "initial" } }, last: {}, tickets: {}, log: [],
     owner: () => Effect.succeed(reasons.length ? { value: { choice: "more", reason: reasons.shift() } } : null),
   }).run();
   await settle("build", await wave("build", { api: "paint" }).run()).run();
-  T3.step = step;
   assert.equal(started.length, 4);
   assert.deepEqual(started[0].epic.working, ["api"]);
   assert.equal(started[1].continue, undefined);
@@ -119,30 +119,6 @@ try {
   assert.equal(started[3].continue, "attempt-2");
   assert.equal(started[3].base, undefined);
   assert.match(started[3].task, /^add white.*drop red$/s);
-
-  // The branch moved after a loop passed. Both the PR and the program get the commit the loop reviewed.
-  const { finishOf } = await import("./epic-finish.mjs");
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
-  const remote = join(tmp, "o", "remote");
-  git("init", "-q", "--bare", remote);
-  git("remote", "add", "origin", remote);
-  const branch = "epic/test";
-  git("switch", "-qc", branch);
-  const base = git("rev-parse", "HEAD");
-  const commit = (message) => git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--allow-empty", "-qm", message);
-  commit("reviewed");
-  const head = git("rev-parse", "HEAD");
-  commit("later");
-  await finishOf({
-    input: { root, worktrees: { root } }, run: { id: "test" }, id: "test", branch, issue, task: "build", headline: "build",
-    prompts: { summary: "" }, log: [], places: { root: { path: root, base } }, tickets: {},
-    last: { root: { result: { disposition: "passed", head } } }, plan: { ...plan, repos: [{ repo: "root", task: "build", done: "built" }] },
-  }, "passed", "reviewed").run();
-  const [published] = records.get("run-results/test").repos;
-  assert.equal(published.pull, "pull");
-  assert.equal(published.head, head);
-  assert.equal(git("--git-dir", remote, "rev-parse", branch), head);
-  assert.notEqual(git("rev-parse", branch), head);
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

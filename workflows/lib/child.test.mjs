@@ -6,7 +6,7 @@ import "./test-runtime.mjs";
 
 const steps = new Map(); // a step -> its result
 const waited = { run: "w1", tag: "m1" };
-const run = { id: "c1", key: "w1/a" };
+const run = { id: "c1", workflow: "loop", key: "w1/a" };
 let looks; // the started run at each look
 let stopped; // whether the run that waits is cancelled
 let reason;
@@ -22,6 +22,7 @@ Object.assign(T3, {
       if (before === undefined) return Array.from({ length: limit }, (_, i) => ({ id: `newer-${i}` }));
       assert.equal(before, "newer-499");
       if (status) return stopped ? [{ id: "w1", detail: reason }] : [];
+      if (!steps.has("a/start")) return [];
       // `w1/ab` begins as the key of the run does, and is another.
       return [{ id: "c2", key: "w1/ab", endedAt: null }, { ...run, detail: null, endedAt: null, ...(looks.length > 1 ? looks.shift() : looks[0]) }];
     }),

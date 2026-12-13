@@ -1,5 +1,8 @@
 // Exercise the whole loop with scripted agents, CI, worktree snapshots and owner answers.
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,7 +42,7 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   calls.push(name);
   assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
   briefs[name] = brief;
-  if (name === "summary") return { outcome: "done", value: "the summary" };
+  if (name === "summary") return sessions.summary ?? { outcome: "done", value: "the summary" };
   if (thread) {
     assert.equal(thread.threadId, name.split("-again")[0]);
     assert.equal(model, undefined);
@@ -54,6 +57,7 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   assert.equal("checks" in returns.fields, name.startsWith("coder-"));
   assert.ok(name in sessions, `unexpected session ${name}`);
   const session = sessions[name];
+  if (session?.outcome === "failed") return session;
   if (typeof session === "function") return { outcome: "done", value: session() };
   if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
   // T3 accepts corrections on this same call. Only the final failure reaches agent.try's caller.
@@ -271,6 +275,7 @@ try {
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);
   assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);
+
   // A long log yields first. Only move rules if the rendered prompt still exceeds the limit.
   const task = "Keep the palette accessible.".padEnd(18_912, "a");
   const rules = "Apply the design policy.".padEnd(73_688, "r");
@@ -304,7 +309,32 @@ try {
     const file = /evidence in `([^`]+)`/.exec(prompt)[1];
     assert.ok(readFileSync(file, "utf8").includes(huge));
   }
+
+  // The owner's choice cannot establish that a failed interrupt stopped the writer.
+  const thread = { threadId: "painting", status: "running", activeRunId: "brush" };
+  mock.method(childProcess, "execFile", (file, args, _opts, done) => {
+    assert.equal(file, "t3");
+    assert.deepEqual(args.slice(0, 3), ["thread", "show", "painting"]);
+    done(null, JSON.stringify({ thread }), "");
+  });
+  syncBuiltinESMExports();
+  const failed = { outcome: "failed", reason: "the agent's turn was cut short: its turn could not be stopped", thread };
+  for (const choice of ["stop", null, "again"]) {
+    owner = [choice && { value: { choice } }];
+    await assert.rejects(run({ "coder-1": failed }), /Agent stop unconfirmed.*painting/);
+    assert.deepEqual(owner, []);
+    assert.deepEqual(calls, ["coder-1"]);
+  }
+  await assert.rejects(run({ "coder-1": done, "reviewer-1": pass, summary: failed }), /Agent stop unconfirmed/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
+  thread.status = "interrupted";
+  thread.activeRunId = null;
+  owner = [{ value: { choice: "stop" } }];
+  assert.match(await run({ "coder-1": failed }), /owner ended the run/);
+  assert.deepEqual(calls, ["coder-1", "summary"]);
 } finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
   if (tmp === undefined) delete process.env.TMPDIR;
   else process.env.TMPDIR = tmp;
   rmSync(root, { recursive: true, force: true });

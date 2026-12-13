@@ -24,8 +24,8 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
     const row = runs.find((r) => r.id === args[2]);
     assert.ok(row);
     const { id: runId, key, ...rest } = row;
-    const status = cleanup.get(runId);
-    if (status) calls.push(["cleanup", runId, status]);
+    const status = cleanup.get(runId) ?? (cancelled.has(runId) || row.status === "cancelled" ? "completed" : null);
+    if (cleanup.has(runId)) calls.push(["cleanup", runId, status]);
     return done(null, JSON.stringify({ run: { runId, status: "waiting", ...rest, ...(cancelled.has(runId) ? { status: "cancelled", endedAt: "now" } : {}) }, steps: status ? [{ name: "onEnd", status }] : [] }), "");
   }
   if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
@@ -53,7 +53,7 @@ Object.assign(T3, {
     return runs.slice(after)
       .filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix) && (!tag || r.tags.includes(tag)))
       .slice(0, limit)
-      .map(({ retired, version, ...summary }) => summary);
+      .map(({ retired, version, ...summary }) => cancelled.has(summary.id) ? { ...summary, endedAt: "now", status: "cancelled" } : summary);
   }),
   cancel: (id) => later(() => { cancelled.add(id); calls.push(["cancel", id]); }),
   start: ({ name }, input) => later(() => (calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
@@ -72,11 +72,13 @@ const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } =
   headers: { "x-github-event": "issue_comment" },
   body: JSON.stringify({ action, comment: { id: 7, body, user: { login } }, repository: { full_name: repo } }),
 });
+const link = ({ id, workflow, key, parent }) => records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
 // What the workflow does on the comment `body`; `truth` is what GitHub has in place of what the request says.
 const on = async (body, { truth = {}, ...request } = {}) => {
   calls = [];
   cancelled.clear();
   records.clear();
+  runs.filter((r) => r.parent).forEach(link);
   said = { node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" }, ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
   return calls;
@@ -182,9 +184,10 @@ for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
 // A resume wakes what a failed step holds, however deep, and nothing of another program; with nothing failed it only
 // takes a stop back. A run without its version is left to the program's new run.
 const deep = [
-  run("epic", "e1", { key: "a1b2c3d4/m4" }),
-  run("review-loop", "l1", { key: "e1/build/api", status: "paused" }),
-  run("review-loop", "l2", { key: "e2/build/api", status: "paused" }),
+  run("epic", "e1", { key: "a1b2c3d4/m4", parent: "r2" }),
+  run("review-loop", "l1", { key: "e1/build/api", parent: "e1", status: "paused" }),
+  run("review-loop", "l2", { key: "e2/build/api", parent: "e2", status: "paused" }),
+  run("epic", "e2", { key: "a1b2c3d4/m4.2", parent: "another" }),
 ];
 const [top] = runs;
 runs.push(...deep);
@@ -211,8 +214,8 @@ const ended = (workflow, fields) => Array.from({ length: 500 }, (_, n) =>
   run(workflow, `${workflow}-${n}`, { endedAt: "then", ...fields(n) }));
 const recent = [
   ...ended("program", () => ({ tags: top.tags })),
-  ...ended("epic", (n) => ({ key: `a1b2c3d4/m${n + 5}` })),
-  ...ended("review-loop", (n) => ({ key: `e1/build/${n}` })),
+  ...ended("epic", (n) => ({ key: `a1b2c3d4/m4.${n + 5}` })),
+  ...ended("review-loop", (n) => ({ key: `e1/build/api-${n}` })),
 ];
 runs = [...recent, ...runs];
 deep[1].status = "paused";
@@ -230,12 +233,15 @@ assert.deepEqual(calls, [["cancel", "e1"], ["cancel", "l1"], ["cancel", "r2"]]);
 const stand = run("review-loop", "stand", { key: "r2/stand-fix-4-1", status: "cancelled", endedAt: "then" });
 const writer = run("review-loop", "writer", { key: "r2/e2e-write-4" });
 runs = [run("program", "r2", { tags: top.tags, status: "cancelled", endedAt: "then" }), stand, writer];
+for (const child of [stand, writer]) link({ ...child, parent: "r2" });
 cleanup.set("stand", "failed");
+calls = [];
 await assert.rejects(endStuck("a1b2c3d4", "new").run(), /Cleanup failed.*stand/);
+assert.deepEqual(calls, [["cancel", "writer"], ["cleanup", "stand", "failed"]]);
 cleanup.set("stand", "completed");
 calls = [];
 await endStuck("a1b2c3d4", "new").run();
-assert.deepEqual(calls, [["cleanup", "stand", "completed"], ["cancel", "writer"]]);
+assert.deepEqual(calls, [["cleanup", "stand", "completed"]]);
 cleanup.clear();
 cancelled.clear();
 runs = [top];
@@ -248,7 +254,7 @@ assert.match(replies()[0], /on its own issue/);
 runs[0].endedAt = null;
 // So a stop does from the issue of a milestone, and from one the milestone's epic made, with the epic it waits for.
 issue = at(made("<!-- t3 epic e1 api -->"));
-runs.push(...recent.filter((r) => r.workflow === "epic"), run("epic", "e1", { key: "a1b2c3d4/m4" }));
+runs.push(...recent.filter((r) => r.workflow === "epic"), run("epic", "e1", { key: "a1b2c3d4/m4", parent: "r2" }));
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"]]);
 
 // An epic of its own: the newest of the issue, which no second one joins and which starts nothing after it.
@@ -293,7 +299,7 @@ await on('/t3 resume {"ciCycles":0}');
 assert.match(replies()[0], /Cannot restore settings/);
 assert.ok(!calls.some(([what]) => what === "start"));
 assert.match(git(api, "status", "--porcelain"), /open/);
-const leftover = run("review-loop", "leftover", { key: "e1/build/api", endedAt: "then", status: "cancelled" });
+const leftover = run("review-loop", "leftover", { key: "e1/build/api", parent: "e1", endedAt: "then", status: "cancelled" });
 runs.push(leftover);
 cleanup.set("leftover", "failed");
 await assert.rejects(on("/t3 resume"), /Cleanup failed.*leftover/);

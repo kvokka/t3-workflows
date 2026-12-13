@@ -1,4 +1,5 @@
 // Each repository gets one scout. A later draft can expand the selection without repeating earlier sessions.
+import { oneShot } from "./persist.mjs";
 import { SCOUT, QUIET } from "./sessions.mjs";
 import { Digest, PLANS, SCOUT_TIMEOUT } from "./epic-schema.mjs";
 import { fill } from "./shell.mjs";
@@ -26,7 +27,7 @@ export const scoutsOf = ({ input, task, branch, places, worktree, repos, names, 
       for (const name of fresh) places[name] ??= yield* worktree(name);
       const results = yield* Effect.all(
         fresh.map((name) =>
-          T3.agent.try(`scout-${name}`, {
+          oneShot(`scout-${name}`, {
             project: repos[name].path,
             workspace: inRepo(name),
             model: input.scout ?? SCOUT,

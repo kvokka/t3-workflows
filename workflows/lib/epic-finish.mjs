@@ -1,13 +1,13 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
 // for the run that waits for it, the worktrees it no longer needs, and the thread told.
+import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
-import { comment, marker, mergeOrder, pullRequest, push, sign } from "./github.mjs";
+import { comment, delivery, marker, mergeOrder, pullRequest, push, readyPulls, sign } from "./github.mjs";
 import { bullets, fill, git, loopPassed, notify, numbered, resultOf } from "./shell.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
 import { step, toText } from "./step.mjs";
 
-const { agent } = T3;
 const S = Schema;
 
 // `ctx` holds the run's values as they are when it ends.
@@ -30,7 +30,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     let brief = null;
     const rest = plan?.rest?.trim() || null;
     if (places.root) {
-      const summed = yield* agent.try("summary", {
+      const summed = yield* oneShot("summary", {
         project: input.root,
         workspace: existingWorktree(places.root.path, branch),
         model: input.summarizer ?? SUMMARIZER,
@@ -53,9 +53,10 @@ export const finishOf = (ctx, disposition, outcome) =>
       if (summed.outcome === "done") brief = { done: summed.value.done, owner: summed.value.owner };
       summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.reason})`;
     }
-    // GitHub, once the plan is on the issue. A failure here is told in the comment and never holds the result back.
+    // A passed epic waits for each changed repository. A failed build still reports its available drafts.
     const pulls = new Map();
     if (issue && plan) {
+      const required = disposition === "passed";
       const landing =
         input.push === false
           ? []
@@ -63,18 +64,17 @@ export const finishOf = (ctx, disposition, outcome) =>
       for (const repo of landing) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
-        const pushed = yield* step.try(`gh-push-${name}`, { returns: S.Boolean }, push(repo.worktree, branch, places[name].base, repo.head));
+        const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, push(repo.worktree, branch, places[name].base, repo.head));
         if (pushed.outcome === "done" && !pushed.value) continue;
         const opened =
           pushed.outcome === "failed"
             ? pushed
-            : yield* step.try(
-                `gh-pull-${name}`,
-                { returns: S.String },
-                pullRequest(repo.worktree, branch, {
+            : yield* delivery(
+                required, `gh-pull-${name}`, S.String,
+                pullRequest(repo.worktree, branch, repo.head, {
                   title: plan.title,
-                  draft: disposition !== "passed",
-                  body:
+                  draft: !required,
+                  body: () =>
                     // When the root alone has a task, the epic's issue is its ticket.
                     (part
                       ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name] ?? issue}`
@@ -84,6 +84,10 @@ export const finishOf = (ctx, disposition, outcome) =>
               );
         if (opened.outcome === "done") repo.pull = opened.value;
         pulls.set(name, opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`);
+      }
+      if (required && pulls.size) {
+        const ready = landing.filter((r) => r.pull).map((r) => ({ path: r.worktree, head: r.head, url: r.pull }));
+        yield* step("gh-ready", { returns: S.Void }, readyPulls(branch, ready));
       }
       yield* step.try(
         "gh-end",
@@ -102,7 +106,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
       // and the program says where it stands.
-      if (input.push !== false && disposition === "passed" && repos.some((r) => r.pull))
+      if (required && pulls.size)
         yield* step.try("gh-review", { returns: S.String }, sign(input.root, issue, { status: "In review" }));
     }
     yield* step(

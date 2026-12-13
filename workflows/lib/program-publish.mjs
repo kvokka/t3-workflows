@@ -33,7 +33,7 @@ export const publishHeads = (branch, repos) =>
     for (const { path, head } of repos) {
       const tip = yield* remoteTip(path, branch);
       if (!tip || !(yield* ancestor(path, head, tip)))
-        yield* git(path, "push", "origin", `${head}:refs/heads/${branch}`);
+        yield* git(path, "push", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`);
     }
   });
 

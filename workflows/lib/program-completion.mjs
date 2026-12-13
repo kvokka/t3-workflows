@@ -33,31 +33,49 @@ export const prdGoal = ({ root, goal }) => {
   return file === "PRD.md" || (isAbsolute(file) && file === join(root, "PRD.md"));
 };
 
+const Revisions = Schema.Record(Schema.String, Schema.String);
+export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions, bases: Revisions }));
+
+// A saved verdict cannot cover commits that arrived while the reviewer worked or a publication paused.
+export const verifyGoal = ({ setup, branch }, { heads }) =>
+  Effect.gen(function* () {
+    for (const [name, path] of Object.entries(setup.places)) {
+      const head = yield* git(path, "rev-parse", `refs/heads/${branch}`);
+      if (head !== heads[name]) return yield* refuse(`${name}: reviewed ${heads[name]}, but ${branch} now points at ${head}.`);
+    }
+  });
+
 export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }) =>
   Effect.gen(function* () {
-    const ref = `refs/heads/${branch}`;
+    const branchRef = `refs/heads/${branch}`;
     const root = setup.worktree;
     if (!done) {
       // If a retry uncovers unfinished work after retirement, the next planner still needs the goal.
-      if (!(yield* blob(root, `${ref}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
-      return "";
+      if (!(yield* blob(root, `${branchRef}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
+      return null;
     }
     if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");
     if (!coverage?.length) return yield* refuse("Give coverage for each goal criterion.");
+    const heads = {}, bases = {};
+    for (const [name, path] of Object.entries(setup.places)) {
+      heads[name] = yield* git(path, "rev-parse", branchRef);
+      bases[name] = yield* git(setup.repos[name] ?? input.root, "rev-parse", "--verify", "--end-of-options", `${input.base ?? "HEAD"}^{commit}`);
+    }
+    const ref = heads.root;
     const files = new Map();
     const evidence = [];
     for (const { criterion, repo, file, line } of coverage) {
       if (!criterion.trim() || !Object.hasOwn(setup.places, repo) || !file.trim() || !Number.isSafeInteger(line) || line < 1)
         return yield* refuse("Each coverage entry needs a criterion, a program repository, a file and a positive line number.");
       const key = `${repo}/${file}`;
-      if (!files.has(key)) files.set(key, (yield* blob(setup.places[repo], `${ref}:${file}`)).split("\n"));
+      if (!files.has(key)) files.set(key, (yield* blob(setup.places[repo], `${heads[repo]}:${file}`)).split("\n"));
       if (!files.get(key)[line - 1]?.trim()) return yield* refuse(`No evidence at ${key}:${line} on ${branch}.`);
       evidence.push(`${criterion.trim()} — \`${key}:${line}\``);
     }
     if (prdGoal(input)) {
       if (yield* git(root, "ls-tree", ref, "--", "PRD.md")) return yield* refuse(`PRD.md is still on ${branch}.`);
       // A retry may be several commits past retirement. Ignore deletions inherited from the base.
-      const range = `${input.base ?? "HEAD"}..${ref}`;
+      const range = `${bases.root}..${ref}`;
       const retired = yield* git(input.root, "log", "-1", "--first-parent", "--no-renames", "--diff-filter=D",
         "--format=%H", "--end-of-options", range, "--", "PRD.md");
       if (!retired) return yield* refuse(`No retirement of PRD.md found on ${branch}.`);
@@ -68,5 +86,5 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
       if (left.length) return yield* refuse(`Pointers to PRD.md remain in ${left.join(", ")}.`);
       evidence.push(`\`${source}:PRD.md\``);
     } else if (prdSource !== undefined) return yield* refuse("Leave prdSource out for a goal other than the root PRD.md.");
-    return bullets(evidence);
+    return { coverage: bullets(evidence), heads, bases };
   });

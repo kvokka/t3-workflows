@@ -2,8 +2,8 @@
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { homedir } from "node:os";
 import { questions } from "./github.mjs";
-import { exec } from "./shell.mjs";
-import { step } from "./step.mjs";
+import { confirmStop, exec, idle, stopUnconfirmed } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 export const tooLarge = (reason) => /Message exceeds [\d,]+ characters/.test(reason ?? "");
 
@@ -11,8 +11,8 @@ export const tooLarge = (reason) => /Message exceeds [\d,]+ characters/.test(rea
 export const missingResult = (reason = "") =>
   reason.startsWith("the agent's result did not fit:") || reason.startsWith("the agent did not return a result:");
 const failureOf = ({ reason = "", thread }) => {
+  if (stopUnconfirmed(reason)) return "Stop unconfirmed";
   if (tooLarge(reason)) return "Brief too large";
-  if (reason.includes("could not be stopped") || reason.includes("may still be at work")) return "Stop unconfirmed";
   if (thread?.threadId && reason.startsWith("the agent's turn was cut short: ")) return "Session interrupted";
   if (reason.startsWith("the agent's turn was stopped: ")) return "Session stopped";
   if (reason.startsWith("the agent could not be started: ")) return "Start failed";
@@ -31,7 +31,7 @@ const diagnosis = ({ thread, reason }) =>
     const details = `${reason}, in the thread ${id}.`;
     if (shown.code !== 0) return { details: `${details} Its thread cannot be read.`, dead: false };
     const { thread: state, error, messages = [] } = JSON.parse(shown.stdout);
-    const dead = state?.threadId === id && state.status === "failed" && state.activeRunId === null;
+    const dead = idle(state, id) && state.status === "failed";
     const said = messages.filter((m) => m.role === "assistant").slice(-3)
       .map((m) => `> ${m.text.replaceAll("\n", "\n> ")}`).join("\n>\n").slice(-4000);
     return {
@@ -60,16 +60,30 @@ const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, c
     return !large && Option.isSome(answer) && answer.value.choice === "again" ? answer.value.reason?.trim() ?? "" : null;
   });
 
+// Only a completed turn can produce a missing or malformed result. Other
+// failures with a thread need a fresh check after the owner's answer.
+export const checkTurn = (name, result) => {
+  const id = result.thread?.threadId;
+  if (result.outcome !== "failed" || missingResult(result.reason)) return Effect.void;
+  if (!id && !stopUnconfirmed(result.reason)) return Effect.void;
+  return step(`${name}/stopped`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(id));
+};
+
+// A session with no recovery question still has to leave the checkout idle.
+export const oneShot = (name, options) =>
+  Effect.tap(T3.agent.try(name, options), (result) => checkTurn(name, result));
+
 // A parallel review can supply its first attempt once all reviewers have answered.
 export const persist = (name, start, tell, first) =>
   Effect.gen(function* () {
     let result = first ?? (yield* start(name, ""));
     for (let n = 1; result.outcome === "failed"; n++) {
-      const { details, dead } = yield* step(`${name}/diagnosis-${n}`, { returns: Diagnosis }, diagnosis(result));
+      const { details, dead } = yield* step(`${name}/diagnosis-${n}`, { returns: Diagnosis, retry: READ_RETRY }, diagnosis(result));
       const kind = failureOf(result);
       const correct = kind === "Result missing or invalid" && result.thread?.threadId;
-      const word = n === 1 && dead && kind === "Session interrupted" ? ""
-        : yield* stuck(`${name}/stuck-${n}`, tell, kind, details, correct);
+      const automatic = n === 1 && dead && kind === "Session interrupted";
+      const word = automatic ? "" : yield* stuck(`${name}/stuck-${n}`, tell, kind, details, correct);
+      if (!automatic) yield* checkTurn(`${name}/attempt-${n}`, result);
       if (word === null) return null;
       const more = correct
         ? `Do not redo the work. Submit only the corrected result of the work already done. ${result.reason}`

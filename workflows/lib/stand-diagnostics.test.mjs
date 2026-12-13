@@ -35,7 +35,7 @@ echo trial-container
     { ...program, runId: "other-workflow", workflow: "epic", status: "waiting" },
   ]));
   const run = () => spawnSync(process.execPath, [script], { encoding: "utf8", cwd: dir, env: { PATH: dir, TMPDIR: dir } });
-  return { dir, write, run };
+  return { dir, write, run, stand };
 }
 
 test("reports the program result, continuations, containers and this stand attempt's files", (t) => {
@@ -52,6 +52,21 @@ test("reports the program result, continuations, containers and this stand attem
   assert.match(stdout, /Compose project demo-m1\): 1/);
   assert.match(stdout, /1-2\/stack-build.log, 1-2\/stack-e2e.out/);
   assert.doesNotMatch(stdout + stderr, /1-1|unrelated|other-workflow|secret/);
+});
+
+test("all check and owner preview tags identify only the saved attempt", (t) => {
+  const { dir, write, run, stand } = fixture(t);
+  for (const tag of ["2", "2-again1", "2-3-written", "2-3-fixed", "2-3-other"]) {
+    const folder = join(dir, "stand-demo-m1", tag);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "stack-down.log"), "secret log");
+    stand.value.env.EPIC_EVIDENCE = join(dir, "epic-demo-m1", tag);
+    write("stands", JSON.stringify([stand]));
+    const { status, stdout, stderr } = run();
+    assert.equal(status, 0, stderr);
+    assert.equal(stdout.split("Temporary stack logs: ")[1].split("\n")[0],
+      tag.endsWith("other") ? "unknown (invalid attempt)" : `${tag}/stack-down.log`);
+  }
 });
 
 test("a stand and its continuations can lie on opposite sides of a page", (t) => {

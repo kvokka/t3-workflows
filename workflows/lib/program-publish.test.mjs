@@ -63,6 +63,8 @@ try {
     git(path, "switch", "-qc", "epic/bbbb");
     git(path, "commit", "--allow-empty", "-qm", repo);
     repos.push({ path, repo, head: git(path, "rev-parse", "HEAD") });
+    git(path, "config", "push.followTags", "true");
+    git(path, "tag", "-a", "demo", "-m", "local release");
     git(path, "commit", "--allow-empty", "-qm", "unreviewed");
   }
   const run = () => settle({
@@ -75,6 +77,7 @@ try {
   await assert.rejects(run(), /pre-receive hook declined/);
   assert.equal(git(origins.root, "rev-parse", branch), repos[0].head);
   assert.equal(git(paths.api, "rev-parse", branch), repos[1].head);
+  assert.equal(git(origins.root, "tag"), "");
   assert.equal(comments.length, 0);
   assert.equal(milestone.state, "OPEN");
 

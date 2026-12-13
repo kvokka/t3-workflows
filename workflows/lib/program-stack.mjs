@@ -56,11 +56,13 @@ const ran = (stand, name, command, prints) =>
   Effect.flatMap(onStand(stand, command, prints && ((out, log) => (name === "stack-up" ? [log] : [out, log]).forEach(prints))), (r) => {
     const log = r.out.slice(r.stdout.length);
     const shown = name === "stack-up" ? log : r.out;
+    // A successful retry must leave the diagnostics of the failed stop intact.
+    const options = { mode: 0o600, flag: name === "stack-down" ? "a" : "w" };
     return Effect.map(
       Effect.promise(() =>
         mkdir(printedIn(stand), { recursive: true, mode: 0o700 })
-          .then(() => writeFile(join(printedIn(stand), `${name}.out`), r.stdout, { mode: 0o600 }))
-          .then(() => writeFile(join(printedIn(stand), `${name}.log`), log, { mode: 0o600 }))
+          .then(() => writeFile(join(printedIn(stand), `${name}.out`), r.stdout, options))
+          .then(() => writeFile(join(printedIn(stand), `${name}.log`), log, options))
           .then(() => "", (cause) => `\n\nWhat it printed could not be kept in ${printedIn(stand)}: ${cause.message}`),
       ),
       (lost) => ({ said: `exited ${r.code}: ${shown.trim().split("\n").at(-1)}`, code: r.code, timedOut: r.timedOut, tail: shown.slice(-3000) + lost }),
@@ -131,9 +133,9 @@ export const standUp = (c, stored, tag) =>
 // The stands the run `runId` brought up and has not stopped, stopped: `stopped`, whether all of them are, and what is
 // said of it; null when it has none. The record of a stand goes only once its `stack-down` exited 0.
 const Down = S.Struct({ stopped: S.Boolean, said: S.String });
-export const stopStands = (runId, prints) =>
+const tryDown = (runId, prints) =>
   Effect.gen(function* () {
-    const stands = yield* T3.store.entries(`stands/${runId}`, Stand);
+    const stands = yield* T3.store.entries(`stands/${runId}/`, Stand);
     if (stands.length === 0) return null;
     const left = [];
     for (const { key, value: stand } of stands) {
@@ -144,17 +146,33 @@ export const stopStands = (runId, prints) =>
     }
     return { stopped: left.length === 0, said: left.join("\n\n") || "its stand is stopped" };
   });
-// The stands of the run of the context `c` stopped, in its body. One that did not stop is told on the milestone's
-// issue, and joins what its stand showed (`shows`, `heads`) for the report, the owner and the next architect; what
-// was told of it, for the end of the program, else nothing.
+// A cancelled run cannot resume a failed step. Retry the saved commands here and leave
+// any remaining stands to block both a new program run and a direct claim on its checkout.
+export const stopOnCancel = (runId) =>
+  Effect.gen(function* () {
+    const down = yield* tryDown(runId);
+    if (!down || down.stopped) return down;
+    const retry = yield* tryDown(runId);
+    if (!retry || retry.stopped) return retry;
+    return { stopped: false, said: `${retry.said}\n\nThe worktrees remain reserved. A new run retries cleanup before taking them over.` };
+  });
+
+// A handoff, including recovery from cancellation, requires proof of cleanup.
+export const stopStands = (runId, prints) =>
+  Effect.flatMap(tryDown(runId, prints), (down) =>
+    down && !down.stopped ? Effect.fail(new Error(down.said)) : Effect.succeed(down?.said ?? null));
+
+// Keep the failed attempt in the journal and on the issue. Only the idempotent stop runs again.
+// If it still fails, a resume retries this step with the saved command, before any branch switch.
 export const standDown = (c, tag) =>
   Effect.gen(function* () {
-    const down = yield* live(`stand-down-${tag}`, { returns: S.NullOr(Down) }, (prints) => stopStands(c.run.id, prints));
-    if (down === null || down.stopped) return "";
-    const head = `⚠️ The stand ${tag} did not stop`;
-    c.heads.push(head);
-    c.shows.push(`### ${head}\n\n${down.said}`);
+    const name = `stand-down-${tag}`;
+    const down = yield* live(name, { returns: S.NullOr(Down) }, (prints) => tryDown(c.run.id, prints));
+    if (down === null || down.stopped) return;
+    const head = `⚠️ The first stop of stand ${tag} failed`;
     if (c.ticket)
       yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.root, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${down.said}`));
-    return `\n\n${head}: ${down.said}`;
+    yield* live(`${name}/retry`, { returns: S.NullOr(S.String) }, (prints) => stopStands(c.run.id, prints));
+    c.heads.push(`${head}. Cleanup succeeded on retry.`);
+    c.shows.push(`### ${c.heads.at(-1)}\n\n${down.said}`);
   });
