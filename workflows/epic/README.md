@@ -52,6 +52,9 @@ reaches the sessions that build in their prompts, not at their choice:
 | `engineering/system/rules.md`, `engineering/system/overview.md` | every session of a seam, its reviewer, and every coder and reviewer of a loop: whole |
 | `engineering/system/rules/<topic>.md`, with a line `When: <the tasks it binds>` | whole, the tasks whose `rules` in the plan name `<topic>`; the others get the `When:` line and the path, and read the file before work that comes under it |
 
+A file supplied in full counts as read. A large [loop brief](../review-loop/README.md#a-round)
+may link the wave’s copy of the rules. Read that copy and any applicable topics it lists by reference.
+
 The architect assigns topics to tasks and the plan's reviewers check the assignments. An unknown topic sends
 the plan back. A missing or blank condition ends the run before scout selection. Write the whole condition on the `When:` line.
 The parser trims surrounding whitespace and leaves later lines in the body. The run
@@ -97,7 +100,9 @@ flowchart TD
    repositories (a rule, the map, the glossary) it commits in the root's worktree, which the others read: the root
    goes first without any queue. Each task names the topics of the [rules of the system](#the-rules-of-the-system) it
    comes under. A question that no repository could settle either goes to the owner, and the same thread of the
-   architect plans again with the answer. `approvePlan` puts every plan before the owner. The architect's prompt gives
+   architect plans again with the answer. A draft can ask even when it has no tasks yet. Only a draft without
+   an open question goes through validation, additional scouting, review and possible approval.
+   `approvePlan` asks the owner to approve the resulting plan. The architect's prompt gives
    it the limits of the run (the loop's CI and review limits, a coder session's time, its own session, and that the coders work
    under the same context budget as it does, which the `context-budget` plugin of the profiles tells each session). It
    sizes each task to at most about 12,000 changed lines with its tests, a task its loop builds in a few rounds,
@@ -123,6 +128,8 @@ flowchart TD
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
    repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
    When a loop in this wave fails, the owner can continue it with fresh limits, go on without it or stop.
+   On `more`, the epic continues the latest loop with a saved checkpoint. If setup never succeeded, it sends
+   the original task and base again. Either way it includes every follow-up since the checkpoint.
    Without an answer the epic goes on. Later waves use the same limits and skip this question.
 6. **Requests.** See below.
 
@@ -166,8 +173,13 @@ with catalog, prices and stock serving both web and mobile, each client team bui
 Each answer names the seam number and gives the summary, files, checks and gaps for that interface. T3
 asks for a corrected answer if any number is missing, repeated or unexpected.
 
-A provider addresses its own gaps. The reviewer reads each seam in turn, comparing the committed code with
-each side's reports, test results and outstanding checks. Providers fix their defects first. Consumers then fix theirs together per
+A provider addresses its own gaps. Each seam gets a read-only review comparing the committed code with
+each side's reports, test results and outstanding checks. Up to two reviews in a batch run at once.
+The journal step `seam-<first seam number>-reviews` shows elapsed milliseconds from the first start
+to the last finish and the peak number of simultaneous reviews. Missing timing data leaves a failed
+measurement in the journal. The epic collects all results in plan order before starting repairs.
+
+Providers fix their defects first. Consumers then fix theirs together per
 repository. A repair replaces the previous answer for that side of that seam. The loop gets the latest
 provider result and its own client result, including files and checks. Remaining gaps go on the request board.
 
@@ -194,7 +206,8 @@ stateDiagram-v2
 
 - **The coder returns `requests` every round.** It lists everything its repository still needs. Leaving a request
   out withdraws it. An explicit `[]` withdraws them all. T3 asks the same session to correct an omitted list or an
-  ambiguous id. Each asker uses a distinct id per request across all neighbours. A reply names both `from` and
+  ambiguous id. The recipient must be another repository with a task in this epic. T3 asks the coder
+  to correct an invalid recipient before the board changes. Each asker uses a distinct id per request across all neighbours. A reply names both `from` and
   `id`. The reviewer checks that each request kept is needed by the code or the reader's task.
 - **A reply belongs to the request shown to the coder.** Changing `to`, `need` or `why` opens a fresh request,
   as does reopening a withdrawn one, even with the same id. A late reply to the old request leaves the new one
@@ -271,14 +284,14 @@ the place of.
 
 - `project`, the repository's checkout; `worktree`, its worktree of the epic, clean and on `epic/<id>`; `thread`, to
   report to;
-- `continue`, the last loop of that repository in the list that command prints. It brings the task, the reports and
+- `continue`, the latest loop of that repository with a successful `keep-setup` step. It brings the task, the reports and
   reviews, the owner's answers and the base;
-- any custom `passScore`, `ciCycles` or `reviews`, and in `task` as a follow-up,
+- any custom `ciCycles` or `reviews`, and in `task` as a follow-up,
   those of the [rules of the
   system](#the-rules-of-the-system) and of the neighbours' requests that still bind the work: this loop is shown
   neither.
 
-A loop cut off before it had a place to work in kept nothing, and `continue` refuses it. Then start a fresh loop: the
+If no loop saved a checkpoint, start a fresh loop with the
 same fields without `continue`, the whole `task` (the repository's part, its "done when", its seams, as the plan has
 them) and as `base` the commit the epic started from there, `base` in the result of the step `worktree-<repository>`.
 
@@ -311,7 +324,7 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from in the root and every repository of `epic.json`. If one lacks it, the epic stops and names the base and repository |
 | `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The supplied folder must be a registered clean worktree. The epic checks [ownership](../README.md#worktree-ownership) and uncommitted paths before creating or switching branches. A program lends its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
-| `ciCycles`, `reviews`, `passScore` | the loop's own | of each repository's loop |
+| `ciCycles`, `reviews` | the loop's own | of each repository's loop |
 | `architect`, `scout` | Astra on `codex-coder` and Sonnet on `claude-coder`, both high | model selections with `instanceId`, `model` and optional `options` |
 | `seam` | Opus on `claude-coder`, high | builds each side unless that repository sets its own `coder` in `epic.json` |
 | `summarizer` | Terra on `codex-coder`, high | writes the epic summary |

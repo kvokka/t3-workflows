@@ -97,7 +97,7 @@ with no epic between:
   again), in the program's worktree; the loop is reviewed from `program/<id>`, so its reviewer sees the whole
   milestone.
 - The optional `epic.json` can name the `roadmap`. The loop uses the root's `t3.json`. Of
-  `epic` of the program's input the loop takes `ciCycles`, `reviews` and `passScore`, `planReviewers` are the reviewers of
+  `epic` of the program's input the loop takes `ciCycles` and `reviews`, `planReviewers` are the reviewers of
   the milestone's task (`[]`: no review), and `approvePlan` puts the reviewed task before the owner, who
   approves it, answers (the architect plans again) or stops.
 - A loop that did not pass within its limits goes to the owner like any milestone whose build did not pass, and gets no
@@ -321,7 +321,7 @@ find nor open that issue, whatever the reason, it goes on without GitHub and say
   (🔀). An epic's plan and whole summary and what the stand showed are on the milestone's issue; a review loop leaves no
   short head, so the report shows its summary whole. Folded under the report are [TIL](../review-loop/README.md#reading-the-counts)
   for the milestone's review loops, Tokens for what its sessions spent and Context for the size of each session's
-  context. The TIL heading shows new, shown and confirmed hints. Expand it for the counts by role. The text of
+  context. The TIL heading shows reuse across runs and how often hints appeared. Expand it for the counts by role. The text of
   hints stays out of the table. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for the tables of any run.
 - **A merged milestone** first fast-forwards the local branches, then publishes each accepted commit to
   `program/<id>` on that repository's `origin`. A failed push pauses the run with the milestone open.
@@ -397,6 +397,6 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 | `milestones` | `10` | at most this many milestones from this run on |
 | `base` | each checkout's `HEAD` | where the program's branches start |
 | `architect` | Astra on `codex-coder`, high | the program's architect and independent completion review |
-| `epic` | | fields of each milestone's epic. A loop takes `ciCycles`, `reviews` and `passScore`. The milestone plan takes `planReviewers` and `approvePlan`. |
+| `epic` | | fields of each milestone's epic. A loop takes `ciCycles` and `reviews`. The milestone plan takes `planReviewers` and `approvePlan`. |
 | `qa` | Terra 6.1 on `codex-coder`, medium | the model of the session that uses on its stand, as a user would, what the milestone built |
 | `program` | | the id of a program to [go on with](#going-on-with-a-program) |
