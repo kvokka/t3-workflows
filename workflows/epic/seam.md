@@ -58,7 +58,8 @@ after your changes so that it can replace your side's earlier answer.
 - `seam` is the number in the heading. Keep it unchanged.
 - `summary` gives the operations, inputs, answers, errors, authentication and commit the next session needs.
 - `files` lists the files defining your side, relative to your repository.
-- `checks` lists the focused checks and results, including any outstanding checks for the loop.
+- In `checks`, give focused results with the revision tested and log path when available. Mark outstanding
+  checks for the loop explicitly.
 - `gaps` lists what you still need from this provider. Leave it empty on a serving side.
 
 ## The rules of the system

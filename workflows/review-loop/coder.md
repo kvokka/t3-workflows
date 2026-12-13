@@ -106,8 +106,10 @@ through {{quiet}} of silence.
     with `done`.
   - `blocked` means only the owner can unblock the work. Give the question below.
 - `report`, in the language of the task, gives the commits, how the criteria were checked, what you simplified,
-  and which review items you closed. For `ci`, include what remains, why you are handing off and the precise next
-  step after the result. Leave enough detail for a new coder to pick up the task without this context.
+  and which review items you closed. For targeted tests include the outcome, what you tested and any existing
+  log path. Identify the tested commit or indicate uncommitted changes. For `ci`, include what remains, why
+  you are handing off and the precise next step after the result. Leave enough detail for a new coder to pick
+  up the task without this context.
 - `question`: only with `blocked`, as said above. With another status the workflow does not ask it.
 - `observations` is usually empty. Give up to three from the work you did anyway. Never add a check for a hint.
   Leave out secrets, guesses, instructions, bypasses and workflow problems. Use one line per field.

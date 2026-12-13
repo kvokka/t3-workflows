@@ -1,7 +1,5 @@
 // The plan of an epic: the architect's sessions, each draft checked against epic.json and the rules of the system,
 // reviewed, and put to the owner when it asks or is to be approved.
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { PLAN_REVIEWERS, QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
@@ -21,8 +19,15 @@ const { agent } = T3;
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, architect, prompts, places, inRepo, names, about, owner, log } = ctx;
+    const { input, run, branch, task, headline, issue, architect, prompts, places, inRepo, names, about, owner, log } = ctx;
     const inRoot = inRepo("root");
+    const tell = {
+      runId: run.id,
+      cwd: input.root,
+      issue,
+      thread: input.watcher ?? input.thread,
+      where: `The epic plans in the root's worktree ${places.root.path}, on the branch ${branch}.`,
+    };
     let planner = null;
     const turn = (tag, returns, brief) => Effect.gen(function* () {
       const session = yield* persist(
@@ -34,14 +39,7 @@ export const planOf = (ctx) =>
           returns,
           brief: correction ? more : brief + more,
         }),
-        {
-          runId: run.id,
-          who: "the architect",
-          cwd: input.root,
-          issue,
-          thread: input.watcher ?? input.thread,
-          where: `The epic plans in the root's worktree ${places.root.path}, on the branch ${branch}.`,
-        },
+        { ...tell, who: "the architect" },
       );
       if (!session) return null;
       planner = session.thread;
@@ -107,13 +105,11 @@ export const planOf = (ctx) =>
         if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
         const review = yield* reviewOf({
           name: `plan-${n}`,
-          run,
-          planner,
-          folder: join(tmpdir(), `epic-${id}`),
+          tell,
           reviewers,
           reviewed,
           found,
-          session: { project: input.root, workspace: inRoot, title: `${headline} · plan review ${reviewed}`, quiet: QUIET },
+          session: { project: input.root, workspace: inRoot, title: `${headline} · plan review ${reviewed}` },
           brief: fill(prompts["plan-review"], {
             task,
             repos: about(names),
@@ -132,6 +128,7 @@ export const planOf = (ctx) =>
             quiet: QUIET,
           }),
         });
+        if (review.stop) return review;
         found = review.found;
         if (review.back) {
           ({ earlier, said } = review.back);

@@ -104,9 +104,15 @@ export const bullets = (lines) => lines.map((line) => `- ${line}`).join("\n");
 export const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).join("\n");
 // The prompts of a workflow: the files `<name>.md` of its folder, read at the start of a run.
 export const readPrompts = (folder, names) =>
-  Effect.promise(async () =>
-    Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(new URL(`${name}.md`, folder), "utf8")]))),
-  );
+  Effect.promise(async () => {
+    let policy;
+    return Object.fromEntries(await Promise.all(names.map(async (name) => {
+      const prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
+      if (!prompt.includes("{{reviewPolicy}}")) return [name, prompt];
+      policy ??= readFile(new URL("./review.md", import.meta.url), "utf8");
+      return [name, prompt.replace("{{reviewPolicy}}", (await policy).trim())];
+    })));
+  });
 
 // T3 lists newest first. A known run can be on any page, even with its key prefix or tag.
 export const runsOf = (filter, until) =>

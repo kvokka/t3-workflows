@@ -128,7 +128,6 @@ export const seamsOf = (ctx) =>
       yield* turn(batch, "use", (s) => s.consumers);
       yield* turn(batch, "gaps", (s) => s.gaps.length ? [s.provider] : []);
       if (seamReviewer) {
-        // Separate reviews may build and test in the same consumer worktree.
         for (const s of batch) {
           const result = yield* review(s);
           if (result.outcome === "done") s.fixes = result.value.fixes;

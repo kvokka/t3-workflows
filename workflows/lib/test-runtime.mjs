@@ -1,4 +1,13 @@
 // T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run().
+import assert from "node:assert/strict";
+
+export const assertReviewBrief = (brief) => {
+  assert.match(brief, /Inspect code, diffs, tests.*logs.*worktree unchanged/s);
+  assert.match(brief, /Never run tests.*targeted or filtered.*builds, lint, CI.*Never delegate or request such runs/s);
+  assert.match(brief, /revision and scope.*missing, skipped or inconclusive evidence/s);
+  assert.doesNotMatch(brief, /{{reviewPolicy}}|Run targeted tests only|filtered tests pass where cheap|^- `checks`:/m);
+};
+
 const effect = (body) => ({
   run: async () => body(),
   *[Symbol.iterator]() { return yield this; },

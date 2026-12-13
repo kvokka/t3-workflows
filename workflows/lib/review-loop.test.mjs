@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const project = join(root, "o", "paint");
@@ -24,7 +24,7 @@ T3.stop = (reason) => Effect.succeed(reason);
 
 let owner, briefs, sessions, steps, calls, corrections;
 T3.step = fakeStep((name, options, body) => {
-  if (/^ci-\d+$/.test(name)) calls.push(name);
+  if (/^(ci|checks)-\d+$/.test(name)) calls.push(name);
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (name in steps) return Effect.succeed(steps[name]);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
@@ -42,6 +42,8 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   } else assert.deepEqual(model, name.startsWith("coder-")
     ? { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] }
     : { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] });
+  if (!thread && name.startsWith("reviewer-")) assertReviewBrief(brief);
+  assert.equal("checks" in returns.fields, name.startsWith("coder-"));
   assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
   const session = sessions[name];
@@ -88,6 +90,7 @@ try {
   const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
   assert.match(briefs["coder-1"], /create_goal.*targeted tests only/s);
+  assert.doesNotMatch(briefs["coder-1"], /Never run tests/);
   assert.match(briefs["coder-3"], /paint it blue.*the owner left it unanswered: decide it yourself/s);
   assert.match(ended, /review limit reached.*blocking findings/);
 
@@ -99,12 +102,54 @@ try {
   assert.equal(result.ciCycles, 1);
   assert.equal(result.reviews, 1);
 
+  // The coder can ask for checks on a checkpoint. A confirmation reuses its logs exactly once.
+  const requestCheck = { command: "mix", why: "blend" };
+  const checkedMix = { ...requestCheck, ...clean, code: 0, stable: true, timedOut: false, seconds: 2, log: "mix.log", excerpt: "palette trace" };
+  await run({ ...confirm, "coder-1": { ...feedback, checks: [requestCheck] } }, { "checks-1": [checkedMix] });
+  assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "coder-2", "reviewer-2", "summary"]);
+  const brief = briefs["reviewer-2"];
+  assert.match(brief, /check the palette.*ready/s);
+  assert.match(brief, /Round 1.*confirmed in round 2/s);
+  for (const log of ["ci.log", "mix.log"]) assert.equal(brief.split(log).length, 2);
+  assert.match(brief, /blend.*At h, exit 0.*mix\.log/s);
+  assert.doesNotMatch(brief, /palette trace/);
+  assert.match(briefs["coder-2"], /palette trace/);
+
+  // Only coder requests can start checks. Older results keep their revision and path without old log excerpts.
+  const incoming = { ...bug, checks: [requestCheck] };
+  await run({
+    "coder-1": { ...done, checks: [requestCheck] }, "reviewer-1": incoming, "coder-2": done, "reviewer-2": pass,
+  }, { "checks-1": [checkedMix], "ci-1": { ...green, log: "first.log" } });
+  assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "reviewer-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
+  assert.match(briefs["reviewer-2"], /Earlier cycles.*first\.log.*mix\.log/s);
+  assert.doesNotMatch(briefs["reviewer-2"], /palette trace/);
+  const kept = records.get("review-loop/runs/loop-test");
+  await run({ "coder-3": done, "reviewer-3": pass },
+    { inherit: { outcome: "done", value: { ...kept, ended: "passed" } } }, { continue: "previous" });
+  assert.match(briefs["reviewer-3"], /Earlier cycles.*first\.log.*mix\.log/s);
+  assert.doesNotMatch(briefs["reviewer-3"], /palette trace/);
+
+  const long = { command: "mix".repeat(3000), why: "blend".repeat(3000) };
+  const stale = "obsolete".repeat(990);
+  await run({ "coder-3": { ...done, checks: [long] }, "reviewer-3": pass }, {
+    inherit: { outcome: "done", value: { ...kept, ended: "passed", evidence: [stale, "latest.log"] } },
+    "checks-3": [{ ...checkedMix, ...long, stable: false, unreadable: true, excerpt: "no such file" }],
+  }, { continue: "previous" });
+  assert.match(briefs["reviewer-3"], /At h \(tree dirty or changed\).*mix\.log.*no such file.*latest\.log/s);
+  assert.doesNotMatch(briefs["reviewer-3"], /obsolete|(?:mix|blend){100}/);
+  assert.ok(records.get("review-loop/runs/loop-test").evidence.join("\n\n").length <= 8000);
+
   const moved = { head: "new", dirty: 0 };
   await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
     "ready-2": moved, "tree-2": moved, "end-tree": moved });
   assert.match(briefs["coder-1"], /targeted tests only/);
   assert.match(briefs["coder-2"], /targeted tests only.*10 minutes/s);
   assert.ok(calls.includes("ci-2"));
+  assert.match(briefs["reviewer-2"], /at new.*Earlier cycles.*at h,/s);
+
+  await run(confirm, { "ci-1": { ...red, log: "failed.log" } });
+  assert.match(briefs["reviewer-2"], /Earlier cycles.*exited 1.*failed\.log/s);
+  assert.doesNotMatch(briefs["reviewer-2"], /bad brush/);
 
   // Red cycles never buy a review. They spend the same budget before and after a review.
   const coders = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`coder-${i + 1}`, done]));
@@ -194,7 +239,7 @@ try {
   assert.equal(unseen(await rows("art").run(), "paint").length, 0);
 
   // A continuation starts with the history of the stopped run but its own CI and review limits.
-  const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], history: ["### Round 7, review: 8/10\nfix x"] };
+  const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], evidence: [], history: ["### Round 7, review: 8/10\nfix x"] };
   const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { outcome: "done", value: inherited } },
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);

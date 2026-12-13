@@ -16,9 +16,9 @@ const fable = claude("claude-fable-5-2");
 const astra = codex("gpt-6.3-astra");
 const terra = "gpt-6.1-terra";
 
-export const ARCHITECT = opus;
+export const ARCHITECT = astra;
 export const SCOUT = claude("claude-sonnet-5-5");
-export const PLAN_REVIEWERS = [fable, astra];
+export const PLAN_REVIEWERS = [fable];
 export const SEAM = opus;
 export const SEAM_REVIEWER = astra;
 export const CODER = astra;

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test-runtime.mjs";
 
-const { budgetsOf, checksFrom, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
+const { budgetsOf, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
 const worktree = join(root, "o", "repo");
 const logs = join(root, "logs");
@@ -112,19 +112,27 @@ try {
   git("restore", "tracked");
 
   const requests = ["exit 124", "exit 137", 'rm "$0"', "touch unexpected"].map((command) => ({ command, why: command }));
-  const checks = [...checksFrom(requests, "reviewer"), ...checksFrom(requests, "coder")];
-  const results = await checksOf(1, checks, options).run();
-  for (const by of ["reviewer", "coder"]) {
-    const [first, second, missing, skipped] = results.filter((r) => r.by === by);
-    assert.deepEqual([first.code, second.code], [124, 137]);
-    assert.equal(first.timedOut, false);
-    assert.equal(second.timedOut, false);
-    assert.ok(missing.excerpt.includes(missing.log));
-    assert.match(missing.excerpt, /tail exited 1:.*No such file/);
-    assert.match(skipped.skipped, /3 runs per session/);
-    assert.equal(skipped.command, "touch unexpected");
-  }
+  const [first, second, missing, skipped] = await checksOf(1, requests, options).run();
+  assert.deepEqual([first.code, second.code], [124, 137]);
+  assert.equal(first.timedOut, false);
+  assert.equal(second.timedOut, false);
+  assert.equal(missing.unreadable, true);
+  assert.ok(missing.excerpt.includes(missing.log));
+  assert.match(missing.excerpt, /tail exited 1:.*No such file/);
+  assert.match(skipped.skipped, /3 runs per session/);
+  assert.equal(skipped.command, "touch unexpected");
   assert.equal(git("status", "--porcelain").length, 0);
+  assert.equal(first.head, git("rev-parse", "HEAD").toString().trim());
+  assert.equal(first.stable, true);
+
+  const [changed, next] = await checksOf(2, [
+    { command: "git commit --allow-empty -qm changed", why: "checkout moved" },
+    { command: "true", why: "another revision" },
+  ], options).run();
+  assert.equal(changed.head, first.head);
+  assert.equal(changed.stable, false);
+  assert.notEqual(next.head, changed.head);
+  assert.equal(next.stable, true);
 
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
   tool("timeout", 'printf partial >fixture; echo "timeout: sending signal TERM" >&2; exit 124');

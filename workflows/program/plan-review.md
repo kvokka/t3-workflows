@@ -1,5 +1,7 @@
 # A review of a milestone's task
 
+{{reviewPolicy}}
+
 A program builds a goal too large for one go, milestone by milestone, in one repository. Its architect read the
 goal, the roadmap and how the milestone before ended, and wrote the task of milestone {{n}} below; you review it
 before anything is built. This is review {{review}} of at most {{reviews}}: a blocking finding goes back to the
@@ -17,7 +19,7 @@ tests the owner asked for, and QA uses what was built as its user would, when th
 
 Read the repository in `{{worktree}}` (the branch `{{branch}}`, with the architect's commit of the roadmap
 `{{roadmap}}`) and its code wherever the task leans on it: the architect saw the code from above, and you are the
-last to read it before it is built on. You change nothing and commit nothing.
+last to read it before it is built on.
 
 - **The step**: it is the next one towards the goal: what the milestone before left open comes first, nothing it
   needs is missing from what is built, and after it a user can see or do something that was not there. A layer on

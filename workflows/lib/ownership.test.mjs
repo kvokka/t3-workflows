@@ -67,7 +67,7 @@ try {
   await assert.rejects(place("forged", { waited: { run: first } }), /did not hand/);
   await release(first).run();
 
-  records.set(keptKey(first), { ...setup, task: "paint", history: [], answers: [], round: 1 });
+  records.set(keptKey(first), { ...setup, task: "paint", history: [], evidence: [], answers: [], round: 1 });
   runs.set(first, cancelled([{ name: "onEnd", status: "completed" }]));
   const previous = await inherit(first).run();
   assert.deepEqual(await place("next", { worktree: alias }, previous), setup);

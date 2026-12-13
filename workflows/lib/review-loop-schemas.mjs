@@ -2,7 +2,7 @@
 // and the place it works in.
 import { Model } from "./sessions.mjs";
 import { Waited, loopFields } from "./shell.mjs";
-import { findingFields } from "./findings.mjs";
+import { Findings, validFindings } from "./findings.mjs";
 import { Answers, Requests, validDeclaration } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
 
@@ -58,17 +58,17 @@ export const coderResult = (epic, shown) =>
 
 const ReviewResult = S.Struct({
   score: S.Number,
-  findings: S.Array(S.Struct(findingFields)),
+  findings: Findings,
   review: S.String, // what is no finding: the unverified, what waits for the owner, the next steps
   observations: Observations,
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
-  checks: S.optional(S.Array(Check)), // runs for the workflow to make after the next coder, after the CI
 });
 
 // T3 sends the filter's message to the reviewer while it still has the evidence in context.
 export const reviewResult = (passScore) => ReviewResult.check(S.makeFilter(({ score, findings }) => {
   if (!Number.isFinite(score) || score < 0 || score > 10) return "score must be a number from 0 to 10";
-  if (findings.some((f) => !f.text.trim())) return "findings must have text";
+  const valid = validFindings({ findings });
+  if (valid !== true) return valid;
   if (score < passScore && !findings.some((f) => f.weight === "blocking"))
     return `Report the concrete blocking defect that justifies a score below ${passScore}, or correct the score if none exists. Desirable findings never block.`;
   return true;

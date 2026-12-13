@@ -1,4 +1,4 @@
-// The full CI of review-loop.mjs and the runs its sessions ask for: the project's CI command and budgets of time, a run
+// The full CI of review-loop.mjs and the checks its coders request: the project's CI command and budgets of time, a run
 // into its log, and what a session is shown of that log.
 import { gateIn } from "./project.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
@@ -7,7 +7,7 @@ import { exec, runScript, tree } from "./shell.mjs";
 
 const S = Schema;
 
-const CHECK_SECONDS = 60 * 60; // a run a session asked for
+const CHECK_SECONDS = 60 * 60; // a check the coder requested
 // The budgets of time of a project: variables of its environment, each with the seconds a project that sets none gets.
 const BUDGETS = { ci: ["CI_BUDGET_SECONDS", 300], test: ["TEST_BUDGET_SECONDS", 20] };
 // Small mechanical edits used to cost 3–5k context tokens each. Only the dedicated fixer
@@ -27,6 +27,10 @@ const found = (text) =>
     .map((line) => line.slice(0, 300))
     .join("\n");
 export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
+const folderOf = (logs, name) => Effect.promise(async () => {
+  await mkdir(logs, { recursive: true });
+  return mkdtemp(join(logs, `${name}-`));
+});
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. `timeout`
 // stops it after `seconds` with every process of its group, so a suite cut short leaves no test running.
 const logged = (command, log, cwd, seconds, prints) =>
@@ -47,26 +51,23 @@ export const budgetsOf = (cwd) =>
 // A green CI needs only its log path unless reading that log failed.
 const shown = (log, cwd, end) =>
   Effect.map(exec("tail", ["-c", String(8 << 20), log], cwd), ({ code, out, stdout }) => {
-    if (code !== 0) return `\n\nReading \`${log}\` with tail exited ${code}: ${(out.slice(stdout.length) || out).trim()}`;
-    return end ? `\n\nThe lines that name a result or an error:\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "";
+    if (code !== 0) return { unreadable: true, excerpt: `\n\nReading \`${log}\` with tail exited ${code}: ${(out.slice(stdout.length) || out).trim()}` };
+    return { excerpt: end ? `\n\nThe lines that name a result or an error:\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "" };
   });
 const CHECKS = 3; // runs per session
-export const checksFrom = (checks, by) => checks.map((k, i) => ({
-  ...k, by, ...(i >= CHECKS ? { skipped: `the limit is ${CHECKS} runs per session` } : {}),
-}));
 const check = { command: S.String, why: S.String };
 export const Check = S.Struct(check);
-const request = { ...check, by: S.String };
+const output = { excerpt: S.String, unreadable: S.optional(S.Boolean) };
 const attempt = { code: S.Number, timedOut: S.Boolean, seconds: S.Number, log: S.String };
 export const Checked = S.Union([
-  S.Struct({ ...request, skipped: S.String }),
-  S.Struct({ ...request, ...attempt, excerpt: S.String }),
+  S.Struct({ ...check, skipped: S.String }),
+  S.Struct({ ...check, ...attempt, ...output, head: S.String, stable: S.Boolean }),
 ]);
 export const Ci = S.Struct({
   ...attempt,
   previous: S.Array(S.Struct({ ...attempt, head: S.String })),
   phase: S.Literals(["ci", "ci-fix"]),
-  excerpt: S.String,
+  ...output,
   stable: S.Boolean,
   head: S.String,
   dirty: S.Number,
@@ -77,6 +78,8 @@ export const ciOfProject = (project) => Effect.tryPromise({
   try: () => gateIn(project),
   catch: (cause) => new Error(`No CI command for ${project} (${cause.message}). Define one ci script in t3.json or pass "ci" for a standalone run.`),
 });
+
+const unchanged = (start, end) => start.head === end.head && !start.dirty && !end.dirty;
 
 // The fixer stages only its own edits to tracked files. Do not sweep up any other change,
 // including an unstaged edit to the same file. A hook refusal must reach the next session.
@@ -94,13 +97,12 @@ const commitFixes = (cwd) => Effect.gen(function* () {
 // Its duration is evidence for this SHA, never permission to run suites in a session.
 export const ciOf = (round, { ci, fix, logs, setup: { worktree }, budgets, prints }) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => mkdir(logs, { recursive: true }));
-    const folder = yield* Effect.promise(() => mkdtemp(join(logs, `ci-${round}-`)));
+    const folder = yield* folderOf(logs, `ci-${round}`);
     const previous = [];
     let start = yield* tree(worktree);
     const result = (phase, run, stable, error = "") => Effect.gen(function* () {
-      const excerpt = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
-      return { ...run, ...start, previous, phase, stable, excerpt: excerpt + error };
+      const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
+      return { ...run, ...start, previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
     });
     if (fix && !start.dirty) {
       for (;;) {
@@ -126,23 +128,27 @@ export const ciOf = (round, { ci, fix, logs, setup: { worktree }, budgets, print
     }
     const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints);
     const end = yield* tree(worktree);
-    const stable = start.head === end.head && !start.dirty && !end.dirty;
+    const stable = unchanged(start, end);
     const changes = stable ? "" : (yield* exec("git", ["status", "--short", "--untracked-files=normal"], worktree)).out;
     return yield* result("ci", run, stable, stable ? "" : `\nCI needs a clean, unchanged HEAD. Ended at ${end.head}.\n${changes.slice(-2000)}`);
   });
 
-// The runs the sessions of a round asked for, one by one, each into a log of its own in the folder `logs`.
-export const checksOf = (round, runs, { logs, setup, prints }) =>
+// A check can run after a failed gate or another check that changed the tree. Record its own revision.
+export const checksOf = (round, runs, { logs, setup: { worktree }, prints }) =>
   Effect.gen(function* () {
     const ran = [];
+    const folder = yield* folderOf(logs, `checks-${round}`);
     for (const [i, k] of runs.entries()) {
-      if (k.skipped) {
-        ran.push(k);
+      if (i >= CHECKS) {
+        ran.push({ ...k, skipped: `the limit is ${CHECKS} runs per session` });
         continue;
       }
-      const log = join(logs, `check-${round}-${i + 1}.log`);
-      const r = yield* logged(k.command, log, setup.worktree, CHECK_SECONDS, prints);
-      ran.push({ ...k, ...r, excerpt: yield* shown(log, setup.worktree, r.code === 0 ? 1500 : 3000) });
+      const start = yield* tree(worktree);
+      const log = join(folder, `check-${i + 1}.log`);
+      const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints);
+      const stable = unchanged(start, yield* tree(worktree));
+      const feedback = yield* shown(log, worktree, r.code === 0 ? 1500 : 3000);
+      ran.push({ ...k, ...r, head: start.head, stable, ...feedback });
     }
     return ran;
   });
