@@ -42,6 +42,7 @@ Object.assign(T3, {
 const { checkOf, verdictOf } = await import("./program-stand.mjs");
 const { bare } = await import("./program-stack.mjs");
 const { settle } = await import("./program-merge.mjs");
+const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
 
 const states = (...all) => all.map((state) => ({ expected: "e", state, seen: "s", shot: "" }));
@@ -360,6 +361,7 @@ try {
   resumed = await goesOn();
   assert.deepEqual([resumed.milestone, resumed.attempt], [6, 2]);
   assert.ok(resumed.report.endsWith(dropped.report));
+  await setupOf(root, "program/p", undefined, "resume", resumed).run();
   git("worktree", "remove", "--force", join(home, ".t3", "worktrees", basename(root), "program-p"));
   assert.equal(asked[0][0], "owner-merge-5");
   assert.match(asked[0][1], /could not be checked: QA made no check[^]*The stand of milestone 4/);

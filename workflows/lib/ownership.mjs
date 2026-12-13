@@ -2,8 +2,11 @@
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import { worktreesIn } from "./project.mjs";
 import { step } from "./step.mjs";
 import { Stand, binding, findRun, git, settled, showRun } from "./shell.mjs";
+
+export const worktrees = (path) => Effect.tryPromise({ try: () => worktreesIn(path), catch: (cause) => cause });
 
 export const canonical = (path) => Effect.tryPromise({
   try: async () => {

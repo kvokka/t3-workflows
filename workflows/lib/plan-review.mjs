@@ -1,10 +1,10 @@
 // An epic's plan and a milestone built directly by a loop share the same review rounds.
+import { attempt } from "./brief.mjs";
 import { QUIET, REVIEW_TIMEOUT } from "./sessions.mjs";
 import { checkTurn, persist } from "./persist.mjs";
 import { Findings, validFindings, findingsText, repliesText, weighing } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
 
-const { agent } = T3;
 const S = Schema;
 
 export const PLAN_REVIEWS = 2; // rounds of review a draft gets at most, each with a blocking finding followed by a session of the architect
@@ -56,7 +56,7 @@ export const remarksOf = ({ findings }) => {
 export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief }) =>
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
-      agent.try(step, {
+      attempt(step, {
         ...(correction ? { thread: correction } : { ...session, model: reviewers[i], title: `${session.title}.${i + 1}` }),
         timeout: REVIEW_TIMEOUT,
         quiet: QUIET,

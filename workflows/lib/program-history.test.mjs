@@ -28,6 +28,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (args[1] === "create") {
     creates++;
     issue = { url, title: args[3], body: args[5], viewerDidAuthor: true };
+    assert.ok(!issue.body.includes(input.goal));
     assert.match(issue.body, /<!-- t3 program aa001122 -->$/);
     return done({ code: 1 }, "", "response lost");
   }
@@ -46,6 +47,12 @@ try {
   const { default: program } = await import("../program.mjs");
   const { cancelIssue, programIssue } = await import("./program-issue.mjs");
   const { settledAt } = await import("./program-told.mjs");
+
+  // Stop before creating an issue. Local history has no comment to fit.
+  T3.stop = (reason) => Effect.fail(new Error(reason));
+  const large = { root, goal: "私".repeat(20_000) };
+  await assert.rejects(programIssue(large, "oversize", "Goal", "oversize").run(), /PRD.md/);
+  assert.equal(calls, 0);
 
   // Only the failed issue step runs again on resume. Nothing can start a local milestone.
   const journal = new Map();
@@ -80,6 +87,7 @@ try {
   const before = calls;
   git("remote", "add", "origin", join(dir, "o", "mirror"));
   assert.equal(await resume("c"), null);
+  assert.equal(await programIssue(large, "c", "Goal", "local").run(), null);
   records.set("program/c/m1", { fell: true, report: "Stand failed", before: null });
   git("remote", "set-url", "origin", "https://github.com/o/shop.git");
   const next = await programIssue({ ...input, program: "c", milestone: 2 }, "c", input.goal).run();

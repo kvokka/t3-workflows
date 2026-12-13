@@ -65,6 +65,7 @@ try {
   const result = await ciOf(1, { ...options, ci, fix }).run();
   assert.equal(result.code, 0);
   assert.equal(result.stable, true);
+  assert.equal(result.branch, git("branch", "--show-current").toString().trim());
   assert.equal(result.head, git("rev-parse", "HEAD").toString().trim());
   assert.notEqual(result.head, original);
   assert.deepEqual(result.previous.map((p) => p.head), [original, result.head]);

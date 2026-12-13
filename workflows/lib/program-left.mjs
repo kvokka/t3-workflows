@@ -4,8 +4,7 @@
 import { branchOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { sinceReview } from "./review-loop-history.mjs";
-import { recover } from "./program-places.mjs";
-import { ancestor } from "./program-publish.mjs";
+import { ancestor, recover } from "./program-publish.mjs";
 import { LOOP, git, hasBranch, runsOf } from "./shell.mjs";
 
 const SAID = 6000; // characters of a loop's last review and the reports after it

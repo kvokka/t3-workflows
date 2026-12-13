@@ -189,7 +189,8 @@ measurement in the journal. The epic collects all results in plan order before s
 
 Providers fix their defects first. Consumers then fix theirs together per
 repository. A repair replaces the previous answer for that side of that seam. The loop gets the latest
-provider result and its own client result, including files and checks. Remaining gaps go on the request board.
+provider result and its own client result, including files and checks. The summary gets each contract
+once with all its clients. Remaining gaps go on the request board.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
@@ -271,7 +272,7 @@ leaves branches. With it:
 What an epic built stays on `epic/<id>` in each repository, whatever ended it. `/t3 resume` on its issue goes on with it
 with the [saved settings](../README.md#settings-on-resume), including `push: false`, an explicit base and
 the original task. The new epic reads the project map at that base and adds the work that every epic
-before it on the issue left: the branches, a stash of what was not committed, the
+before it on the issue left: the branches, the stashes of unfinished work in epic-created worktrees, the
 last review of each loop as far as T3 still has it (`leftOf` of `lib/program-left.mjs`). A retired epic is cancelled first, with its loops; the
 sub-issues of the epic before are closed, and its pull requests stay for you to close. The rest of this section is the
 way by hand: for an epic without an issue, for other input, or to go on with one repository alone. The epic of a
@@ -318,7 +319,13 @@ open: the pull request takes the commits in and is yours to mark ready. A cancel
 it what is begun (a program writes that for its own milestones, in `lib/program-left.mjs`). So:
 
 - Wait for cancellation cleanup of the epic and its loops before committing unfinished changes. On the issue,
-  `/t3 resume` waits for those scripts and claims the old trees before stashing unfinished work.
+  `/t3 resume` waits for those scripts and looks up the epic branches in Git's worktree list. It claims
+  the worktrees before stashing unfinished work in those the epic created. For uncommitted changes in
+  a supplied directory or one whose [creator](../README.md#worktree-ownership) cannot be verified, the
+  command pauses at `begun` with the directory and changed paths in T3. Commit the work you want to
+  carry forward or stash other changes yourself, then resume the command run. If you switched a
+  supplied directory to another branch, Git no longer identifies it as the epic's checkout. Inspect
+  that directory yourself before resuming.
 - Give a `task` that holds the whole feature and, under it, the work begun, in the words of `lib/program-left.mjs`, with
   the branch `epic/<id>` of each repository.
 - With the same `issue`, give the `task` all the same, since the issue's body does not say what is begun, and give
@@ -337,7 +344,7 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
 | `watcher` | `thread` | the thread that hears each question for the owner. A program passes its `thread`, and the epic passes it on to its loops |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from in the root and every repository of `epic.json`. If one lacks it, the epic stops and names the base and repository |
-| `worktrees` | worktrees of its own | the folder where the epic checks out its branch, per repository (`root` for the root). The supplied folder must be a registered clean worktree. The epic checks [ownership](../README.md#worktree-ownership) and uncommitted paths before creating or switching branches. A program lends its own worktrees |
+| `worktrees` | worktrees of its own | supply a clean registered worktree for any repository (`root` for the root). The epic keeps supplied directories and creates its own for omitted names. Each `worktree-<repository>` step records `created`. The epic checks [ownership](../README.md#worktree-ownership) and uncommitted paths before creating or switching branches. A program lends its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |
 | `ciCycles`, `reviews` | the loop's own | of each repository's loop |
 | `architect`, `scout` | Astra on `codex-coder` and Sonnet on `claude-coder`, both high | model selections with `instanceId`, `model` and optional `options` |

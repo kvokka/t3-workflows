@@ -70,6 +70,7 @@ export const Setup = S.Struct({
   repos: S.Record(S.String, S.String),
   places: S.Record(S.String, S.String),
   loop: S.Boolean,
+  left: S.NullOr(S.String),
 });
 // Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
 const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })

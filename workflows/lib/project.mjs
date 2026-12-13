@@ -93,6 +93,16 @@ export const gateIn = async (cwd, commit) => {
 
 export const repoVariable = (name) => `EPIC_REPO_${name.toUpperCase().replaceAll("-", "_")}`;
 const git = promisify(execFile);
+// Git separates fields and records with NULs. Paths and lock reasons can contain newlines.
+export const worktreesIn = async (cwd) => {
+  const { stdout } = await git("git", ["worktree", "list", "--porcelain", "-z"], { cwd, timeout: 60_000, maxBuffer: 64 << 20 });
+  return stdout.split("\0\0").filter(Boolean).map((record) => {
+    const fields = record.split("\0");
+    const value = (key) => fields.find((field) => field.startsWith(key))?.slice(key.length);
+    return { path: value("worktree "), branch: value("branch refs/heads/"), lock: value("locked ") };
+  });
+};
+
 const commonDir = async (cwd) => {
   const path = await realpath(cwd);
   const { stdout } = await git("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd });
@@ -164,8 +174,7 @@ export const checkProjects = async (root, places) => {
 const check = async () => {
   const { values } = parseArgs({ options: { base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
   const root = process.cwd();
-  const { stdout } = await git("git", ["worktree", "list", "--porcelain", "-z"], { cwd: root });
-  const main = stdout.split("\0", 1)[0].slice("worktree ".length);
+  const [{ path: main }] = await worktreesIn(root);
   const local = await mapSource(root);
   const selected = values.base === undefined ? null : await mapAt(main, false, values.base);
   const { repos } = selected ?? await projectMap(main, local);

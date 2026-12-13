@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { toText } from "./step.mjs";
-import { contextMarkdown, contexts, markdown, tilMarkdown, usage } from "./usage.mjs";
+import { contextMarkdown, markdown, usage } from "./usage.mjs";
 
+const projects = mkdtempSync(join(tmpdir(), "usage-"));
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE workflow_runs (run_id TEXT, workflow TEXT, idempotency_key TEXT, input_json TEXT);
   CREATE TABLE workflow_steps (run_id TEXT, name TEXT, kind TEXT, thread_id TEXT, turn_id TEXT, status TEXT, result_json TEXT, PRIMARY KEY (run_id, name));
@@ -71,7 +72,7 @@ assert.deepEqual(got.rows.get("review-loop build/root · coder\t—"), [10, 0, 0
 const text = markdown(got, "t3 v0");
 assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 400 \| 0 \| 60 \| 2 \|/);
 assert.match(text, /\| review-loop build\/root · reviewer \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
-assert.match(text, /3 turns have no full count\. t3 v0, `statev2\.sqlite`\./);
+assert.match(text, /Incomplete turns or sessions: 3\. t3 v0, `statev2\.sqlite`\./);
 assert.throws(() => usage(db, "none"), /no run none/);
 // A provider that reports no cache counters has read and written none: all its input is uncached.
 run("n", "review-loop", "z");
@@ -99,14 +100,13 @@ item("c1", 1, "compaction");
 item("t2", 1, "subagent", { title: "tests | docs", childThreadId: "c1", driver: "claudeAgent" });
 item("t2", 1, "subagent", { title: "walk", childThreadId: "s1", driver: "claudeAgent", nativeItemRef: { nativeId: "a1" } });
 item("t2", 1, "subagent", { title: "codex", childThreadId: "s2", driver: "codex", nativeItemRef: { nativeId: "x" } });
-const projects = mkdtempSync(join(tmpdir(), "usage-"));
 mkdirSync(join(projects, "p/s/subagents"), { recursive: true });
-const usageLine = (input, read, write) => ({ message: { model: "haiku", usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write } } });
+const usageLine = (input, read, write) => ({ message: { model: "haiku", usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write, output_tokens: 0 } } });
 writeFileSync(
   join(projects, "p/s/subagents/agent-a1.jsonl"),
   [usageLine(10, 0, 190), { type: "user" }, usageLine(5, 200, 395), { type: "system", subtype: "compact_boundary" }].map((l) => JSON.stringify(l)).join("\n"),
 );
-const sessions = contexts(db, "p", projects);
+const sessions = usage(db, "p", projects).contexts;
 // The subagents of Claude Code count with the step that started them, each call like a turn: the second of `lost`
 // wrote again the context its cache lost. A response of several blocks is a line per block, counted once.
 const call5m = (id, input, read, write, output) => ({
@@ -123,7 +123,7 @@ const withSubagents = usage(db, "p", projects);
 assert.deepEqual(withSubagents.rows.get("review-loop build/root · coder ↳ subagents\thaiku (5m cache)"), [35, 200, 2590, 1000, 10, 0, 1]);
 assert.deepEqual(withSubagents.totals.get("haiku (5m cache)"), [35, 200, 2590, 1000, 10, 0, 1]);
 assert.match(markdown(withSubagents, "t3 v0"), /\| review-loop build\/root · coder ↳ subagents \| haiku \(5m cache\) \| 35 \| 200 \| 3k \| 1k \(1\) \| 10 \| 0 \|/);
-rmSync(projects, { recursive: true });
+assert.equal(withSubagents.missing, 5);
 const row = (label) => sessions.find((r) => r.label === label);
 // A shared thread's calls go to the step whose turn they are in; a session T3 no longer keeps has no size.
 assert.deepEqual(row("review-loop build/root · code-1"), { label: "review-loop build/root · code-1", model: "opus", start: 500, peak: 1000, window: 1e6, compactions: 0 });
@@ -146,7 +146,7 @@ assert.match(table, /\| ↳ walk \| haiku \| 200 \| 600 \| 1 \|/);
 assert.match(table, /\| review-loop build\/root · coder-2-again \| — \| — \| — \| 0 \|/);
 
 // A run of the program includes both an epic's loops and its own stand work. Only the counters are public.
-assert.equal(tilMarkdown(db, "p"), "");
+assert.equal(usage(db, "p", projects).til, "");
 run("stand", "review-loop", "p/e2e-write-1", "p");
 const journal = (id, name, result, status = "completed") =>
   db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', ?, ?)")
@@ -160,7 +160,7 @@ counts("l", "lessons-coder-1", { ...offers, confirmed: 1, reused: 1 });
 counts("l", "hints-reviewer-1-again", { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] });
 counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
 counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
-const til = tilMarkdown(db, "p");
+const til = usage(db, "p", projects).til;
 assert.match(til, /^<details><summary>TIL · 1 reused in other runs · 3 shown<\/summary>/);
 assert.ok(til.includes("| Activity | Coder | Reviewer | Total |"));
 assert.ok(til.includes("| proposed | 3 | 3 | **6** |"));
@@ -175,8 +175,82 @@ assert.doesNotMatch(til, /private|999|partial/);
 journal("stand", "lessons-coder-2-again-2", { outcome: "failed", reason: "private error" });
 journal("stand", "hints-reviewer-2", null, "failed");
 counts("l", "lessons-coder-2", { ...offers, accepted: "private" });
-const partial = tilMarkdown(db, "p");
+const partial = usage(db, "p", projects).til;
 assert.match(partial, /1 reused in other runs · 3 shown · partial/);
 assert.match(partial, /missing or failed results: 3/);
 assert.doesNotMatch(partial, /private/);
+
+// A Codex child may be referenced more than once, including by another step
+// of the same thread. Its own turns count once, even after call events expire.
+run("separate", "review-loop", "a");
+run("repeated", "review-loop", "a/repeat", "separate");
+step("separate", "coder-1", "root");
+step("repeated", "coder-1", "root");
+turn("root", 1, { ...u("codex", 100, 0, 0, 10), usageScope: "main_agent", hasSubagents: true });
+const helper = { title: "helper", childThreadId: "child", driver: "codex", origin: "provider_native" };
+item("root", 1, "subagent", helper);
+item("root", 1, "subagent", helper);
+turn("child", 1, u("codex", 1000, 0, 0, 20));
+call("child", 1, 300, "codex");
+const separate = usage(db, "separate", projects);
+assert.equal(separate.missing, 0);
+assert.equal(separate.totals.get("codex")[0], 1100);
+assert.ok(markdown(separate, "t3").includes("| **total** | codex | 1100 |"));
+assert.equal(separate.contexts.length, 2);
+assert.equal(separate.contexts[1].start, 300);
+assert.equal(separate.rows.get("review-loop · coder ↳ subagents\tcodex")[0], 1000);
+item("child", 1, "subagent", { title: "nested", childThreadId: "nested", driver: "codex" });
+turn("nested", 1, u("codex", 50, 0, 0, 5));
+step("separate", "reviewer-1", "root", 2);
+turn("root", 2, u("codex", 200, 0, 0, 1));
+item("root", 2, "subagent", helper);
+const nested = usage(db, "separate", projects);
+assert.equal(nested.totals.get("codex")[0], 1350);
+assert.equal(nested.contexts.length, 4);
+assert.equal(nested.missing, 0);
+
+// Claude's ledger can include both the native calls and compaction. Keep only
+// the remainder outside the model totals. A separate T3 child has its own cost.
+run("ledger", "program", "b");
+step("ledger", "planner-1", "planner");
+turn("planner", 1, { ...u("opus", 100, 0, 0, 0), hasSubagents: true, otherUsage: { inputTokens: 800, outputTokens: 3 } });
+const walk = { title: "walk", driver: "claudeAgent", origin: "provider_native", nativeItemRef: { nativeId: "a1" } };
+item("planner", 1, "subagent", walk);
+item("planner", 1, "subagent", walk);
+item("planner", 1, "subagent", { ...helper, origin: "app_owned" });
+const ledger = usage(db, "ledger", projects);
+assert.equal(ledger.missing, 0);
+assert.deepEqual(ledger.extra, { input: 0, output: 3 });
+assert.deepEqual(ledger.totals.get("haiku (5m cache)"), [15, 200, 585, 0, 0, 0, 0]);
+assert.equal(ledger.totals.get("codex")[0], 1050);
+assert.match(markdown(ledger, "t3"), /0 input tokens .* and 3 output tokens/);
+// A projected count and the transcript of the same work can coexist.
+// The transcript still supplies context when T3's events have expired.
+run("both", "review-loop", "d");
+step("both", "coder-1", "both");
+turn("both", 1, u("opus", 500, 0, 0, 2));
+item("both", 1, "subagent", { ...walk, childThreadId: "projected" });
+turn("projected", 1, u("haiku", 800, 200, 585, 0));
+const both = usage(db, "both", projects);
+assert.equal(both.contexts[1].start, 200);
+assert.equal(both.totals.size, 2);
+assert.equal(both.totals.get("haiku")[0], 15);
+rmSync(projects, { recursive: true });
+const expired = usage(db, "ledger", projects);
+assert.equal(expired.missing, 1);
+assert.deepEqual(expired.extra, { input: 800, output: 3 });
+assert.match(markdown(expired, "t3"), /Tokens · partial/);
+
+// A turn can declare a child with no surviving link. A linked child can
+// have a context event without its own usage, or an entire turn can be missing.
+run("lost", "review-loop", "c");
+step("lost", "coder-1", "lost");
+step("lost", "reviewer-1", "absent");
+turn("lost", 1, { ...u("codex", 100, 0, 0, 1), hasSubagents: true });
+assert.equal(usage(db, "lost", projects).missing, 2);
+item("lost", 1, "subagent", { ...helper, childThreadId: "unavailable" });
+call("unavailable", 1, 1000, "codex");
+assert.equal(usage(db, "lost", projects).missing, 2);
+step("lost", "summary", null);
+assert.equal(usage(db, "lost", projects).missing, 3);
 console.log("ok");

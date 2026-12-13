@@ -1,7 +1,28 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
-import { worktreePath } from "./epic-repos.mjs";
-import { claim, verifyTree } from "./ownership.mjs";
+import { madeFor, worktreePath } from "./epic-repos.mjs";
+import { claim, verifyTree, worktrees } from "./ownership.mjs";
 import { changesIn, exec, git, hasBranch } from "./shell.mjs";
+
+// Fetch attempt tips together. Create missing local branches without moving existing ones.
+export const recover = (path, names) =>
+  Effect.gen(function* () {
+    const tips = new Map();
+    if (!names.length || (yield* exec("git", ["remote", "get-url", "origin"], path)).code !== 0) return tips;
+    // A missing exact ref would fail the whole fetch. Prefix patterns allow missing attempts.
+    // Trust only exact destinations reported by this fetch, including up-to-date refs.
+    const refs = new Map(names.map((name) => [`refs/remotes/origin/${name}`, name]));
+    const specs = [...refs].map(([ref, name]) => `refs/heads/${name}*:${ref}*`);
+    const fetched = yield* exec("git", ["fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune",
+      "--no-write-fetch-head", "--refmap=", "origin", ...specs], path);
+    if (fetched.code) return yield* Effect.fail(new Error(`git fetch origin in ${path}: ${fetched.out.trim()}`));
+    for (const line of fetched.stdout.trimEnd().split("\n")) {
+      const [, sha, ref] = line.slice(2).split(" ");
+      if (refs.has(ref)) tips.set(refs.get(ref), sha);
+    }
+    for (const [name, tip] of tips)
+      if (!(yield* hasBranch(path, name))) yield* git(path, "branch", name, tip);
+    return tips;
+  });
 
 export const ancestor = (path, from, to) =>
   Effect.gen(function* () {
@@ -41,7 +62,6 @@ export const publishHeads = (branch, repos) =>
 // owner's checkout. A program can have local work after the last published milestone.
 export const syncProgram = (path, branch, self) =>
   Effect.gen(function* () {
-    yield* git(path, "worktree", "prune");
     const tip = yield* remoteTip(path, branch);
     if (!tip) return null;
     if (!(yield* hasBranch(path, branch))) {
@@ -53,16 +73,15 @@ export const syncProgram = (path, branch, self) =>
     if (yield* ancestor(path, tip, local)) return tip;
     if (!(yield* ancestor(path, local, tip)))
       return yield* Effect.fail(new Error(`${branch} in ${path} diverged from origin (${tip})`));
-    const tree = (yield* git(path, "worktree", "list", "--porcelain", "-z")).split("\0\0")
-      .find((entry) => entry.split("\0").includes(`branch ${ref}`));
+    const tree = (yield* worktrees(path)).find((entry) => entry.branch === branch);
     if (!tree) yield* git(path, "update-ref", ref, tip, local);
     else {
       const cwd = worktreePath(path, branch);
-      if (!tree.startsWith(`worktree ${cwd}\0`))
+      if (tree.path !== cwd)
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* verifyTree(path, cwd);
       yield* claim(cwd, { id: self });
-      if ((yield* git(cwd, "branch", "--show-current")) !== branch || (yield* changesIn(cwd)))
+      if (!(yield* madeFor(cwd, branch)) || (yield* git(cwd, "branch", "--show-current")) !== branch || (yield* changesIn(cwd)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }

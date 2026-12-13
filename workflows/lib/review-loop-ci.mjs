@@ -3,7 +3,7 @@
 import { STATUS, gateIn } from "./project.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, runScript, tree, withSnapshot } from "./shell.mjs";
+import { Tree, exec, runScript, tree, withSnapshot } from "./shell.mjs";
 
 const S = Schema;
 
@@ -71,8 +71,7 @@ export const Ci = S.Struct({
   phase: S.Literals(["ci", "ci-fix"]),
   ...output,
   stable: S.Boolean,
-  head: S.String,
-  dirty: S.Number,
+  ...Tree.fields,
 });
 
 export const Gate = S.Struct({ ci: S.String, fix: S.optional(S.String) });
@@ -110,7 +109,7 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
     let start = yield* tree(worktree);
     const result = (phase, run, stable, error = "") => Effect.gen(function* () {
       const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
-      return { ...run, head: start.head, dirty: start.dirty, ci, ...(fix ? { fix } : {}), previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
+      return { ...run, ...start, ci, ...(fix ? { fix } : {}), previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
     });
     if (branch && start.branch !== branch)
       return yield* Effect.fail(new Error(`Expected ${branch} in ${worktree}, found ${start.branch}`));

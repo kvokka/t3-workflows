@@ -1,6 +1,7 @@
 // T3 retries a cut-short turn after interrupting it, and asks for corrections on the original
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { homedir } from "node:os";
+import { attempt } from "./brief.mjs";
 import { questions } from "./github.mjs";
 import { confirmStop, exec, idle, stopUnconfirmed } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -52,7 +53,7 @@ const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, c
     const answer = yield* questions(cwd, issue, runId, { thread })(name, {
       title: kind,
       kind: "stuck",
-      decide: large ? "Stop and shorten the task before starting a new run." : "Check the session in T3 before deciding whether to retry.",
+      decide: large ? "Stop and inspect the rejected message in T3 before restarting." : "Check the session in T3 before deciding whether to retry.",
       why: large ? "T3 refused the brief." : "Retrying without checking could repeat work or start another writer.",
       facts: [`[Open run ${runId} in T3](http://localhost:3773/workflows?run=${encodeURIComponent(runId)})`],
       choices,
@@ -71,7 +72,7 @@ export const checkTurn = (name, result) => {
 
 // A session with no recovery question still has to leave the checkout idle.
 export const oneShot = (name, options) =>
-  Effect.tap(T3.agent.try(name, options), (result) => checkTurn(name, result));
+  Effect.tap(attempt(name, options), (result) => checkTurn(name, result));
 
 // A parallel review can supply its first attempt once all reviewers have answered.
 export const persist = (name, start, tell, first) =>

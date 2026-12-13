@@ -1,11 +1,12 @@
 // The issue a program opens itself and the issue of a milestone, a sub-issue of the program's (program.mjs).
 import { Issue, foundIssue, marker, ownIssue, readIssue, subIssue, subIssues } from "./github.mjs";
 import { settledOf } from "./program-keys.mjs";
+import { rejectSize, tooLarge } from "./resume-input.mjs";
 import { git } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
-const programBody = (goal, branch) =>
-  `The goal: ${goal}\n\nBuilt milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`;
+const programBody = (branch) =>
+  `Built milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`;
 
 // Pin the history before creating an issue. null means local, a missing URL means the
 // program has to find or create its issue, even after a lost response or a restart.
@@ -20,7 +21,8 @@ const onGitHub = (root) => Effect.gen(function* () {
   return host === "github.com" || host === "ssh.github.com" || (!!host && host === process.env.GH_HOST);
 });
 
-export const programIssue = ({ root, issue, goal }, id, headline) => Effect.gen(function* () {
+export const programIssue = (input, id, headline, run) => Effect.gen(function* () {
+  const { root, issue } = input;
   const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(root, issue)) : null;
   const { url } = yield* step("history", { returns: History }, Effect.gen(function* () {
     const entry = history(id);
@@ -35,6 +37,8 @@ export const programIssue = ({ root, issue, goal }, id, headline) => Effect.gen(
       return yield* Effect.fail(new Error(`Program ${id} cannot switch its history to ${issue}`));
     return saved.value;
   }));
+  if (url !== null && input.milestone === undefined && tooLarge("program", input))
+    return yield* rejectSize("program", input, url, run);
   if (supplied || url === null) return supplied;
   if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(root, url));
   // The step may have saved the URL but lost its journal result.
@@ -42,7 +46,7 @@ export const programIssue = ({ root, issue, goal }, id, headline) => Effect.gen(
     const known = Option.getOrNull(yield* history(id).get);
     if (!known || known.url === null) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
     if (known.url) return yield* readIssue(root, known.url);
-    const made = yield* ownIssue(root, marker("program", id), headline, programBody(goal, `program/${id}`));
+    const made = yield* ownIssue(root, marker("program", id), headline, programBody(`program/${id}`));
     if (!made.url) return yield* Effect.fail(new Error(`GitHub returned no issue URL for program ${id}`));
     const saved = yield* history(id).update((current) => {
       const held = Option.getOrNull(current);

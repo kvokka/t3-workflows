@@ -32,16 +32,15 @@ an ordinary message for a structured result, so the prompt asks the coder to set
 The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
-The loop checks each complete message against T3’s 120,000-character limit. It first shortens log output,
+When a message exceeds [T3’s limit](../README.md#limits), the loop first shortens log output,
 keeping the commit and log paths. If necessary, it links a read-only copy of the wave’s shared rules.
 The task, owner answers and blocking findings stay in the message. If the remaining brief still cannot fit,
-the session gets a link to the complete brief and must read it before work. Keep the run’s temporary
-directory available to sessions on the server. Its files may include private instructions and diagnostics.
+the session gets a link to the complete original brief and must read it before work.
 
 | Coder status | What happens next |
 |---|---|
 | `done` | The coder considers the whole task ready. Passing CI on a clean commit opens review once the repository has answered its neighbours. |
-| `ci` | The coder needs feedback or is approaching a session limit. It commits a checkpoint and records what remains. A fresh coder gets the result even on green CI. Confirming `done` on that same clean commit reuses the check. |
+| `ci` | The coder needs feedback or is approaching a session limit. It commits a checkpoint and records what remains. A fresh coder gets the result even on green CI and can confirm readiness with `done`. |
 | `blocked` | A question goes to the owner. The answer starts a fresh coder without spending a CI cycle or review. |
 
 The coder advances the goal as far as useful work permits. The `context-budget` plugin limits spend
@@ -98,7 +97,15 @@ The final CI attempt must start and end on the same clean commit and original br
 review, after review and when recording the verdict. A change at that last check stops the run and the result
 names the reviewed commit. T3 asks a coder who submits an empty blocking question to correct it on the same thread.
 
+A green cycle can also give the coder one extra turn to answer neighbours before review, even on the
+last cycle. If requests still need answers after that turn on the same candidate, the loop stops and names them.
+For an answer or a checkpoint confirmation, `done` keeps green CI only on the same clean SHA and branch
+with unchanged `ci` and `ci-fix` commands. A different commit or gate needs a fresh cycle. A different branch
+at confirmation or before review stops the loop. A return from review always needs fresh CI.
+
 The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
+To count full runs per SHA, group the journal's `ci-<round>` steps with `phase: ci` by `head`.
+Each after the first on a SHA is a repeat. A confirmation has no new CI step.
 An extra attempt after a confirmed session failure stays on the same model and spends no extra cycle.
 When the [owner is asked](../README.md#questions-to-the-owner) about a failed session, withdrawal stops the loop.
 The title shows the counters and the latest score.
@@ -122,15 +129,17 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
   owner's answers and CI output. This checks provenance. It cannot tell whether the line supports the claim or how much work it saved.
   No session has to investigate a hint. Each run can confirm a hint once, up to 48 confirmations per hint.
 - **Withdraw.** Give the displayed ID and what disproved it. A withdrawal takes precedence over a confirmation
-  in the same result and suppresses matching offers in its scope until expiry. The loop checks the worktree
-  again and commits only against the store revision it read. A conflict discards the batch.
+  in the same result and suppresses matching offers in its scope until expiry.
+- **Storage.** Each write checks Git ancestry once for the reported IDs and competing offers. It verifies
+  the branch, HEAD, clean state, cited files and rules again before saving. If the store revision changed,
+  the loop discards the batch.
 - **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. An offer, confirmation or withdrawal at the
   loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
   next milestone after a fast-forward. A squash alone carries none of them. If a clone lacks a source commit or a
   withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
   nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic,
   CI command and owner answers must still match. Local instructions include `engineering/rules-code.md`,
-  `engineering/rules-tests.md` and `engineering/rules-docs.md`.
+  `engineering/rules-tests.md`, `engineering/rules-docs.md` and `engineering/development.md`.
   The loop checks the full text of every shared topic in the root worktree, including those listed only by their
   `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
   Editing the system overview alone leaves hints usable unless a hint cites it.
@@ -140,7 +149,8 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
 - **Selection.** The loop matches the symptom, condition, action and paths against the task, paths changed
   since the review base, the latest blocking findings and a short extract from a failed CI or fixer.
   A green gate clears the error. A review replaces the previous findings. The lookup reads Git inside
-  the step and uses the journalled feedback. It saves the selection for replay without storing search terms
+  the step and uses the journalled feedback. It checks ancestry only for relevant hints and other entries
+  with the same key, so a withdrawal still applies. It saves the selection for replay without storing search terms
   or opening log files. More matches rank first, then confirmations and recency. Each hint names its ID,
   files, run, successful session step and commit.
 - **Planning.** An ordinary observation confirmed by two distinct runs beyond its own can reach the program
@@ -157,7 +167,9 @@ On a program's main GitHub issue, expand **TIL** beside Tokens and Context in th
 milestone. The table adds up that milestone's loops by role, including work on the stand. The heading counts
 confirmations with fresh evidence in a different run from the one that offered the hint. Counts describe events during the milestone, so a hint can be
 shown more than once. The report marks partial counts when a step failed or its result cannot be read. It omits
-hint text and evidence, and leaves the sweep across projects in T3.
+hint text and evidence, and leaves expiry counts in T3. For a complete report with at least one appearance,
+divide `reused` by `shown` to measure cross-run confirmations per appearance. This includes repeated
+appearances and offers still private to their run. It cannot measure time saved.
 
 For individual steps, open the run in T3 or use `t3 workflow show <run> --json`. Add each named step once. T3 replays its recorded result.
 The loop saves the last write's counts with that write in case it has to retry before T3 journals them, and
@@ -167,7 +179,7 @@ drops that receipt when the run ends.
 |---|---|
 | `hints-<session>` | `shown` counts hints put in the brief, even if the session fails. `invalidated` counts relevant hints withheld at this lookup because a cited file changed or disappeared. Another branch, different rules, owner answers or CI do not count. |
 | `lessons-<session>` | `proposed` counts all observations. `accepted` counts stored offers, confirmations and withdrawals. The rest are `rejected`, including duplicates and excess items. `conflict` marks a lost race. `confirmed` and `withdrawn` are parts of `accepted`. `confirmed` counts uses supported by fresh evidence. Its subset `reused` counts uses outside the originating run. |
-| `expire-hints` | Before the first lookup, the loop sweeps all projects. `expiredUnused` counts expired entries removed without a confirmation or withdrawal, even if shown. Evictions at the size limit are excluded. |
+| `expire-hints` | Before the first lookup, the loop removes expired hints for its project. Once 24 hours have passed since the last sweep across projects, the next loop sweeps all projects. `expiredUnused` counts expired entries removed without a confirmation or withdrawal, even if shown. Evictions at the size limit are excluded. |
 
 A session with no observations has no `lessons` step. A failed step shows its error in place of counts. The
 loop goes on without that read or write.
@@ -218,7 +230,7 @@ worktree or branch of its own, and pushes and merges nothing. Without `thread` i
 and reports to no one.
 
 Read the unique nonblank `ci` script from strict JSON `t3.json` in the worktree at setup and again before
-each cycle. After every automatic fix commit, reread both commands from the resulting revision,
+each cycle or confirmation. After every automatic fix commit, reread both commands from the resulting revision,
 including any changes made by commit hooks. A standalone run may supply a one-off `ci` input. This runs only the supplied command, without
 a project fixer.
 

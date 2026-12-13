@@ -1,5 +1,6 @@
 // The plan of an epic: the architect's sessions, each draft checked against epic.json and the rules of the system,
 // reviewed, and put to the owner when it asks or is to be approved.
+import { attempt } from "./brief.mjs";
 import { PLAN_REVIEWERS, QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
@@ -12,8 +13,6 @@ import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
 import { READ_RETRY, step } from "./step.mjs";
-
-const { agent } = T3;
 
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>
@@ -31,7 +30,7 @@ export const planOf = (ctx) =>
     const turn = (tag, returns, brief) => Effect.gen(function* () {
       const session = yield* persist(
         tag,
-        (name, more, correction) => agent.try(name, {
+        (name, more, correction) => attempt(name, {
           ...(correction || planner ? { thread: correction ?? planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,

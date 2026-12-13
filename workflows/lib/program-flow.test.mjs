@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertReviewBrief, records } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "program-flow-"));
 const root = join(dir, "o", "product");
@@ -87,6 +87,36 @@ try {
   assert.equal(git(root, "rev-parse", "program/parent"), checked);
   assert.equal(records.get("program/parent/m1").fell, false);
   assert.ok(![...records.keys()].some((key) => key.startsWith("stands/")));
+  // The next build was interrupted on its own branch. Recovery must shelve its edits before
+  // the architect and the replacement loop read the work that remains.
+  const worktree = records.get("run-results/build").worktree;
+  git(worktree, "switch", "-qc", "milestone/parent-m2");
+  writeFileSync(join(worktree, "unfinished"), "pending");
+  const steps = [];
+  T3.step = fakeStep((name, _, body) => (steps.push(name), body));
+  T3.runs = ({ workflow, keyPrefix }) => Effect.succeed(workflow === "review-loop" && keyPrefix === "parent/m"
+    ? [{ workflow, key: "parent/m2", id: "interrupted", status: "cancelled", endedAt: "then" }] : []);
+  let stash;
+  T3.agent.try = (name, { brief }) => {
+    assert.equal(name, "milestone-1");
+    assert.equal(git(worktree, "branch", "--show-current"), "program/parent");
+    stash = git(worktree, "rev-parse", "stash");
+    assert.match(brief, /Milestone 2 did not end/);
+    assert.ok(brief.includes(stash));
+    return Effect.succeed({ outcome: "done", thread: "planner", value: {
+      done: false, title: "Finish", task: "Finish the export", note: "",
+    } });
+  };
+  T3.start = ({ name }, input, { key }) => {
+    assert.equal(name, "review-loop");
+    assert.equal(key, "parent/m2.2");
+    assert.equal(input.worktree, worktree);
+    assert.ok(input.task.includes(stash));
+    return Effect.fail(new Error("cut at replacement build"));
+  };
+  await assert.rejects(program.body({ root, goal: "Export orders", program: "parent", epic: { planReviewers: [] } },
+    { id: "recovery" }).run(), /cut at replacement build/);
+  assert.deepEqual(steps.filter((n) => ["resume", "setup"].includes(n)), ["resume", "setup"]);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

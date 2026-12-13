@@ -11,7 +11,7 @@ import { ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM, stopOf, tagOf } from "./lib/program-keys.mjs";
 import { LOOP, findRun, runsOf, startRun } from "./lib/shell.mjs";
-import { restore } from "./lib/resume-input.mjs";
+import { restore, sizeAdvice, tooLarge } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
@@ -135,6 +135,7 @@ export default workflow(
         const read = yield* step.try("settings", { returns: S.Json }, restore(found, said.issue, saved, changes));
         if (read.outcome === "failed") return yield* reply(`Cannot restore settings for \`${found.id}\`. Check the resume input and the server's fnox identity. See \`t3 workflow show ${run.id}\`.`);
         settings = read.value;
+        if (tooLarge(found.workflow, settings)) return yield* reply(sizeAdvice(found.workflow));
         if (found.workflow === EPIC) {
           yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
           const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics, run.id, settings.base));
@@ -144,6 +145,7 @@ export default workflow(
       if ((ofProgram || found?.part) && !going) return yield* reply(elsewhere);
       if (live.length > 0 && !going) return yield* reply(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
       const name = going ? found.workflow : command;
+      if (!going && tooLarge(name, name === EPIC ? { task: goal } : settings)) return yield* reply(sizeAdvice(name));
       const input = { ...settings, root, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
       // A program ends first what cannot go on of it.
       const started = yield* step("start", { returns: S.String }, startRun(name, `github/${said.node}`, input));

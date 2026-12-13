@@ -23,7 +23,8 @@ const Lookup = S.Struct({ shown: S.Number, invalidated: S.Number, hints: S.Array
 const Counts = S.Record(S.String, S.Number);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const prefix = "review-loop/hints/";
-const book = (project) => T3.store.entry(prefix + digest(project), Book);
+const bookKey = (project) => prefix + digest(project);
+const book = (project) => T3.store.entry(bookKey(project), Book);
 const read = (entry) => Effect.map(entry.get, (row) => Option.getOrNull(row) ?? { revision: "", notes: [] });
 const replace = (entry, notes) => entry.set({ revision: randomUUID(), notes });
 const unconfirmed = (n) => !n.confirmations.length && !n.withdrawn.length;
@@ -57,10 +58,17 @@ const once = (run, name, prepare) => step.try(name, { returns: Counts }, Effect.
   }));
 }));
 
-const sweep = Effect.gen(function* () {
+// The timestamp and deletions share the receipt's transaction across concurrent loops.
+const sweep = (project) => Effect.gen(function* () {
   const now = Date.now();
+  const last = T3.store.entry("review-loop/last-sweep", S.Number);
+  const at = Option.getOrNull(yield* last.get);
+  const global = at === null || now - at >= 24 * HOUR;
+  const books = global ? yield* T3.store.entries(prefix, Book)
+    : [{ key: bookKey(project), value: yield* read(book(project)) }];
+  if (global) yield* last.set(now);
   let expiredUnused = 0;
-  for (const { key, value } of yield* T3.store.entries(prefix, Book)) {
+  for (const { key, value } of books) {
     const entry = T3.store.entry(key, Book);
     expiredUnused += value.notes.filter((n) => n.expires <= now && unconfirmed(n)).length;
     yield* prune(entry, value.notes, (n) => n.expires <= now);
@@ -107,13 +115,16 @@ const rules = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
   "engineering/system/rules.md", "engineering/system/rules/**",
   "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-  "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
+  "engineering/development.md", "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
 
 // A base commit alone carries nothing to another branch. Later commits carry evidence and withdrawals
 // only to their descendants. A clone missing a possible withdrawal must not revive the hint.
 const scoped = (setup, head, notes) => Effect.gen(function* () {
-  const commits = new Set(notes.flatMap((n) => [n, ...n.confirmations, ...n.withdrawn].map((o) => o.head)));
+  const branch = (o) => !o.branch || o.branch === setup.branch;
+  const now = Date.now();
+  const live = notes.filter((n) => branch(n) && n.expires > now);
+  const commits = new Set(live.flatMap((n) => [n, ...n.confirmations, ...n.withdrawn].filter(branch).map((o) => o.head)));
   commits.delete(head);
   const present = commits.size ? yield* git(setup.worktree, "rev-list", "--no-walk", "--ignore-missing", "--no-abbrev-commit", ...commits, "--") : "";
   const known = new Set([head, ...present.split("\n")]);
@@ -124,9 +135,8 @@ const scoped = (setup, head, notes) => Effect.gen(function* () {
     if (check.code === 0) ancestors.add(commit);
     else if (check.code !== 1) return yield* Effect.fail(new Error(check.out));
   }
-  const branch = (o) => !o.branch || o.branch === setup.branch;
   const here = (o) => branch(o) && ancestors.has(o.head);
-  return notes.filter(here).map((n) => {
+  return live.filter(here).map((n) => {
     const confirmations = n.confirmations.filter(here);
     const withdrawn = n.withdrawn.some((w) => branch(w) && (!known.has(w.head) || here(w)));
     const expires = Math.max(n.at + (n.transient ? 6 : 48) * HOUR, ...confirmations.map((c) => c.expires));
@@ -134,7 +144,7 @@ const scoped = (setup, head, notes) => Effect.gen(function* () {
   });
 });
 
-const inspect = ({ setup, input, answers }, notes, reports) => Effect.gen(function* () {
+const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   const cwd = setup.worktree;
   const branch = yield* git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
   if (branch === "HEAD" || branch !== setup.branch)
@@ -143,9 +153,13 @@ const inspect = ({ setup, input, answers }, notes, reports) => Effect.gen(functi
   if (cwd !== input.project && (yield* common(cwd)) !== (yield* common(input.project)))
     return yield* Effect.fail(new Error("The worktree belongs to another project"));
   const head = yield* git(cwd, "rev-parse", "HEAD");
-  if (reports.length && (yield* changesIn(cwd)))
+  if (writing && (yield* changesIn(cwd)))
     return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
-  const visible = yield* scoped(setup, head, notes);
+  return head;
+});
+
+const inspect = ({ setup, input, answers }, head, visible, reports = []) => Effect.gen(function* () {
+  const cwd = setup.worktree;
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
   const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
   const paths = (yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...rules))
@@ -214,6 +228,12 @@ const available = (matching) => {
   return matching.filter((v) => !withdrawn.has(key(v.n)));
 };
 
+// A withdrawal for the same key can suppress a better match with a different action.
+const relevant = (notes, include) => {
+  const keys = new Set(notes.filter(include).map(key));
+  return notes.filter((n) => keys.has(key(n)));
+};
+
 // Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths.
 const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
   const none = { shown: 0, invalidated: 0, hints: [] };
@@ -222,7 +242,7 @@ const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
   const before = yield* read(entry);
   if (!before.notes.length) return none;
   const { worktree, base } = ctx.setup;
-  const { matching, changed, head } = yield* inspect(ctx, before.notes, []);
+  const head = yield* headOf(ctx);
   const query = new Set(words(ctx.task));
   const lines = error.split("\n").filter((line) => line.trim() && !line.startsWith("The lines that name a result"));
   const errors = lines.filter((line) => /error|fail|panic|exception|fatal|assert/i.test(line));
@@ -236,8 +256,12 @@ const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
       for (const w of words(path)) query.add(w);
     }
   }
-  if ((yield* git(worktree, "rev-parse", "HEAD")) !== head || (yield* read(entry)).revision !== before.revision)
-    return yield* Effect.fail(new Error("Hints or HEAD changed during lookup"));
+  const notes = relevant(before.notes, (n) => (n.run === ctx.run.id || n.confirmations.length) && hits(n, query));
+  if (!notes.length) return none;
+  const visible = yield* scoped(ctx.setup, head, notes);
+  const { matching, changed } = yield* inspect(ctx, head, visible);
+  if ((yield* read(entry)).revision !== before.revision)
+    return yield* Effect.fail(new Error("Hints changed during lookup"));
   const ranked = available(matching).filter((v) => eligible(v, ctx.run)).map(({ n, confirmations, recent }) => {
     const { id, when, symptom, action, files, source } = n;
     return { identity: key(n), hits: hits(n, query), count: confirmations.length, recent, row: { id, when, symptom, action, files, source } };
@@ -257,11 +281,15 @@ const candidates = ({ projects, branch, root, task }) => Effect.gen(function* ()
   for (const { repo, project, worktree } of projects) {
     const entry = book(project);
     const before = yield* read(entry);
-    if (!before.notes.some((n) => !n.transient && independent(n, n.confirmations) >= STABLE)) continue;
+    const notes = relevant(before.notes, (n) => !n.transient && independent(n, n.confirmations) >= STABLE);
+    if (!notes.length) continue;
     if (root) epic ??= { rulesRoot: root, rulesStamp: rulesStamp(yield* rulesOf(root)) };
     const input = { project, epic };
     const setup = { worktree, branch };
-    const { matching } = yield* inspect({ setup, input, answers: [] }, before.notes, []);
+    const ctx = { setup, input, answers: [] };
+    const head = yield* headOf(ctx);
+    const visible = yield* scoped(setup, head, notes);
+    const { matching } = yield* inspect(ctx, head, visible);
     if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during planning"));
     for (const { n, confirmations, recent } of available(matching)) {
       const count = independent(n, confirmations);
@@ -334,10 +362,15 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
   if (!reports.length || ctx.setup.branch === "HEAD") return Effect.succeed(counts);
   const entry = book(ctx.input.project);
   const before = yield* read(entry);
-  const taken = yield* inspect(ctx, before.notes, reports);
-  const checked = yield* inspect(ctx, before.notes, reports);
-  const paths = [...before.notes, ...reports].flatMap((n) => n.files ?? []);
-  if (checked.head !== taken.head || checked.policy !== taken.policy || paths.some((f) => checked.stamp([f]) !== taken.stamp([f])))
+  const targets = before.notes.filter((n) => reports.some((r) => r.kind === "offer" ? key(n) === key(r) : n.id === r.id));
+  // Reuse only ancestry for this snapshot. Recheck the checkout and all mutable evidence.
+  const head = yield* headOf(ctx, true);
+  const visible = yield* scoped(ctx.setup, head, targets);
+  const taken = yield* inspect(ctx, head, visible, reports);
+  if ((yield* headOf(ctx, true)) !== head) return yield* Effect.fail(new Error("HEAD changed during hint lookup"));
+  const checked = yield* inspect(ctx, head, visible, reports);
+  const paths = [...targets, ...reports].flatMap((n) => n.files ?? []);
+  if (checked.policy !== taken.policy || paths.some((f) => checked.stamp([f]) !== taken.stamp([f])))
     return yield* Effect.fail(new Error("The evidence changed during the lookup"));
   return Effect.gen(function* () {
     const current = yield* read(entry);
@@ -352,7 +385,7 @@ export const lessons = (ctx) => {
   let first = true;
   let session;
   const recall = (name, feedback = {}) => Effect.gen(function* () {
-    if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep));
+    if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.input.project)));
     first = false;
     const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY }, lookup(ctx, feedback));
     const hints = result.outcome === "done" ? result.value.hints : [];
