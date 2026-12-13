@@ -1,12 +1,16 @@
 // A standalone loop reads committed gates and can use the checks of a separate root.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { fakeAgent, git, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "loop-project-"));
-process.env.HOME = process.env.TMPDIR = tmp;
+process.env.HOME = tmp;
+process.env.TMPDIR = join(tmp, "scratch");
+mkdirSync(process.env.TMPDIR);
 process.env.PATH = tmp + ":" + process.env.PATH;
 const project = join(tmp, "o/worker");
 const root = join(tmp, "o/root");
@@ -59,6 +63,42 @@ echo '{"run":{"workflow":"review-loop","status":"completed"},"steps":[]}'`, { mo
   assert.deepEqual(calls, []);
   assert.equal((await run("override", { ci: 'echo once >> "$HOME/override"' })).disposition, "passed");
   assert.equal(readFileSync(join(tmp, "override"), "utf8"), "once\n");
+
+  // A repeated failure costs one retry. Changing times, log paths and prose do not grant new retries.
+  const failing = 'echo attempt >> "$HOME/ci-history"; echo "error: no fonts after $$ms"; exit 8';
+  await assert.rejects(run("red", { ci: failing, ciCycles: 15 }, () => ({ report: "attempt " + calls.length })),
+    /no progress.*ci.*exit 8.*2\/15.*0\/3/);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "summary"]);
+  assert.equal(readFileSync(join(tmp, "ci-history"), "utf8"), "attempt\nattempt\n");
+  const evidence = records.get("review-loop/runs/red").evidence;
+  assert.equal(evidence.length, 2);
+  for (const record of evidence) assert.match(readFileSync(/Log in `([^`]+)`/.exec(record)[1], "utf8"), /no fonts/);
+  const flaky = 'test -f "$HOME/recovered" || { touch "$HOME/recovered"; exit 8; }';
+  assert.equal((await run("retry", { ci: flaky, ciCycles: 2 })).ciCycles, 2);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "reviewer-2", "summary"]);
+  const changing = 'test -f "$HOME/new" && echo "error: brush" || echo "error: ink"; touch "$HOME/new"; exit 8';
+  await assert.rejects(run("different", { ci: changing, ciCycles: 5 }), /no progress.*3\/5/);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "summary"]);
+
+  // An unchanged green checkpoint survives losing temporary files. A new check still runs.
+  const same = { ci: 'echo painted >> "$HOME/colors"' };
+  const checkpoint = await run("green", same, () => {
+    if (calls.length === 1) return { status: "ci" };
+    if (calls.length === 2) {
+      rmSync(process.env.TMPDIR, { recursive: true });
+      mkdirSync(process.env.TMPDIR);
+      return { status: "ci", checks: [{ command: "echo blue", why: "confirm colour" }] };
+    }
+    return {};
+  });
+  assert.equal(checkpoint.ciCycles, 1);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "reviewer-3", "summary"]);
+  const logs = Array.from(review.matchAll(/Log in `([^`]+)`/g), ([, path]) => path);
+  assert.deepEqual(logs.map((path) => readFileSync(path, "utf8")), ["", "blue\n"]);
+  assert.equal(readFileSync(join(tmp, "colors"), "utf8"), "painted\n");
+  await assert.rejects(run("stuck", same, () => ({ status: "ci" })), /no progress.*green/);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "summary"]);
+
   // The coder can wait for a slot after setup.
   const { within } = T3;
   T3.within = (pool, options, run) => {
@@ -110,7 +150,24 @@ echo '{"run":{"workflow":"review-loop","status":"completed"},"steps":[]}'`, { mo
   scripts(worktree, { name: "ci", command: verify }, {
     name: "ci-fix", command: `${verify} && { grep -q clean source || { echo clean >source && git add source; }; }`,
   });
-  commit(worktree);
+  const memberHead = commit(worktree);
+  // Neither the shared branch nor its commit exists in the member. The root's main
+  // checkout has moved to a map that no longer lists the member.
+  git(root, "branch", "rules-v2", head);
+  const cli = fileURLToPath(new URL("./project.mjs", import.meta.url));
+  const select = (ref, ...args) => spawnSync(process.execPath, [cli, "--base", ref, "--member", worktree, ...args],
+    { cwd: root, encoding: "utf8" });
+  assert.match(select("HEAD").stderr, /is not a member/);
+  assert.match(select(head, "--launch", "epic", "--t3").stderr, /Use --member/);
+  for (const ref of ["rules-v2", head]) {
+    const selected = select(ref);
+    assert.equal(selected.status, 0, selected.stderr);
+    assert.deepEqual(JSON.parse(selected.stdout), { project, worktree, memberHead, shared: { root, head } });
+  }
+  scripts(worktree, { name: "ci", command: "changed" });
+  assert.match(select(head).stderr, /clean member worktree/);
+  git(worktree, "restore", "t3.json");
+  assert.equal(select(head, "--ci", verify).status, 0);
   git(project, "config", "core.hooksPath", tmp);
   writeFileSync(join(tmp, "pre-commit"), `#!/bin/sh
 unset $(git rev-parse --local-env-vars)
@@ -119,7 +176,11 @@ ${verify} && echo "$EPIC_ROOT_SHA" >> "$HOME/hooks"`, { mode: 0o755 });
     await assert.rejects(run("missing", { worktree, shared: { root, head: invalid } }), error);
     assert.deepEqual(calls, []);
   }
-  const shared = { root, head };
+  const { shared } = JSON.parse(select(head).stdout);
+  // The same missing script is reported under a different temporary root on each attempt.
+  await assert.rejects(run("missing-check", { worktree, shared, ciCycles: 4, ci: 'sh "$EPIC_ROOT/checks/jobs"' }),
+    /no progress.*2\/4/);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "summary"]);
   const result = await run("member", { worktree, shared }, (brief) => {
     assert.ok(brief.includes(root) && brief.includes(`EPIC_ROOT_SHA=${head}`));
     return { checks: [{ command: `${verify} && echo "$EPIC_ROOT_SHA" > "$HOME/request"`, why: "shared" }] };
@@ -131,6 +192,16 @@ ${verify} && echo "$EPIC_ROOT_SHA" >> "$HOME/hooks"`, { mode: 0o755 });
   assert.equal(git(worktree, "show", "HEAD:source"), "clean");
   for (const name of ["hooks", "request"]) assert.equal(readFileSync(join(tmp, name), "utf8"), head + "\n");
   assert.equal((await run("more", { worktree, continue: "member" })).rootHead, head);
+  // The fixer's commit advances the review base for a stand repair. Going back would
+  // let a later coder replace the branch and discard the saved base.
+  const repaired = git(worktree, "rev-parse", "HEAD");
+  assert.notEqual(repaired, memberHead);
+  const next = { worktree, continue: "member" };
+  await assert.rejects(run("back", { ...next, base: memberHead + "^" }), /does not descend/);
+  assert.deepEqual(calls, []);
+  assert.ok(!records.has("review-loop/runs/back"));
+  assert.equal((await run("forward", { ...next, base: repaired })).disposition, "passed");
+  assert.equal(records.get("review-loop/runs/forward").base, repaired);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

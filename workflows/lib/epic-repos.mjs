@@ -15,10 +15,15 @@ export const readConfig = (root, required, base) =>
   Effect.tryPromise({ try: () => mapAt(root, required, base), catch: (cause) => cause });
 
 // Journal the commits before setup or planning. A later draft can add any project to the scouts.
-export const configOf = (root, base = "HEAD") => Effect.tryPromise({
+export const configOf = (root, base = "HEAD", plannedHeads) => Effect.tryPromise({
   try: async () => {
     const { repos, commit } = await mapAt(root, true, base);
     await selectBases(repos, commit, base);
+    if (plannedHeads) {
+      for (const [repo, project] of Object.entries(repos))
+        if (project.base !== plannedHeads[repo])
+          throw new Error(`Expected ${base} at the planned ${repo} ${plannedHeads[repo]}, found ${project.base}.`);
+    }
     await checkProjects(repos);
     return { repos };
   },

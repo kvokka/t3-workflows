@@ -1,9 +1,10 @@
-// What GitHub holds of a program: its milestones are the sub-issues of its issue, and what became of each is in the
-// comments its runs wrote there. A run that goes on with the program reads it here and not from T3, whose memory goes
-// with its data. Only a program that is not on GitHub is kept in T3's store (`settledOf` of lib/program-keys.mjs).
+// GitHub owns the history of a program's milestones. A pending close in T3 is no proof of settlement.
+// Programs outside GitHub keep their history in T3's store (`settledOf` of lib/program-keys.mjs).
+import { createHash } from "node:crypto";
 import { fitsMarker, marker, ownComments, partsOf } from "./github.mjs";
-import { epicIssue, epicMark, milestoneMark } from "./markers.mjs";
+import { epicIssue, epicMark, markerLine, milestoneMark } from "./markers.mjs";
 import { verifyHeads } from "./program-publish.mjs";
+import { validPublished } from "./comparison.mjs";
 import { Deferred, settledOf } from "./program-keys.mjs";
 import { openInput } from "./resume-input.mjs";
 
@@ -12,7 +13,7 @@ export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => epicMark
 
 // The milestones of the program `id` on its `issue`: each with its number `n` and its issue.
 export const milestonesOf = (cwd, issue, id, links) =>
-  Effect.map(partsOf(cwd, issue, links), (parts) =>
+  Effect.map(partsOf(cwd, issue, { last: true, links }), (parts) =>
     parts.flatMap((part) => {
       if (!part.viewerDidAuthor) return [];
       const mark = milestoneMark(part.body, id);
@@ -26,8 +27,9 @@ const plain = (body = "") => unmarked(body).split("\n<details")[0].trim();
 
 // GitHub folds newlines in comment bodies. The record keeps the exact remaining task
 // and the accepted revisions independently of Markdown and the owner's wording.
-export const closureMark = (id, m, choice, fell, repos, rest, epic = null, sealed = null) => {
-  const heads = choice === "merge" ? repos.map(({ repo, head }) => ({ repo, head })) : [];
+export const closureMark = (id, m, choice, fell, repos, rest, epic = null, { pairs, sealed = null } = {}) => {
+  const heads = choice === "merge" ? repos.map(({ repo, head }) =>
+    ({ repo, head, ...(pairs?.[repo] && { pair: pairs[repo] }) })) : [];
   const proof = { choice, fell, heads, rest: choice === "merge" ? rest : null, epic: choice === "merge" ? epic : null, sealed };
   return marker("program", id, m, "closed", Buffer.from(JSON.stringify(proof)).toString("base64"));
 };
@@ -66,15 +68,15 @@ const closure = (cwd, id, milestone) =>
       (choice === "drop" ? stateReason === "NOT_PLANNED" && heads.length === 0 && rest === null :
         choice === "merge" && stateReason === "COMPLETED" && heads.some((r) => r?.repo === "root") &&
         heads.every((r) => typeof r?.repo === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(r.repo) &&
-          typeof r.head === "string" && /^[0-9a-f]{40}$/.test(r.head)) &&
+          typeof r.head === "string" && /^[0-9a-f]{40}$/.test(r.head) && (r.pair === undefined || validPublished(r.pair))) &&
         new Set(heads.map((r) => r.repo)).size === heads.length);
     if (!valid) return yield* Effect.fail(invalid);
-    return { closed: unmarked(body), heads, fell, rest, epic, sealed };
+    return { closed: unmarked(body), record: markerLine(body), heads, fell, rest, epic, sealed };
   });
 
-const sequence = (milestones, issue, { started = 0, settled = 0 }) => Effect.gen(function* () {
+const sequence = (milestones, issue, { started = 0, settled = 0, final }) => Effect.gen(function* () {
   const ordered = milestones.toSorted((a, b) => a.n - b.n);
-  if (Math.max(started, settled) > ordered.length || ordered.some((m, i) => m.n !== i + 1 ||
+  if ((final && ordered.length !== settled) || Math.max(started, settled) > ordered.length || ordered.some((m, i) => m.n !== i + 1 ||
       (m.state !== "CLOSED" && (i < ordered.length - 1 || m.n <= settled))))
     return yield* Effect.fail(new Error(`Incomplete milestone history on ${issue}`));
   return ordered;
@@ -82,12 +84,18 @@ const sequence = (milestones, issue, { started = 0, settled = 0 }) => Effect.gen
 
 // GitHub links even closed issues through Closes. A milestone can have tasks from discarded builds.
 const completed = (part) => part.state === "CLOSED" && part.stateReason === "COMPLETED";
-export const milestoneLinks = (cwd, issue, id, settled) =>
+export const milestoneLinks = (cwd, issue, id, settled, final) =>
   Effect.gen(function* () {
-    const milestones = yield* sequence(yield* milestonesOf(cwd, issue, id, true), issue, { settled });
+    const milestones = yield* sequence(yield* milestonesOf(cwd, issue, id, true), issue, { settled, final });
     const done = [];
-    for (const milestone of milestones.filter(completed)) {
-      const { epic, heads } = yield* closure(cwd, id, milestone);
+    const pairs = Object.create(null);
+    const records = [];
+    for (const milestone of milestones) {
+      if (!final && !completed(milestone)) continue;
+      const { epic, heads, record } = yield* closure(cwd, id, milestone);
+      records.push([milestone.url, milestone.stateReason, record]);
+      if (!completed(milestone)) continue;
+      for (const { repo, pair } of heads) if (pair) pairs[repo] = pair;
       done.push(milestone.url);
       if (!epic) continue;
       for (const part of milestone.subIssues.nodes) {
@@ -95,17 +103,18 @@ export const milestoneLinks = (cwd, issue, id, settled) =>
         if (part.viewerDidAuthor && completed(part) && task?.id === epic && heads.some(({ repo }) => repo === task.repo)) done.push(part.url);
       }
     }
-    return { urls: milestones.map((m) => m.url), done };
+    const proof = final ? createHash("sha256").update(JSON.stringify([records, done])).digest("hex") : "";
+    return { urls: milestones.map((m) => m.url), done, pairs, proof };
   });
 
-const reportOf = (id, milestone, { closed, fell, rest }, reports) => {
+const reportOf = (id, milestone, { closed, fell, rest, record }, reports) => {
   const { n, title, url, stateReason } = milestone;
   const told = plain(reports.findLast((body) => {
     const mark = milestoneMark(body, id);
     return mark?.n === n && mark.action === "report";
   }));
   return {
-    fell,
+    fell, record,
     report:
       `${title}: ${stateReason === "COMPLETED" ? "merged" : "dropped"}. Its issue, whose comments hold its plan, ` +
       `what its builds came to and what its stand showed: ${url}\n\n${closed || "(closed by hand)"}` +

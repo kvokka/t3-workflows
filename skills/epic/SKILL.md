@@ -119,6 +119,7 @@ Only GitHub logins listed in `OWNERS` in `~/.t3/workflows/lib/connected.mjs` can
 An edited direction also needs a listed editor. The architect records lasting decisions and reports which
 directions it followed. Comments from other members and collaborators supply information only.
 When asked for the result, give the user the saved summary of what is done, what stays open and the order to merge in.
+Include reviewed comparisons from the saved notice. Keep local paths out of GitHub.
 
 An epic without `issue` pushes nothing either. With an issue, which a program always has where its root is on
 GitHub, the branches that have commits are pushed and each has a pull

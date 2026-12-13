@@ -2,9 +2,9 @@
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
 import { milestoneMark } from "./markers.mjs";
-import { EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, followUp, newestFirst, tagOf } from "./program-keys.mjs";
+import { Closing, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, closingOf, followUp, newestFirst, tagOf } from "./program-keys.mjs";
 import { sourcesOf } from "./program-places.mjs";
-import { syncProgram } from "./program-publish.mjs";
+import { syncProgram, verifyHeads } from "./program-publish.mjs";
 import { checkProjects } from "./project.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
@@ -99,6 +99,8 @@ export const Resume = S.Struct({
   report: S.NullOr(S.String),
   ...followUp,
   again: S.NullOr(S.Struct({ ticket: S.String, epic: S.String, how: S.String })),
+  closing: S.optional(Closing),
+  confirmed: S.optional(S.Boolean),
   builds: S.optional(S.Array(S.Struct({ id: S.String, workflow: S.String, key: S.String, inferred: S.optional(S.Boolean) }))),
   repos: S.Record(S.String, S.String),
   roadmap: S.String,
@@ -123,12 +125,20 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
     const previous = issue ? yield* historyOf(root, issue, id, milestones, projects, latest, bodies) : null;
     const n = issue ? milestones.length : latest;
-    if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
     const lastIssue = milestones.find((m) => m.n === n);
+    const ticket = lastIssue?.url ?? null;
+    const closing = issue && Option.getOrNull(yield* closingOf(branch).get);
+    if (closing) {
+      const confirmed = lastIssue?.state === "CLOSED";
+      if (closing.n !== n || closing.ticket !== ticket || (confirmed && previous?.record !== closing.mark))
+        return yield* Effect.fail(new Error(`Published milestone ${closing.n} needs its original closing record. Check ${closing.ticket} and reopen it to finish delivery.`));
+      yield* verifyHeads(branch, closing.repos, projects);
+      return { milestone: n, attempt: 1, report: null, again: null, closing, confirmed };
+    }
+    if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
     const settled = issue ? (lastIssue.state === "CLOSED" ? previous : null) : yield* settledAt(root, issue, id, n);
     if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, deferred: settled.deferred, again: null };
 
-    const ticket = lastIssue?.url ?? null;
     const said = ticket ? yield* ownComments(root, ticket) : [];
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.

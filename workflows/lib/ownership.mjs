@@ -5,7 +5,7 @@ import { isAbsolute } from "node:path";
 import { commonDir, worktreesIn } from "./project.mjs";
 import { isAncestor } from "./project-revisions.mjs";
 import { step } from "./step.mjs";
-import { Stand, binding, findRun, settled, showRun, tree } from "./shell.mjs";
+import { Stand, binding, exec, findRun, settled, showRun, tree } from "./shell.mjs";
 
 export const worktrees = (path) => Effect.tryPromise({ try: () => worktreesIn(path), catch: (cause) => cause });
 
@@ -77,7 +77,7 @@ export const claim = (path, { id, parent, workflow, key }) => Effect.gen(functio
   const stack = [...before];
   while (stack.length && stack.at(-1) !== parent) {
     const other = stack.at(-1);
-    if (other === id) return;
+    if (other === id) break;
     const shown = yield* showRun(other);
     if (shown.run.endedAt === null)
       return yield* Effect.fail(new Error(`${path} belongs to run ${other} (${shown.run.status})`));
@@ -86,6 +86,17 @@ export const claim = (path, { id, parent, workflow, key }) => Effect.gen(functio
       return yield* Effect.fail(new Error(`${path} still belongs to a stand of run ${other}. Check t3 workflow show ${other}`));
     stack.pop();
   }
+  // An orphaned command can hold the checkout past onEnd. Keep the old claim until
+  // the same lock admits us. A cancelled setup may never have created the directory.
+  if (stack.length < before.length) {
+    const actual = yield* Effect.catch(canonical(path), (e) => e.code === "ENOENT" ? Effect.succeed(null) : Effect.fail(e));
+    if (actual) {
+      if (actual !== path) return yield* Effect.fail(new Error(`Expected ${path}, found ${actual}`));
+      const waited = yield* exec("true", [], path, undefined, path);
+      if (waited.code) return yield* Effect.fail(new Error(`Cannot lock ${path}: ${waited.out.trim()}`));
+    }
+  }
+  if (stack.at(-1) === id) return;
   if (parent) {
     if (stack.at(-1) !== parent) return yield* Effect.fail(new Error(`${parent} does not own ${path}`));
     const { run } = yield* showRun(parent);

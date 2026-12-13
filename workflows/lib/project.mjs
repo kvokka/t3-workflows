@@ -99,6 +99,18 @@ export const worktreesIn = async (cwd) => {
   });
 };
 
+// A standalone member pins checks to the committed root map, even if the checkout moves.
+export const sharedRoot = async ({ root, head }, project) => {
+  if (!isAbsolute(root)) throw new Error(`Expected an absolute path: ${root}`);
+  root = await realpath(root);
+  if ((await worktreesIn(root))[0].path !== root) throw new Error(`Use the main checkout of ${root}`);
+  const { repos, commit } = await mapAt(root, true, head);
+  if (commit !== head) throw new Error("shared.head must be the full root commit SHA");
+  for (const [name, repo] of Object.entries(repos))
+    if (name !== "root" && await realpath(repo.path) === project) return { root, head };
+  throw new Error(`${project} is not a member of ${root} at ${head}`);
+};
+
 export const commonDir = async (cwd) => {
   const path = await realpath(cwd);
   const { stdout } = await run("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, timeout: 60_000 });
@@ -156,6 +168,18 @@ const modesAt = async (root, commit, paths) => {
   const modes = new Map();
   for (const row of stdout.split("\0").filter(Boolean)) modes.set(row.slice(row.indexOf("\t") + 1), row.slice(0, 6));
   return modes;
+};
+
+// A declaration may precede the file it protects. Flag possible typos at handoff.
+const warnMissingChecks = async (root, commit, source) => {
+  if (!source) return;
+  const checks = Object.entries(JSON.parse(source).repos).flatMap(([name, repo]) =>
+    (repo.sharedChecks ?? []).map((path) => ({ name, path })));
+  if (!checks.length) return;
+  const modes = await modesAt(root, commit, checks.map(({ path }) => path));
+  for (const { name, path } of checks)
+    if (!modes.has(path))
+      console.warn(`Warning: ${name}.sharedChecks path ${JSON.stringify(path)} is absent from root at ${commit}. Verify the gate's inputs.`);
 };
 
 // A missing plan or parent is fine. A link can turn a later write into a change
@@ -353,6 +377,8 @@ const ledgerOf = async (cwd, branch, issue) => {
   return basesFrom(branch, rows.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body));
 };
 
+const workingState = async (cwd) => stateOf((await run("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
+
 // Bootstrap compares edited inputs with the commits. Launch checks the committed
 // inputs directly, even when another branch is checked out in the main folders.
 const check = async () => {
@@ -360,8 +386,27 @@ const check = async () => {
   const { values } = parseArgs({ options: {
     system: string, base: string, worktree: { ...string, multiple: true }, t3: { type: "boolean" },
     program: string, issue: string, goal: string, launch: string,
+    member: string, ci: string,
   } });
   const { launch, program, issue } = values;
+  if (values.ci !== undefined && (values.member === undefined || !text(values.ci)))
+    throw new Error("--ci needs --member and a one-off CI command");
+  if (values.member !== undefined) {
+    if (Object.keys(values).some((key) => !["member", "base", "ci"].includes(key)))
+      throw new Error("Use --member <worktree> with only --base <root ref> and optional --ci <command>");
+    const [{ path: root }] = await worktreesIn(process.cwd());
+    const worktree = await realpath(values.member);
+    const trees = await worktreesIn(worktree);
+    const project = trees[0].path;
+    if (!trees.some((entry) => entry.path === worktree)) throw new Error(`${worktree} is not registered in ${project}`);
+    const shared = await sharedRoot({ root, head: await commitOf(root, values.base ?? "HEAD") }, project);
+    const { head: memberHead, branch, dirty } = await workingState(worktree);
+    if (branch === "(detached)" || memberHead === "(initial)" || dirty)
+      throw new Error(`Use a clean member worktree on a branch with a commit: ${worktree}`);
+    if (!values.ci) await gateIn(worktree, memberHead, true);
+    console.log(JSON.stringify({ project, worktree, memberHead, shared }));
+    return;
+  }
   if (launch !== undefined && (!["epic", "program"].includes(launch) || !values.t3 || values.worktree))
     throw new Error("Use --launch epic or --launch program with --t3 and no --worktree");
   if (program !== undefined && (launch === "epic" || !programId.test(program)))
@@ -396,7 +441,10 @@ const check = async () => {
   if (base !== undefined) {
     if (!launch && local !== await mapSource(main, selected.commit ?? projects.root.base))
       throw new Error(`Working files differ from ${branch ?? base}: root/epic.json`);
-    if (!launch) await checkRoadmap(root, selected.roadmap, undefined, goal);
+    if (!launch) {
+      await warnMissingChecks(main, selected.commit ?? projects.root.base, local);
+      await checkRoadmap(root, selected.roadmap, undefined, goal);
+    }
     if (!branch) await selectBases(projects, selected.commit, base);
   }
   const places = { root };
@@ -410,7 +458,7 @@ const check = async () => {
     const cwd = places[name] ??= await realpath(path);
     if (cwd !== path && await commonDir(cwd) !== await commonDir(path))
       throw new Error(`${cwd} is not a worktree of ${path}`);
-    const { head, dirty } = stateOf((await run("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
+    const { head, dirty } = await workingState(cwd);
     const changes = dirty ? " + local changes" : "";
     console.log(`${name}  ${path}${cwd === path ? "" : `\n  checking ${cwd}`}\n  ${head}${changes}`);
     const commit = projects[name].base;

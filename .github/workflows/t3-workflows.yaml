@@ -10,6 +10,9 @@ on:
     - tools/t3-context.py
     - tools/t3_context_index.py
     - tests/test_t3_context.py
+    - homedir/.chezmoitemplates/coder/**
+    - homedir/dot_agents/skills/docs-writing/**
+    - homedir/dot_claude/skills/docs-writing/**
     - homedir/dot_t3/README.md
     - homedir/dot_t3/claude-coder/**
     - homedir/dot_t3/codex-coder/**

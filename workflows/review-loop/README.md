@@ -19,7 +19,7 @@ flowchart TD
   reviewer -->|blocking findings or tree changed| coder
   reviewer -->|corrections exhausted| failed
   reviewer -->|passes| done([summary and result])
-  ci -->|limit reached without passing| failed([summary and reason])
+  ci -->|no progress or limit reached without passing| failed([summary and reason])
   reviewer -->|limit reached without passing| failed
 ```
 
@@ -71,7 +71,7 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
    uncommitted path count and diagnostics. Only a stable clean commit can pass.
    Nothing written by full CI is ever auto-committed.
    Each attempt writes its own file under
-   `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The next coder and the reviewer get each
+   `~/.t3/workflow-files/<run>/ci/`, both streams in the order they came. The next coder and the reviewer get each
    attempt's exit code, duration, log path and commit. For a failed final attempt the next coder also gets
    result and error lines plus the end of the log. If reading the final log fails, the result includes the
    error, even for a green CI.
@@ -98,7 +98,8 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
 
    T3 asks the same reviewer to correct a score outside 0–10 or a blank finding.
    Each correction belongs to the same review, with no new coder or CI cycle. If T3 exhausts its corrections,
-   the loop stops without passing. The failed agent step holds the reason. Only valid reviews enter the
+   the loop checks the failed thread is idle before summarizing and stops without passing.
+   The failed agent step holds the reason. Only valid reviews enter the
    history and update the score.
 
 The final CI attempt must start and end on the same clean commit and original branch. The loop checks the tree again before
@@ -107,9 +108,16 @@ names the reviewed commit. T3 asks a coder who submits an empty blocking questio
 
 A green cycle can also give the coder one extra turn to answer neighbours before review, even on the
 last cycle. If requests still need answers after that turn on the same candidate, the loop stops and names them.
-For an answer or a checkpoint confirmation, `done` keeps green CI only on the same clean SHA and branch
-with unchanged `ci` and `ci-fix` commands. A different commit or gate needs a fresh cycle. A different branch
+Green CI carries over only on the same clean SHA and branch with unchanged `ci` and `ci-fix` commands.
+The coder may request `ci` once more there. The loop runs the requested checks and keeps the full CI result.
+Another `ci` request there stops the run. Use `done` to confirm readiness, even on the last cycle.
+A different commit or gate needs a fresh cycle. A different branch
 at confirmation or before review stops the loop. A return from review always needs fresh CI.
+
+Within the CI budget a coder can retry a transient failure. If consecutive attempts fail alike, the loop
+stops with `no progress`. It compares the member and shared root SHAs, gate commands, phase, exit or timeout,
+tree state and an error line without timestamps or durations. A repeated failure to read the same gate also
+stops the run. Check the journal and logs, fix the cause and [continue](#continue).
 
 The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
 To count full runs per SHA, group the journal's `ci-<round>` steps with `phase: ci` by `head`.
@@ -219,6 +227,18 @@ There is no separate workflow step. The reviewer traces the scenario through the
 recorded evidence. A demonstrated error that misleads a reader or prevents completion can block. Style
 preferences have no effect on the score.
 
+### Before and after
+
+For a user-visible change the coder saves the same synthetic scenario at the review base and committed
+candidate in `$T3CODE_HOME/workflow-files/<run>/comparison/<round>/` (default home `~/.t3`).
+The loop checks the SHAs and records the hashes of `before.png` and `after.png`, or `.txt` for plain
+output. The reviewer reads both and must explicitly approve the pair for sharing. The result and private
+notice carry the pair separately from the report. A standalone loop never pushes it. The
+launch skill (`~/.agents/skills/review-loop/SKILL.md`) describes publication from chat.
+An epic or program publishes approved pairs on `shots/<branch>/<run>` in each affected repository.
+The publisher checks hashes again and verifies the exact files Git committed after hooks. Original
+captures stay on the host. A changed file blocks publication.
+
 ## The owner
 
 - **A question** stops the run, as [every question of a workflow does](../README.md#questions-to-the-owner), only when
@@ -241,8 +261,9 @@ preferences have no effect on the score.
 The skill checks the project's checkout policy and pins `worktree` at launch. If changes require a linked
 worktree, hand the thread off to one before starting. Without an explicit path, the workflow uses
 the thread's worktree or the project checkout. The folder must be a clean Git root on a branch in that repository.
-Only a [handoff](../README.md#worktree-ownership) from the epic on its own branch can bring unfinished seam work. The run makes no
-worktree or branch of its own, and pushes and merges nothing.
+An epic starts each loop at the verified plan or seam commit. Only an epic
+[continuing a loop](../README.md#worktree-ownership) from its own checkpoint on that branch can bring
+unfinished edits. The run creates no worktree or branch and pushes and merges nothing.
 
 The loop verifies the assigned checkout, branch and ancestry from the base before coding, review and
 each additional check. Rewriting away the base stops the loop even on a branch of the same name.
@@ -254,7 +275,8 @@ made by hooks. A standalone run can pass a one-off `ci` input to run only that c
 
 ### Shared checks
 
-For a standalone member, pass `shared` from the selected base check in `~/.agents/skills/project-bootstrap/gates.md`.
+For a standalone member, pass `shared` from the standalone member check in `~/.agents/skills/project-bootstrap/gates.md`.
+Its `--base` selects the root revision independently of the member's worktree HEAD and review base.
 Before starting a session the loop verifies the main root checkout, the full root SHA and the member
 in that commit's `epic.json`. A continuation rechecks the previous standalone selection unless given
 a new one. In an epic the wave supplies its own root commit. To continue its member loop independently,
@@ -324,8 +346,9 @@ T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a ses
 committed is committed or stashed first too, since a standalone run starts from a clean tree.
 
 Use the original worktree on its original branch. The loop checks the real paths of the worktree and
-Git common directory. HEAD must descend from the saved base even if a new `base` is given. Both bases
-must be ancestors of HEAD. Cancellation cleanup finishes before the next loop takes over.
+Git common directory. A new `base` can only advance from the saved base toward HEAD, as when a
+stand repair starts from the previous loop's changes. The loop checks ancestry from that base
+throughout the run. Cancellation cleanup finishes before the next loop takes over.
 
 ## As a part of an epic or a program
 

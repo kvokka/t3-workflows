@@ -66,12 +66,12 @@ export const ownIssue = (cwd, mark, title, body) =>
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
-// Publication also needs the milestone's closing record and the issues its build made.
-const LINKS = `comments(last: 1) { nodes { body viewerDidAuthor lastEditedAt } }
-  subIssues(first: 100) { nodes { url body viewerDidAuthor state stateReason } }`;
-export const partsOf = (cwd, issue, links = false) => {
+// Recovery needs the closing record. Only publication needs the issues each build made.
+const LAST = "comments(last: 1) { nodes { body viewerDidAuthor lastEditedAt } }";
+const LINKS = "subIssues(first: 100) { nodes { url body viewerDidAuthor state stateReason } }";
+export const partsOf = (cwd, issue, { last, links } = {}) => {
   const query = `query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) {
-    nodes { url title body viewerDidAuthor state stateReason ${links ? LINKS : ""} }
+    nodes { url title body viewerDidAuthor state stateReason ${last ? LAST : ""} ${links ? LINKS : ""} }
   } } } }`;
   return Effect.map(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
 };

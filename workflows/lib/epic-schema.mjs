@@ -2,6 +2,7 @@
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
 import { draftResult } from "./findings.mjs";
 import { Model } from "./sessions.mjs";
+import { Comparison } from "./comparison.mjs";
 import { Waited, loopFields } from "./shell.mjs";
 
 const S = Schema;
@@ -21,11 +22,14 @@ export const epicOptions = {
   seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
 };
 
-export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String) });
+export const planAnswersOf = (run) => T3.store.entry(`epic/${run}/answers`, S.String);
+export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String), planAnswers: S.optional(S.String) });
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project with epic.json
   task: S.optional(S.String), // the feature and the state the owner wants; default: the title and body of `issue`
   begun: S.optional(Begun), // work found on resume, separate from the owner’s task
+  milestonePlan: S.optional(S.String), // private execution details from the parent program
+  plannedHeads: S.optional(S.Record(S.String, S.String)), // program tips or accepted tips from the build before QA
   issue: S.optional(S.String), // the address of the epic's issue in the root repository: the run reports to it on GitHub
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
   thread: S.optional(S.String), // the thread that starts the run and indexes the summary
@@ -109,7 +113,8 @@ export const EpicResult = S.Struct({
   // `issue` is the repository's sub-issue (null when the epic's issue is its own) and `pull` its pull request, of a run
   // with `issue`.
   repos: S.Array(
-    S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, rootHead: S.optional(S.String), issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
+    S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, rootHead: S.optional(S.String),
+      comparison: S.optional(Comparison), issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
   ),
   summary: S.NullOr(S.String),
   brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))), // the summary's head, for a short report

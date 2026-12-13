@@ -65,7 +65,7 @@ for (const workflow of ["epic", "review-loop"]) {
       const start = buildOf({
         input, run: { id: parent }, id: "p", n: 1, m: "m1", branch: "program/p",
         setup: { loop: workflow === "review-loop", worktree: root, places: { root } },
-        milestone: { task: "Pay", title: "Buy" }, prompts: { task: "{{task}}" },
+        milestone: { task: "Pay", title: "Buy", heads: { root: git("rev-parse", "program/p").toString().trim() } }, prompts: { task: "{{task}}" },
       });
       await assert.rejects(start("").run(), lost ? /reply lost/ : /wait interrupted/);
       const slot = `children/${workflow}/${key}`;

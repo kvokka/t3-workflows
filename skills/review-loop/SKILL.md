@@ -50,12 +50,11 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
    as `"ci"`. The workflow stops the CI at the project's budget, `CI_BUDGET_SECONDS` of its environment (`[env]` of
    `mise.toml`), 300 seconds when it sets none, and a stopped CI is red: when the project's CI takes longer, say so
    to the user before you start, since the budget is theirs to raise.
-   For a member that uses shared checks or hooks, run the [selected base check](../project-bootstrap/gates.md#check-the-selected-base)
-   in the system root for its intended base. Use the reported root main checkout and full starting SHA
-   as `"shared": {"root":"<absolute path>", "head":"<SHA>"}` in the input below. Confirm that the map
-   names this member at its registered path. Check the member's own `t3.json` at its worktree HEAD
-   independently, since the loop can work on a different branch. Resolve a missing root or revision
-   before starting. A `continue` reuses a standalone selection unless you supply another verified pair.
+   For a member with shared checks or hooks, run the [standalone member check](../project-bootstrap/gates.md#check-a-standalone-member)
+   in the system root. Use `--member <checked place> --base <root ref>` and include `--ci <command>`
+   for a one-off gate. Match the returned `project`, `worktree` and `memberHead` to the member you checked.
+   Copy the returned `shared` object into the workflow input. The loop's own `base` is a member commit.
+   A `continue` reuses a standalone selection unless you supply another verified pair.
    When continuing an epic's member loop independently, pass `shared` explicitly.
 4. **The task** is everything a coder with no access to this conversation needs: the goal, the decisions already
    made, what is out of scope, how "done" is checked. Write it to a file. Show it to the user and wait for their
@@ -89,8 +88,9 @@ The previous run must have ended. If it is `paused`, fix the failed step and run
 Cancel it and use `continue` only when T3 says its version is not registered.
 Wait for cancellation cleanup before touching the tree. Recheck the checkout policy. If it now forbids the
 original place, stop and report the conflict. Continue only in the original worktree on its original branch,
-with HEAD descended from the original base. The tree must be clean for it: commit or stash, with the user's consent, what a session that was cut off
-left. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
+with HEAD descended from the saved base. A replacement `base` must be on the path from that base to HEAD.
+Start from a clean tree. Get the user's consent before committing or stashing interrupted work.
+`t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 Generate and save a fresh UUID as in [Start a run](#start-a-run).
 
 ```sh
@@ -110,4 +110,11 @@ that the previous session has ended. Withdrawing the question stops the run.
 The run ends when a review passes, the next check would exceed the CI or review limit, or the owner stops it. A
 summarizer then writes one summary of the whole task: what is done, what stays open, what the owner decided, what
 comes next. When asked for the result, give the user the saved report. Nothing is pushed or merged.
+A passed run's private notice can include a reviewed comparison. Show it with the report. When asked to
+publish, read `t3 workflow store list "run-results/<run id>" --json`. Use only `comparison` for captures.
+Check its base and head against the proposed change. Inspect `before.<format>` and `after.<format>`
+in `folder` for private material and check their SHA-256 hashes against `before` and `after`. Stop on
+a mismatch. Publish just those files outside the change under project policy. Verify the committed
+bytes and use links pinned to that commit, both product SHAs and the public description in the PR and
+owner report. Keep the local paths and session reports private.
 A cancelled run or a setup failure leaves only the reason.

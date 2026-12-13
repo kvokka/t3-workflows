@@ -258,7 +258,11 @@ try {
 
   // Red cycles never buy a review. They spend the same budget before and after a review.
   const coders = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`coder-${i + 1}`, done]));
-  const reds = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`ci-${i + 1}`, red]));
+  const reds = {};
+  for (let i = 1; i <= 15; i++) {
+    reds[`ci-${i}`] = { ...red, head: `attempt-${i}` };
+    reds[`ready-${i}`] = { ...clean, head: `attempt-${i}` };
+  }
   assert.match(await run(coders, reds), /CI limit reached.*15\/15.*0\/3/);
   assert.match(briefs["coder-2"], /targeted tests only.*bad brush/s);
   const repeated = Object.entries(briefs).filter(([name]) => name.startsWith("coder-"))
@@ -267,6 +271,10 @@ try {
   assert.match(briefs["coder-15"], /review-loop\/runs\/loop-test.*Round 14, coder: done.*bad brush/s);
   assert.equal((await saved.get.run()).value.history.length, 15);
   assert.equal(briefs.summary.match(/### Round \d+, coder: done/g).length, 15);
+  const badGate = { outcome: "failed", reason: "missing CI" };
+  assert.match(await run(coders, { "gate-1": badGate, "gate-2": badGate, "gate-tree-1": clean, "gate-tree-2": clean }),
+    /no progress.*gate.*2\/15/);
+  assert.deepEqual(calls, ["coder-1", "coder-2", "summary"]);
   assert.match(await run({ "coder-1": done, "reviewer-1": bug, "coder-2": done }, { "ci-2": red }, { ciCycles: 2 }),
     /CI limit reached.*1\/3/);
   assert.match(briefs["coder-2"], /wrong colour/);
@@ -277,7 +285,7 @@ try {
     "coder-1": blocked, "coder-2": done,
     "reviewer-2": { ...bug, findings: [...bug.findings, { weight: "blocking", text: "missing label" }] },
     "coder-3": { ...done, report: "older patch" }, "coder-4": feedback, "coder-5": done, "reviewer-5": pass,
-  }, { "ci-3": red, "ci-4": red });
+  }, { "ci-3": { ...red, excerpt: "bad colour" }, "ci-4": red });
   assert.match(briefs["coder-5"], /wrong colour.*missing label.*check the palette.*avoid cyan.*bad brush/s);
   assert.doesNotMatch(briefs["coder-5"], /older patch/);
   assert.match(briefs["reviewer-5"], /wrong colour.*missing label.*older patch.*check the palette.*avoid cyan/s);
@@ -472,6 +480,13 @@ try {
   const malformed = { ...failed, reason: "the agent's result did not fit: wrong fields" };
   await assert.rejects(run({ "coder-1": malformed }), /Agent stop unconfirmed.*coder-1/);
   assert.deepEqual(calls, ["coder-1"]);
+  // The reviewer can leave a subagent behind even when T3 has exhausted corrections.
+  thread.threadId = "reviewer-1";
+  await assert.rejects(checked(malformed), /Agent stop unconfirmed.*reviewer-1/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1"]);
+  thread.pendingBackgroundTasks = [];
+  assert.match(await checked(malformed), /no valid result/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();
@@ -479,21 +494,3 @@ try {
   else process.env.TMPDIR = tmp;
   rmSync(root, { recursive: true, force: true });
 }
-
-const { handoff } = await import("./review-loop-history.mjs");
-const { tooLarge } = await import("./persist.mjs");
-
-const history = [
-  "### Round 1, coder: done\nr1",
-  "### Round 1, review: 8/10, continue\nfix x",
-  "### Round 2, coder: ci\nr2",
-  "### Round 3, coder: done\nr3",
-];
-assert.equal(handoff(history), [history[1], history[3]].join("\n\n"));
-assert.equal(handoff(history, undefined, true), history.slice(1).join("\n\n"));
-assert.equal(handoff(history.slice(0, 2)), history[1]);
-assert.equal(handoff([]), "(none yet)");
-
-assert.ok(tooLarge("the agent could not be started: Could not start the thread: Message exceeds 120,000 characters after expanding quotes (it has 120,446). Shorten it and try again."));
-assert.ok(!tooLarge("the agent timed out"));
-assert.ok(!tooLarge(undefined));

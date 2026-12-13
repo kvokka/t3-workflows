@@ -43,6 +43,7 @@ const address = { criterion: "Export", repo: "service", file: "tests/export.js",
 const done = { done: true, title: "", task: "", note: "Export verified", coverage: [address] };
 const prompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "prd", "by-epic", "completion"]).run();
 const run = (goal, ...answers) => {
+  setup.planning = { root: git(root, "rev-parse", branch), service: git(peer, "rev-parse", branch) };
   drafts = answers;
   briefs = [];
   reviewBriefs = [];
@@ -187,11 +188,12 @@ try {
   commit(root);
   const finish = { ...done, prdSource: source };
   await assert.rejects(run(goal, plan, plan, plan), /PRD.md/);
-  write(root, roadmap, "No open work");
   write(root, "engineering/rules-docs.md", "Keep the root `PRD.md` until completion.");
   write(root, "README.md", "[Other brief](docs/PRD.md)");
+  commit(root);
   git(root, "branch", "-f", "main", "HEAD");
-  const closed = await run(goal, finish, () => { commit(root); return finish; });
+  reviews = Array(2).fill({ outcome: "done", value: { gaps: [], scope: "Goal added after the start. Nothing was withdrawn." } });
+  const closed = await run(goal, finish, () => { write(root, roadmap, "No open work"); commit(root); return finish; });
   assert.match(briefs[1], /plan\/current.txt/);
   assert.ok(closed.note.includes(source));
   assert.ok(reviewBriefs[0].includes(`${source}:PRD.md`));
@@ -212,6 +214,69 @@ try {
   });
   assert.equal(briefs.length, 2);
   assert.equal(reopened.task, plan.task);
+
+  // The parent of retirement alone can hide a missing criterion. A moved main must not change the comparison.
+  write(root, "AGENTS.md", "See the roadmap.");
+  write(root, "engineering/overview.md", "Overview");
+  write(root, "PRD.md", "Export\nImport\n");
+  const start = setup.bases.root = commit(root);
+  write(root, "PRD.md", "Export\n");
+  const reduced = { ...done, prdSource: commit(root) };
+  git(root, "rm", "-q", "PRD.md");
+  write(root, roadmap, "No open work");
+  commit(root);
+  git(root, "branch", "-f", "main", "HEAD");
+  submitted = undefined;
+  await assert.rejects(run(goal, reduced), /Completion review failed: Result missing or invalid/);
+  assert.equal(submitted, undefined);
+  for (const brief of [briefs[0], reviewBriefs[0]]) assert.ok(brief.includes(`${start}:PRD.md`));
+  assert.ok(reviewBriefs[0].includes(`${reduced.prdSource}:PRD.md`));
+  assert.match(reviewBriefs[0], /owner.*-Import/s);
+  reviews = [{ outcome: "done", value: { gaps: ["No owner decision removes Import"] } }];
+  assert.equal((await run(goal, reduced, () => {
+    git(root, "restore", "--source", reduced.prdSource, "--", "PRD.md", roadmap);
+    commit(root);
+    return plan;
+  })).task, plan.task);
+  assert.match(briefs[1], /Restore the goal.*No owner decision removes Import/s);
+  write(root, "engineering/decisions.md", "Owner decision 7. Drop Import.");
+  const authorized = { ...done, prdSource: commit(root) };
+  git(root, "rm", "-q", "PRD.md");
+  write(root, roadmap, "No open work");
+  commit(root);
+  reviews = [{ outcome: "done", value: { gaps: [], scope: "Import removed by owner decision 7 in engineering/decisions.md." } }];
+  const finished = await run(goal, authorized);
+  assert.ok(finished.done);
+  assert.equal(submitted.prdDiff, undefined);
+  assert.doesNotMatch(finished.note, /-Import|decision 7/);
+
+  // Goal review reopens a retirement. An internal pointer need not come back with the goal.
+  write(root, "PRD.md", "Export\nImport\n");
+  write(root, "AGENTS.md", "Read PRD.md");
+  write(root, roadmap, "Goal: PRD.md");
+  setup.bases.root = commit(root);
+  let parent;
+  reviews = [{ outcome: "done", value: { gaps: ["Missing Export tests"] } }];
+  const more = await run(goal, () => {
+    write(root, "PRD.md", "Export\n");
+    parent = commit(root);
+    git(root, "rm", "-q", "PRD.md");
+    write(root, roadmap, "Complete");
+    write(root, "AGENTS.md", "Read the roadmap");
+    commit(root);
+    return { ...done, prdSource: parent };
+  }, () => {
+    git(root, "restore", "--source", parent, "--", "PRD.md", roadmap);
+    commit(root);
+    return plan;
+  });
+  assert.match(briefs[1], /Missing Export tests/);
+  assert.equal(more.task, plan.task);
+  await assert.rejects(run(goal, () => {
+    write(root, "PRD.md", "Other work");
+    commit(root);
+    return plan;
+  }), /Planning changed PRD.md/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

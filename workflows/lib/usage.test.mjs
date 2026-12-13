@@ -1,7 +1,9 @@
 // The counting of lib/usage.mjs on a database of its own: `node lib/usage.test.mjs`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -250,6 +252,30 @@ const both = usage(db, "both", projects);
 assert.equal(both.contexts[1].start, 200);
 assert.equal(both.totals.size, 2);
 assert.equal(both.totals.get("haiku")[0], 15);
+// A report needs only its own transcripts, even among unrelated projects.
+run("many", "review-loop", "many");
+step("many", "coder-1", "many");
+turn("many", 1, u("opus", 10, 0, 0, 1));
+for (let i = 0; i < 1000; i++) {
+  const folder = join(projects, "project-" + i, "s/subagents");
+  mkdirSync(folder, { recursive: true });
+  const nativeId = "child-" + i;
+  writeFileSync(join(folder, `agent-${nativeId}.jsonl`), JSON.stringify(usageLine(1, 0, 0)));
+  if (i < 32) item("many", 1, "subagent", { driver: "claudeAgent", nativeItemRef: { nativeId } });
+}
+const scansOfProjects = mock.method(fs, "globSync");
+const reads = mock.method(fs, "readFileSync");
+syncBuiltinESMExports();
+try {
+  usage(db, "n", projects);
+  assert.equal(scansOfProjects.mock.callCount(), 0);
+  assert.equal(usage(db, "many", projects).totals.get("haiku (5m cache)")[0], 32);
+  assert.equal(reads.mock.callCount(), 32);
+  assert.equal(scansOfProjects.mock.callCount(), 1);
+} finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
+}
 rmSync(projects, { recursive: true });
 const expired = usage(db, "ledger", projects);
 assert.equal(expired.missing, 1);

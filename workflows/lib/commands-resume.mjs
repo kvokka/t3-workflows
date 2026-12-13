@@ -7,7 +7,7 @@ import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { shelve } from "./program-places.mjs";
 import { claim, verifyTree, worktrees } from "./ownership.mjs";
-import { childrenOf, drainChildren, exec, findRun, git, settled, showRun, tree } from "./shell.mjs";
+import { LOOP, childrenOf, drainChildren, exec, findRun, git, settled, showRun, tree } from "./shell.mjs";
 
 const S = Schema;
 
@@ -22,9 +22,13 @@ export const Stuck = S.Struct({ tree: S.Array(S.String), paused: S.Array(Pause),
 export const runTree = (live) =>
   Effect.gen(function* () {
     const tree = new Set(live);
-    for (const parent of tree)
-      for (const { run } of yield* childrenOf(parent))
-        if (run?.endedAt === null) tree.add(run.id);
+    const parents = new Set(live);
+    for (const parent of parents)
+      for (const { run } of yield* childrenOf(parent)) {
+        if (run?.endedAt !== null) continue;
+        tree.add(run.id);
+        if (run.workflow !== LOOP) parents.add(run.id);
+      }
     return [...tree];
   });
 // T3 checks pauses and updatedAt for automatic retries. A successful step resets

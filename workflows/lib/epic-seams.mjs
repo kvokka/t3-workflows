@@ -1,5 +1,6 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
 import { FAN_OUT } from "./parallel.mjs";
+import { onBranch } from "./ownership.mjs";
 import { attempt, commitsOf, takeOver } from "./brief.mjs";
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText, taskFor, withProviders } from "./epic-text.mjs";
@@ -68,6 +69,7 @@ export const seamsOf = (ctx) =>
     const { input, run, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end } = ctx;
     yield* title(`seams · ${headline}`);
     const seams = [];
+    const { heads } = ctx;
     const side = (phase, repo, group) => {
       const recoverWork = input.begun && (phase === "serve" || phase === "use") && !seams.some((s) => s.sides.has(repo));
       const previous = new Map(group.map((s) => [s.number, s.sides.get(repo)?.gaps]));
@@ -141,11 +143,18 @@ export const seamsOf = (ctx) =>
           return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
         }
       }
+      // An agent's report alone cannot establish which commit the next side should read.
+      const commits = yield* Effect.all(jobs.map(([repo], i) =>
+        step(`${turns[i].name}/head`, { returns: Schema.String, retry: READ_RETRY },
+          Effect.map(onBranch({
+            project: repos[repo].path, worktree: places[repo].path, branch, base: heads[repo], clean: true,
+          }), (at) => at.head))), { concurrency: FAN_OUT });
       for (const [i, [repo, group]] of jobs.entries()) {
+        heads[repo] = commits[i];
         const { contracts } = results[i].value;
         for (const s of group) {
           const built = contracts.find((c) => c.seam === s.number);
-          s.sides.set(repo, built);
+          s.sides.set(repo, { ...built, head: heads[repo] });
           if (phase === "use") for (const gap of built.gaps) s.gaps.push(`\`${repo}\`: ${gap}`);
         }
       }

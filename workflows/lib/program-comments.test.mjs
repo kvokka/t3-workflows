@@ -21,6 +21,7 @@ const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, callback) => {
   if (threadShow(file, args)) return execFile(file, args, options, callback);
   if (file === "git") {
+    if (args.includes("status")) return callback(null, `# branch.oid ${"a".repeat(40)}\n# branch.head program/p`, "");
     if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
     if (args[0] === "cat-file") return callback(null, "Report", "");
     if (args[0] === "rev-list") return callback(null, "0", "");
@@ -51,6 +52,8 @@ mock.method(childProcess, "execFile", (file, args, options, callback) => {
     return callback(null, JSON.stringify({ data: { nodes } }), "");
   }
   assert.ok(args.includes(`url=${issue}`));
+  if (args[3].includes("subIssues(first:"))
+    return callback(null, JSON.stringify({ data: { resource: { subIssues: { nodes: [] } } } }), "");
   assert.match(args[3], /editor \{ login \}/);
   if (unavailable) return callback({ code: 1 }, "", "service unavailable");
   const comments = { nodes: messages, pageInfo: { hasNextPage: false } };
@@ -76,6 +79,9 @@ const { OWNERS } = await import("./connected.mjs");
 OWNERS.splice(0, OWNERS.length, "owner");
 const { readPrompts } = await import("./shell.mjs");
 const prompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop", "by-epic", "prd", "completion", "plan-review"]).run();
+const setup = (root) => ({
+  worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, repos: {}, places: { root },
+});
 const run = (input, ...answers) => {
   unavailable = false;
   turns = answers;
@@ -87,7 +93,7 @@ const run = (input, ...answers) => {
   const root = "/tmp/o/product";
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
-    setup: { loop: input.loop, worktree: root, bases: { root: "a".repeat(40) }, repos: {}, places: { root } },
+    setup: { ...setup(root), loop: input.loop },
     land: (_, __, ___, shown, read) => {
       if (pending) messages.push(...pending.comments);
       return Effect.as(pending ? Effect.void : acknowledge(root, read), { pulls: "", pending });
@@ -180,7 +186,7 @@ try {
   const previous = "Report".padEnd(24_000, "r");
   await architect({
     input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,
-    branch: "program/p", previous, setup: { loop: true, worktree: root, roadmap: "roadmap.md", repos: {}, places: { root } },
+    branch: "program/p", previous, setup: { ...setup(root), loop: true, roadmap: "roadmap.md" },
     prompts,
   }).run();
   assert.ok(plans[0].length < 120_000);
@@ -214,7 +220,7 @@ try {
   messages = [];
   const context = {
     input: { root, goal: "Report" }, run: { id: "planning" }, id: "p", issue, n: 1, branch: "program/p", prompts,
-    setup: { worktree: root, bases: { root: "a".repeat(40) }, repos: {}, places: { root } },
+    setup: setup(root),
   };
   const finish = () => history.run(architect({ ...context, ...reporting(context) }));
   await assert.rejects(finish(), /HTTP 503/);

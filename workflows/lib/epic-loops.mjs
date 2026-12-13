@@ -4,9 +4,10 @@ import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, bullets, launch, wavePoll, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
 import { FAN_OUT } from "./parallel.mjs";
 import { begunFor } from "./brief.mjs";
+import { keepPair } from "./comparison.mjs";
 import { withProviders } from "./epic-text.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
-import { CHANGED_RULES, Snapshot, snapshotOf, rootAt, rulesStamp, rulesText, manualChecks } from "./epic-rules.mjs";
+import { CHANGED_RULES, WaveRules, waveRules, withOverview, snapshotOf, rootAt, rulesStamp, rulesText, manualChecks } from "./epic-rules.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -31,7 +32,9 @@ export const loopsOf = (ctx) =>
     const { input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end } = ctx;
     // Seams use the accepted plan. Later waves may take committed changes from root work.
     const { snapshot } = ctx;
+    const heads = Object.fromEntries(working.map((repo) => [repo, repo === "root" ? snapshot.head : places[repo].base]));
     let accepted = snapshot;
+    const stamp = rulesStamp(snapshot.rules);
     yield* step("rules", { returns: S.String, retry: READ_RETRY }, rootAt(places.root.path, branch, snapshot.head));
     const rulesFor = (names, writing = false) => {
       const topics = plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules);
@@ -42,22 +45,21 @@ export const loopsOf = (ctx) =>
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks, { more = false, gaps = {} } = {}) =>
       Effect.gen(function* () {
-        const expected = working.includes("root") ? last.root?.result?.head : snapshot.head;
+        const expected = last.root ? last.root.result?.head : heads.root ?? snapshot.head;
         // The child verifies ownership and ancestry in placeOf before a coder can touch unfinished work.
         const recovery = more && Object.hasOwn(tasks, "root");
-        const read = yield* step.try(`rules-${tag}`, { returns: Snapshot, retry: READ_RETRY }, Effect.gen(function* () {
+        const read = yield* step.try(`rules-${tag}`, { returns: WaveRules, retry: READ_RETRY }, Effect.gen(function* () {
           if (recovery) {
             const at = yield* tree(places.root.path);
             if (at.branch !== branch || (expected && expected !== at.head))
               return yield* Effect.fail(new Error(`Cannot resume root on ${branch} at ${expected ?? "its last commit"}, found ${at.branch} at ${at.head}`));
-            if (at.dirty) return accepted;
+            if (at.dirty) return { head: accepted.head, stamp };
           }
-          return yield* snapshotOf(places.root.path, branch, expected);
+          return waveRules(accepted, yield* snapshotOf(places.root.path, branch, expected));
         }));
         if (read.outcome === "failed") return yield* end(read.reason);
-        accepted = read.value;
-        const stamp = rulesStamp(accepted.rules);
-        if (stamp !== rulesStamp(snapshot.rules)) return yield* end(CHANGED_RULES);
+        if (read.value.stamp !== stamp) return yield* end(CHANGED_RULES);
+        accepted = withOverview(accepted, read.value);
         const rootHead = accepted.head;
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         const parent = { run: run.id, tag: input.waited?.tag ?? branch };
@@ -85,7 +87,8 @@ export const loopsOf = (ctx) =>
               const wait = yield* launch(parent, path, LOOP, prefix + repo, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
-                epic: { id, repo, working, rules: rulesFor([repo]), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending },
+                epic: { id, repo, working, rules: rulesFor([repo]), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending,
+                  ...(!next.continue && { head: heads[repo] }) },
                 ...next,
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
@@ -101,7 +104,7 @@ export const loopsOf = (ctx) =>
           const ran = yield* wait(poll);
           const result = yield* step(`${path}/result`, { returns: S.NullOr(LoopResult), retry: READ_RETRY },
             childResult(ran, LoopResult, branch, places[repo].path));
-          last[repo] = { ...ran, result, source, gaps };
+          last[repo] = { ...ran, result: keepPair(last[repo]?.result, result), source, gaps };
         })), { concurrency: "unbounded" });
         const lines = Object.keys(tasks).map((repo) => {
           const { result, outcome, runId } = last[repo];
@@ -168,5 +171,5 @@ export const loopsOf = (ctx) =>
         }
         return rows;
       });
-    return { rulesFor, wave, settle, reconcile };
+    return { rulesFor, heads, wave, settle, reconcile };
   });

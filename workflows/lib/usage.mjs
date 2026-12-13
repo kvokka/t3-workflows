@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { t3Path } from "./run-files.mjs";
@@ -46,15 +46,21 @@ const agentStarts = (db) => {
 
 // A provider turn is a count for the main agent. Claude's native children can have
 // only a transcript. Read each once and use its calls for both tables.
-const transcript = (projects, id) => {
-  if (!/^[\w-]+$/.test(id)) return;
-  const [file] = globSync(`*/*/subagents/agent-${id}.jsonl`, { cwd: projects });
+const transcriptPaths = (projects) => {
+  const paths = new Map();
+  for (const file of globSync("*/*/subagents/agent-*.jsonl", { cwd: projects })) {
+    const name = basename(file);
+    if (!paths.has(name)) paths.set(name, join(projects, file));
+  }
+  return paths;
+};
+const transcript = (file) => {
   if (!file) return;
   const calls = new Map();
   let compactions = 0;
   let partial = false;
   try {
-    for (const line of readFileSync(join(projects, file), "utf8").trim().split("\n")) {
+    for (const line of readFileSync(file, "utf8").trim().split("\n")) {
       const { message, subtype } = JSON.parse(line);
       if (subtype === "compact_boundary") compactions++;
       // A response of several blocks repeats its usage once per block.
@@ -111,6 +117,7 @@ const tree = (db, runId) => {
 // A child can have turn counts, context events, both or neither. Fill each
 // missing source independently so an expired event never changes the tokens.
 const sources = (db, projects) => {
+  let paths;
   const turns = db.prepare("SELECT ordinal, payload_json FROM orchestration_v2_projection_provider_turns WHERE thread_id = ? ORDER BY ordinal, started_at");
   const calls = db.prepare(`SELECT json_extract(payload_json, '$.ordinal') AS turn, json_extract(payload_json, '$.model') AS model,
       json_extract(payload_json, '$.tokenUsage.inputTokens') AS size, json_extract(payload_json, '$.tokenUsage.maxTokens') AS window
@@ -132,8 +139,9 @@ const sources = (db, projects) => {
     let events = thread ? calls.all(thread) : [];
     const activity = thread ? items.all(thread) : [];
     const counted = counts.some((t) => t.turnTokenUsage?.inputTokens != null);
-    if (transcriptId && (!counted || !events.length)) {
-      const log = transcript(projects, transcriptId);
+    if (transcriptId && (!counted || !events.length) && /^[\w-]+$/.test(transcriptId)) {
+      paths ??= transcriptPaths(projects);
+      const log = transcript(paths.get(`agent-${transcriptId}.jsonl`));
       if (log?.turns.length) {
         if (!counted) counts = log.turns;
         if (!events.length) {

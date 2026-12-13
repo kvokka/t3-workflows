@@ -6,6 +6,7 @@ import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { LoopResult, fill, notify, resultOf, runLink, tree } from "./shell.mjs";
 import { step } from "./step.mjs";
+import { inspectPair, pairText } from "./comparison.mjs";
 
 const { stop } = T3;
 const S = Schema;
@@ -67,6 +68,8 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));
         const at = setup ? yield* tree(setup.worktree) : null;
         const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
+        const pair = passed && approved.comparison;
+        if (pair) yield* inspectPair(pair.folder, pair, setup.base, reviewedHead);
         const rootHead = input.epic && input.epic.repo !== "root" ? input.epic.rootHead : setup?.shared?.head;
         const verdict = {
           disposition: passed ? "passed" : "stopped",
@@ -74,6 +77,7 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
             `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
           worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null,
           ...(passed && rootHead && { rootHead }),
+          ...(pair && { comparison: pair }),
           // A stopped loop can appear verbatim in a public question. Keep raw reports out.
           score, summary: passed && direct ? direct : summary,
         };
@@ -82,7 +86,8 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
       }));
       const where = setup ? ` The work is in ${result.worktree}, on ${result.branch}, at ${result.head}.` : "";
       const message = result.outcome + "." + where;
-      yield* notify("notify", input.thread, run.id, `The review-loop run ${run.id} (${headline}) has ended: ${message}\n\n${result.summary ?? ""}`);
+      const evidence = result.comparison ? `\n\n${pairText(result.comparison)}` : "";
+      yield* notify("notify", input.thread, run.id, `The review-loop run ${run.id} (${headline}) has ended: ${message}\n\n${result.summary ?? ""}${evidence}`);
       if (result.disposition === "stopped") return yield* stop(message);
       return { ...result, ...counts };
     });

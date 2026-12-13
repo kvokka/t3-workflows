@@ -2,6 +2,7 @@
 // `/t3 resume` goes on with (lib/commands-resume.mjs): what its builds left in each repository, told to the architect of
 // the run that goes on and to the build that takes it over.
 import { PROGRAM, branchOf, tagOf } from "./program-keys.mjs";
+import { planAnswersOf } from "./epic-schema.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { handoff } from "./review-loop-history.mjs";
 import { ancestor } from "./ownership.mjs";
@@ -31,7 +32,7 @@ const standLoops = (builds) => Effect.gen(function* () {
 // What `epics`, the runs that built it (epics, or review loops of the root), newest first, left in the
 // repositories of `places` over `branch`, which the run that goes on starts from: the branches with commits it lacks, the stashes of what was uncommitted (`home` of lib/program-places.mjs
 // names them after the branch), and where the last loop of each repository stood. As a private handoff, null when
-// they left neither work nor a review. A branch that a newer one of them holds is not named again. A stash always is: no commit says
+// they left no work, review or owner answer. A branch that a newer one of them holds is not named again. A stash always is: no commit says
 // whether it was taken over.
 export const leftOf = (places, branch, epics, run, step) =>
   Effect.gen(function* () {
@@ -65,11 +66,17 @@ export const leftOf = (places, branch, epics, run, step) =>
       if (lines.length > 0) found.set(repo, `In \`${path}\`:\n${lines.join("\n")}`);
     }
     const loops = yield* standLoops(epics);
-    for (const epic of epics.filter((r) => r.id))
+    const planning = [];
+    for (const epic of epics.filter((r) => r.id)) {
+      if (epic.workflow !== LOOP) {
+        const answers = Option.getOrNull(yield* planAnswersOf(epic.id).get);
+        if (answers) planning.unshift(answers);
+      }
       for (const loop of epic.workflow === LOOP ? [epic] : yield* runsOf({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
         const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
         loops.push({ id: loop.id, repo });
       }
+    }
     for (const { repo, label = repo, id } of loops) {
       const kept = Option.getOrNull(yield* T3.store.entry(keptKey(id), Kept).get);
       if (!kept || (!kept.history.length && !kept.answers.length)) continue;
@@ -80,7 +87,7 @@ export const leftOf = (places, branch, epics, run, step) =>
       state.links.push(runLink(id, keptKey(id)));
       stood.set(label, state);
     }
-    if (!found.size && !stood.size) return null;
+    if (!found.size && !stood.size && !planning.length) return null;
     const work = found.size
       ? `The earlier work has no review as a whole. Owner commits are binding. The worktrees may lack these changes. ` +
         `The original work is visible with \`git log ${branch}..<commit>\` and \`git show <commit>:<file>\`.`
@@ -94,5 +101,5 @@ export const leftOf = (places, branch, epics, run, step) =>
         `Full history in T3, newest first\n${links.join("\n")}`,
       ].filter(Boolean).join("\n\n"));
     const common = `## The work already begun\n\n${work}\n\nFor missing details only, see step \`${step}\` in \`t3 workflow show ${run} --json\`.`;
-    return { common, repos: Object.fromEntries(found) };
+    return { common, repos: Object.fromEntries(found), ...(planning.length && { planAnswers: planning.join("\n") }) };
   });

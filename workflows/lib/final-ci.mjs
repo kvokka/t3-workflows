@@ -1,7 +1,7 @@
 // The final gate checks a reviewed commit as it stands. A fixer would invalidate the review.
-import { tmpdir } from "node:os";
+import { ciLogs } from "./run-files.mjs";
 import { join } from "node:path";
-import { rootAt } from "./epic-rules.mjs";
+import { rootAt, ruleFailures } from "./epic-rules.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { live } from "./live.mjs";
 import { changedChecks } from "./project.mjs";
@@ -15,27 +15,33 @@ export const consumers = (name, { worktree, head }, base, members) =>
       try: () => changedChecks(worktree, base, head, members), catch: (cause) => cause,
     }));
 
-export const finalCI = ({ repo, worktree }, root, branch, ci, logs, prints) =>
+export const finalCI = ({ repo, worktree }, root, branch, ci, run, prints) =>
   Effect.gen(function* () {
     const shared = repo === "root" ? undefined : { root: root.worktree, head: root.head };
     return yield* ciOf("final", {
-      ci, prints, setup: { worktree, branch, shared }, budgets: yield* budgetsOf(worktree), logs: join(logs, repo),
+      ci, prints, setup: { worktree, branch, shared }, budgets: yield* budgetsOf(worktree), logs: join(ciLogs(run.id), repo),
     });
   });
 
 export const passedCI = (result, head) =>
   result.head === head && result.stable && !result.code && !result.timedOut;
 
-// Only the copies assembled for this result acquire the new root on success.
-export const recheck = (run, prefix, branch, root, pending) =>
+// A rule change needs a new plan. Only check and record new pairs under the approved rules.
+export const recheck = ({ run, branch, root, pending, approved, tag }) =>
   Effect.gen(function* () {
+    const previous = approved.filter(({ head }) => head !== root.head);
+    if (previous.length) {
+      const failures = yield* ruleFailures(run, tag ? `build-rules-${tag}` : "final-rules", root, branch, previous);
+      if (failures.length) return failures;
+    }
+    const prefix = tag ? `build-ci-${tag}` : "final-ci";
     const checks = yield* Effect.all(pending.map((project) => {
       const { repo, worktree, head } = project;
       const name = `${prefix}-${repo}`;
       return live(name, { returns: Ci }, (prints) => Effect.gen(function* () {
         yield* rootAt(worktree, branch, head);
         const { ci } = yield* ciOfProject(worktree, head);
-        return yield* finalCI(project, root, branch, ci, join(tmpdir(), `epic-ci-${run.id.slice(0, 8)}`), prints);
+        return yield* finalCI(project, root, branch, ci, run, prints);
       }));
     }), { concurrency: CI_LIMIT });
     const failures = [];

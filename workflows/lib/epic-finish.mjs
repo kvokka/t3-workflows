@@ -5,12 +5,13 @@ import { consumers, recheck } from "./final-ci.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { comment, delivery, hasCommits, marker, mergeOrder, pullRequest, pushCommit, rootFirst, setPulls, sign } from "./github.mjs";
 import { bullets, fill, loopPassed, notify, numbered, publicStep, resultOf } from "./shell.mjs";
-import { ruleFailures } from "./epic-rules.mjs";
 import { onBranch } from "./ownership.mjs";
 import { removeWorktree } from "./epic-repos.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
 import { step, toText } from "./step.mjs";
+import { pairText } from "./comparison.mjs";
+import { publishComparisons } from "./program-evidence.mjs";
 
 const S = Schema;
 
@@ -40,6 +41,7 @@ export const finishOf = (ctx, disposition, outcome) =>
         worktree: place.path,
         head,
         ...(reviewed && result.rootHead && { rootHead: result.rootHead }),
+        ...(reviewed && result.comparison && { comparison: result.comparison }),
         issue: tickets[repo] ?? null,
         pull: null,
       });
@@ -60,9 +62,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       const pending = repos.filter((r) => r === root
         ? !tasked.has("root") && root.head !== places.root.base
         : (tasked.has(r.repo) || affected.includes(r.repo)) && r.rootHead !== root.head);
-      const failures = yield* recheck(run, "final-ci", branch, root, pending);
-      if (root.head !== ctx.snapshot.head)
-        failures.push(...(yield* ruleFailures(run, "final-rules", root, branch, [ctx.snapshot])));
+      const failures = yield* recheck({ run, branch, root, pending, approved: [ctx.snapshot] });
       if (failures.length) {
         disposition = "failed";
         outcome = failures.join("; ");
@@ -101,6 +101,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       yield* step("publish-trees", { returns: S.Void }, verify());
       // A member push can start hosted CI. Publish even an unchanged local root base it needs.
       const publish = rootFirst(repos.filter((r) => r.repo === "root" || tasked.has(r.repo)));
+      const pairs = required ? yield* publishComparisons(run.id, branch, publish) : Object.create(null);
       for (const repo of publish) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
@@ -120,7 +121,8 @@ export const finishOf = (ctx, disposition, outcome) =>
                 pullRequest(repo.worktree, branch, repo.head, {
                   title: plan.title,
                   draft: !required,
-                  body: () =>
+                  body: (url) =>
+                    (pairs[name] ? pairText(pairs[name], url) + "\n\n" : "") +
                     // When the root alone has a task, the epic's issue is its ticket.
                     (part
                       ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name] ?? issue}`
@@ -150,6 +152,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       publication = [
         pulls.length && `🔀 **Pull requests${required ? "" : " (drafts)"}, in the order to merge**\n\n` +
           numbered(pulls.map(({ repo, pull }) => `\`${repo}\`: ${pull}`)),
+        ...pulls.filter((r) => pairs[r.repo]).map((r) => pairText(pairs[r.repo], r.pull.split("/pull/")[0])),
         unavailable.length && `⚠️ **Publication failures**\n\n${bullets(unavailable)}`,
       ].filter(Boolean).join("\n\n") || "No pull requests. No repository has new commits.";
     }
@@ -197,7 +200,8 @@ export const finishOf = (ctx, disposition, outcome) =>
       run.id,
       `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of each repository:\n` +
         bullets(repos.map((r) => `${r.repo}: ${gone.has(r.repo) ? "worktree removed" : r.worktree}`)) +
-        `\n\n${summary ?? ""}`,
+        `\n\n${summary ?? ""}` +
+        repos.filter((r) => !r.pull && r.comparison).map((r) => `\n\n${pairText(r.comparison)}`).join(""),
     );
     return { outcome, disposition, summary, branch, repos: toText(repos) }; // T3 shows the first in the row of the run
   });

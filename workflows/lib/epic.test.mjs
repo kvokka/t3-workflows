@@ -163,20 +163,36 @@ try {
     return body;
   });
   const members = { api: { path: api }, "more-1-api": { path: root } };
+  const last = {};
   const trial = await loopsOf({
     input: {}, run: { id: "other" }, id: "test", snapshot: accepted, branch: "epic/trial", plan, working: ["root", ...Object.keys(members)], repos: members, end: T3.stop,
-    places: { root: { path: root }, ...members }, last: {}, tickets: {}, log: [],
+    places: { root: { path: root }, ...members }, last, tickets: {}, log: [],
   }).run();
   await trial.wave("build", { api: "a", "more-1-api": "b" }).run();
   await trial.wave("build-more-1", { api: "c" }).run();
   for (const path of ["loop/build/more-1-api", "loop/build-more-1/api"])
     for (const suffix of ["", "/start", "/result"]) assert.ok(names.has(path + suffix));
 
+  // Journal an overview only when it changes. Its deletion must also reach the next brief.
+  const overview = join(root, "engineering/system/overview.md");
+  for (const text of ["New overview", null]) {
+    if (text) writeFileSync(overview, text);
+    else rmSync(overview);
+    git(root, "add", ".");
+    git(root, "commit", "-qm", "docs: change overview");
+    last.root = { result: { head: git(root, "rev-parse", "HEAD") } };
+    await trial.wave(text ? "add-overview" : "remove-overview", { api: "read" }).run();
+    assert.equal(started.at(-1).epic.rules.includes("New overview"), !!text);
+    assert.match(started.at(-1).epic.rules, /New rules/);
+  }
+
   // A topic that now applies changes the obligations even if the old plan never named it.
   mkdirSync(join(root, "engineering/system/rules"));
   writeFileSync(join(root, "engineering/system/rules/api.md"), "When: API changes\nInclude a migration");
   git(root, "add", ".");
   git(root, "commit", "-qm", "docs: add binding API rule");
+  await assert.rejects(trial.wave("unreviewed", { api: "d" }).run(), /Expected a clean epic\/trial/);
+  last.root = { result: { head: git(root, "rev-parse", "HEAD") } };
   await assert.rejects(trial.wave("build-more-2", { api: "d" }).run(), /Shared rules changed/);
   assert.ok(!names.has("loop/build-more-2/api/start"));
 } finally {

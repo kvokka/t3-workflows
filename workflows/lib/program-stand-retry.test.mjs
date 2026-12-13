@@ -57,13 +57,18 @@ try {
     const id = key.split("/").at(-1);
     assert.equal(input.begun, "private decision");
     assert.doesNotMatch(input.task, /private decision/);
+    if (id === "e2e-fix-1-1") {
+      assert.equal(input.continue, "e2e-write-1");
+      assert.equal(input.base, commits.at(-1));
+      git(root, "merge-base", "--is-ancestor", commits[0], input.base);
+    }
     if (id === "e2e-fix-6-1") {
       assert.equal(input.continue, undefined);
       assert.match(input.task, /stack-e2e exited 1.*runner broken.*Export.*all tests/s);
     }
     // A product diagnosis leaves the failing test and the branch intact.
     const head = id === "e2e-fix-3-1" ? git(root, "rev-parse", "HEAD") :
-      commit(id === "e2e-write-4" ? "engineering/system/rules.md" : id, id);
+      commit(["e2e-write-4", "e2e-write-7"].includes(id) ? "engineering/system/rules.md" : id, id);
     commits.push(head);
     const on = git(root, "branch", "--show-current");
     assert.equal(input.branch, on);
@@ -108,6 +113,7 @@ try {
     milestone: { ...c.milestone, e2e: { write: "new test", run: { mode: "none" } } } };
   const failed = await history.run(checkOf(writing, {}, result.stored));
   assert.equal(failed.stored.disposition, "failed");
+  assert.ok(!history.journal.has("stand-build-2-1"));
   assert.equal(failed.stored.repos[1].rootHead, previous);
   assert.match(failed.stored.outcome, /api .*failed CI with root/);
   assert.deepEqual(pairs(), [previous, commits.at(-1)]);
@@ -130,8 +136,10 @@ try {
       touch "$EPIC_STATE/order"
       echo 'fail: missing order'
       exit 1` } : s) }));
+  const comparison = { description: "Export adds headers", head: member.head, base: "a".repeat(40),
+    format: "txt", folder: dir, before: "b".repeat(64), after: "c".repeat(64) };
   const original = { branch: "epic/original", disposition: "passed",
-    repos: [{ ...stored.repos[0], head: broken }, { ...member, rootHead: broken }] };
+    repos: [{ ...stored.repos[0], head: broken }, { ...member, rootHead: broken, comparison }] };
   const rebuilding = { ...c, n: 3, m: "m3", heads: [], shows: [],
     milestone: { ...c.milestone, e2e: { write: "", run: { mode: "all" } } } };
   // Lose the reply after the command changed the order but before T3 recorded the step.
@@ -157,27 +165,37 @@ try {
   assert.equal(readFileSync(output, "utf8"), "fail: missing order\n");
   assert.match(history.journal.get("e2e-3-1"), /exited 1: fail: missing order/);
   assert.equal(rebuilt.stored.disposition, "passed");
+  assert.deepEqual(rebuilt.stored.repos[1].comparison, comparison);
   assert.equal(rebuilt.stored.repos[1].rootHead, git(root, "rev-parse", "HEAD"));
   assert.equal(pairs().length, 3);
   await stopStands("owner").run();
 
-  // Green shared checks cannot approve a new requirement introduced by the writer.
+  // A new requirement introduced by the writer needs replanning before more CI.
   mkdirSync(join(root, "engineering/system"), { recursive: true });
   const changed = await history.run(checkOf({ ...writing, n: 4, m: "m4" }, {}, rebuilt.stored));
   assert.equal(changed.stored.disposition, "failed");
   assert.match(changed.stored.outcome, /Shared rules changed/);
-  assert.equal(pairs().length, 4);
+  assert.equal(changed.stored.repos[1].rootHead, rebuilt.stored.repos[1].rootHead);
+  assert.equal(pairs().length, 3);
+
+  // An epic can assign only the root. Its approved rules still bind the writer.
+  const { rootHead, ...untouched } = member;
+  const alone = await history.run(checkOf({ ...writing, n: 7, m: "m7" }, {}, {
+    ...rebuilt.stored, repos: [changed.stored.repos[0], untouched],
+  }));
+  assert.equal(alone.stored.disposition, "failed");
+  assert.match(alone.stored.outcome, /Shared rules changed/);
+  assert.equal(pairs().length, 3);
 
   // The test writer can also change a shared input for a service outside the build.
   const mapped = commit("epic.json", JSON.stringify({ repos: {
     root: { path: "." }, api: { path: "../api", sharedChecks: ["e2e-write-5"] },
   } }));
-  const { rootHead, ...untouched } = member;
   const dependent = await history.run(checkOf({ ...writing, n: 5, m: "m5" }, {}, {
     ...rebuilt.stored, repos: [{ ...rebuilt.stored.repos[0], head: mapped }, untouched],
   }));
   assert.equal(dependent.stored.repos[1].rootHead, commits.at(-1));
-  assert.equal(pairs().length, 5);
+  assert.equal(pairs().length, 4);
 
   // Existing tests need no writer. A runner repair uses the same stand and no new build.
   const runner = commit("t3.json", JSON.stringify({ scripts: scripts.map((s) => s.name === "stack-e2e"
