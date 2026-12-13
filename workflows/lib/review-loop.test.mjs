@@ -87,7 +87,7 @@ T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
   // A turn can correct earlier submissions before its final answer.
   if (!Array.isArray(session)) return { outcome: "done", value: session };
   for (const value of session.slice(0, -1)) {
-    const problem = validate(returns, value);
+    const problem = validate(returns, value, { onExcessProperty: "error" });
     if (problem === true) return { outcome: "done", value };
     corrections.push(problem);
   }
@@ -174,10 +174,11 @@ try {
   assert.match(briefs["coder-2"], /palette trace/);
 
   // Only coder requests can start checks. Older results keep their revision and path without old log excerpts.
-  const incoming = { ...bug, checks: [requestCheck] };
+  const incoming = [{ ...bug, checks: [requestCheck] }, bug];
   await run({
     "coder-1": { ...done, checks: [requestCheck] }, "reviewer-1": incoming, "coder-2": done, "reviewer-2": pass,
   }, { "checks-1": [checkedMix], "ci-1": { ...green, log: "first.log" } });
+  assert.match(corrections[0], /excess property.*"checks"/s);
   assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "reviewer-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
   assert.match(briefs["reviewer-2"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-2"], /palette trace/);

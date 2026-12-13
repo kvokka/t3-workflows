@@ -168,8 +168,7 @@ Read them with `t3 workflow store list "notifications/$T3CODE_THREAD_ID/" --json
 
 ### Commands on an issue
 
-A comment on an issue of a connected repository starts and stops the runs there (`github-comment.mjs`). The command is
-the whole comment:
+On an issue in a connected repository, post a command as the entire comment (`github-comment.mjs`).
 
 | Comment | What it does |
 |---|---|
@@ -190,22 +189,20 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 | an epic that ended or was cancelled without passing, or is retired | a new epic [goes on with its work](epic/README.md#going-on-after-an-epic) |
 | an epic that passed; a review loop that ended | nothing: the reply says so |
 
-- Commands on a sub-issue target the parent program or epic even after it ends. Start a replacement on
-  the parent's own issue. On an owner-created issue the latest start or saved input identifies the attempt.
-  A late final report belongs to its own run. Stops follow automatic handoffs. An immediate stop cancels
-  active successors too. An explicit restart starts a new chain and records its ID before recovery.
-  When timestamps tie, only a marker preceding the command establishes that the target existed.
-- Starts reserve the issue across pauses. Retry a paused command with `t3 workflow resume <run>` using
-  the id in the reply. Even if the command lost its reply or was cancelled, `/t3 resume` can wake a
-  paused run identified by the workflow and exact comment key. The latest verified comment ID in
-  `github-commands/<encoded issue URL>` prevents late commands from targeting a newer start.
+- A sub-issue also controls its parent program or epic. Start a replacement on the parent's issue.
+  The latest start or saved input identifies the attempt. A stop follows automatic handoffs.
+  An explicit restart starts a new chain. If a start reply follows the stop on GitHub, the run must
+  match an earlier owner command by exact key and have started in an earlier second.
+  Within the same second, the start marker must precede the stop.
+- Starts reserve the issue across pauses. Retry a paused command with `t3 workflow resume <run>`
+  using the ID in the reply. A lost start reply still allows `/t3 resume` by workflow and exact key.
+  The latest verified comment ID in `github-commands/<encoded issue URL>` protects newer starts.
+  Across a program and its sub-issues, the newest `/t3 stop` or `/t3 resume` wins for its chain.
 - A resume records each wake separately. Before retrying, it compares the pause time, counter and failed
   step attempts. If they changed, inspect the run before sending another command.
-- Only logins in [`OWNERS`](lib/connected.mjs) can issue commands or direct the program on GitHub.
-  Commands must be original issue comments. GitHub supplies the author. Agents never see `/t3` comments.
-  The workflow marks them with 👀 and answers unknown commands with the command list.
-- A fresh `/t3 program` or `/t3 epic` uses the workflow defaults. Commands use the connected checkout and report on
-  the issue. They carry no thread, watcher or worktree from another run.
+- Only [`OWNERS`](lib/connected.mjs) can direct the program on GitHub. The workflow verifies authors,
+  ignores edits, marks commands with 👀 and lists valid commands for unknown ones. Agents never see `/t3` comments.
+- Fresh starts use workflow defaults and the connected checkout. Commands report on the issue and inherit no thread, watcher or worktree.
 
 ### Settings on resume
 
@@ -323,11 +320,12 @@ A session that commits (a loop's coder, a seam's side, an architect) puts in the
 did and why, and ends it with the trailers `Refs: <the run's issue>` (when it has one; a milestone's issue is a
 sub-issue of its program's) and `T3-Run: <workflow> <run id>` (`commitsOf` of `lib/brief.mjs`).
 
-GitHub is reached through `gh`, run in each repository's own checkout, which is how a call finds its repository
-(`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
-(`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
-relation before it writes. The workflow reads every page of comments and checks that its own account wrote
-the issue or comment carrying a marker. An unreadable `issue` ends an epic and pauses a program. A sub-issue that cannot be made
+[`lib/github.mjs`](lib/github.mjs) runs `gh` in each repository's checkout. Before writing it checks the
+branch's open pull request, relation or hidden marker (`<!-- t3 epic <run> <repository> -->`).
+It reads every page of comments and trusts only the final line of an issue or unedited comment by its own
+account. Quotes in the text do not count. A retry attaches a task left without a parent after creation.
+A different parent pauses the step before it edits the task.
+An unreadable `issue` ends an epic and pauses a program. A sub-issue that cannot be made
 pauses them, and so does an epic's plan that cannot be posted; a program's comment on its plan that fails stands in the
 journal alone, and the milestone is built. The issue of a milestone that cannot be closed pauses the program: it is the
 record that the milestone is settled. A merged milestone also waits for its accepted commits on every
@@ -354,7 +352,7 @@ For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that sa
 | The board of requests | T3's store, `epic/<id>/board` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
-| A stop for the current chain of program runs | T3's store, `program-stops/<first run id in chain>` |
+| A chain’s latest stop or withdrawal (a null URL) | T3's store, `program-stops/<first run id in chain>` |
 | A pending GitHub command and an immediate stop for its exact key | T3’s store, `github-starts/<encoded issue URL>` and `github-stops/<command run id>` |
 | An edited comment the architect acknowledged | T3's store, `comment-edits/<node id>` |
 | PRs being marked ready and the changes the run confirmed | T3's store, `pulls/<run id>` |

@@ -8,7 +8,7 @@
 // Its design and its input: epic/README.md. What the workflows share: README.md.
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
-import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
+import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { unseen } from "./lib/requests.mjs";
 import { finishWork, bullets, fill, findRun, invalidLimits, loopPassed, readPrompts, cancellation, pendingNotice } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
@@ -45,7 +45,7 @@ export default workflow(
           `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
           "Cleanup closes the issues it made for its repositories." + pulls;
         if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), madeBy("epic", end.id), text(false));
+        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), end.id, text(false));
         yield* forgetPulls(end.id);
       }),
   },

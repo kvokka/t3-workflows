@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fakeAgent, fakeStart, git, replay, fakeStep, assertReviewBrief, records } from "./test-runtime.mjs";
 
 const history = replay();
-const scenario = async (status) => {
+const scenario = async (status, missingStand = false) => {
   records.clear();
   const dir = mkdtempSync(join(tmpdir(), "program-flow-"));
   const root = join(dir, "o", "product");
@@ -37,7 +37,8 @@ cat "$HOME/cleanup"
       run: { status: "cancelled" }, steps: [{ name: "onEnd", status }],
     }));
     const limits = { ciCycles: 5, reviews: 2 };
-    let checked;
+    const deferred = { qa: [{ id: "download", action: "Verify UTF-8 download" }], e2e: { write: "", run: { mode: "named", names: ["legacy_csv"] } } };
+    let checked, successor;
     Object.assign(T3, {
       stop: (reason) => Effect.fail(new Error(reason)),
       ask: (name, { data, choices }) => Effect.sync(() => {
@@ -53,13 +54,13 @@ cat "$HOME/cleanup"
         if (name === "milestone-1-review-1") {
           assertReviewBrief(brief);
           assert.match(brief, /Export orders/);
-          assert.match(brief, /to run: `export`, `owner's orders`/);
+          if (!missingStand) assert.match(brief, /to run: `export`, `owner's orders`/);
           return { outcome: "done", value: { findings: [] } };
         }
         assert.equal(name, "milestone-1");
         return { outcome: "done", value: {
           done: false, title: "Export", task: "Export orders", note: "",
-          e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } },
+          ...(missingStand ? deferred : { e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } } }),
         } };
       }),
       runs: () => Effect.succeed(runs),
@@ -68,7 +69,14 @@ cat "$HOME/cleanup"
           assert.equal(input.milestone, 2);
           assert.equal(input.chain, "parent");
           assert.equal(key, "parent/m2/parent");
-          assert.match(input.report, /exited 75[\s\S]*end-to-end tests pass/);
+          if (missingStand) {
+            assert.match(input.report, /not checked.*stack-up/);
+            assert.deepEqual(input.deferred, deferred);
+            successor = input;
+          } else {
+            assert.match(input.report, /exited 75[\s\S]*end-to-end tests pass/);
+            assert.equal(input.deferred, null);
+          }
           return { runId: "next" };
         }
         assert.equal(name, "review-loop");
@@ -86,7 +94,7 @@ cat "$HOME/cleanup"
           { name: "stack-down", command: 'touch "$TMPDIR/stopped"' },
           { name: "stack-e2e", command: `test -f t3.json && sh -c 'test "$#" = 2 && test "$1" = export && test "$2" = "$0"' "owner's orders"` },
         ];
-        writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts }));
+        writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts: missingStand ? scripts.slice(0, 1) : scripts }) + "\n");
         git(worktree, "add", "t3.json");
         git(worktree, "commit", "-qm", "export");
         checked = git(worktree, "rev-parse", "HEAD");
@@ -120,8 +128,51 @@ cat "$HOME/cleanup"
     assert.equal(result.choice, "merge");
     assert.equal(result.next, "next");
     assert.equal(git(root, "rev-parse", "program/parent"), checked);
-    assert.equal(records.get("program/parent/m1").fell, false);
+    assert.equal(records.get("program/parent/m1").fell, missingStand);
     assert.ok(![...records.keys()].some((key) => key.startsWith("stands/")));
+    if (missingStand) {
+      assert.deepEqual(records.get("program/parent/m1").deferred, successor.deferred);
+      T3.runs = ({ workflow }) => Effect.succeed(workflow === "review-loop" ? runs.map((r) => ({ ...r, workflow })) : []);
+      const { resumeOf } = await import("./program-resume.mjs");
+      const recovered = await resumeOf("parent", "program/parent", root, "feature", null, [], "recovery").run();
+      assert.deepEqual(recovered.deferred, successor.deferred);
+      history.journal.clear();
+      writeFileSync(join(dir, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
+      T3.agent = history.agent((name, { brief }) => {
+        if (name === "milestone-2") assert.match(brief, /Missing CSV check/);
+        else assert.ok(brief.includes(JSON.stringify(deferred)), name);
+        if (name === "milestone-1") return { outcome: "done", value: {
+          done: true, note: "Export", coverage: [{ criterion: "Export", repo: "root", file: "t3.json", line: 1 }],
+        } };
+        if (name === "completion-1") return { outcome: "done", value: { gaps: ["Missing CSV check"] } };
+        if (name.startsWith("milestone-2-review-")) return { outcome: "done", value: { findings: [] } };
+        return { outcome: "done", value: {
+          done: false, title: "Verify", task: "Repair the stand", note: "", ...deferred,
+          qa: [...deferred.qa, { id: "preview", action: "Preview the report" }],
+        } };
+      });
+      // The owner drops a repair attempt with extra checks. Only the accepted work remains.
+      T3.ask = () => Effect.succeed({ value: { choice: "drop" } });
+      T3.start = fakeStart(({ name }, input, { key }) => {
+        if (name === "program") {
+          assert.equal(input.milestone, 3);
+          assert.deepEqual(input.deferred, deferred);
+          return { runId: "third" };
+        }
+        assert.equal(name, "review-loop");
+        assert.doesNotMatch(input.task, /legacy_csv|UTF-8 download/);
+        writeFileSync(join(input.worktree, "repair"), "attempt");
+        git(input.worktree, "add", "repair");
+        git(input.worktree, "commit", "-qm", "repair");
+        records.set("run-results/repair", { ...records.get("run-results/build"), branch: input.branch, head: git(input.worktree, "rev-parse", "HEAD") });
+        runs.push({ id: "repair", title: "Repair", key, status, endedAt: "then" });
+        return { runId: "repair" };
+      });
+      assert.equal((await history.run(program.body(successor, { id: "next" }))).choice, "drop");
+      assert.equal(git(root, "rev-parse", "program/parent"), checked);
+      assert.deepEqual((await resumeOf("parent", "program/parent", root, "feature", null, [], "recovery").run()).deferred, deferred);
+      return;
+    }
     // The next build was interrupted on its own branch. Recovery must shelve its edits before
     // the architect and the replacement loop read the work that remains.
     const worktree = records.get("run-results/build").worktree;
@@ -200,7 +251,8 @@ echo '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":fals
         return { outcome: "done", value: "Exported" };
       }
       assert.match(brief, /Finish the export.*last detail.*private-csv/s);
-      assert.equal(brief.includes("git stash apply"), name === "coder-1", name);
+      if (name === "coder-1") assert.match(brief, /git stash apply --index <stash>/);
+      else assert.doesNotMatch(brief, /git stash apply/);
       const value = name === "coder-1" ? { status: "blocked", report: "format ready", question: "Which language?" }
         : name === "coder-2" ? { status: "done", report: "built" } : { score: 10, findings: [], review: "verified" };
       return { outcome: "done", value: { ...value, observations: [] } };
@@ -215,8 +267,8 @@ echo '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":fals
   }
 };
 const { HOME, TMPDIR, PATH } = process.env;
-for (const status of ["cancelled", "stopped", "completed"]) {
-  await scenario(status);
+for (const [status, missingStand] of [["cancelled"], ["stopped"], ["completed", true], ["completed"]]) {
+  await scenario(status, missingStand);
   Object.assign(process.env, { HOME, PATH });
   if (TMPDIR) process.env.TMPDIR = TMPDIR;
   else delete process.env.TMPDIR;

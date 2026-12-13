@@ -8,12 +8,13 @@ import { LOOP, git, tree } from "./shell.mjs";
 import { comment, marker, ownComments } from "./github.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
-// Stage first because Git cannot stash an unresolved conflict.
+// Staging before the stash would replace the original index, including conflict stages.
 export const shelve = (path, { branch, dirty }) =>
   Effect.gen(function* () {
     if (!dirty) return;
-    yield* git(path, "add", "--all");
-    yield* git(path, "stash", "push", "--message", `left on ${branch}`);
+    if (yield* git(path, "ls-files", "--unmerged"))
+      return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
+    yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one.

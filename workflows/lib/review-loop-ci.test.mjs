@@ -220,8 +220,21 @@ try {
   assert.equal(hosted({ EPIC_ROOT_SHA: secondWave }).status, 0);
   for (const invalid of [{ EPIC_ROOT_SHA: "" }, { EPIC_ROOT_SHA: "HEAD" }, { EPIC_ROOT_SHA: secondWave, MEMBER_SHA: firstWave }])
     assert.notEqual(hosted(invalid).status, 0);
-  tool("mise", 'touch "$EPIC_ROOT/untracked"');
-  assert.notEqual(hosted({ EPIC_ROOT_SHA: secondWave }).status, 0);
+  for (const [dir, file] of [[".", "fixture"], ["$EPIC_ROOT", "check"]]) {
+    for (const edit of [`echo changed >${file}`, `echo changed >${file} && git add ${file}`, "touch untracked"]) {
+      tool("mise", `set -e\ncd "${dir}"\n${edit}\necho modified`);
+      const changed = hosted({ EPIC_ROOT_SHA: secondWave });
+      assert.match(changed.stdout, /modified/, changed.stderr);
+      assert.notEqual(changed.status, 0, `${dir}: ${edit}`);
+      if (dir === ".") {
+        const dirty = hosted({ EPIC_ROOT_SHA: secondWave });
+        assert.notEqual(dirty.status, 0);
+        assert.equal(dirty.stdout, ""); // refuse a dirty member before CI
+        git("restore", "--staged", "--worktree", file);
+        rmSync(join(worktree, "untracked"), { force: true });
+      }
+    }
+  }
 
   // Git exports its own index to hooks. Clear local Git variables before reading the other repository.
   const linked = join(root, "o", "linked");

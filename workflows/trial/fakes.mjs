@@ -36,7 +36,7 @@ const answer = (name, { workspace, project, returns }) => {
     repos: ["root", "worker"].map((repo) => ({ repo, task: "List", done: "Listed", rules: [] })),
   };
   if (name === "coder-1") {
-    const common = { observations: [], requests: [] };
+    const common = { observations: [], ...("requests" in returns.fields && { requests: [] }) };
     if (existsSync(path("cancel"))) return { ...common, status: "blocked", report: "", question: "Which orders?" };
     const cwd = workspace.worktreePath ?? project;
     if (!cwd.startsWith(home + "/")) throw Error("Outside trial: " + cwd);
@@ -51,9 +51,10 @@ const answer = (name, { workspace, project, returns }) => {
 };
 
 export const agent = (run, name, options) => Effect.gen(function* () {
-  const value = yield* step(name, { returns: options.returns ?? Schema.String }, Effect.sync(() => {
+  const returns = options.returns ?? Schema.String;
+  const value = yield* step(name, { returns }, Effect.sync(() => {
     appendFileSync(path("calls"), run + " " + name + " " + basename(options.project) + "\n");
-    return answer(name, options);
+    return Schema.decodeSync(returns)(answer(name, options), { onExcessProperty: "error" });
   }));
   return { outcome: "done", value, thread: { threadId: run + "-" + name } };
 });

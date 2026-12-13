@@ -26,12 +26,24 @@ export const newestFirst = (runs) =>
     return b.n - a.n || b.attempt - a.attempt || b.qa - a.qa;
   });
 // A milestone whose epic built a part: its issue, and what it left for a later milestone.
-export const Before = S.Struct({ issue: S.String, rest: S.String });
-// A milestone that is merged or dropped is settled; the store says so of a program that is not on GitHub
-// (`settledAt` of lib/program-told.mjs reads either): the program goes on with the next one. `fell`: its build passed and
-// its stand failed or could not be checked; the next one that ends so too goes to the owner. `report` and `before` are
-// what the next milestone gets of it, from the run that settled it and from one that goes on with the program alike.
-const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
+const Before = S.Struct({ issue: S.String, rest: S.String });
+// Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
+export const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
+  .check(S.makeFilter(({ mode, names }) => {
+    if (mode !== "named") return names === undefined || "Omit names for all and none.";
+    return (names?.length > 0 && names.every((name) => name.trim())) || "In named mode, supply at least one test name and omit blank names.";
+  }));
+const checks = {
+  qa: S.optional(S.Array(S.Struct({ id: S.String, action: S.String })).check(S.makeFilter((list) =>
+    (list.length > 0 && list.every(({ id, action }) => /^[a-z0-9_-]{1,32}$/.test(id) && action.trim()) &&
+      new Set(list.map((x) => x.id)).size === list.length) || "List each required QA action with a unique short id, or omit qa."))),
+  e2e: S.optional(S.Struct({ write: S.String, run: E2ERun })),
+};
+export const Deferred = S.Struct(checks).check(S.makeFilter(({ qa, e2e }) => !!(qa || e2e) || "Missing deferred checks."));
+export const followUp = { before: S.optional(S.NullOr(Before)), deferred: S.optional(S.NullOr(Deferred)) };
+// The next run and explicit recovery get the report, remaining epic work and unfinished checks.
+// Two successive stand failures after passing builds require an owner decision.
+const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before), deferred: S.NullOr(Deferred) });
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
 
 export const LoopIntent = S.Struct({ parent: S.String, root: S.String });
@@ -60,7 +72,7 @@ export const Payload = S.Struct({
   chain: S.optional(S.String), // full id of the first run since the last explicit start
   milestone: S.optional(S.Number), // the number of this run's milestone
   report: S.optional(S.String), // how the milestone before ended
-  before: S.optional(S.NullOr(Before)), // what its epic left out
+  ...followUp,
 }).check(S.makeFilter(({ program }) => program === undefined || programId.test(program) || "Invalid program id."));
 
 // `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
@@ -74,12 +86,6 @@ export const Setup = S.Struct({
   loop: S.Boolean,
   left: S.NullOr(Begun),
 });
-// Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
-export const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
-  .check(S.makeFilter(({ mode, names }) => {
-    if (mode !== "named") return names === undefined || "Omit names for all and none.";
-    return (names?.length > 0 && names.every((name) => name.trim())) || "In named mode, supply at least one test name and omit blank names.";
-  }));
 export const testsToRun = ({ mode, names }) =>
   mode === "named" ? names.map((name) => `\`${name}\``).join(", ") : mode === "all" ? "all tests" : "no tests";
 
@@ -94,11 +100,7 @@ export const milestoneResult = (prd, found) => draftResult(found, {
   coverage: S.optional(S.Array(S.Struct({ criterion: S.String, repo: S.String, file: S.String, line: S.Number }))),
   ...(prd && { prdSource: S.optional(S.String) }), // the parent of the commit retiring this goal's PRD.md
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
-  qa: S.optional(S.Array(S.Struct({ id: S.String, action: S.String })).check(S.makeFilter((list) =>
-    (list.length > 0 && list.every(({ id, action }) => /^[a-z0-9_-]{1,32}$/.test(id) && action.trim()) &&
-      new Set(list.map((x) => x.id)).size === list.length) || "List each required QA action with a unique short id, or omit qa."))),
-  // Without an owner request, omit e2e. An empty write still allows a run of existing tests.
-  e2e: S.optional(S.Struct({ write: S.String, run: E2ERun })),
+  ...checks,
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun

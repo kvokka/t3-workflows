@@ -56,11 +56,12 @@ one.
   dropped it: then `{{branch}}` is without its work, there is nothing of it to repair, and what it was to give is
   planned like any other step. Those who built a merged one tried to repair that and did not manage: now it is yours.
   Before any new scope, this milestone repairs what failed or stood in the way: the start of the stand, a script the
-  root lacks (`stack-up` with `stack-down`, `stack-e2e`), the end-to-end tests, what QA found. And it has the work of the milestone
-  before checked with it: `task` names, under a heading of its own and not as work to build, what that one was to let a
-  user see or do, to be checked again on the stand; `qa` includes each action QA was to check, and `e2e` writes and runs
-  the tests of it that were not written or did not pass. What is missing that no code gives (an access, a budget, a
-  tool of the host) is the owner's: name it in your `note`, with where they get it.
+  root lacks (`stack-up` with `stack-down`, `stack-e2e`), the end-to-end tests, what QA found.
+  If only the owner can supply access, budget or a host tool, name it in your `note` with where to get it.
+- Carry outstanding checks from the last merged milestone through replanning and later drops.
+  In the public `task`, give only the user scenario to recheck under its own heading.
+  Keep the exact ids and actions in `qa`, unfinished test writing, run mode and names in `e2e`,
+  unless the owner changes the request. Leave already written tests in place.
 - A milestone that did not end (the report says so) is this milestone, and it goes on with the work begun: the report
   names what is kept of it. Read that work where it lies, for the task to say what exists and what is left; the
   task stays the whole milestone, as the user will see it. Merge nothing of it: `{{branch}}` holds merged milestones
@@ -116,7 +117,8 @@ Submit a question, a stop, a completion claim or a work plan. Only a work plan h
 {{submission}}
 
 - `done`: `true` only after the coverage check and any final planning edits above, with no unfinished work,
-  failed or unchecked stand outcome left. Then leave `title` and `task` empty and give the owner a nonempty
+  failed or unchecked stand outcome left. Resolve outstanding stand checks first.
+  Then leave `title` and `task` empty and give the owner a nonempty
   `note` summarising what you verified. The workflow independently reviews completion and returns any concrete gaps to you for the next milestone. It appends your checked addresses to that note.
 - `coverage` when done, including for a text goal. Give at least one entry per criterion. Use its number or
   a short description in `criterion`, `root` or the repository name from `epic.json` in `repo`, the relative

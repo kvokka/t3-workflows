@@ -6,12 +6,12 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { records } from "./test-runtime.mjs";
 
-const { markRead } = await import("./github.mjs");
+const { markRead, marker } = await import("./github.mjs");
 const { milestoneIssue } = await import("./program-issue.mjs");
 
 const bin = mkdtempSync(join(tmpdir(), "program-issue-"));
 try {
-  // A `gh` of a program's issue with $HELD sub-issues, u1 the first, in a repository whose one issue marked `known` is
+  // A `gh` of a program's issue with $HELD sub-issues, u1 the first, in a repository whose issue for milestone 1 is
   // $FOUND. One reaction has an error and a comment changes during the same request.
   writeFileSync(
     join(bin, "gh"),
@@ -19,8 +19,8 @@ try {
 const a = process.argv.slice(2).join(" ");
 const out = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v));
 if (a.includes("--json subIssues")) out({ subIssues: { nodes: Array.from({ length: Number(process.env.HELD) }, (_, i) => ({ url: "u" + (i + 1) })) } });
-else if (a.startsWith("issue list")) out([{ url: process.env.FOUND, title: "t", body: "known" }]);
-else if (a.includes("viewerDidAuthor")) out({ data: { resource: { viewerDidAuthor: true, url: process.env.FOUND, title: "t", body: "known" } } });
+else if (a.startsWith("issue list")) out([{ url: process.env.FOUND, title: "t", body: "<!-- t3 program abc m1 -->" }]);
+else if (a.includes("viewerDidAuthor")) out({ data: { resource: { viewerDidAuthor: true, url: process.env.FOUND, title: "t", body: "<!-- t3 program abc m1 -->" } } });
 else if (a.startsWith("issue create")) out("new");
 else if (a.includes("--json parent")) out({ parent: { url: "program" } });
 else if (a.includes("id0=offline")) { out("Bad Gateway"); process.exitCode = 1; }
@@ -34,15 +34,15 @@ else if (a.includes("addReaction")) {
   );
   chmodSync(join(bin, "gh"), 0o755);
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
-  const made = (held, mark, found = "u1") => {
+  const made = (held, n, found = "u1") => {
     Object.assign(process.env, { HELD: held, FOUND: found });
-    return milestoneIssue(bin, "program", mark, "t", "").run();
+    return milestoneIssue(bin, "program", marker("program", "abc", "m" + n), "t", "").run();
   };
-  assert.equal(await made(99, "unknown"), "new");
-  assert.equal(await made(100, "unknown"), null);
+  assert.equal(await made(99, 2), "new");
+  assert.equal(await made(100, 2), null);
   // A milestone planned again has its place there; one opened whose place was never given has none.
-  assert.equal(await made(100, "known"), "u1");
-  assert.equal(await made(100, "known", "elsewhere"), null);
+  assert.equal(await made(100, 1), "u1");
+  assert.equal(await made(100, 1, "elsewhere"), null);
 
   const batch = ["one", "bad", "race", "two"].map((id) => ({ id, lastEditedAt: "read" }));
   assert.equal(await markRead(bin, batch).run(), 2);
