@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
-import { fakeStep } from "./test-runtime.mjs";
+import { threadShow, fakeAgent, fakeStep } from "./test-runtime.mjs";
 
 const issue = "https://github.com/o/product/issues/1";
 const comment = (n) => ({
@@ -16,7 +16,9 @@ const comment = (n) => ({
 const done = { done: true, note: "Export complete", coverage: [{ criterion: "Report", repo: "root", file: "guide", line: 1 }] };
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 let messages, turns, plans, reviews, receipts, unavailable, pending, batches;
+const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, callback) => {
+  if (threadShow(file, args)) return execFile(file, args, options, callback);
   if (file === "git") {
     if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
     if (args[0] === "cat-file") return callback(null, "Report", "");
@@ -50,13 +52,13 @@ T3.step = fakeStep((name, options, body) => {
   if (name.startsWith("heard")) assert.deepEqual(options.retry, { times: 1 });
   return step(name, options, body);
 });
-T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+T3.agent = fakeAgent((name, { brief }) => {
   const review = name.startsWith("completion-");
   (review ? reviews : plans).push(brief);
   const action = turns.shift();
   assert.ok(action, `unexpected ${name}`);
-  return { outcome: "done", thread: "t", value: typeof action === "function" ? action() : action };
-}) };
+  return { outcome: "done", value: typeof action === "function" ? action() : action };
+});
 const { acknowledge } = await import("./github.mjs");
 const { architect } = await import("./program-architect.mjs");
 const run = (count, ...answers) => {
@@ -70,7 +72,7 @@ const run = (count, ...answers) => {
   const root = "/tmp/o/product";
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
-    setup: { worktree: root, repos: {}, places: { root } },
+    setup: { worktree: root, bases: { root: "a".repeat(40) }, repos: {}, places: { root } },
     land: (_, __, ___, shown, read) => {
       if (pending) messages.push(...pending.comments);
       return Effect.as(pending ? Effect.void : acknowledge(root, read), { pulls: "", pending });

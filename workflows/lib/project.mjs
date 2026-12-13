@@ -1,8 +1,10 @@
 // Project checks shared by bootstrap (node project.mjs in the root) and the workflows.
-// Read only. Never run a project's commands to validate its configuration.
+// Never run a project's commands to validate its configuration.
+import { basesFrom, checkMembers } from "./program-bases.mjs";
+import { commitOf, selectSource } from "./project-revisions.mjs";
 import { execFile } from "node:child_process";
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, normalize, relative, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { parseArgs, promisify } from "node:util";
 
@@ -35,26 +37,18 @@ const parse = (source, file) => {
 const optional = (cause) => {
   if (cause.code !== "ENOENT") throw cause;
 };
-const blob = async (cwd, commit, file) => (await git("git", ["cat-file", "blob", `${commit}:${file}`], { cwd })).stdout;
+const blob = async (cwd, commit, file) => (await run("git", ["cat-file", "blob", `${commit}:${file}`], { cwd })).stdout;
 
-export const commitOf = async (cwd, base) => {
-  try {
-    return (await git("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], { cwd })).stdout.trim();
-  } catch (cause) {
-    if (cause.code === 1) throw new Error(`the base "${base}" names no commit in ${cwd}`);
-    throw new Error(`git rev-parse in ${cwd}: ${cause.stderr?.trim() || cause.message}`);
-  }
-};
 const mapSource = async (root, commit) => {
   if (!commit) return readFile(join(root, "epic.json"), "utf8").catch(optional);
-  const { stdout } = await git("git", ["ls-tree", "--name-only", commit, "--", "epic.json"], { cwd: root });
+  const { stdout } = await run("git", ["ls-tree", "--name-only", commit, "--", "epic.json"], { cwd: root });
   if (stdout) return blob(root, commit, "epic.json");
 };
-export const mapAt = async (root, required, base = "HEAD") => {
+export const mapAt = async (root, required, base = "HEAD", goal) => {
   const commit = await commitOf(root, base);
   const source = await mapSource(root, commit);
   if (required && source === undefined) throw new Error(`${root} has no readable epic.json`);
-  return { ...await projectMap(root, source), commit };
+  return { ...await projectMap(root, source, commit, root, goal), commit };
 };
 export const loopOnly = (repos) => Object.keys(repos).every((name) => name === "root");
 
@@ -94,10 +88,10 @@ export const gateIn = async (cwd, commit, compare = false) => {
 };
 
 export const repoVariable = (name) => `EPIC_REPO_${name.toUpperCase().replaceAll("-", "_")}`;
-const git = promisify(execFile);
+const run = promisify(execFile);
 // Git separates fields and records with NULs. Paths and lock reasons can contain newlines.
 export const worktreesIn = async (cwd) => {
-  const { stdout } = await git("git", ["worktree", "list", "--porcelain", "-z"], { cwd, timeout: 60_000, maxBuffer: 64 << 20 });
+  const { stdout } = await run("git", ["worktree", "list", "--porcelain", "-z"], { cwd, timeout: 60_000, maxBuffer: 64 << 20 });
   return stdout.split("\0\0").filter(Boolean).map((record) => {
     const fields = record.split("\0");
     const value = (key) => fields.find((field) => field.startsWith(key))?.slice(key.length);
@@ -107,7 +101,7 @@ export const worktreesIn = async (cwd) => {
 
 export const commonDir = async (cwd) => {
   const path = await realpath(cwd);
-  const { stdout } = await git("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, timeout: 60_000 });
+  const { stdout } = await run("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, timeout: 60_000 });
   // Match the known root first. Either absolute path can itself contain a newline.
   const prefix = path + "\n";
   if (!stdout.startsWith(prefix)) throw new Error(`${cwd} is not a Git root`);
@@ -120,9 +114,80 @@ const model = (coder) => object(coder) && text(coder.instanceId) && text(coder.m
   (coder.options === undefined || (Array.isArray(coder.options) && coder.options.every((option) =>
     text(option?.id) && ["string", "boolean"].includes(typeof option.value))));
 
-export const projectMap = async (root, source) => {
-  const { repos: entries, roadmap = "engineering/roadmap.md" } = source === undefined ? { repos: {} } : parse(source, "epic.json");
+const sharedChecks = (name, paths) => {
+  if (paths === undefined) return [];
+  if (name === "root" || !Array.isArray(paths) || !paths.length || paths.some((path) =>
+    !text(path) || /[\0*?\[\]]/.test(path) || path.split("/").some((part) => !part || part === "." || part === "..")))
+    throw new Error(`epic.json: ${name}.sharedChecks needs a member and literal file or directory paths relative to the root`);
+  return paths;
+};
+
+// Compare both declarations, so removing a dependency in the same commit cannot skip its gate.
+export const changedChecks = async (root, base, head, members) => {
+  const declarations = async (commit) => {
+    const source = await mapSource(root, commit);
+    return source === undefined ? {} : parse(source, "epic.json").repos;
+  };
+  const { stdout } = await run("git", ["diff", "--no-renames", "--name-only", "-z", base, head, "--"],
+    { cwd: root, maxBuffer: 64 << 20 });
+  const changed = stdout.split("\0");
+  const after = await declarations(head);
+  const before = changed.includes("epic.json") ? await declarations(base) : after;
+  return members.filter((name) => {
+    const paths = new Set(sharedChecks(name, after[name]?.sharedChecks));
+    const old = new Set(sharedChecks(name, before[name]?.sharedChecks));
+    if (old.size !== paths.size || !old.isSubsetOf(paths)) return true;
+    return [...paths].some((path) => changed.some((file) => file === path || file.startsWith(path + "/")));
+  });
+};
+
+const outside = (file) => file === ".." || file.startsWith("../");
+export const goalPath = (root, goal) => {
+  const value = goal?.trim();
+  if (!value || /[\r\n\0]/.test(value) || value.length > 4096) return null;
+  const file = isAbsolute(value) ? relative(root, value) : normalize(value);
+  if (outside(file)) throw new Error("A goal file must be inside the root repository");
+  return file;
+};
+
+const modesAt = async (root, commit, paths) => {
+  const { stdout } = await run("git", ["--literal-pathspecs", "ls-tree", "-tz", commit, "--", ...paths],
+    { cwd: root, maxBuffer: 64 << 20 });
+  const modes = new Map();
+  for (const row of stdout.split("\0").filter(Boolean)) modes.set(row.slice(row.indexOf("\t") + 1), row.slice(0, 6));
+  return modes;
+};
+
+// A missing plan or parent is fine. A link can turn a later write into a change
+// to the goal or another checkout, even when the leaf does not yet exist.
+export const regularPath = async (root, file, commit, label) => {
+  const parts = file.split("/");
+  const paths = parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+  const modes = commit && await modesAt(root, commit, paths);
+  for (const path of paths) {
+    const entry = modes ? modes.get(path) : await lstat(join(root, path)).catch(optional);
+    if (!entry) return false;
+    const valid = path === file
+      ? modes ? entry.startsWith("100") : entry.isFile()
+      : modes ? entry === "040000" : entry.isDirectory();
+    if (!valid) throw new Error(`${label} needs a regular file inside the root, without symlinks: ${path}`);
+  }
+  return true;
+};
+
+export const checkRoadmap = async (root, roadmap, commit, goal) => {
   if (!text(roadmap)) throw new Error("epic.json: roadmap must be a nonblank string");
+  const path = normalize(roadmap);
+  if (path === "." || outside(path) || isAbsolute(path) || path.endsWith("/") || /[\0\r\n]/.test(path) ||
+      path.split("/").includes(".git") || ["epic.json", "t3.json", "PRD.md", goalPath(root, goal)].includes(path))
+    throw new Error("epic.json: roadmap needs its own path inside the root, separate from the goal and configuration");
+  await regularPath(root, path, commit, "epic.json: roadmap");
+  return path;
+};
+
+export const projectMap = async (root, source, commit, checkout = root, goal) => {
+  const { repos: entries, roadmap: plan = "engineering/roadmap.md" } = source === undefined ? { repos: {} } : parse(source, "epic.json");
+  const roadmap = await checkRoadmap(checkout, plan, commit, goal);
   if (!object(entries)) throw new Error("epic.json: repos must be an object keyed by repository name");
   if (source !== undefined && entries.root?.path !== ".")
     throw new Error('epic.json: the name "root" and the path "." go together, for the root repository itself');
@@ -140,6 +205,7 @@ export const projectMap = async (root, source) => {
     if (repo.coder !== undefined && !model(repo.coder))
       throw new Error(`epic.json: ${name}.coder needs instanceId, model and optional options [{ id, value: string or boolean }]`);
     if (Object.hasOwn(repo, "ci")) throw new Error(`epic.json: configure ${name}'s CI only in its t3.json`);
+    sharedChecks(name, repo.sharedChecks);
     const path = resolve(root, repo.path);
     const folder = basename(path);
     if (folders.has(folder))
@@ -160,12 +226,10 @@ export const TOPICS = "engineering/system/rules";
 // Read the same file set from the checkout or from the selected tree. A symlink can
 // otherwise point to the right text on one machine and disappear in the next checkout.
 export const systemIn = async (root, commit, required = false) => {
-  const files = new Map();
   const dirs = ["engineering", "engineering/system", TOPICS];
+  // Include each parent itself and descend only as far as the topic files.
+  const files = commit ? await modesAt(root, commit, [...dirs, `${TOPICS}/`]) : new Map();
   if (commit) {
-    // Include each parent itself and descend only as far as the topic files.
-    const { stdout } = await git("git", ["ls-tree", "-tz", commit, "--", ...dirs, `${TOPICS}/`], { cwd: root });
-    for (const row of stdout.split("\0").filter(Boolean)) files.set(row.slice(row.indexOf("\t") + 1), row.slice(0, 6));
     for (const dir of dirs)
       if (files.has(dir) && files.get(dir) !== "040000") throw new Error(`${dir} must be a directory in ${root}`);
   } else {
@@ -210,6 +274,25 @@ export const checkedSystem = async (root, commit, required) => {
   return selected;
 };
 
+// Recovery reads the map at the planned root tip. Setup checks every journalled
+// commit again without fetching or switching to a different map after a pause.
+export const selectProjects = async (root, branch, issue, records, base, { goal, initialRoot, resume, localOnly } = {}) => {
+  const projects = {};
+  const select = async (name, repo) => {
+    const start = name === "root" ? initialRoot ?? base : base;
+    const { head, local, tip } = await selectSource(repo.path, branch, issue, records[name], start, { localOnly });
+    if (resume && head !== resume.heads[name])
+      throw new Error(`${name} changed during recovery. Start a new run to read the program history again.`);
+    projects[name] = { ...repo, base: head, local, tip };
+  };
+  await select("root", { path: root });
+  const { repos, roadmap } = resume ?? await mapAt(root, false, projects.root.base, goal);
+  const paths = await checkMembers(root, records, repos);
+  for (const [name, repo] of Object.entries(repos))
+    if (name !== "root") await select(name, resume ? { path: repo } : repo);
+  return { repos, roadmap, projects, paths };
+};
+
 // The map pins the root. Resolve the same ref independently in each member.
 export const selectBases = async (projects, commit, base) => {
   for (const [name, repo] of Object.entries(projects))
@@ -231,26 +314,73 @@ export const checkProjects = async (projects, places, required = false) => {
   }
 };
 
-// Read the map and root files here. Resolve its paths from the main checkout, just as a run will.
+const readEntry = async (cwd, key) => {
+  const { stdout } = await run("t3", ["workflow", "store", "list", key, "--json"], { cwd, timeout: 60_000 });
+  return JSON.parse(stdout).find((entry) => entry.key === key)?.value;
+};
+
+// Use the same source of starting commits as the program. Only unedited markers
+// written by the authenticated account can supply a GitHub program's ledger.
+const ledgerOf = async (cwd, branch, issue) => {
+  if (!issue) {
+    const records = await readEntry(cwd, `${branch}/bases`) ?? {};
+    if (!object(records) || Object.values(records).some((r) => !text(r?.path) || !/^[0-9a-f]{40}$/.test(r.head)))
+      throw new Error(`Invalid starting records in ${branch}/bases`);
+    return records;
+  }
+  const options = { cwd, timeout: 60_000, maxBuffer: 64 << 20 };
+  const query = `query($url: URI!, $endCursor: String) {
+    resource(url: $url) { ... on Issue { comments(first: 100, after: $endCursor) {
+      nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor }
+    } } }
+  }`;
+  const { stdout } = await run("gh", ["api", "graphql", "--paginate", "--slurp", "-f", `query=${query}`, "-f", `url=${issue}`], options);
+  const rows = JSON.parse(stdout).flatMap(({ data }) => data.resource.comments.nodes);
+  return basesFrom(branch, rows.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body));
+};
+
+// Bootstrap compares edited inputs with the commits. Launch checks the committed
+// inputs directly, even when another branch is checked out in the main folders.
 const check = async () => {
-  const { values } = parseArgs({ options: { system: { type: "string" }, base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
+  const string = { type: "string" };
+  const { values } = parseArgs({ options: {
+    system: string, base: string, worktree: { ...string, multiple: true }, t3: { type: "boolean" },
+    program: string, issue: string, goal: string, launch: string,
+  } });
+  const { launch, program, issue } = values;
+  if (launch !== undefined && (!["epic", "program"].includes(launch) || !values.t3 || values.worktree))
+    throw new Error("Use --launch epic or --launch program with --t3 and no --worktree");
+  if (program !== undefined && (launch === "epic" || !/^[\w-]+$/.test(program)))
+    throw new Error("--program needs the id of a continuing program");
+  if (issue !== undefined && (!program || !text(issue))) throw new Error("--issue needs --program and its issue URL");
   const root = process.cwd();
   const [{ path: main }] = await worktreesIn(root);
-  const local = await mapSource(root);
-  const selected = values.base === undefined ? null : await mapAt(main, false, values.base);
-  const { repos } = selected ?? await projectMap(main, local);
-  const projects = { root: { path: main }, ...repos };
-  const route = loopOnly(repos) ? "review-loop" : "epic";
-  if (selected) console.log(`Program route at ${values.base}: ${route}`);
+  const local = launch ? undefined : await mapSource(root);
+  const goal = goalPath(main, values.goal);
+  const base = values.base ?? (launch || program ? "HEAD" : undefined);
+  const branch = program && `program/${program}`;
+  let selected;
+  if (branch) {
+    const records = await ledgerOf(main, branch, issue);
+    // A run can stop after saving its name but before recording the starting commits.
+    const saved = records.root ? null : await readEntry(main, `${branch}/name`);
+    selected = await selectProjects(main, branch, issue, records, base, { goal: goal ?? saved?.file, initialRoot: saved?.initialRoot });
+  } else if (base !== undefined) selected = await mapAt(main, launch === "epic", base, goal);
+  else selected = await projectMap(main, local, undefined, root, goal);
+  const projects = selected.projects ?? { root: { path: main }, ...selected.repos };
+  const route = loopOnly(selected.repos) ? "review-loop" : "epic";
+  if (base !== undefined && launch !== "epic") console.log(`Program route at ${branch ?? base}: ${route}`);
   if (values.system !== undefined) {
     const expected = values.system.split(",").sort().join(",");
     const actual = Object.keys(projects).sort().join(",");
     if (expected !== actual)
       throw new Error(`Expected --system ${expected}, got ${actual} (${route}). Check epic.json against the system overview.`);
   }
-  if (selected) {
-    if (local !== await mapSource(main, selected.commit)) throw new Error(`Working files differ from ${values.base}: root/epic.json`);
-    await selectBases(projects, selected.commit, values.base);
+  if (base !== undefined) {
+    if (!launch && local !== await mapSource(main, selected.commit ?? projects.root.base))
+      throw new Error(`Working files differ from ${branch ?? base}: root/epic.json`);
+    if (!launch) await checkRoadmap(root, selected.roadmap, undefined, goal);
+    if (!branch) await selectBases(projects, selected.commit, base);
   }
   const places = { root };
   for (const entry of values.worktree ?? []) {
@@ -263,13 +393,13 @@ const check = async () => {
     const cwd = places[name] ??= await realpath(path);
     if (cwd !== path && await commonDir(cwd) !== await commonDir(path))
       throw new Error(`${cwd} is not a worktree of ${path}`);
-    const { head, dirty } = stateOf((await git("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
+    const { head, dirty } = stateOf((await run("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
     const changes = dirty ? " + local changes" : "";
     console.log(`${name}  ${path}${cwd === path ? "" : `\n  checking ${cwd}`}\n  ${head}${changes}`);
     const commit = projects[name].base;
     if (commit) console.log(`  starts at ${commit}${commit === head ? "" : " (different from working HEAD)"}`);
   }
-  await checkProjects(projects, places, values.system !== undefined);
+  await checkProjects(projects, launch ? undefined : places, values.system !== undefined);
   if (!values.t3) return;
   if (process.stdin.isTTY) throw new Error("Pipe the T3 project list as a JSON array to --t3");
   const listed = await json(process.stdin);

@@ -2,37 +2,28 @@
 // builders are left (lib/plan-review.mjs, lib/epic-plan.mjs, lib/program-architect.mjs), and what follows a review of a
 // review loop (lib/findings.mjs), without T3: `node lib/findings.test.mjs`.
 import assert from "node:assert/strict";
-import { fakeStep, validate } from "./test-runtime.mjs";
+import { fakeAgent, fakeStep } from "./test-runtime.mjs";
 
 let sessions; // name of a session -> its result
 let asked; // the questions the owner got
 let calls;
 let choice = "stop";
-T3.agent = { try: (name, options) => Effect.sync(() => {
+T3.agent = fakeAgent((name, options) => {
   assert.ok(name in sessions, `no session ${name} was expected`);
   assert.ok(!(name in calls), `duplicate session ${name}`);
   calls[name] = options;
-  const result = sessions[name];
-  if (name.includes("-review-") && result.outcome === "done") {
-    const valid = validate(options.returns, result.value);
-    if (valid !== true) return { outcome: "failed", reason: `the agent's result did not fit: ${valid}` };
-  }
-  return result;
-}) };
+  return sessions[name];
+});
 T3.ask = (name, question) => {
   assert.equal(question.kind, "stuck");
   asked.push(`${name} ${question.data.body}`);
   return Effect.succeed(choice && { value: { choice } });
 };
-// Keep thread diagnostics local to the fixture. The plan sees no topics of rules.
+// The plan sees no topics of rules.
 const { step } = T3;
 T3.step = fakeStep((name, options, body) => {
   if (name.startsWith("rules-plan")) return Effect.succeed({ outcome: "done", value: name === "rules-plan" ? [] :
     { head: "plan", rules: { always: [], topics: [{ name: "new", file: "new.md", when: "new topic", text: "When: new topic" }] } } });
-  if (name.includes("/diagnosis-")) {
-    const session = sessions[name.split("/")[0]];
-    if (session.thread?.threadId) return Effect.succeed({ dead: false, details: session.reason });
-  }
   return step(name, options, body);
 });
 const { readPrompts } = await import("./shell.mjs");
@@ -42,7 +33,7 @@ const { planOf } = await import("./epic-plan.mjs");
 const { architect } = await import("./program-architect.mjs");
 const { reviewEntry } = await import("./review-loop-history.mjs");
 
-const done = (value) => ({ outcome: "done", thread: "t", value });
+const done = (value) => ({ outcome: "done", value });
 const dead = { outcome: "failed", reason: "the provider is down" };
 const review = (...findings) => done({ findings: findings.map(([weight, text]) => ({ weight, text })) });
 const task = { title: "T", criteria: ["works"], repos: [{ repo: "web", task: "build it", done: "it runs", rules: [] }], seams: [], root: "" };
@@ -66,7 +57,8 @@ const epic = async (results, input = {}, choices = []) => {
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
     prompts: epicPrompts,
-    places: { root: { path: "/r" }, web: { path: "/web" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
+    places: { root: { path: "/r" }, web: { path: "/web" } },
+    repos: { root: { path: "/r", base: "initial" }, web: { path: "/web", base: "start" } }, inRepo: () => ({}),
     names: ["web"], about: () => "", owner, log: [],
   };
   const result = await planOf(ctx).run();
@@ -110,8 +102,8 @@ assert.match(got.outline, /a comma/);
 const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no seam"]), "plan-2": done(task) };
 await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-3": done(task) });
 assert.equal(asked.length, 0);
-assert.equal(calls["plan-2"].thread, "t");
-assert.equal(calls["plan-3"].thread, "t");
+assert.equal(calls["plan-2"].thread.threadId, "plan-1");
+assert.equal(calls["plan-3"].thread.threadId, "plan-1");
 assert.match(calls["plan-2"].brief, /no seam.*Revise the plan.*`replies`/s);
 const checkSpending = (name) => {
   assert.match(calls[name].brief, /Free before paid.*Record proposed spending.*`decisions`/s);
@@ -178,6 +170,9 @@ assert.match(got.outline, /reviewer 2: Session state unknown.*plan-1-review-2/);
 
 const first = { done: false, title: "M", task: "the task", note: "n" };
 choice = "stop";
+await assert.rejects(milestone({ "milestone-1": done({ ...first, question: "Where?" }) }), /architect gave no result/);
+assert.deepEqual(Object.keys(calls), ["milestone-1"]);
+assert.match(asked[0], /milestone-1\/stuck-1.*Only a work plan carries/s);
 const timeout = { outcome: "failed", reason: "the agent's turn was stopped: timeout" };
 await assert.rejects(milestone({ "milestone-1": done(first), "milestone-1-review-1": timeout }), /no result for review 1/);
 assert.match(asked[0], /milestone-1-review-1\/stuck-1.*timeout/s);
@@ -198,7 +193,7 @@ m = await milestone({
   "milestone-1": done(first), "milestone-1-review-1": block, "milestone-2": done(first),
   "milestone-2-review-1": block, "milestone-3": done({ ...first, replies: refused("it can") }),
 });
-assert.equal(calls["milestone-2"].thread, "t");
+assert.equal(calls["milestone-2"].thread.threadId, "milestone-1");
 assert.match(calls["milestone-2"].brief, /cannot be built.*Revise the task and roadmap.*`replies`/s);
 checkSpending("milestone-1");
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
@@ -222,7 +217,7 @@ for (const [name, plan, run, limit] of [["milestone", first, milestone, 3], ["pl
     await run({
       [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,
       [`${name}-2`]: done(plan), [`${name}-2-review-1`]: block,
-      [`${name}-3`]: done({ ...plan, replies: refused("it can"), question: "Which currency?" }),
+      [`${name}-3`]: done({ ...(run === epic ? clarify : { done: false, note: "", question: "Which currency?" }), replies: refused("it can") }),
       [`${name}-4`]: done({ ...plan, replies }),
     }, {}, [currency]);
     assert.match(calls[`${name}-4`].brief, /EUR/);

@@ -95,7 +95,8 @@ export const loopsOf = (ctx) =>
         const poll = started.length > 1 ? yield* wavePoll(parent, prefix) : null;
         yield* Effect.all(started.map(({ repo, path, wait, source, gaps }) => Effect.gen(function* () {
           const ran = yield* wait(poll);
-          const result = yield* step(`${path}/result`, { returns: S.NullOr(LoopResult), retry: READ_RETRY }, childResult(ran, LoopResult));
+          const result = yield* step(`${path}/result`, { returns: S.NullOr(LoopResult), retry: READ_RETRY },
+            childResult(ran, LoopResult, branch, places[repo].path));
           last[repo] = { ...ran, result, source, gaps };
         })), { concurrency: "unbounded" });
         const lines = Object.keys(tasks).map((repo) => {

@@ -6,13 +6,14 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
+import { threadShow, fakeAgent, fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "loop-follow-"));
 process.env.HOME = process.env.TMPDIR = tmp;
 const project = join(tmp, "o/web");
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (threadShow(file, args)) return execFile(file, args, options, done);
   if (projectCommand(file, args) || file === "tail") return execFile(file, args, options, done);
   if (file === "mise") return done(null, "{}", "");
   assert.fail(`unexpected ${file} ${args.join(" ")}`);
@@ -50,7 +51,7 @@ try {
   };
   const briefs = {};
   const run = (id, input, move = false) => {
-    T3.agent = { try: (name, { brief, returns }) => Effect.sync(() => {
+    T3.agent = fakeAgent((name, { brief, returns }) => {
       briefs[name] = brief;
       if (name === "summary") {
         if (move) git(project, "commit", "--allow-empty", "-qm", "test: move");
@@ -74,9 +75,8 @@ try {
           value.resolved[0].reason = "provided in response";
         }
       }
-      assert.equal(validate(returns, value), true);
       return { outcome: "done", value };
-    }) };
+    });
     return loop.body({ project, thread: "owner", ...input }, { id }).run();
   };
   const native = /create_goal|update_goal|reasoning_effort|fork_turns/;
@@ -86,6 +86,9 @@ try {
     Object.assign(REVIEWER, coder);
     await run("roles", { task: "Paint" });
     assert.match(briefs["coder-1"], /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
+    for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /review record.*new evidence/s);
+    assert.doesNotMatch(briefs.summary, /review record/);
+    assert.doesNotMatch(briefs["coder-1"], /The root for shared rules and checks/);
     for (const name of ["reviewer-1", "summary"]) assert.doesNotMatch(briefs[name], native);
     Object.assign(CODER, reviewer);
     await run("swapped", { task: "Paint" });
@@ -131,6 +134,8 @@ try {
   assert.deepEqual((await board("trial").run()).map((q) => q.id), ["theme", "seam-3-1"]);
   assert.match(briefs["coder-1"], /git clone --shared.*allowed recipients are api.*Seam gaps to settle/s);
   assert.ok(briefs["coder-1"].includes(`EPIC_ROOT_SHA=${base}`));
+  assert.match(briefs["coder-1"], /Copy the next line/);
+  assert.doesNotMatch(briefs["reviewer-1"], /Copy the next line/);
   assert.doesNotMatch(briefs["coder-1"], /Verify the reported reasons/);
   assert.ok(briefs["reviewer-1"].includes(`\`${project}\` at \`${base}\``));
   assert.match(briefs["reviewer-1"], /Verify the reported reasons.*shared.*refused: Use CSS.*seam-3-1.*seam-3-2: provided in response/s);

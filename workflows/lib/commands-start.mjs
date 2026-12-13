@@ -5,18 +5,17 @@ import { includeSuccessors } from "./program-stop.mjs";
 import { findRun, retiredWithoutCleanup, showRun, startRun } from "./shell.mjs";
 
 const S = Schema;
-export const Claim = S.Struct({
+const Claim = S.Struct({
   owner: S.NullOr(S.String), key: S.String, workflow: S.optional(S.String), program: S.optional(S.String),
 });
 const slot = (issue) => T3.store.entry(`github-starts/${encodeURIComponent(issue)}`, Claim);
-export const reservation = (issue) => Effect.map(slot(issue).get, Option.getOrNull);
+const reservation = (issue) => Effect.map(slot(issue).get, Option.getOrNull);
 const lookup = ({ workflow, key }) =>
   findRun({ workflow, keyPrefix: key }, (r) => r.key === key && r.workflow === workflow);
 
 // Keep the veto through another command taking the issue. A replay can be at
 // dispatch or already at the step posting its start marker.
 const veto = (owner) => T3.store.entry(`github-stops/${owner}`, S.Struct({ key: S.String, url: S.String }));
-export const preventStart = ({ owner, key }, url) => veto(owner).set({ key, url });
 const stopped = (owner, key) => Effect.map(veto(owner).get, (saved) =>
   Option.getOrNull(saved)?.key === key ? saved.value.url : null);
 export const unlessStopped = (owner, key, action) =>
@@ -31,7 +30,29 @@ const cancelStopped = ({ owner, key, workflow }) => Effect.gen(function* () {
   if (run?.endedAt === null) yield* T3.cancel(run.id, `The owner stopped it: ${url}`);
 });
 
-export const reserve = (issue, owner, key, going) => Effect.gen(function* () {
+// GitHub's numeric comment id orders commands even when the first read failed.
+// Keep one cursor per issue after both the reservation and the veto are gone.
+const latest = (issue) => T3.store.entry(`github-commands/${encodeURIComponent(issue)}`, S.Number);
+export const current = ({ issue, id }, action) => Effect.flatMap(latest(issue).get, (last) =>
+  Option.getOrNull(last) === id ? action : Effect.succeed(null));
+
+export const Admission = S.NullOr(S.Struct({ busy: S.NullOr(S.String), held: S.NullOr(Claim) }));
+export const admit = ({ issue, id, url }, owner, key, command) => {
+  const stopping = command === "stop" || command === "stop!";
+  const action = Effect.gen(function* () {
+    const last = yield* latest(issue).update((saved) => Math.max(id, Option.getOrNull(saved) ?? 0));
+    if (last.value !== id) return null;
+    const busy = stopping ? null : yield* reserve(issue, owner, key, command === "resume");
+    const held = stopping || busy ? yield* reservation(issue) : null;
+    if (command === "stop!" && held?.owner) yield* veto(held.owner).set({ key: held.key, url });
+    return { busy, held };
+  });
+  // A stop records its position and its veto together. A start also needs
+  // non-store reads to reconcile the previous dispatch.
+  return stopping ? T3.store.transaction(action) : action;
+};
+
+const reserve = (issue, owner, key, going) => Effect.gen(function* () {
   const held = yield* reservation(issue);
   if (held?.owner === owner) return null;
   if (held?.owner) {

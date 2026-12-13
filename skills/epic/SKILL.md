@@ -26,15 +26,25 @@ with its input: read them before you answer a question about how they work. You 
 ## Before you start
 
 1. **The root** is the root checkout of the root repository, a T3 project: the first line of `git worktree list`.
-2. **`epic.json`** at its root names the repositories: `{"repos": {"root": {"path": "."},
-   "<name>": {"path": "<relative to the root>", "about": "<what it is>"}}}`. When it is missing, write it with the user: the names and paths are theirs to confirm.
-   Every repository is a T3 project with exactly one nonblank `ci` command in strict JSON `t3.json`.
-   Include the root as `root` with path `.`. Check distinct paths, folder names and `EPIC_REPO_*` variables. A program in a
-   root that is the only repository needs no `epic.json`: do not write one there. Without it, or with one that names
-   only `root`, a review loop of the root builds each milestone.
-   Check `t3_project_list` on the launch host through the last page. Match each mapped absolute path,
-   including the root, to an active project's `workspaceRoot`. For a missing registration give the owner
-   the exact `t3 project add '<path>'` command there. Restore archived entries before starting.
+2. **Check the launch commits** from that root. Follow `t3_project_list` on the launch host through
+   the last page. Save the entries as a temporary JSON array outside the repositories, keeping only
+   `workspaceRoot`, `archivedAt` and `deletedAt`. Pipe it to the check for the requested workflow.
+
+   ```sh
+   node ~/.t3/workflows/lib/project.mjs --launch epic --base feature --t3 < "$projects"
+   node ~/.t3/workflows/lib/project.mjs --launch program --base HEAD --goal PRD.md --t3 < "$projects"
+   ```
+
+   Use the actual `base` (default `HEAD`) and the program's goal file when applicable. For a system
+   with a shared overview, pass its repository names as `--system root,worker`. For a manual
+   continuation add `--program <id>` and, on GitHub, `--issue <program issue URL>`. Keep the original
+   `base` for new members. Check the route, paths and starting SHAs against the request. The launch
+   check reads committed inputs even if another branch is checked out. Stop on a mismatch. For a
+   missing registration give the owner the exact `t3 project add '<path>'` command there. Restore
+   archived entries before starting. An epic needs a committed `epic.json` at the selected base.
+   If it is missing, agree the names and paths with the user and prepare the
+   [map](../project-bootstrap/SKILL.md#a-system-of-repositories) before retrying the check.
+   A single-repository program needs no map.
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
    `t3.json`: the README of `program` says what they get and must print. They are read after the loops, so a build
    whose task asks for them may write them, an epic's in the root named as above. Without `stack-up` by then a program
@@ -43,8 +53,7 @@ with its input: read them before you answer a question about how they work. You 
    end-to-end test: a task that needs one on a live stand is a program, whose goal or issue asks for it. Its root needs
    a `ci` script too, for the loop that writes those tests; the optional `stack-build` and `stack-e2e` are in the
    README.
-4. **Clean trees.** The work starts from the commit checked out in each repository (or from `base`, the same
-   branch name in every repository): what is not committed stays out. Say where it starts.
+4. **Starting point.** Tell the user which commits will be used. Uncommitted edits stay out of a new run.
 5. **The task** (an epic) is the feature and the state the user wants, as they would check it, with what is out of
    scope: everything an architect with no access to this conversation needs. Write it to a file. Show it to the
    user and wait for their word only when the conversation has not settled it. **The goal** (a program) is that

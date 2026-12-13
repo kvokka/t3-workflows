@@ -23,7 +23,7 @@ export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, na
       }
     }
     const found = new Map();
-    const scout = (selected) => Effect.gen(function* () {
+    const scout = (selected, head) => Effect.gen(function* () {
       const fresh = selected.filter((name) => !found.has(name));
       for (const name of fresh) places[name] ??= yield* worktree(name);
       const results = yield* Effect.all(
@@ -36,7 +36,7 @@ export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, na
             timeout: SCOUT_TIMEOUT,
             quiet: QUIET,
             returns: Digest,
-            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, quiet: QUIET }),
+            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, head, quiet: QUIET }),
           }),
         ),
         { concurrency: FAN_OUT },
@@ -50,6 +50,6 @@ export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, na
       });
       return fresh.map((name) => found.get(name)).join("\n\n");
     });
-    yield* scout(candidates);
+    yield* scout(candidates, repos.root.base);
     return { selected: candidates, scout, digests: () => [...found.values()].join("\n\n") };
   });

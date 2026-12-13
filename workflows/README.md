@@ -1,10 +1,7 @@
 # The T3 workflows: `program`, `epic`, `review-loop`
 
-They build on each other. Each one is a run of its own, visible on the Workflows page of T3. Each answers one
-question, and a run takes only the ones it has: `program` a goal too large for one go, `epic` work that crosses
-repositories, `review-loop` a task in one repository. This file holds what they share; each one is described in its
-own: [program/README.md](program/README.md), [epic/README.md](epic/README.md),
-[review-loop/README.md](review-loop/README.md).
+Each workflow runs independently on the Workflows page. See [program](program/README.md),
+[epic](epic/README.md) and [review-loop](review-loop/README.md) for their inputs and phases.
 
 | Workflow | Its unit of work | It starts |
 |---|---|---|
@@ -59,11 +56,11 @@ If the parent loses the start reply, the child waits until a retry records its e
 workflow and key. Another run cannot use the reservation.
 When the child finishes, the parent owns the tree again. A program hands off its trees before starting
 the next milestone. After cancellation, reuse waits for cleanup and any agent stops still pending in T3.
-A restart can precede the first cleanup attempt. A cancelled run records `cleanup/<run id>` after
-its children, stands and sessions have settled, before delivery. A failed notification stays in
-`onEnd` for T3 to retry. With that receipt, failed delivery allows reuse. A retired definition cannot
-run that step. A failed agent step can still hold a writer. The workflow checks the thread id in the journal and waits for a terminal state with no active turn
-or background tasks. Failed cleanup and outstanding stands block reuse. Inspect `t3 workflow show <run>`.
+On cancellation `cancellation/<run id>` records `draining` after closing the handoff and `idle` after
+checking children and agent threads. After T3 exhausts its retries, recovery rechecks both. A submitted
+result alone cannot release a writer's checkout. T3 must show a terminal thread with no active turn
+or background tasks. Recovery can retry stand cleanup even if notification also failed. Each remaining
+stand blocks reuse until its stop succeeds. Inspect `t3 workflow show <run>`.
 
 ## Preparing a project
 
@@ -81,15 +78,13 @@ these areas. Keep `.writer-guard` opt-in.
 Run `node ~/.t3/workflows/lib/project.mjs` from the prepared root or its linked worktree. It reads the
 working map there and resolves paths from the main checkout. Repeat `--worktree name=/path` to check
 members in their own worktrees. It reports the paths, HEADs and local changes without running scripts.
-For handoff add `--base <ref>` (use `--base HEAD` for the default). It resolves the launch commits in
-the mapped main checkouts and checks the working map, commands and rules, including ignored inputs.
+For handoff add `--base <ref>` (default launch base `HEAD`) and `--goal <file>` for a file goal.
+Bootstrap compares working inputs, including ignored files, with the selected commits. For continuation
+add `--program <id>` and, on GitHub, `--issue <program issue URL>`. Keep the original base for new members.
 Pass the overview's names (`--system root,worker`) to require the shared documents, exact map and route.
-On the launch host add `--t3` and supply a JSON array of projects from `t3_project_list` on stdin.
-The check matches active `workspaceRoot` entries against mapped project paths, including the root.
-Epic and program check each gate and the shared rules at the selected commits before setup. Each project has one
-nonblank `ci` command in strict JSON `t3.json`. A single repository needs no `epic.json`. For the Git setup,
-including preserving an existing hooks path and testing Conventional Commits in a worktree, see
-`~/.agents/skills/project-bootstrap/gates.md`.
+On the launch host pipe the full JSON array from `t3_project_list` into `--t3`. With `--launch epic` or
+`--launch program` the check uses committed inputs independently of working edits. Each project needs
+an active registration and a nonblank `ci` command in strict JSON `t3.json`. See `~/.agents/skills/project-bootstrap/gates.md`.
 
 ## The idea
 
@@ -198,10 +193,12 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 - Commands on a sub-issue target the parent program or epic even after it ends. Start a replacement on
   the parent's own issue. On an owner-created issue the latest start or saved input identifies the attempt.
   A late final report belongs to its own run. Stops follow automatic handoffs. An immediate stop cancels
-  active successors too. An explicit restart starts a new chain.
+  active successors too. An explicit restart starts a new chain and records its ID before recovery.
+  When timestamps tie, only a marker preceding the command establishes that the target existed.
 - Starts reserve the issue across pauses. Retry a paused command with `t3 workflow resume <run>` using
   the id in the reply. Even if the command lost its reply or was cancelled, `/t3 resume` can wake a
-  paused run identified by the workflow and exact comment key. A live run blocks duplicate starts.
+  paused run identified by the workflow and exact comment key. The latest verified comment ID in
+  `github-commands/<encoded issue URL>` prevents late commands from targeting a newer start.
 - **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
   the request. On a pull request, or edited into an older comment, a command does nothing.
 - **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
@@ -214,7 +211,8 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 Before planning, a program or a standalone epic records the owner's input in a comment on its issue.
 The comment holds an encrypted copy for `/t3 resume`. The server uses `age` and the SSH identity named by
 `FNOX_AGE_KEY_FILE` in its fnox profile. A new T3 needs the same identity and GitHub account. The issue,
-workflow and program or epic id must match. Only the workflow account's unedited comment counts.
+workflow, program or epic id and explicit run id must match the marker and encrypted input. Only
+the workflow account's unedited comment counts.
 If the record is missing or unreadable, the command starts nothing. Check the command run in T3 and
 the server's identity, or start from T3 with the intended input.
 
@@ -377,10 +375,11 @@ shows the store. The keys of the runs a run starts:
 | the program's next run | `<id>/m<n+1>/<first run id in chain>`. Every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 A new worktree runs `runOnWorktreeCreate` from the selected commit, checking its local `t3.json` each time.
-Interrupted or failed setup starts again. After publication a passed epic removes each worktree it created that is still
-clean on the expected branch and commit. Supplied directories stay, even in a mix of supplied and
-automatic worktrees. All branches stay. After merge, use `git worktree remove` and `git branch -d` to
-remove any remaining worktrees and branches you no longer need.
+A pending `t3-switch` in the private Git directory requires a successful switch on retry. Failed setup scripts run again. Replay waits for Git and requires the creator mark after checkout.
+If missing, check `post-checkout`, save work, then unlock and remove only that worktree before retrying.
+For a moved checkout, restore its directory or use `git worktree repair <new-path>` in the main checkout.
+A passed epic removes its own clean worktrees on the expected branch and commit after publication.
+Supplied directories and all branches stay.
 
 ## Limits
 
@@ -457,7 +456,7 @@ node --test homedir/dot_t3/workflows/lib/*.test.mjs
 
 CI repeats the whole suite with `T3_TEST_EFFECT` pointing to a temporary installation of Effect.
 See [t3-workflows.yaml](../../../.github/workflows/t3-workflows.yaml) for the commands.
-Real Schema codecs check step results and store reads and writes, including after a pause.
+Real codecs check agent replies, child inputs, step results and store reads and writes across pauses.
 Both modes simulate T3 and GitHub. The replay helper checks step names within each pass and reuses
 saved results across passes. Neither mode runs T3’s scheduler.
 
@@ -496,4 +495,4 @@ Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)
 and [observation fields](lib/observations.md). Planners and plan reviewers share the [spending policy](lib/spending.md).
 
-For scheduler trials use a temporary HOME and T3CODE_HOME, loopback, synthetic projects and fake external services.
+Run the [scheduler trial](trial/README.md) with temporary homes, loopback, synthetic projects and fake services.

@@ -2,18 +2,19 @@
 // where it stands (lib/program-told.mjs, `resumeOf` of lib/program-resume.mjs): `node lib/program-told.test.mjs`.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
+import { basePair } from "./program-bases.mjs";
 import { projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "program-told-"));
 process.env.HOME = join(tmp, "home");
 const { execFile, execFileSync } = childProcess;
 const ISSUE = "https://github.com/o/shop/issues/1";
-let milestones, comments;
+let milestones, comments, duringClosure;
 let maps = 0, homes = 0, parentReads = 0;
 // Observe both the CLI helper's promise calls and the workflow shell's callback calls.
 const execAsync = promisify(execFile);
@@ -27,6 +28,7 @@ childProcess.execFile = (file, args, options, done) => {
   if (args.some((a) => a.includes("comments(first:"))) {
     const issue = args.find((a) => a.startsWith("url=")).slice(4);
     if (issue === ISSUE) parentReads++;
+    else duringClosure?.();
     return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: comments[issue] ?? [] } } } }), "");
   }
   return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
@@ -63,14 +65,37 @@ try {
   milestones = [milestone(1), { ...milestone(99), viewerDidAuthor: false }];
   const accepted = [{ repo: "root", head: git(origin, "rev-parse", "program/aaaa") }];
   const proofOf = (fell, rest) => closureMark("aaaa", "m1", "merge", fell, accepted, rest);
+  const branch = "program/aaaa";
+  const start = git(origin, "rev-parse", "main");
+  const bases = (path) => ours(`<!-- t3 program aaaa bases ${basePair("root", { head: start, path })} -->`);
   comments = {
     [`${ISSUE}1`]: [
       ours("Merged into `program/aaaa`:\n\n- `root` at " + git(origin, "rev-parse", "program/aaaa") + "\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n" + proofOf(true, "the cart")),
       ours("Dropped\n\n" + closureMark("aaaa", "m1", "drop", false, [], null), false),
     ],
-    [ISSUE]: [ours(`<!-- t3 program aaaa bases root=${git(origin, "rev-parse", "main")} -->`), ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
+    [ISSUE]: [bases("."), ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
   };
   records.set("program/aaaa/m1", "merged"); // T3's store is not asked
+  // A valid gate on a sibling history is no proof of this merge. A failed
+  // recovery must allow a retry after origin alone has been repaired.
+  comments[ISSUE].push(bases("../other"));
+  await assert.rejects(goesOn(), /conflicting starting records/);
+  comments[ISSUE].pop();
+  git(old, "switch", "-qc", "sibling", start);
+  git(old, "commit", "--allow-empty", "-qm", "other");
+  git(old, "push", "-q", "origin", "sibling");
+  git(origin, "update-ref", "refs/heads/" + branch, "sibling");
+  await assert.rejects(goesOn(), /must be reachable/);
+  assert.equal(git(root, "branch", "--list", branch), "");
+  git(root, "branch", branch, start);
+  await assert.rejects(goesOn(), /must be reachable/);
+  assert.equal(git(root, "rev-parse", branch), start);
+  git(origin, "update-ref", "refs/heads/" + branch, accepted[0].head);
+  duringClosure = () => git(origin, "update-ref", "refs/heads/" + branch, "sibling");
+  await assert.rejects(goesOn(), /origin.*changed during recovery/);
+  assert.equal(git(root, "rev-parse", branch), start);
+  duringClosure = undefined;
+  git(origin, "update-ref", "refs/heads/" + branch, accepted[0].head);
   const next = await goesOn();
   assert.deepEqual([next.milestone, next.attempt, next.before], [2, 1, { issue: `${ISSUE}1`, rest: "the cart" }]);
   assert.match(next.report, /^Milestone 1: a step: merged\.[^]*issues\/11[^]*The owner said: go on[^]*the cart[^]*It sells\.$/);
@@ -111,9 +136,18 @@ try {
   assert.match((await prepare(again)).left, /the branch `epic\/e2`: 1 commits/);
   assert.deepEqual([maps, homes], [1, 1]);
   assert.match(again.report, /T3 no longer holds the run[^]*## The milestone before it\n\nMilestone 1/);
-  // Its worktrees may be gone with T3's folder.
-  rmSync(join(tmp, "home"), { recursive: true });
+  // A temporarily missing checkout needs attention before recovery can proceed.
+  const tree = join(tmp, "home/.t3/worktrees", basename(root), "program-aaaa");
+  renameSync(tree, tree + ".away");
   const fresh = await goesOn();
+  await assert.rejects(prepare(fresh), /program-aaaa.*git worktree repair/);
+  renameSync(tree + ".away", tree);
+  const relocated = join(tmp, "o", "relocated");
+  git(root, "worktree", "move", tree, relocated);
+  renameSync(relocated, relocated + ".away");
+  await assert.rejects(prepare(fresh), /relocated.*git worktree repair/);
+  renameSync(relocated + ".away", relocated);
+  git(root, "worktree", "remove", relocated);
   assert.equal(fresh.milestone, 2);
   const { worktree } = await prepare(fresh);
   git(worktree, "commit", "-qm", "new local work", "--allow-empty");

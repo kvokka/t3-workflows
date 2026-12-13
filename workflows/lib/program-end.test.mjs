@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, git, projectCommand, records, replay } from "./test-runtime.mjs";
+import { threadShow, fakeStart, fakeAge, git, projectCommand, records, replay } from "./test-runtime.mjs";
 
 const tmp = process.env.HOME = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "program-end-"));
 process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
@@ -22,6 +22,7 @@ const reports = [];
 const github = [];
 let lost;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (threadShow(file, args)) return execFile(file, args, options, done);
   if (projectCommand(file, args)) {
     if (args[0] === "push") pushes++;
     return execFile(file, args, options, done);
@@ -67,7 +68,7 @@ syncBuiltinESMExports();
 Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   runs: () => Effect.succeed(runs),
-  start: ({ name }, input, { key }) => Effect.sync(() => {
+  start: fakeStart(({ name }, input, { key }) => {
     if (name === "program") {
       assert.equal(key, "abcd1234/m2/abcd1234");
       runs.push({ id: "next", workflow: name, status: "running", key, endedAt: null });
@@ -103,7 +104,7 @@ const setup = (command) => {
 };
 for (const ending of ["limit", "stop", "handoff", "lost"]) {
   const history = setup("true");
-  T3.agent = history.agent(() => ({ outcome: "done", thread: "plan", value: {
+  T3.agent = history.agent(() => ({ outcome: "done", value: {
     done: false, title: "Export", task: "Export", note: "",
   } }));
   if (ending === "stop") records.set("program-stops/abcd1234", { url: issue, hard: false });
@@ -147,7 +148,7 @@ const history = setup("echo PRIVATE-diagnostic; exit 42");
 const briefs = [];
 T3.agent = history.agent((_, { brief }) => {
   briefs.push(brief);
-  return { outcome: "done", thread: "plan", value: {
+  return { outcome: "done", value: {
     done: true, note: "Export", coverage: [{ criterion: "gate", repo: "root", file: "t3.json", line: 1 }],
   } };
 });

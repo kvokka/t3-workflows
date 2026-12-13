@@ -1,10 +1,7 @@
 # `program`: a goal built milestone by milestone
 
-How a program plans, builds and merges its milestones, in a root of several repositories or in one that is the only
-repository. What it shares with the other workflows (the idea, following a run, questions, where things are, the
-limits, changing it) is in [the README above](../README.md); the epics it runs, `epic.json` and the rules of the
-system are in [epic/README.md](../epic/README.md). The code is `program.mjs` and its modules `lib/program-*.mjs`, the
-prompts are in this folder.
+See [shared workflow behaviour](../README.md) and the [epic map and rules](../epic/README.md).
+The code is in `program.mjs` and `lib/program-*.mjs`. The prompts are in this folder.
 
 ```mermaid
 flowchart TD
@@ -48,7 +45,8 @@ flowchart TD
   and give no authority to expand the goal.
 - **A new product starts with the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
-- **The current plan** lives in `engineering/roadmap.md` by default. The architect commits outstanding work,
+- **The current plan** defaults to `engineering/roadmap.md`. Give it a root-relative path separate from
+  `t3.json`, `epic.json`, `PRD.md` and the goal. The file and its parents must be free of symlinks. The architect commits outstanding work,
   open questions, live constraints and owner directions with their end conditions. It links to the goal and
   `engineering/decisions.md`. Completed work leaves the plan. Git and issues keep the history.
 - **A PRD is planning input.** Keep it through every milestone, interruption and retry. Each task says how the
@@ -76,7 +74,8 @@ It checks local Markdown links in the root repository, plus references by name i
 `CLAUDE.md`. A run interrupted after deletion checks the same source again. If work remains, the architect
 restores the input before continuing. Other goals leave the PRD alone.
 
-Before completion review, the program checks the map and root, then checks changed members in parallel.
+Before completion review, the program checks the map, root, changed members and consumers of
+changed [shared checks](../epic/README.md#what-the-root-repository-provides).
 Each needs a clean program branch and green CI at the cited commit. Reuse requires the same worktree,
 branch, SHA, gate commands and shared root SHA. Otherwise only `ci` runs, under the project's budget.
 Failures block completion and go back to the architect within the planning limit. After the last attempt
@@ -119,8 +118,8 @@ In both:
 - **The program's branches.** Every repository has `program/<id>`, and each milestone's build starts from it.
   The program checks all gates and shared rules at the selected commits, using current program heads
   for existing branches. It checks the resulting worktrees against those commits after setup.
-  Before creating a branch the program saves its starting commit on the program issue or, for a local
-  program, in `program/<id>/bases`. Later runs use those commits for delivery and PRD retirement.
+  Before branch creation it records the starting SHA and normalized path relative to the root in
+  `program/<id>/bases` or on the program issue (path digest). The group can move together.
   Switching the main checkout or moving a named base leaves those ranges intact. Recovery stops if an
   existing branch lacks its starting record or no longer descends from that commit. A
   merged milestone moves those branches forward to the commit its build ended on. `main` is never touched: the owner
@@ -218,8 +217,8 @@ checks left goes down once the owner answered, or at once when they are not aske
   merged unasked). They decide on the work itself, not its code: the stand stays up until they answer (the one the
   checks left, else one brought up for them), with what it showed and the worktrees. Merge it as it is (the next
   milestone closes what it left open), drop it, or stop. A build that left no commit has nothing to merge, so only drop
-  and stop are offered. A build without a result ends the program. A dirty checkout or a changed commit
-  limits the choice to `drop` or `stop`, even after a stand has started. Stop to keep the worktree as it stands.
+  and stop are offered. A build without a result ends the program. A dirty checkout at the expected
+  commit permits only `drop` or `stop`. A mismatched repository, branch or head stops the comparison.
   The merge checks all worktrees again after teardown and pauses on a mismatch. A retry keeps any
   branches already advanced to the accepted commits.
 - **Other stand failures are the next milestone's to repair.** Its build passed, and its stand failed or
@@ -350,7 +349,8 @@ starts outlives it.
 - `stack-down` must be idempotent and exit 0 only once the stand is gone. A failure goes on the milestone's
   issue. The run retries the saved stop command once. A further failure pauses the run before any merge,
   drop, rebuild or handoff. Fix the cause and resume the failed step. Cancellation also retries the stop.
-  The worktrees remain reserved while a stand record remains. A replacement program retries cleanup first.
+  After writers stop, a replacement retries cleanup even if snapshot creation or delivery failed.
+  Each stand keeps its worktrees reserved until cleanup succeeds.
 
 Define `stack-up` and `stack-down` together. The project check rejects a partial pair before startup.
 Both may be absent while a milestone or the loop writing the tests creates the stand. The program reads
@@ -368,10 +368,10 @@ the step. Resuming looks for the same marker even if the response to creation wa
 discovered issue remains the program's issue across milestones and restarts. Without either a GitHub
 origin or an explicit issue the program keeps its history in T3, even if an origin is added later.
 
-- **The program's issue** is the owner's page. One the program opened itself is named after the goal (the first
-  heading of the file the goal names) and typed "Epic"; the program's id is in its body, as the name of the branch
-  and in the marker, and nowhere in a title. It enters "In review" when the goal passes independent review
-  and the full set of required pull requests is ready. A repository with no new commits needs none.
+- **The program's issue** uses the first heading of a file goal at the selected root commit. The path
+  can be relative to the root or absolute inside it. The program saves the name and commit in
+  `program/<id>/name` before creation and keeps the title after PRD retirement. A supplied issue keeps
+  its own title. The issue enters "In review" when goal review passes and all required PRs are ready.
 - **A milestone** is an issue of the root repository under the program's issue, typed "Feature", "In progress"
   while it is built and "In review" while the owner decides on it. Its epic runs with that issue and
   `push: false`, so the repositories' issues hang under the milestone, and no pull request goes into the default
@@ -451,8 +451,9 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   rename or redirect an existing member. The workflow checks the root commit before advancing any
   branch. Setup and recovery require all names in the program's starting commit records.
 - **Recovery prepares each worktree once.** The history step selects the program commits and reads the
-  committed map. Before creating or advancing branches it checks all gates and shared rules. Setup
-  checks the revisions again. If one changed, start a new recovery to read the current history. Setup
+  committed map. It checks member identities, accepted history against planned and remote tips, gates
+  and shared rules before moving branches. It checks refs again at the write. Setup rechecks the
+  revisions. If one changed, start a new recovery to read the current history. Setup
   returns each checkout to its program branch before listing unfinished work so the architect and
   the build see the same branches and stashes.
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its

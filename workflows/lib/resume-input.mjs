@@ -31,7 +31,14 @@ const pipe = (file, args, input) => Effect.tryPromise({
   catch: () => new Error(`${file} failed for the resume input. Check the SSH identity in FNOX_AGE_KEY_FILE.`),
 });
 const key = () => process.env.FNOX_AGE_KEY_FILE ?? "";
-const binding = (workflow, id, issue) => `${workflow}/${id} ${issue}`;
+const binding = (workflow, id, run, issue) => `${workflow}/${id}/${run} ${issue}`;
+
+// Either the command or the program may reach GitHub first, or be the only one
+// to reach it. Serialize the marker lookup and creation across the two runs.
+export const recordRestart = (root, issue, id, run, guard = (action) => action) =>
+  T3.within("program-restart", { limit: 1 }, step("gh-started", { returns: Schema.NullOr(Schema.String) },
+    guard(comment(root, issue, marker("program", id, "started", run),
+      `▶️ The program \`${id}\` goes on: the run \`${run}\`.`))));
 
 // Even without the binding, age header and authentication tags this input cannot fit.
 export const tooLarge = (workflow, input) =>
@@ -55,7 +62,7 @@ export const remember = (workflow, id, run, issue, input) => Effect.gen(function
   const saved = yield* step("gh-input", { returns: Schema.NullOr(Schema.String) }, Effect.gen(function* () {
     if (tooLarge(workflow, input)) return null;
     const publicKey = yield* pipe("ssh-keygen", ["-y", "-P", "", "-f", key()]);
-    const data = JSON.stringify({ for: binding(workflow, id, issue), input: ownerInput(workflow, input) });
+    const data = JSON.stringify({ for: binding(workflow, id, run, issue), input: ownerInput(workflow, input) });
     const sealed = yield* pipe("age", ["-r", publicKey.toString().trim()], data);
     const body = `▶️ The ${workflow} \`${id}\` saved its settings for \`/t3 resume\`.\n\n<!-- input ${sealed.toString("base64")} -->`;
     if (body.length > BODY_LIMIT) return null;
@@ -64,18 +71,18 @@ export const remember = (workflow, id, run, issue, input) => Effect.gen(function
   if (saved === null) return yield* rejectSize(workflow, input, issue, run);
 });
 
-export const savedInput = (comments, { workflow, id }) => {
-  const mark = new RegExp(`<!-- t3 ${workflow} ${id} input [0-9a-f]+ -->$`);
-  const saved = comments.findLast((c) => c.viewerDidAuthor && mark.test(c.body.trimEnd()));
+export const savedInput = (comments, { workflow, id, started = id }) => {
+  const mark = marker(workflow, id, "input", started);
+  const saved = comments.findLast((c) => c.viewerDidAuthor && c.body.trimEnd().endsWith(mark));
   if (!saved || saved.lastEditedAt) return null;
-  return /<!-- input ([A-Za-z0-9+/=]+) -->\s*<!-- t3 /.exec(saved.body)?.[1] ?? null;
+  return /<!-- input ([A-Za-z0-9+/=]+) -->\s*$/.exec(saved.body.trimEnd().slice(0, -mark.length))?.[1] ?? null;
 };
 
-export const restore = ({ workflow, id }, issue, saved, changes) =>
+export const restore = ({ workflow, id, started = id }, issue, saved, changes) =>
   Effect.gen(function* () {
     const data = yield* pipe("age", ["-d", "-i", key()], Buffer.from(saved, "base64"));
     const record = yield* Effect.try({ try: () => JSON.parse(data), catch: () => new Error("Unreadable resume input") });
-    if (record?.for !== binding(workflow, id, issue))
+    if (record?.for !== binding(workflow, id, started, issue))
       return yield* Effect.fail(new Error("Resume input belongs to a different issue or run"));
     const settings = ownerInput(workflow, record.input);
     if (changes) {

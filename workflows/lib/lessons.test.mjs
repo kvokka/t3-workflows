@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { fakeAgent, fakeStart, fakeStep, records } from "./test-runtime.mjs";
 
 const { loopsOf } = await import("./epic-loops.mjs");
 const { lessons, finishLessons } = await import("./lessons.mjs");
@@ -199,7 +199,7 @@ try {
   writeFileSync(join(root, "global"), "AGENTS.md t3-rule\nREADME.md t3-rule\n");
   git(other, "config", "core.attributesFile", join(root, "global"));
   write("AGENTS.md", "Follow [development](CONTRIBUTING.md).", other);
-  for (const file of ["CONTRIBUTING.md", "engineering/development.md", " ../build.rst"]) {
+  for (const file of ["CONTRIBUTING.md", "engineering/development.md", "engineering/reviews.md", " ../build.rst"]) {
     records.clear();
     // Trimming the leading space would turn the declared guide into a path outside the Git root.
     if (file.endsWith(".rst")) write(".gitattributes", `"${file}" t3-rule\n`, other);
@@ -375,7 +375,7 @@ try {
   T3.step = step;
   let epic;
   T3.runs = () => Effect.succeed([]);
-  T3.start = (_, input) => Effect.sync(() => {
+  T3.start = fakeStart((_, input) => {
     epic = input.epic;
     return { runId: "child" };
   });
@@ -421,7 +421,7 @@ try {
   });
   const calls = [];
   const summarizer = { instanceId: "local", model: "summary" };
-  T3.agent = { try: (name, { brief, model }) => Effect.sync(() => {
+  T3.agent = fakeAgent((name, { brief, model }) => {
     calls.push(name);
     if (name.startsWith("reviewer-")) assert.equal(model.model, "claude-fable-5-2");
     if (name === "coder-1" || name === "reviewer-1") return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
@@ -433,7 +433,7 @@ try {
     assert.match(brief, /retry\/coder-1-again\/1@/);
     const hint = firstId(brief.split("<hints>\n")[1]);
     return { outcome: "done", value: { score: 10, review: "", findings: [], observations: [confirm(hint, more), lint, confirm(hint)] } };
-  }) };
+  });
   const loop = (await import("../review-loop.mjs")).default;
   const input = { project, task, ci: "check", reviews: 1, summarizer };
   await loop.body(input, { id: "retry" }).run();

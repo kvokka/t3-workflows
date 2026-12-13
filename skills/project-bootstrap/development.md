@@ -34,7 +34,7 @@ Follow the [test rules](rules-tests.md#what-to-run-and-when) before running a co
 Use the root checkout and full SHA supplied with the assignment or selected by the project's base check.
 Ask for missing inputs before committing. Clone the root into a temporary directory with
 `git clone --shared --no-checkout`, check out that SHA detached there and export the path as `EPIC_ROOT`
-and SHA as `EPIC_ROOT_SHA`. Verify a clean checkout at that commit before running hooks. Remove the
+and SHA as `EPIC_ROOT_SHA`. Verify a clean checkout at that commit before and after running hooks. Remove the
 temporary clone afterwards.
 
 ## Stand

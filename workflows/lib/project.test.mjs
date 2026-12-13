@@ -143,6 +143,7 @@ try {
   for (const [field, value] of [
     ["roadmap", 2], ["about", 23], ["about", null], ["coder", "x"], ["coder", false], ["coder", {}],
     ["coder", { ...coder, options: {} }], ["coder", { ...coder, options: [{ id: "enabled", value: 1 }] }],
+    ["sharedChecks", "checks"], ["sharedChecks", ["checks/*"]], ["sharedChecks", ["../checks"]], ["sharedChecks", ["/checks"]],
   ]) {
     write(root, "epic.json", field === "roadmap" ? { repos, roadmap: value } : { repos: { ...repos, worker: { ...repos.worker, [field]: value } } });
     commit(root);
@@ -217,7 +218,7 @@ try {
   assert.equal(existsSync(marker), false);
 
   // Recovery checks the program heads even when the recorded bases have valid scripts.
-  records.set(`${branch}/bases`, bases);
+  records.set(`${branch}/bases`, { root: { path: ".", head: bases.root }, worker: { path: "../worker", head: bases.worker } });
   git(root, "branch", branch, heads.root);
   git(worker, "branch", branch, heads.worker);
   await assert.rejects(prepare({ repos: { root, worker }, heads }), missingGate);

@@ -71,6 +71,7 @@ export const architect = (c) =>
         `milestone-${k}`,
         (name, more, correction) =>
           attempt(run.id, name, {
+            writes: true,
             ...(correction || planner
               ? { thread: correction ?? planner }
               : {

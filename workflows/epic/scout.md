@@ -9,8 +9,8 @@ The other repositories of the system:
 
 {{others}}
 
-What the repositories share (the rules of the system, its design) is in the root repository. Read it in the root's
-worktree of this epic, `{{root}}`: the root's checkout may show another state.
+Read shared rules and design in the epic's root worktree `{{root}}` at `{{head}}`.
+The main checkout may show another state.
 
 ## Your result
 

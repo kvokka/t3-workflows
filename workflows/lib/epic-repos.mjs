@@ -1,10 +1,11 @@
 // The repositories of an epic or program and their worktrees.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
-import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
-import { git, gitFor, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
-import { checkProjects, commitOf, mapAt, selectBases } from "./project.mjs";
+import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
+import { exec, git, gitFor, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
+import { checkProjects, mapAt, selectBases } from "./project.mjs";
+import { commitOf } from "./project-revisions.mjs";
 
 export const resolveCommit = (repo, base) =>
   Effect.tryPromise({ try: () => commitOf(repo, base), catch: (cause) => cause });
@@ -26,17 +27,43 @@ export const configOf = (root, base = "HEAD") => Effect.tryPromise({
 
 // A claim allows a writer in a borrowed tree too. Keep proof of creation in Git's private
 // directory for this checkout. Removing and recreating the checkout loses that proof.
-export const madeFor = (path, creator, mark = false) => Effect.gen(function* () {
+const tag = (path, creator) => `${creator}\n${path}`;
+export const madeFor = (path, creator) => Effect.gen(function* () {
   // A replay can find the registration while the post-checkout hook still runs.
   const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-workflow");
-  const tag = `${creator}\n${path}`;
   return yield* Effect.tryPromise({
-    try: async () => {
-      if (mark) await writeFile(file, tag, { flag: "wx" }).catch((e) => { if (e.code !== "EEXIST") throw e; });
-      return (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === tag;
-    },
+    try: async () => (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === tag(path, creator),
     catch: (cause) => cause,
   });
+});
+
+// Git leaves a locked registration even when post-checkout fails. Record success
+// under the same flock as the add, even if the worker waiting for its reply dies.
+const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(function* () {
+  yield* Effect.promise(() => mkdir(path, { recursive: true }));
+  const result = yield* exec("sh", ["-eC", "-c", `
+    git worktree add --lock --reason "$1" "$2" "$3"
+    dir=$(git -C "$2" rev-parse --absolute-git-dir)
+    printf %s "$4" >"$dir/t3-workflow"
+  `, "setup", setupLock, path, branch, tag(path, creator)], repo, undefined, path);
+  if (result.code) return yield* Effect.fail(new Error(`git worktree add ${path} exited ${result.code}: ${result.out.trim()}`));
+});
+
+// A checkout hook runs after Git moves HEAD. Keep the pending flag in this
+// checkout's private directory until Git exits successfully, under the same lock.
+export const switchTo = (path, branch, from) => Effect.gen(function* () {
+  const result = yield* exec("sh", ["-e", "-c", `
+    pending=$(git rev-parse --absolute-git-dir)/t3-switch
+    current=$(git branch --show-current)
+    test "$current" = "$2" || { echo "Expected $2, found $current" >&2; exit 1; }
+    if test "$current" != "$1" || test -d "$pending"; then
+      mkdir -p "$pending"
+      git switch --no-overwrite-ignore "$1"
+      rmdir "$pending"
+    fi
+  `, "checkout", branch, from], path, undefined, path);
+  if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
+  yield* onBranch({ worktree: path, branch, clean: true });
 });
 
 // shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
@@ -55,9 +82,11 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
       yield* Effect.promise(() => mkdir(dirname(target), { recursive: true }));
       path = join(yield* canonical(dirname(target)), basename(target));
     }
-    const listed = (yield* worktrees(repo)).find((entry) => entry.path === path);
+    const registered = yield* worktrees(repo);
+    const listed = registered.find((entry) => entry.path === path);
     if (place !== undefined && !listed) return null;
-    if (listed) yield* verifyTree(repo, path);
+    const occupied = listed ?? registered.find((entry) => entry.branch === branch);
+    if (occupied) yield* verifyTree(repo, occupied.path);
     yield* claim(path, owner);
     if (place && (yield* tree(path)).dirty)
       return yield* Effect.fail(new Error(`${path} has uncommitted changes: commit or stash them before starting the epic`));
@@ -67,25 +96,26 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     const pending = !listed || listed.lock === setupLock;
     if (listed && !place && epic && listed.branch !== branch)
       return yield* Effect.fail(new Error(`${path} is not on ${branch}`));
-    if (!place && listed && !(yield* madeFor(path, creator, pending)))
-      return yield* Effect.fail(new Error(`${path} was not created by ${creator}. Save your work, then free the directory and branch ${branch} before retrying.`));
+    if (!place && listed && !(yield* madeFor(path, creator)))
+      return yield* Effect.fail(new Error(pending
+        ? `Cannot confirm git worktree add in ${path}. Check post-checkout, save any work, then unlock and remove this worktree before retrying.`
+        : `${path} was not created by ${creator}. Save your work, then free the directory and branch ${branch} before retrying.`));
     if (!(yield* hasBranch(repo, branch))) yield* git(repo, "branch", branch, `${base ?? "HEAD"}^{commit}`);
     else if ((yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
       return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
-    if (!listed) {
-      yield* Effect.promise(() => mkdir(path, { recursive: true }));
-      yield* gitFor(path, repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
-      if (!(yield* madeFor(path, creator, true))) return yield* Effect.fail(new Error(`Cannot record ownership of ${path}`));
-    }
+    if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
     if (!place && pending) {
+      const check = () => onBranch({ project: repo, worktree: path, branch }, base);
       for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
+        yield* check();
         const ran = yield* runScript(script.command, path);
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
       }
+      yield* check();
       yield* git(repo, "worktree", "unlock", path);
     }
-    if (place && (yield* git(path, "rev-parse", "--abbrev-ref", "HEAD")) !== branch) yield* git(path, "switch", "--no-overwrite-ignore", branch);
+    if (place) yield* switchTo(path, branch, listed.branch ?? "");
     return path;
   });
 
@@ -93,9 +123,7 @@ export const worktreeOf = (repo, branch, base, place, owner) =>
   Effect.gen(function* () {
     const path = yield* prepareWorktree(repo, branch, base, place, owner);
     if (path === null) return { stop: `${place} is no worktree of ${repo}` };
-    const { head, dirty } = yield* tree(path);
-    if (head !== base || dirty)
-      return yield* Effect.fail(new Error(`${path} must be clean at ${base}, found ${head} with ${dirty} uncommitted paths`));
+    yield* onBranch({ project: repo, worktree: path, branch, clean: true }, base);
     return { path, base, created: place === undefined };
   });
 

@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { git } from "./test-runtime.mjs";
 
 const { git: runGit, runScript, standOf } = await import("./shell.mjs");
-const { prepareWorktree } = await import("./epic-repos.mjs");
+const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("./epic-repos.mjs");
 const { stopStands } = await import("./program-stack.mjs");
 const tmp = mkdtempSync(join(tmpdir(), "script-replay-"));
 const cwd = join(tmp, "o", "root");
@@ -96,6 +96,31 @@ try {
   git(cwd, "commit", "-qm", "test: setup");
   writeFileSync(join(tmp, "post-checkout"), `#!/bin/sh\n${hold}\n`);
   await testCrash(() => prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run(), "setup");
+
+  // A nonzero post-checkout leaves a clean, locked registration too.
+  const branch = "epic/broken";
+  const path = worktreePath(cwd, branch);
+  const prepare = () => worktreeOf(cwd, branch, git(cwd, "rev-parse", "HEAD"), undefined, { id: "broken" }).run();
+  writeFileSync(join(tmp, "post-checkout"), '#!/bin/sh\necho failed >&2\nexit 9\n');
+  await assert.rejects(prepare(), /failed/);
+  await assert.rejects(prepare(), /post-checkout/);
+  assert.equal(await madeFor(path, branch).run(), false);
+  assert.match(git(cwd, "worktree", "list", "--porcelain"), /locked T3 worktree setup epic\/broken/);
+  assert.equal(existsSync(order), false);
+  // After repair, recreate only the failed worktree and keep the branch.
+  writeFileSync(join(tmp, "post-checkout"), '#!/bin/sh\necho fixed >> "$HOME/order"\n');
+  git(cwd, "worktree", "unlock", path);
+  git(cwd, "worktree", "remove", path);
+  assert.equal((await prepare()).path, path);
+  assert.equal(readFileSync(order, "utf8"), "fixed\nretry\n");
+  rmSync(order);
+
+  // A successful hook can leave the right commit on another branch.
+  git(cwd, "branch", "personal-work");
+  writeFileSync(join(tmp, "post-checkout"), "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n");
+  const base = git(cwd, "rev-parse", "HEAD");
+  await assert.rejects(worktreeOf(cwd, "epic/moved", base, undefined, { id: "moved" }).run(), /personal-work/);
+  assert.equal(existsSync(order), false);
 
   // The original worker is no longer available to kill a descendant ignoring TERM.
   await crash(`sh -c 'trap "" TERM; echo start >> "$HOME/order"; sleep 1.2; echo late >> "$HOME/order"' & wait`, 1);

@@ -10,11 +10,12 @@
 import { capture, checkLine, discard, publish } from "./program-evidence.mjs";
 import { abandon, comment, madeBy, marker } from "./github.mjs";
 import { ruleFailures } from "./epic-rules.mjs";
-import { recheck } from "./final-ci.mjs";
+import { consumers, recheck } from "./final-ci.mjs";
 import { live } from "./live.mjs";
+import { onBranch } from "./ownership.mjs";
 import { Ran, tagOf, testsToRun } from "./program-keys.mjs";
-import { bare, buildsOf, doors, prerequisite, printed, quoted, scriptOn, standDown, standFor, standHeads, upOf } from "./program-stack.mjs";
-import { LOOP, LoopResult, Tree, bullets, child, fill, loopLimits, loopPassed, childResult, runLink, tree } from "./shell.mjs";
+import { bare, buildsOf, prerequisite, printed, quoted, scriptOn, standDown, standFor, standHeads, upOf } from "./program-stack.mjs";
+import { LOOP, LoopResult, Tree, bullets, child, fill, loopLimits, loopPassed, childResult, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { title } = T3;
@@ -45,7 +46,7 @@ const loopOf = (c, stored, name, input, about) =>
       LOOP,
       `${run.id}/${name}`,
       {
-        project: c.input.root, worktree: root, base, ...loopLimits(c.input.epic), ...input,
+        project: c.input.root, worktree: root, branch: stored.branch, base, ...loopLimits(c.input.epic), ...input,
         ...(!c.milestone.fresh && setup.left && { begun: setup.left }),
         ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}),
       },
@@ -53,9 +54,10 @@ const loopOf = (c, stored, name, input, about) =>
     const result = yield* step(
       `${name}/result`,
       { returns: S.NullOr(LoopResult), retry: READ_RETRY },
-      childResult(loop, LoopResult),
+      childResult(loop, LoopResult, stored.branch, root),
     );
-    const { head, dirty } = yield* step(`${name}/head`, { returns: Tree }, tree(root));
+    const { head, dirty } = yield* step(`${name}/head`, { returns: Tree },
+      onBranch({ project: c.input.root, worktree: root, branch: stored.branch, base }));
     const passed = loopPassed(result) && result.head === head && dirty === 0;
     const said = [
       result ? result.outcome : `its run ${loop.runId} ${loop.outcome} without an accepted result`,
@@ -109,9 +111,10 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
       const tag = `${n}-${k + 1}`;
       // Only a product repair admits new commits. The script step may replay after the heads step
       // was journalled. Check the current accepted commits inside each script step too.
-      const verify = () => standHeads(c.setup.places, stored, false);
+      const verify = () => standHeads(c.setup.places, stored);
       const rechecking = !from.pinned && k === from.k && k > 0;
-      const now = yield* step(`heads-${tag}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY }, standHeads(c.setup.places, stored, rechecking));
+      const now = yield* step(`heads-${tag}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
+        standHeads(c.setup.places, stored, rechecking ? `refs/heads/${c.branch}` : undefined));
       if (rechecking) {
         const moved = stored.repos.filter((r) => r.head !== now[r.repo]);
         changes = [...changes, ...moved.map((r) => `${r.repo}: ${r.head} → ${now[r.repo]}`)];
@@ -244,8 +247,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           const task = fill(prompts["e2e-red"], {
             run: names.map(quoted).join(" "),
             bare: bare(stand),
-            stack: doors(stand),
-            out: tests.tail + "\n\n" + printed(stand, output),
+            out: `stack-e2e exited ${tests.code}.\n\n${tests.tail}\n\n${printed(stand, output)}`,
           });
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, same ? { continue: writer.runId, task } : {
             task: [
@@ -349,10 +351,16 @@ export const checkOf = (c, built, stored, build, from) =>
   Effect.gen(function* () {
     const checked = yield* inspect(c, built, stored, build, from);
     const result = checked.stored;
-    if (result?.disposition !== "passed" || checked.shown?.blocker) return checked;
+    if (result?.disposition !== "passed") return checked;
+    checked.next.base = from?.base ?? rootHead(stored);
+    if (checked.shown?.blocker) return checked;
     const repos = result.repos.map((r) => ({ ...r }));
     const root = repos.find((r) => r.repo === "root");
     const members = new Map(checked.next.members);
+    const untouched = repos.filter((r) => r !== root && !members.has(r.repo)).map((r) => r.repo);
+    const base = checked.next.base;
+    const affected = yield* consumers(`build-shared-${c.n}-${checked.next.k}`, root, base, untouched);
+    for (const repo of affected) members.set(repo, base);
     const pending = repos.filter((r) => members.has(r.repo) && r.rootHead !== root.head);
     if (!pending.length) return checked;
     const failures = yield* recheck(c.run, `build-ci-${c.n}-${checked.next.k}`, result.branch, root, pending);

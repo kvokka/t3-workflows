@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, fakeStep, projectCommand, records } from "./test-runtime.mjs";
+import { fakeStart, fakeAge, fakeStep, projectCommand, records } from "./test-runtime.mjs";
 
 const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // the worktrees of the epics go there
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));
@@ -63,7 +63,7 @@ Object.assign(T3, {
       .map(({ retired, version, ...summary }) => cancelled.has(summary.id) ? { ...summary, endedAt: "now", status: "cancelled" } : summary);
   }),
   cancel: (id) => later(() => { cancelled.add(id); calls.push(["cancel", id]); }),
-  start: ({ name }, input) => later(() => (calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
+  start: fakeStart(({ name }, input) => (calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
 });
 
 const { default: command } = await import("../github-comment.mjs");
@@ -88,13 +88,14 @@ const on = async (body, { truth = {}, result, ...request } = {}) => {
   records.clear();
   if (result) records.set("run-results/e1", result);
   runs.filter((r) => r.parent).forEach(link);
-  said = { node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" }, ...truth };
+  said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" },
+    created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z", ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
   return calls;
 };
 const made = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
 const at = (body, comments = []) => ({ title: "A shop", ...body, comments: { pageInfo: { hasNextPage: false }, nodes: comments } });
-const run = (workflow, id, more = {}) => ({ workflow, id, key: "k", tags: [], endedAt: null, ...more });
+const run = (workflow, id, more = {}) => ({ workflow, id, key: "k", tags: [], startedAt: "2025-01-01T00:00:10Z", endedAt: null, ...more });
 
 const save = async (workflow, id, input, run = id) => {
   calls = [];
@@ -149,6 +150,18 @@ assert.equal((await on("/t3 epic"))[1][2].goal, undefined);
 // A marker someone else wrote says nothing.
 issue = at(made("Sell things.", false), [made("<!-- t3 program 99999999 m1 plan -->", false)]);
 assert.equal((await on("/t3 program"))[1][2].program, undefined);
+
+const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
+for (const path of [root, join(home, "o", "api")]) {
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-qb", "main");
+  writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+  writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"},"root":{"path":"."}}}');
+  git(path, "add", "-A");
+  git(path, "commit", "-qm", "start");
+  git(path, "branch", "stable");
+}
 
 // Stop after the program has read the supplied issue. A chained milestone must not
 // replace the initial budget with its remaining allowance.
@@ -229,7 +242,8 @@ issue.comments.nodes.splice(-2);
 runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1", { tags: ["program-a1b2c3d4"], endedAt: "then" }), run("program", "other")];
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
   assert.deepEqual((await on(soft)).map(([what]) => what), ["seen", "reply"]);
-  assert.deepEqual([...records], [["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false }]]);
+  assert.deepEqual([...records], [[`github-commands/${encodeURIComponent(URL)}`, 7],
+    ["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false }]]);
 }
 for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
   assert.deepEqual(await on(hard), [["seen"], ["cancel", "r2"]]);
@@ -260,8 +274,39 @@ top.retired = true;
 assert.deepEqual((await on("/t3 resume"))[1][2], { root, issue: URL, program: "a1b2c3d4", ...owner });
 // A new explicit start replaces the saved input. Omitted models stay omitted.
 const changed = { goal: "changed", autoMerge: true, epic: { approvePlan: false } };
-issue.comments.nodes.push(await save("program", "a1b2c3d4", changed, "bb"));
+const attempt = await save("program", "a1b2c3d4", changed, "bb");
+issue.comments.nodes.push(attempt);
 assert.deepEqual((await on("/t3 resume"))[1][2], { root, issue: URL, program: "a1b2c3d4", ...changed });
+// A stopped replacement must never inherit permission to merge from its predecessor.
+const original = [...issue.comments.nodes];
+const prior = runs;
+runs = [run("program", "cc", { tags: top.tags }), run("program", "bb", { tags: top.tags })];
+const refused = async () => {
+  calls = [];
+  await assert.rejects(program.body({ root, issue: URL, program: "a1b2c3d4", ...changed, autoMerge: false }, { id: "cc" }).run(),
+    /still under way/);
+};
+await refused();
+assert.match(replies()[0], /program a1b2c3d4 started cc/);
+assert.match(replies()[1], /program a1b2c3d4 refused cc/);
+issue.comments.nodes.push(...replies().map((body) => ({ ...made(body), url: URL })));
+await refused();
+assert.deepEqual(replies(), []);
+runs = prior;
+const latest = await save("program", "a1b2c3d4", { ...changed, autoMerge: false }, "cc");
+const refusal = async (message) => {
+  await on("/t3 resume");
+  assert.match(replies()[0], message);
+  assert.deepEqual(calls.map(([what]) => what), ["seen", "reply"]);
+};
+await refusal(/No verified settings/);
+issue.comments.nodes.push(latest, made("<!-- t3 program a1b2c3d4 started bb -->"), attempt);
+assert.equal((await on("/t3 resume"))[1][2].autoMerge, false);
+issue.comments.nodes = issue.comments.nodes.filter((c) => c !== latest);
+await refusal(/No verified settings/);
+issue.comments.nodes.push(made(attempt.body.replace("input bb -->", "input cc -->")));
+await refusal(/Cannot restore settings/);
+issue.comments.nodes = original;
 top.retired = false;
 // Every filtered page is full before the live program, its build and its paused loop.
 const ended = (workflow, fields) => Array.from({ length: 500 }, (_, n) =>
@@ -327,17 +372,6 @@ assert.match(replies()[0], /under way and no step of it failed\. /);
 
 // An ended epic: a new one gets the issue and the work of every epic before it, in each repository, what was not
 // committed too; the issues of the last are closed.
-const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
-for (const path of [root, join(home, "o", "api")]) {
-  mkdirSync(path, { recursive: true });
-  git(path, "init", "-qb", "main");
-  writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
-  writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"},"root":{"path":"."}}}');
-  git(path, "add", "-A");
-  git(path, "commit", "-qm", "start");
-  git(path, "branch", "stable");
-}
 const { worktreeOf } = await import("./epic-repos.mjs");
 const apiRepo = join(home, "o", "api");
 const { path: api } = await worktreeOf(apiRepo, "epic/e1", git(apiRepo, "rev-parse", "HEAD"), undefined, { id: "e1" }).run();

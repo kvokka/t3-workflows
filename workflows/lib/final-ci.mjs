@@ -4,8 +4,16 @@ import { join } from "node:path";
 import { rootAt } from "./epic-rules.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { live } from "./live.mjs";
+import { changedChecks } from "./project.mjs";
 import { Ci, budgetsOf, ciOf, ciOfProject } from "./review-loop-ci.mjs";
 import { publicStep } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
+
+export const consumers = (name, { worktree, head }, base, members) =>
+  base === head || members.length === 0 ? Effect.succeed([]) :
+    step(name, { returns: Schema.Array(Schema.String), retry: READ_RETRY }, Effect.tryPromise({
+      try: () => changedChecks(worktree, base, head, members), catch: (cause) => cause,
+    }));
 
 export const finalCI = ({ repo, worktree }, root, branch, ci, logs, prints) =>
   Effect.gen(function* () {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, records } from "./test-runtime.mjs";
+import { fakeAgent, git, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "loop-project-"));
 process.env.HOME = process.env.TMPDIR = tmp;
@@ -20,14 +20,14 @@ const scripts = (cwd, ...scripts) => write(cwd, "t3.json", JSON.stringify({ scri
 const calls = [];
 let code;
 let review;
-T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+T3.agent = fakeAgent((name, { brief }) => {
   calls.push(name);
   if (name.startsWith("reviewer")) review = brief;
   if (!name.startsWith("coder")) assert.doesNotMatch(brief, /git clone --shared|Export EPIC_ROOT/);
   const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [], ...code(brief) }
     : name.startsWith("reviewer") ? { score: 9, findings: [], review: "done", observations: [] } : "summary";
   return { outcome: "done", value };
-}) };
+});
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../review-loop.mjs")).default;
 const run = async (id, options, coder = () => ({})) => {
@@ -59,6 +59,32 @@ echo '{"run":{"workflow":"review-loop","status":"completed"},"steps":[]}'`, { mo
   assert.deepEqual(calls, []);
   assert.equal((await run("override", { ci: 'echo once >> "$HOME/override"' })).disposition, "passed");
   assert.equal(readFileSync(join(tmp, "override"), "utf8"), "once\n");
+  // The coder can wait for a slot after setup.
+  const { within } = T3;
+  T3.within = (pool, options, run) => {
+    if (pool === "loop-session") git(project, "switch", "-qc", "personal-work");
+    return within(pool, options, run);
+  };
+  await assert.rejects(run("waiting", { ci: "true" }), /Expected main.*personal-work/);
+  assert.deepEqual(calls, []);
+  T3.within = within;
+  git(project, "switch", "-q", "main");
+  // A replacement root commit can still have the right branch and pass every command.
+  await assert.rejects(run("amend", { ci: "true" }, () => {
+    git(project, "commit", "--amend", "--allow-empty", "-qm", "rewrite base");
+  }), /does not descend/);
+  assert.ok(!calls.includes("reviewer-1"));
+  for (const where of ["gate", "check"]) {
+    const switchBranch = "git switch -qc moved-" + where;
+    await assert.rejects(run(where, { ci: where === "gate" ? switchBranch : "true" }, () => ({
+      checks: [
+        ...(where === "check" ? [{ command: switchBranch, why: "change branch" }] : []),
+        { command: 'touch "$HOME/unexpected"', why: "must not run" },
+      ],
+    })), /Expected main.*moved-/);
+    assert.throws(() => readFileSync(join(tmp, "unexpected")), { code: "ENOENT" });
+    git(project, "switch", "-q", "main");
+  }
   write(project, ".gitignore", "");
   commit(project);
   await assert.rejects(run("removed", {}, () => {

@@ -27,7 +27,7 @@ await ended("cancelled", { thread: "origin" });
 await ended("cancelled");
 await ended("stopped", { thread: "other" });
 assert.deepEqual([...records.keys()].filter((k) => k.startsWith("notifications/")), [key]);
-assert.equal(records.get("cleanup/0f1e2d3c4b5a6978"), true);
+assert.equal(records.get("cancellation/0f1e2d3c4b5a6978"), "idle");
 
 assert.deepEqual(attemptOf("a1b2c3d4/m19"), { n: 19, attempt: 1, qa: 0 });
 assert.deepEqual(attemptOf("a1b2c3d4/m19.2"), { n: 19, attempt: 2, qa: 0 });

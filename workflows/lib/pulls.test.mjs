@@ -363,6 +363,14 @@ try {
       assert.ok(pulls.root.isDraft && pulls.api.isDraft);
       assert.ok(!history.journal.has("gh-ready"));
     } else {
+      const draft = { ...ctx, last: {}, plan: { title: id, seams: [], repos: [{ repo: "api" }, { repo: "root" }] } };
+      git(paths.api, "switch", "-qc", "personal-work");
+      git(paths.api, "commit", "--allow-empty", "-qm", "personal");
+      for (const disposition of ["failed", "stopped"]) {
+        await assert.rejects(history.run(finishOf(draft, disposition, "review failed")), /personal-work/);
+        for (const repo of ["root", "api"]) assert.equal(git(origins[repo], "branch", "--list", branch), "");
+      }
+      git(paths.api, "switch", "-q", branch);
       git(paths.root, "remote", "set-url", "origin", join(tmp, "o/missing.git"));
       await history.run(finishOf({
         ...ctx, last: {}, plan: { title: id, seams: [], repos: [{ repo: "api" }, { repo: "root" }] },

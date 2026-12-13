@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto";
 import { OVERVIEW, checkedSystem, systemIn } from "./project.mjs";
 import { READ_RETRY, step } from "./step.mjs";
-import { bullets, publicStep, tree } from "./shell.mjs";
+import { bullets, publicStep } from "./shell.mjs";
+import { onBranch } from "./ownership.mjs";
 
 const S = Schema;
 
@@ -13,12 +14,8 @@ const SystemRules = S.Struct({
 });
 export const rulesOf = (root) => Effect.tryPromise({ try: () => systemIn(root), catch: (cause) => cause });
 
-export const rootAt = (path, branch, expected) => Effect.gen(function* () {
-  const { branch: on, head, dirty } = yield* tree(path);
-  if (on !== branch || dirty || (expected && head !== expected))
-    return yield* Effect.fail(new Error(`Expected a clean ${branch} in ${path}${expected ? " at " + expected : ""}, found ${on} at ${head} with ${dirty} uncommitted paths`));
-  return head;
-});
+export const rootAt = (worktree, branch, expected) =>
+  Effect.map(onBranch({ worktree, branch, clean: true }, expected), ({ head }) => head);
 export const Snapshot = S.Struct({ head: S.String, rules: SystemRules });
 export const snapshotOf = (path, branch, expected) => Effect.gen(function* () {
   const head = yield* rootAt(path, branch, expected);
@@ -71,6 +68,6 @@ export const rulesText = (rules, given, root, head) => {
 };
 
 export const manualChecks = (root, head) =>
-  `A writer running shared checks or committing manually must clone \`${root}\` with \`git clone --shared --no-checkout\` ` +
+  `Before running shared checks or committing manually, clone \`${root}\` with \`git clone --shared --no-checkout\` ` +
   `into a private temporary directory. Check out \`${head}\` detached there. Export EPIC_ROOT as that directory ` +
-  `and EPIC_ROOT_SHA=${head}. Verify its clean HEAD matches before use and remove the clone afterwards.`;
+  `and EPIC_ROOT_SHA=${head}. Verify its clean HEAD matches before and after use and remove the clone afterwards.`;

@@ -5,7 +5,6 @@
 //
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
 import { epicOf, epicPrompts } from "./lib/review-loop-epic.mjs";
-import { discardCopies } from "./lib/run-files.mjs";
 import { versions } from "./lib/versions.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +14,7 @@ import { weighing } from "./lib/findings.mjs";
 import { Seen, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { missingResult, persist } from "./lib/persist.mjs";
-import { cancellation, confirmCleanup, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, runLink, pendingNotice, tree } from "./lib/shell.mjs";
+import { cancellation, finishWork, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, runLink, pendingNotice, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { MILESTONE_KEY } from "./lib/program-keys.mjs";
@@ -25,7 +24,7 @@ import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mj
 import { ciSlot, loopSlot } from "./lib/parallel.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
-import { awaitHandoff, release } from "./lib/ownership.mjs";
+import { awaitHandoff, onBranch, release } from "./lib/ownership.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -46,9 +45,8 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* finishLessons(input.project, end.id);
-        yield* discardCopies(end.id);
+        yield* finishWork(end);
         if (end.outcome !== "cancelled") return yield* release(end.id);
-        yield* confirmCleanup(end.id);
         if (input.waited) return;
         const text = (private_) => `## The review loop \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\nIts work stays where it was made, as its last round left it.`;
         if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
@@ -179,7 +177,7 @@ export default workflow(
       const { recall, learn } = lessons({ input, run, setup, task, answers, begun });
       let error = "";
       let blocking = [];
-      const session = (name, role, model, timeout, returns, prompt, context, more, correction) =>
+      const session = (name, role, model, timeout, returns, prompt, context, more, correction, reviewedHead) =>
         Effect.gen(function* () {
           const hints = correction ? "" : yield* recall(name, { error, blocking });
           const render = (rules, ciResult) => fill(prompt, {
@@ -189,13 +187,18 @@ export default workflow(
           const full = correction ? more : render(input.epic?.rules, context.ciResult);
           const compact = (rules) => render(rules, returns === ReviewResult || !tested ? context.ciResult : feedback);
           const brief = yield* budget(full, correction ? null : compact, input.epic?.rules);
-          const result = yield* loopSlot(attempt(run.id, name, {
+          const action = attempt(run.id, name, {
+            writes: returns !== ReviewResult,
             ...(correction ? { thread: correction } : { project: input.project, workspace, model, title: `${headline} · ${role}` }),
             timeout,
             quiet: LOOP_QUIET,
             returns,
             brief,
-          }));
+          });
+          // The queue and a retry after an owner answer can outlive the previous tree check.
+          const checkout = onBranch({ ...setup, clean: returns === ReviewResult }, reviewedHead);
+          const result = yield* loopSlot(Effect.andThen(
+            step(`${name}/checkout`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(checkout)), action));
           if (returns === ReviewResult && result.outcome === "failed" && missingResult(result.reason))
             return { outcome: "invalid", name };
           // Quoting a log or the rules is still shared evidence when the session reads them from a file.
@@ -376,7 +379,7 @@ export default workflow(
           evidence[evidence.length - 1] += links;
           feedback += links;
         }
-        const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));
+        const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
         if (ciRun.branch !== setup.branch || ready.branch !== setup.branch)
           return yield* end(`Expected ${setup.branch}, CI started on ${ciRun.branch || "detached HEAD"} and the worktree is on ${ready.branch || "detached HEAD"}.`, setup);
         const changed = ready.head !== ciRun.head || ready.dirty;
@@ -417,7 +420,7 @@ export default workflow(
         const review = yield* persist(
           `reviewer-${round}`,
           (name, more, correction) =>
-            session(name, `review ${reviewed}/${reviews}`, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, prompts.reviewer, context, more, correction),
+            session(name, `review ${reviewed}/${reviews}`, REVIEWER, REVIEWER_TIMEOUT, ReviewResult, prompts.reviewer, context, more, correction, ciRun.head),
           stuckOf(`the reviewer of round ${round}`),
         );
         if (review === null) return yield* end(`the owner ended the run or withdrew the question when the reviewer of round ${round} gave no result`, setup);

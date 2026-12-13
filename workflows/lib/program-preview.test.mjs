@@ -85,6 +85,29 @@ try {
   assert.match(git("status", "--porcelain"), /unfinished/);
   rmSync(join(root, "unfinished"));
 
+  // A personal branch can share all the milestone history. Never push its tip as a comparison.
+  const published = git("-C", origin, "rev-parse", build);
+  git("switch", "-qc", "personal-work");
+  writeFileSync(join(root, "notes"), "private");
+  git("add", "notes");
+  git("commit", "-qm", "private notes");
+  const foreign = git("rev-parse", "HEAD");
+  await assert.rejects(preview([{ repo: "root", path: root, head: foreign }]), /personal-work/);
+  assert.equal(git("-C", origin, "rev-parse", build), published);
+  git("switch", "-q", build);
+  await assert.rejects(preview([{ repo: "root", path: root, head: published }], () => {
+    git("switch", "-q", "personal-work");
+    writeFileSync(join(root, "notes"), "staged");
+    git("add", "notes");
+    writeFileSync(join(root, "notes"), "local");
+    return "drop";
+  }), /personal-work/);
+  assert.equal(git("show", ":notes"), "staged");
+  assert.equal(readFileSync(join(root, "notes"), "utf8"), "local");
+  assert.equal(git("stash", "list"), "");
+  git("commit", "-qam", "local notes");
+  git("switch", "-q", build);
+
   // Only the member changes in the milestone. Its hosted CI needs an unpublished root base.
   const api = join(tmp, "o", "api");
   const remote = api + ".git";

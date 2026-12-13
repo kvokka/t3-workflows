@@ -1,6 +1,8 @@
 // The full CI of review-loop.mjs and the checks its coders request: the project's CI command and budgets of time, a run
 // into its log, and what a session is shown of that log.
-import { STATUS, commitOf, gateIn } from "./project.mjs";
+import { STATUS, gateIn } from "./project.mjs";
+import { onBranch } from "./ownership.mjs";
+import { commitOf } from "./project-revisions.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { Tree, exec, runScript, tree, withSnapshot } from "./shell.mjs";
@@ -104,23 +106,29 @@ const withRoot = ({ epic, setup }, run) => {
   return shared ? withSnapshot(shared.root, shared.head, (root) =>
     run({ ...process.env, EPIC_ROOT: root, EPIC_ROOT_SHA: shared.head })) : run();
 };
+const rootError = "\nEPIC_ROOT must stay clean at EPIC_ROOT_SHA.";
+const pinned = (env) => env
+  ? Effect.map(tree(env.EPIC_ROOT), ({ head, dirty }) => head === env.EPIC_ROOT_SHA && !dirty)
+  : Effect.succeed(true);
 export const ciOf = (round, options) => withRoot(options, (env) => cycle(round, options, env));
-const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, budgets, prints }, env) =>
+const cycle = (round, { ci, fix, project, logs, setup, budgets, prints }, env) =>
   Effect.gen(function* () {
+    const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
     const previous = [];
-    let start = yield* tree(worktree);
+    let start = yield* onBranch(setup);
     const result = (phase, run, stable, error = "") => Effect.gen(function* () {
       const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
       return { ...run, ...start, ci, ...(fix ? { fix } : {}), previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
     });
-    if (branch && start.branch !== branch)
-      return yield* Effect.fail(new Error(`Expected ${branch} in ${worktree}, found ${start.branch}`));
     if (project) ({ ci, fix } = yield* ciOfProject(worktree, start.head));
+    const proof = project && checkedGate(worktree, start.branch);
+    if (proof) yield* proof.delete;
     if (fix && !start.dirty) {
       for (;;) {
         const run = yield* logged(fix, join(folder, `fix-${previous.length + 1}.log`), worktree, budgets.ci, prints, env);
         const end = yield* tree(worktree);
+        if (!(yield* pinned(env))) return yield* result("ci-fix", run, false, rootError);
         if (start.branch !== end.branch) return yield* result("ci-fix", run, false, "\nci-fix switched branches");
         if (run.code || run.timedOut || start.head !== end.head)
           return yield* result("ci-fix", run, false, start.head !== end.head ? "\nci-fix moved HEAD" : "");
@@ -133,7 +141,8 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
         const commit = yield* commitFixes(worktree, env);
         if (commit.code)
           return yield* result("ci-fix", run, false, `\nGit exited ${commit.code}: ${commit.out.slice(-4000)}`);
-        const next = yield* tree(worktree);
+        if (!(yield* pinned(env))) return yield* result("ci-fix", run, false, rootError);
+        const next = yield* onBranch(setup);
         if (next.dirty || next.head === start.head || next.branch !== start.branch)
           return yield* result("ci-fix", run, false, "\nThe fix commit did not leave a new clean HEAD");
         previous.push({ ...run, head: start.head });
@@ -144,10 +153,10 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
         if (!fix) break;
       }
     }
-    const proof = project && checkedGate(worktree, start.branch);
-    if (proof) yield* proof.delete;
+    if (!(yield* pinned(env))) return yield* Effect.fail(new Error(rootError.trim()));
     const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints, env);
     const end = yield* tree(worktree);
+    if (!(yield* pinned(env))) return yield* result("ci", run, false, rootError);
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut)
       yield* proof.set({ head: start.head, ...(env && { rootHead: env.EPIC_ROOT_SHA }), ci, ...(fix && { fix }), log: run.log });
@@ -161,16 +170,19 @@ export const checksOf = (round, runs, options) => withRoot(options, (env) =>
     const { logs, setup: { worktree }, prints } = options;
     const ran = [];
     const folder = yield* folderOf(logs, `checks-${round}`);
+    let intact = true;
     for (const [i, k] of runs.entries()) {
-      if (i >= CHECKS) {
-        ran.push({ ...k, skipped: `the limit is ${CHECKS} runs per session` });
+      if (!intact || i >= CHECKS) {
+        ran.push({ ...k, skipped: intact ? `the limit is ${CHECKS} runs per session` : rootError.trim() });
         continue;
       }
-      const start = yield* tree(worktree);
+      const start = yield* onBranch(options.setup);
       const log = join(folder, `check-${i + 1}.log`);
       const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints, env);
-      const stable = unchanged(start, yield* tree(worktree));
+      intact = yield* pinned(env);
+      const stable = intact && unchanged(start, yield* tree(worktree));
       const feedback = yield* shown(log, worktree, r.code === 0 ? 1500 : 3000);
+      if (!intact) feedback.excerpt += rootError;
       ran.push({ ...k, ...r, head: start.head, stable, ...feedback });
     }
     return ran;

@@ -28,11 +28,17 @@ The code is `epic.mjs` and its modules `lib/epic-*.mjs`, the prompts are in this
 |---|---|
 | `repos.<name>.path` | the repository's checkout, whose folder name must be unique among the root and its repositories; `<name>` is what plans, seams and requests call it (`a-z`, `0-9`, `-`, `_`, starting with a letter or a digit) |
 | `repos.<name>.about` | one line the architect and the neighbours read |
+| `repos.<name>.sharedChecks` | root-relative files and directories the member's gate consumes, e.g. `["checks/jobs"]`. Use literal paths without a trailing slash. Omit for independent gates. |
 | `repos.<name>.coder` | the agent for that repository's side of a seam |
 | `roadmap` | the roadmap file of `program`; default `engineering/roadmap.md` |
 
 The root and every repository are T3 projects. A repository's full CI is the script named `ci` of its `t3.json`, as
 `review-loop` takes it.
+
+Changes to declared inputs or their declarations also run the gate for an unchanged consumer, even
+outside the scouted group. A roadmap edit alone adds no checks. Hosted jobs must receive and record
+the exact member and root SHAs. Publishing root first makes the commit available but cannot select it
+for a queued job. See the shared checks in `~/.agents/skills/project-bootstrap/gates.md`.
 
 An epic needs `epic.json`. [A program](../program/README.md) does not: without it, or with one that names only
 `root`, the root is the only repository.
@@ -59,7 +65,8 @@ The architect assigns topics to tasks and the plan's reviewers check the assignm
 the plan back. A missing or blank condition ends the run before scout selection. Write the whole condition on the `When:` line.
 The parser trims surrounding whitespace and leaves later lines in the body.
 Each draft without a question needs a clean root on the epic branch. Validation and review use the topics
-from the same snapshot. Seams receive its rules. Each wave checks the root again for committed changes.
+from the same snapshot. Reviewers get checkout paths and commit IDs for that root and the members.
+They read neighbours at those commits even if the main checkouts have moved. Seams receive the snapshot rules. Each wave checks the root again for committed changes.
 Shared files must be regular files with the same content in the checkout and the commit.
 The accepted plan fixes `rules.md` and every topic. If they change before another wave or at the end,
 the epic cannot pass. Start a new epic to review the new rules and their effect on the work.
@@ -270,6 +277,9 @@ stateDiagram-v2
 The architect is not asked: an additive request between two repositories is theirs to settle.
 
 ## GitHub
+
+Before publication, including a draft from a stopped build, the epic verifies each worktree's repository,
+branch, base ancestry and expected head. A mismatched checkout stops publication.
 
 For a repository whose loop passed, the epic pushes the commit recorded by the loop. Before a member
 push can trigger hosted CI, the epic publishes the root commit, even when it is an unchanged local base.

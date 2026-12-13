@@ -29,7 +29,7 @@ try {
     assert.equal(readFileSync(snapshot, "utf8"), rules);
     paths = [path, snapshot];
     for (const file of paths) assert.equal(statSync(file).mode & 0o777, 0o400);
-    return { outcome: "done" };
+    return { outcome: "done", value: "read" };
   });
   await assert.rejects(run(), /paused/);
   rmSync(tmp, { recursive: true });

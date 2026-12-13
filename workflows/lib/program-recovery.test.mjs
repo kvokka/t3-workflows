@@ -1,10 +1,11 @@
 // Interrupt before dispatch, or reject a map before the first worktree is switched.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeStep, git, records } from "./test-runtime.mjs";
 
+const { begunBy } = await import("./commands-resume.mjs");
 const { buildOf } = await import("./program-build.mjs");
 const { setupOf } = await import("./program-places.mjs");
 const { settle } = await import("./program-merge.mjs");
@@ -35,6 +36,18 @@ try {
   await assert.rejects(run("").run(), /cancelled/);
   assert.equal(git(worktree, "branch", "--show-current"), "milestone/local-m1");
   assert.ok(!records.has("children/review-loop/local/m1"));
+  // An existing build takes in the updated plan. A successful hook can switch branches before that merge.
+  const previous = git(worktree, "rev-parse", "HEAD");
+  git(worktree, "branch", "personal-work");
+  git(worktree, "switch", "-q", branch);
+  git(worktree, "commit", "--allow-empty", "-qm", "new plan");
+  git(worktree, "config", "core.hooksPath", dir);
+  const hook = join(dir, "post-checkout");
+  writeFileSync(hook, "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n", { mode: 0o755 });
+  await assert.rejects(run("").run(), /Expected a clean milestone.*personal-work/);
+  assert.equal(git(worktree, "rev-parse", "personal-work"), previous);
+  rmSync(hook);
+  git(worktree, "switch", "-q", "milestone/local-m1");
   // Reclaim the checkout with T3's cleanup receipt and the saved branch intent.
   writeFileSync(join(dir, "t3"), `#!/bin/sh
 test "$*" = "workflow show parent --json" || exit 1
@@ -64,6 +77,23 @@ echo '{"run":{"status":"cancelled","endedAt":"now"},"steps":[{"name":"onEnd","st
   };
   const api = { path: "../api" };
   map(main, { api });
+  // An offline checkout can hold the only copy of a staged edit. Neither recovery owns it.
+  const neighbour = join(dir, "o", "neighbour");
+  git(main, "worktree", "add", "-qb", "personal", neighbour);
+  const index = join(git(neighbour, "rev-parse", "--absolute-git-dir"), "index");
+  writeFileSync(join(neighbour, "draft"), "staged");
+  git(neighbour, "add", "draft");
+  writeFileSync(join(neighbour, "draft"), "working");
+  const staged = readFileSync(index);
+  renameSync(neighbour, neighbour + ".away");
+  await resumeOf("multi", "program/multi", main, "main", null, [], "owner").run();
+  assert.deepEqual(readFileSync(index), staged);
+  await begunBy(main, ["abc"], "owner").run();
+  assert.deepEqual(readFileSync(index), staged);
+  renameSync(neighbour + ".away", neighbour);
+  assert.equal(git(neighbour, "show", ":draft"), "staged");
+  assert.equal(readFileSync(join(neighbour, "draft"), "utf8"), "working");
+
   const setup2 = await setupOf(main, "program/multi", "main", "owner").run();
   const places = setup2.places;
   for (const path of Object.values(places)) git(path, "switch", "-qc", "epic/build");
@@ -80,6 +110,16 @@ echo '{"run":{"status":"cancelled","endedAt":"now"},"steps":[{"name":"onEnd","st
   }
   await assert.rejects(build({ api: { path: "../web" } }), /Restore the path for api/);
   assert.equal((await build({ api, web: { path: "../web" } })).choice, "merge");
+  const other = join(dir, "o", "other");
+  git(main, "clone", "-q", "-b", "main", setup2.repos.api, other);
+  map(places.root, { api: { path: "../other" } });
+  await assert.rejects(resumeOf("multi", "program/multi", main, "main", null, [], "owner").run(), /Restore the path for api/);
+  await assert.rejects(setupOf(main, "program/multi", "main", "owner").run(), /Restore the path for api/);
+  assert.equal(git(other, "branch", "--list", "program/multi"), "");
+  map(places.root, { api: { path: "../api/." }, web: { path: "../web" } });
+  const expanded = await resumeOf("multi", "program/multi", main, "main", null, [], "owner").run();
+  const next = await setupOf(main, "program/multi", "main", "owner", expanded).run();
+  assert.equal(next.bases.web, git(next.repos.web, "rev-parse", "main"));
   map(places.root, { web: { path: "../web" } });
   await assert.rejects(resumeOf("multi", "program/multi", main, "main", null, [], "later").run(), /Restore api/);
 } finally {

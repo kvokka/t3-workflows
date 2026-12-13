@@ -50,7 +50,6 @@ T3.agent = history.agent((name, { brief, returns }) => {
   for (const shot of ["../outside.png", "", ".git/hook", "sub/.pre-commit-config.yaml"])
     assert.match(validate(returns, { report: "", checks: [{ ...checks[0], shot }] }), /under/);
   if (name === "qa-8-1-recapture") Object.assign(checks[0], { state: "blocked", shot: "", bytes: 0 });
-  assert.equal(validate(returns, { report: "", checks }), true);
   return { outcome: "done", value: { report: "Checked CSV", checks } };
 });
 const { stopStands } = await import("./program-stack.mjs");

@@ -1,9 +1,29 @@
 // The issue a program opens itself and the issue of a milestone, a sub-issue of the program's (program.mjs).
 import { Issue, foundIssue, marker, ownIssue, readIssue, subIssue, subIssues } from "./github.mjs";
+import { isAbsolute } from "node:path";
+import { resolveCommit } from "./epic-repos.mjs";
+import { goalPath, regularPath } from "./project.mjs";
 import { settledOf } from "./program-keys.mjs";
 import { rejectSize, tooLarge } from "./resume-input.mjs";
 import { git } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
+
+// Pin the name and the root commit together, before GitHub can pause the run.
+// A new machine recovering from the issue can use its title even after PRD retirement.
+const Name = Schema.Struct({ initialRoot: Schema.String, headline: Schema.String, file: Schema.optional(Schema.String) });
+export const programName = ({ root, base, goal, program }, id) =>
+  step("headline", { returns: Schema.NullOr(Name) }, Effect.gen(function* () {
+    const entry = T3.store.entry(`program/${id}/name`, Name);
+    const saved = Option.getOrNull(yield* entry.get);
+    if (saved || program) return saved;
+    const initialRoot = yield* resolveCommit(root, base ?? "HEAD");
+    const file = goalPath(root, goal);
+    const found = file && (yield* Effect.tryPromise({ try: () => regularPath(root, file, initialRoot, "Goal"), catch: (e) => e }));
+    const heading = found && /^#[ \t]+(.+)$/m.exec(yield* git(root, "cat-file", "blob", `${initialRoot}:${file}`))?.[1];
+    const title = heading || (found || isAbsolute(goal.trim()) || file === "PRD.md" ? "Program" : goal.trim().split("\n")[0]);
+    const name = { initialRoot, headline: title.trim().slice(0, 60) || "Program", ...(found && { file }) };
+    return (yield* entry.update((current) => Option.getOrNull(current) ?? name)).value;
+  }));
 
 const programBody = (branch) =>
   `Built milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`;

@@ -1,11 +1,12 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
 // for the run that waits for it, the worktrees it no longer needs, and the final notice.
 import { oneShot } from "./persist.mjs";
-import { recheck } from "./final-ci.mjs";
+import { consumers, recheck } from "./final-ci.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { comment, delivery, hasCommits, marker, mergeOrder, pullRequest, pushCommit, rootFirst, setPulls, sign } from "./github.mjs";
-import { bullets, fill, git, loopPassed, notify, numbered, publicStep, resultOf } from "./shell.mjs";
-import { rootAt, ruleFailures } from "./epic-rules.mjs";
+import { bullets, fill, loopPassed, notify, numbered, publicStep, resultOf } from "./shell.mjs";
+import { ruleFailures } from "./epic-rules.mjs";
+import { onBranch } from "./ownership.mjs";
 import { removeWorktree } from "./epic-repos.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
@@ -19,6 +20,10 @@ export const finishOf = (ctx, disposition, outcome) =>
     const { input, run, id, branch, task, headline, issue, prompts, log, places, last, tickets, config, plan } = ctx;
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
+    const checkout = (repo, head) => onBranch({
+      project: repo === "root" ? input.root : config.value.repos[repo].path,
+      worktree: places[repo].path, branch, base: places[repo].base, clean: disposition === "passed",
+    }, head);
     for (const [repo, place] of Object.entries(places)) {
       const result = last[repo]?.result;
       const reviewed = tasked.has(repo) && loopPassed(result);
@@ -26,7 +31,8 @@ export const finishOf = (ctx, disposition, outcome) =>
       if (plan && !tasked.has(repo)) head = repo === "root" ? ctx.snapshot.head : place.base;
       else if (reviewed) head = result.head;
       else if (disposition !== "passed")
-        head = yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD"));
+        head = yield* step(`end-tree-${repo}`, { returns: S.String },
+          Effect.map(checkout(repo, result?.head), (at) => at.head));
       if (!head) return yield* Effect.fail(new Error(`No accepted commit for ${repo}`));
       repos.push({
         repo,
@@ -39,14 +45,21 @@ export const finishOf = (ctx, disposition, outcome) =>
       });
     }
     const verify = () => Effect.gen(function* () {
-      for (const r of repos) yield* rootAt(r.worktree, branch, r.head);
+      for (const r of repos) yield* checkout(r.repo, r.head);
     });
     if (disposition === "passed") {
       yield* step("accepted-trees", { returns: S.Void }, verify());
       const root = repos.find((r) => r.repo === "root");
+      const untouched = Object.keys(config.value.repos).filter((name) => name !== "root" && !tasked.has(name));
+      const affected = yield* consumers("shared-checks", root, places.root.base, untouched);
+      // A large epic may have scouted only a subset of the map.
+      for (const repo of affected) if (!places[repo]) {
+        const place = places[repo] = yield* ctx.worktree(repo);
+        repos.push({ repo, path: config.value.repos[repo].path, worktree: place.path, head: place.base, issue: null, pull: null });
+      }
       const pending = repos.filter((r) => r === root
         ? !tasked.has("root") && root.head !== places.root.base
-        : tasked.has(r.repo) && r.rootHead !== root.head);
+        : (tasked.has(r.repo) || affected.includes(r.repo)) && r.rootHead !== root.head);
       const failures = yield* recheck(run, "final-ci", branch, root, pending);
       if (root.head !== ctx.snapshot.head)
         failures.push(...(yield* ruleFailures(run, "final-rules", root, branch, [ctx.snapshot])));
@@ -93,13 +106,14 @@ export const finishOf = (ctx, disposition, outcome) =>
         input.push === false
           ? []
           : mergeOrder(plan.repos.map((r) => r.repo), plan.seams).flatMap((name) => repos.filter((r) => r.repo === name));
-      if (required && landing.length) yield* step("publish-trees", { returns: S.Void }, verify());
+      if (landing.length) yield* step("publish-trees", { returns: S.Void }, verify());
       // A member push can start hosted CI. Publish even an unchanged local root base it needs.
       const publish = rootFirst(landing);
       for (const repo of publish) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
+          yield* checkout(name, repo.head);
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
           if (changed || (name === "root" && landing.some((r) => r.head !== places[r.repo].base)))
             yield* pushCommit(repo.worktree, branch, repo.head, name === "root" ? null : publish[0]);

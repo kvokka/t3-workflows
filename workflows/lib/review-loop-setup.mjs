@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
-import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
+import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 import { mapAt } from "./project.mjs";
-import { LOOP, exec, git, tree } from "./shell.mjs";
+import { LOOP, exec, git } from "./shell.mjs";
 
 // A standalone member pins its checks to the selected map, even if the root checkout moves.
 const sharedRoot = ({ root, head }, project) => Effect.gen(function* () {
@@ -34,17 +34,17 @@ export const placeOf = (input, inherited, id) =>
     if (!branch) return yield* Effect.fail(new Error(`${worktree} has a detached HEAD: check out the working branch first`));
     if (inherited && (inherited.common !== common || inherited.worktree !== worktree || inherited.branch !== branch))
       return yield* Effect.fail(new Error(`Continue in ${inherited.worktree} on ${inherited.branch} in the original repository`));
-    const { dirty } = yield* tree(worktree);
     // Only a verified handoff from the epic can include unfinished seam work.
     const seam = parent && input.epic && parent.slice(0, 8) === input.epic.id && branch === `epic/${input.epic.id}`;
     if (parent && input.epic && !seam) return yield* Effect.fail(new Error(`Expected the worktree of epic/${input.epic.id}`));
+    if (parent && !input.epic && input.branch !== branch)
+      return yield* Effect.fail(new Error(`Expected ${input.branch ?? "a program build branch"} in ${worktree}, found ${branch}`));
+    const base = yield* git(worktree, "rev-parse", "--verify", "--end-of-options", `${input.base ?? inherited?.base ?? "HEAD"}^{commit}`);
+    const { dirty, head } = yield* onBranch({ worktree, branch, base });
     if (dirty && !seam)
       return yield* Effect.fail(new Error(`${worktree} has ${dirty} uncommitted paths: commit or stash them first`));
-    const base = yield* git(worktree, "rev-parse", "--verify", "--end-of-options", `${input.base ?? inherited?.base ?? "HEAD"}^{commit}`);
     // A stand repair can advance the review base. It cannot erase the original ancestry check.
-    for (const ancestor of new Set([inherited?.base ?? base, base]))
-      if ((yield* exec("git", ["merge-base", "--is-ancestor", ancestor, "HEAD"], worktree)).code !== 0)
-        return yield* Effect.fail(new Error(`HEAD in ${worktree} does not descend from ${ancestor}`));
+    if (inherited && inherited.base !== base) yield* onBranch({ worktree, branch, base: inherited.base }, head);
     const shared = input.shared ?? inherited?.shared;
     if (shared && (input.epic || input.waited)) return yield* Effect.fail(new Error("shared is a standalone input only"));
     return { base, branch, worktree, common, project, ...(shared && { shared: yield* sharedRoot(shared, project) }) };

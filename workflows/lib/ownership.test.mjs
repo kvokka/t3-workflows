@@ -118,6 +118,14 @@ try {
   rmSync(file);
   await release("feature").run();
 
+  await claim(worktree, { id: "builder" }).run();
+  parent("builder", "start");
+  await assert.rejects(place("start", {
+    waited: { run: "builder", key: "builder" }, branch: "milestone/p-m1", base: "HEAD",
+  }), /Expected milestone.*topic/);
+  await release("start").run();
+  await release("builder").run();
+
   // Program → epic → loop. The next dependent loop can start only after its sibling settles.
   await claim(worktree, { id: "program" }).run();
   parent("program", "feature");
@@ -179,12 +187,31 @@ try {
     await assert.rejects(place("new"), /Agent stop unconfirmed.*writer/);
     assert.deepEqual(records.get(`worktrees${worktree}`), ["old"]);
     writer = { ...writer, status: "interrupted", activeRunId: null };
+    await assert.rejects(place("new"), /Agent stop unconfirmed.*writer/);
+    writer.pendingBackgroundTasks = [];
     assert.equal((await place("new")).worktree, worktree);
     await release("new").run();
   }
+  // Cancellation can preempt the idle check after the writer returned its result.
+  await claim(worktree, { id: "submitted" }).run();
+  const end = { ...cleanup("failed"), attempts: 5 };
+  runs.set("submitted", cancelled([{ ...agent, status: "completed" }, end]));
+  writer = { threadId: "writer", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ kind: "subagent", taskId: "docs" }] };
+  const { default: loop } = await import("../review-loop.mjs");
+  const cancel = () => loop.onEnd({ project, waited: {} }, { id: "submitted", outcome: "cancelled" }).run();
+  for (let n = 0; n < end.attempts; n++) await assert.rejects(cancel(), /Agent stop unconfirmed.*writer/);
+  await assert.rejects(place("next"), /Agent stop unconfirmed.*writer/);
+  assert.deepEqual(records.get(`worktrees${worktree}`), ["submitted"]);
+  writer.pendingBackgroundTasks = [];
+  end.attempts--;
+  await assert.rejects(place("next"), /Cleanup failed/);
+  end.attempts++;
+  assert.equal((await place("next")).worktree, worktree);
+  await release("next").run();
+
   runs.set("broken", cancelled([cleanup("failed")]));
   await assert.rejects(settled("broken", { every: 1 }).run(), /Cleanup failed/);
-  records.set("cleanup/broken", true);
+  records.set("cancellation/broken", "idle");
   await settled("broken").run();
 } finally {
   mock.restoreAll();

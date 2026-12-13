@@ -115,7 +115,8 @@ const rules = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
   "engineering/system/rules.md", "engineering/system/rules/**",
   "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-  "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
+  "engineering/decisions.md", "engineering/reviews.md", ".review-guard.json",
+  ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
 
 // A project can keep its own guide anywhere in the checkout. Without a known guide,

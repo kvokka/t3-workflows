@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { fakeAgent, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "briefs-"));
 const project = join(tmp, "o", "app");
@@ -64,7 +64,7 @@ try {
       }) : step(name, opts, body);
     return Effect.tap(effect, (value) => Effect.sync(() => saved.set(name, structuredClone(value))));
   });
-  T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+  T3.agent = fakeAgent((name, { brief }) => {
     if (replay) assert.equal(brief, briefs.get(name));
     briefs.set(name, brief);
     if (name === "coder-2" && !replay) {
@@ -78,7 +78,7 @@ try {
       ? { status: "done", report: "done", observations: [] }
       : { score: 10, findings, review: "", observations: [] };
     return { outcome: "done", value };
-  }) };
+  });
   const workflow = (await import("../review-loop.mjs")).default;
   await workflow.body({ project, task }, run).run();
   assert.equal(section("coder-1"), "(none)");
@@ -100,11 +100,11 @@ try {
 
   const plan = { title: "Build", criteria: ["Orders listed"], root: "", seams: [],
     repos: [{ repo: "root", task, done: "Orders listed", rules: [] }] };
-  T3.agent.try = (name, { brief }) => Effect.sync(() => {
+  T3.agent = fakeAgent((name, { brief }) => {
     briefs.set(name, brief);
     const value = name === "scout-root" ? { involved: true, digest: "orders" }
       : name === "plan-1" ? plan : { done: false, title: "Orders", task, note: "" };
-    return { outcome: "done", thread: "planner", value };
+    return { outcome: "done", value };
   });
   const { architect } = await import("./program-architect.mjs");
   const { planOf } = await import("./epic-plan.mjs");
@@ -135,7 +135,7 @@ try {
   const planning = await planOf({
     run, input: { root: project, planReviewers: [] }, branch, task, names: ["root"], places: { root: { path: project } },
     prompts: await readPrompts(new URL("../epic/", import.meta.url), ["scout", "architect"]).run(),
-    repos: { root: { path: project } }, about: () => "", inRepo: () => ({}), log,
+    repos: { root: { path: project, base } }, about: () => "", inRepo: () => ({}), log,
   }).run();
   assert.match(section("plan-1"), /Repeated omission/);
   assert.equal(section("plan-1"), await milestone(false));

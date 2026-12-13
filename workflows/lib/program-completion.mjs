@@ -1,10 +1,11 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { mkdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, normalize } from "node:path";
+import { dirname, join } from "node:path";
+import { goalPath } from "./project.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { step } from "./step.mjs";
 import { rootAt } from "./epic-rules.mjs";
-import { finalCI, passedCI } from "./final-ci.mjs";
+import { consumers, finalCI, passedCI } from "./final-ci.mjs";
 import { checkedGate, ciOfProject } from "./review-loop-ci.mjs";
 import { checkMap } from "./program-places.mjs";
 import { runFiles } from "./run-files.mjs";
@@ -36,10 +37,7 @@ const pointers = (root, ref, roadmap) =>
     return left;
   });
 
-export const prdGoal = ({ root, goal }) => {
-  const file = normalize(goal.trim());
-  return file === "PRD.md" || (isAbsolute(file) && file === join(root, "PRD.md"));
-};
+export const prdGoal = ({ root, goal }) => goalPath(root, goal) === "PRD.md";
 
 const Revisions = Schema.Record(Schema.String, Schema.String);
 export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions }));
@@ -102,7 +100,7 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
     const root = { head: heads.root, worktree: setup.worktree };
     const stepName = (repo) => repo === "root" ? name : `${name}/${repo}`;
     const check = (repo) => step.try(stepName(repo), { returns: Schema.String }, Effect.gen(function* () {
-      if (repo === "root") yield* checkMap(input.root, root.head, setup);
+      if (repo === "root") yield* checkMap(input, root.head, setup);
       const head = heads[repo];
       const worktree = setup.places[repo];
       const rootHead = repo === "root" ? undefined : root.head;
@@ -124,7 +122,11 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
     }));
     const first = yield* check("root");
     if (first.outcome === "failed") return { ...first, step: name };
-    const members = Object.keys(heads).filter((repo) => repo !== "root" && heads[repo] !== setup.bases[repo]);
+    const names = Object.keys(heads).filter((repo) => repo !== "root");
+    if (!names.length) return first;
+    const unchanged = names.filter((repo) => heads[repo] === setup.bases[repo]);
+    const affected = yield* consumers(`${name}-shared`, root, setup.bases.root, unchanged);
+    const members = names.filter((repo) => heads[repo] !== setup.bases[repo] || affected.includes(repo));
     const results = yield* Effect.all(members.map(check), { concurrency: CI_LIMIT });
     const failed = members.filter((_, i) => results[i].outcome === "failed").map(stepName);
     if (!failed.length) return first;

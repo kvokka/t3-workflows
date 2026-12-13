@@ -1,0 +1,59 @@
+// The scheduler and journal stay real. Substitute only the provider, a lost
+// reply after the scheduler accepts a child, and a barrier for a server crash.
+import { execFileSync } from "node:child_process";
+import { appendFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { step } from "../lib/step.mjs";
+
+const home = process.env.HOME;
+const path = (name) => home + "/" + name;
+
+export const dispatch = (workflow, input, options) =>
+  Effect.tap(T3.start(workflow, input, options), ({ runId }) => Effect.gen(function* () {
+    if (workflow.name === "epic" && existsSync(path("lose"))) {
+      renameSync(path("lose"), path("lost"));
+      return yield* Effect.fail(new Error("Trial lost reply for " + runId));
+    }
+  }));
+
+export const withCrash = (name, options, body) => T3.step(name, options, Effect.gen(function* () {
+  if (name === "heads-1-2" && existsSync(path("armed"))) {
+    renameSync(path("armed"), path("answered"));
+    yield* Effect.never;
+  }
+  return yield* body;
+}));
+
+const answer = (name, { workspace, project, returns }) => {
+  const repo = basename(project);
+  if (name === "milestone-1") return {
+    done: false, title: "List", task: "List orders", note: "",
+    e2e: { write: "", run: { mode: "all" } },
+  };
+  if (name.startsWith("scout-")) return { involved: true, digest: repo };
+  if (name === "plan-1") return {
+    title: "List", root: "", criteria: ["Orders listed"], seams: [],
+    repos: ["root", "worker"].map((repo) => ({ repo, task: "List", done: "Listed", rules: [] })),
+  };
+  if (name === "coder-1") {
+    const common = { observations: [], requests: [] };
+    if (existsSync(path("cancel"))) return { ...common, status: "blocked", report: "", question: "Which orders?" };
+    const cwd = workspace.worktreePath ?? project;
+    if (!cwd.startsWith(home + "/")) throw Error("Outside trial: " + cwd);
+    writeFileSync(cwd + "/orders", repo + "\n", { flag: "wx" });
+    execFileSync("git", ["add", "orders"], { cwd });
+    execFileSync("git", ["commit", "-qm", "feat: list orders"], { cwd });
+    return { ...common, status: "done", report: "Orders listed" };
+  }
+  if (name === "reviewer-1") return { score: 10, findings: [], review: "Listed", observations: [] };
+  if (name === "summary") return returns ? { done: "Listed", owner: [], details: "" } : "Listed";
+  throw Error("Unexpected session: " + name);
+};
+
+export const agent = (run, name, options) => Effect.gen(function* () {
+  const value = yield* step(name, { returns: options.returns ?? Schema.String }, Effect.sync(() => {
+    appendFileSync(path("calls"), run + " " + name + " " + basename(options.project) + "\n");
+    return answer(name, options);
+  }));
+  return { outcome: "done", value, thread: { threadId: run + "-" + name } };
+});

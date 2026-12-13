@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, records, replay } from "./test-runtime.mjs";
+import { fakeStart, git, records, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "epic-result-"));
 process.env.HOME = process.env.TMPDIR = tmp;
@@ -12,7 +12,7 @@ process.env.PATH = tmp + ":" + process.env.PATH;
 writeFileSync(join(tmp, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
 const root = join(tmp, "o/root"), api = join(tmp, "o/api"), web = join(tmp, "o/web");
 const worktrees = { root, api, web };
-const repos = { root: { path: "." }, api: { path: "../api" }, web: { path: "../web" } };
+const repos = { root: { path: "." }, api: { path: "../api" }, web: { path: "../web", sharedChecks: ["check"] } };
 const head = (path) => git(path, "rev-parse", "HEAD");
 const commit = (path, file, content) => {
   writeFileSync(join(path, file), content);
@@ -38,9 +38,9 @@ try {
   const rules = "engineering/system/rules.md";
   commit(root, rules, "accepted text");
   commit(root, "check", "exit 0");
-  const base = head(web);
-  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "overview", "recover", "board"]) {
-    const rootTask = ["red", "green", "overview", "recover"].includes(id);
+  const base = commit(web, "web-only", "yes");
+  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "web-red", "overview", "recover", "board"]) {
+    const rootTask = ["red", "green", "web-red", "overview", "recover"].includes(id);
     const jobs = rootTask ? ["root", "api"] : id === "board" ? ["api", "web"] : ["api"];
     const journal = replay();
     const runs = [];
@@ -61,7 +61,7 @@ try {
     });
     T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
     let pause = true;
-    T3.start = ({ name }, input, { key }) => Effect.gen(function* () {
+    T3.start = fakeStart(async ({ name }, input, { key }) => {
       const { repo, rootHead } = input.epic;
       const runId = key.replaceAll("/", "-");
       const retry = key.includes("/build-more-");
@@ -71,13 +71,13 @@ try {
       if (id === "board") {
         const request = { id: "color", to: "web", need: "blue", why: "theme" };
         const answer = { id: "color", from: "api", status: "done", note: "ready" };
-        const { rows } = yield* seenBy(id, repo);
+        const { rows } = await seenBy(id, repo).run();
         if (key.includes("/build-answers-") && pause) {
           pause = false;
           throw new Error("interrupted before receipt");
         }
-        if (repo === "api") yield* declare(id, repo, [request], [], rows);
-        else if (key.includes("/build-requests-")) yield* declare(id, repo, [], [answer], rows);
+        if (repo === "api") await declare(id, repo, [request], [], rows).run();
+        else if (key.includes("/build-requests-")) await declare(id, repo, [], [answer], rows).run();
       } else if (repo === "root") {
         if (stopped) writeFileSync(join(root, rules), "unfinished");
         else if (retry) {
@@ -85,7 +85,7 @@ try {
           assert.equal(readFileSync(join(root, rules), "utf8"), "unfinished");
           commit(root, rules, "finished");
         } else if (id === "overview") commit(root, "engineering/system/overview.md", "Reference");
-        else commit(root, "check", id === "red" ? "exit 9" : "exit 0\n# new check");
+        else commit(root, "check", id === "red" ? "exit 9" : id === "web-red" ? "test ! -e web-only" : "exit 0\n# new check");
       } else {
         commit(api, "feature", id);
         if (id === "moved") commit(web, "extra", "unreviewed");
@@ -118,7 +118,9 @@ try {
         assert.equal(records.get("epic/board/board")[0].seen, true);
         assert.equal(runs.length, 4);
       } else if (id !== "recover") assert.deepEqual(reads, ["board-build"]);
-      assert.equal(result.disposition, ["red", "docs-red", "recover"].includes(id) ? "failed" : "passed");
+      assert.equal(result.disposition, ["red", "web-red", "docs-red", "recover"].includes(id) ? "failed" : "passed");
+      assert.equal(journal.journal.has("final-ci-web"), ["green", "red", "web-red"].includes(id));
+      if (id === "web-red") assert.match(result.outcome, /web .*failed CI with root/);
       assert.equal(journal.journal.has("final-ci-root"), !rootTask && id !== "same");
       if (id === "docs-red") {
         assert.match(result.outcome, /root .*failed CI .*exit 42/);

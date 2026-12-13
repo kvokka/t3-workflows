@@ -11,7 +11,7 @@ import { PLANS, planResult } from "./epic-schema.mjs";
 import { Snapshot, snapshotOf, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
-import { seamLines } from "./epic-text.mjs";
+import { neighboursOf, seamLines } from "./epic-text.mjs";
 import { closureError } from "./program-told.mjs";
 import { EPIC } from "./program-keys.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -33,6 +33,7 @@ export const planOf = (ctx) =>
       const session = yield* persist(
         tag,
         (name, more, correction) => attempt(run.id, name, {
+          writes: true,
           ...(correction || planner ? { thread: correction ?? planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
@@ -94,7 +95,7 @@ export const planOf = (ctx) =>
           continue;
         }
         // A valid plan has a single task for each repository, including both sides of every seam.
-        const added = yield* scouts.scout(draft.repos.map((r) => r.repo));
+        const added = yield* scouts.scout(draft.repos.map((r) => r.repo), snapshot.head);
         if (added) {
           limit++;
           said = `The plan involves more repositories. Their scouts found:\n\n${added}`;
@@ -124,12 +125,11 @@ export const planOf = (ctx) =>
           session: { project: input.root, workspace: inRoot, title: `${headline} · plan review ${reviewed}` },
           brief: fill(prompts["plan-review"], {
             task,
-            repos: about(names),
+            repos: neighboursOf(ctx, { rootHead: snapshot.head }),
             answers: answers.join("\n") || "(none)",
             digests: scouts.digests(),
             plan: text,
             waits: draft.seams.flatMap((s, i) => s.afterPrevious ? [i + 1] : []).join(", ") || "(none)",
-            root: places.root.path,
             branch,
             ciCycles,
             loopReviews,

@@ -1,6 +1,7 @@
 // T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run().
-import { execFileSync } from "node:child_process";
-import { createRequire } from "node:module";
+import childProcess, { execFileSync } from "node:child_process";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
 import assert from "node:assert/strict";
 
 // The tests that run project CI use their own temporary HOME for the server's locks.
@@ -15,6 +16,17 @@ export const assertReviewBrief = (brief) => {
 
 export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
   { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+
+// Agent fixtures have finished all background work unless a scenario supplies a live thread.
+export const threadShow = (file, args) =>
+  file === "t3" && args[0] === "thread" && args[1] === "show" && ["--json --messages 0", "--json --messages 20"].includes(args.slice(3).join(" "));
+const { execFile } = childProcess;
+mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (!threadShow(file, args)) return execFile(file, args, options, done);
+  const thread = { threadId: args[2], status: "completed", activeRunId: null, pendingBackgroundTasks: [] };
+  done(null, JSON.stringify({ thread }), "");
+});
+syncBuiltinESMExports();
 
 // Allow local Git and the workflow's locked commands in temporary projects.
 export const projectCommand = (file, args) =>
@@ -68,11 +80,18 @@ globalThis.Effect = {
 };
 
 globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getOrNull: (o) => o?.value ?? null };
-// A schema lets everything through, and only `String` is one of a text (lib/step.mjs).
+// Without Effect, check the workflow's own filters. Only String marks a text step.
 const coders = {
   String: { ast: { _tag: "String" } },
   Struct: (fields) => ({ ast: {}, fields, check: (validate) => ({ fields, validate }) }),
   makeFilter: (validate) => validate,
+  decodeSync: (schema) => (value) => {
+    if (Object.hasOwn(schema, "validate")) {
+      const result = schema.validate(value);
+      if (result !== true) throw new Error(result);
+    }
+    return value;
+  },
   encodeEffect: () => succeed,
   decodeEffect: () => succeed,
 };
@@ -97,7 +116,6 @@ if (process.env.T3_TEST_EFFECT) {
 }
 
 export const validate = (schema, value, options) => {
-  if (schema.validate) return schema.validate(value);
   try {
     Schema.decodeSync(schema)(value, options);
     return true;
@@ -105,6 +123,28 @@ export const validate = (schema, value, options) => {
     return error.message;
   }
 };
+
+// The fixture supplies the final submission. An invalid one is an agent.try
+// failure. Assertions and interruptions in the fixture must still escape.
+export const fakeAgent = (reply, run = (_name, _options, body) => body) => ({
+  try: (name, options) => run(name, options, effect(async () => {
+    const result = await reply(name, options);
+    if (result.outcome !== "done") return result;
+    const thread = result.thread ?? options.thread ?? { threadId: name };
+    try {
+      const value = Schema.decodeSync(options.returns ?? Schema.String)(result.value);
+      return { outcome: "done", thread, value };
+    } catch (error) {
+      return { outcome: "failed", thread, reason: `the agent's result did not fit: ${error.message}` };
+    }
+  })),
+});
+
+// A child stub sees the payload its workflow accepts, before it writes any results.
+export const fakeStart = (start) => (workflow, input, options) => effect(async () => {
+  const { default: { payload } } = await import(`../${workflow.name}.mjs`);
+  return start(workflow, Schema.decodeSync(payload)(input), options);
+});
 
 // Tests supply the sessions, runs and owner answers their scenario calls for.
 export const fakeStep = (run) => Object.assign(run, {
@@ -124,12 +164,7 @@ export const replay = () => {
     return structuredClone(journal.get(name));
   });
   T3.step = fakeStep(once);
-  const agent = (reply) => ({ try: (name, options) => once(name, options, effect(async () => {
-    const result = await reply(name, options);
-    if (result.outcome === "done" && options.returns)
-      await Schema.decodeEffect(options.returns)(result.value).run();
-    return result;
-  })) });
+  const agent = (reply) => fakeAgent(reply, once);
   return { agent, journal, run: (body) => { seen.clear(); return body.run(); } };
 };
 

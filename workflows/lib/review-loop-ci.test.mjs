@@ -1,12 +1,12 @@
 // The evidence a round keeps, with a temporary project and no T3 server.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test-runtime.mjs";
 
-const { budgetsOf, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
+const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("./review-loop-ci.mjs");
 const root = mkdtempSync(join(tmpdir(), "review-loop-ci-"));
 const worktree = join(root, "o", "repo");
 const logs = join(root, "logs");
@@ -193,6 +193,7 @@ try {
     return git("-C", rulesRoot, "rev-parse", "HEAD").toString().trim();
   };
   const firstWave = common(8);
+  const queued = { ROOT_URL: rulesRoot, MEMBER_SHA: git("rev-parse", "HEAD").toString().trim(), EPIC_ROOT_SHA: firstWave };
   const secondWave = common(0);
   const shared = (rootHead) => ciOf(13, {
     ...options, epic: { repo: "worker", rulesRoot, rootHead },
@@ -201,6 +202,22 @@ try {
   }).run();
   assert.equal((await shared(firstWave)).code, 8);
   assert.equal((await shared(secondWave)).code, 0);
+
+  // Execute the hosted job example after the root branch moved. Only the queued SHA was red.
+  const gates = readFileSync(new URL("../../../dot_claude/skills/project-bootstrap/gates.md", import.meta.url), "utf8");
+  const job = /## Shared checks[^]*?^```sh\n([^]*?)^```$/m.exec(gates)[1];
+  const hosted = (overrides) => spawnSync("sh", ["-c", job], {
+    cwd: worktree, env: { ...process.env, ...queued, ...overrides }, encoding: "utf8",
+  });
+  tool("mise", 'test "$1 $2" = "run ci" && sh "$EPIC_ROOT/check"');
+  const delayed = hosted();
+  assert.equal(delayed.status, 8, delayed.stderr);
+  assert.equal(delayed.stdout.trim(), `member=${queued.MEMBER_SHA} root=${firstWave}`);
+  assert.equal(hosted({ EPIC_ROOT_SHA: secondWave }).status, 0);
+  for (const invalid of [{ EPIC_ROOT_SHA: "" }, { EPIC_ROOT_SHA: "HEAD" }, { EPIC_ROOT_SHA: secondWave, MEMBER_SHA: firstWave }])
+    assert.notEqual(hosted(invalid).status, 0);
+  tool("mise", 'touch "$EPIC_ROOT/untracked"');
+  assert.notEqual(hosted({ EPIC_ROOT_SHA: secondWave }).status, 0);
 
   // Git exports its own index to hooks. Clear local Git variables before reading the other repository.
   const linked = join(root, "o", "linked");
@@ -224,6 +241,29 @@ try {
   assert.equal(git("-C", linked, "show", "HEAD:fixture").toString(), "formatted\n");
   const [requested] = await checksOf(14, [{ command: verify, why: "same shared checks" }], pinned).run();
   assert.equal(requested.code, 0);
+
+  // A formatter, commit hook or the gate itself can edit the snapshot without moving its HEAD.
+  const proof = checkedGate(linked, "linked");
+  const saved = (await proof.get.run()).value;
+  const replace = 'echo "exit 0" > "$EPIC_ROOT/check"';
+  for (const phase of ["ci-fix", "hook", "ci"]) {
+    git("config", "core.hooksPath", "/dev/null");
+    const fix = phase === "ci-fix" ? replace : phase === "hook" ? "echo needs >fixture && git add fixture" : "true";
+    const ci = phase === "ci" ? replace : 'sh "$EPIC_ROOT/check"';
+    writeFileSync(join(linked, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: fix }] }));
+    git("-C", linked, "commit", "-qam", "test: gate changes shared files");
+    tool("pre-commit", replace);
+    git("config", "core.hooksPath", root);
+    await proof.set({ ...saved, head: git("-C", linked, "rev-parse", "HEAD").toString().trim(), ci, fix }).run();
+    const tampered = await ciOf(15, { ...pinned, project: true }).run();
+    assert.equal(tampered.stable, false, phase);
+    assert.equal(tampered.phase, phase === "ci" ? "ci" : "ci-fix");
+    assert.match(tampered.excerpt, /EPIC_ROOT/);
+    assert.equal(await proof.get.run(), null);
+  }
+  const extra = await checksOf(16, [{ command: replace, why: "formatter" }, { command: "exit 8", why: "follow-up" }], pinned).run();
+  assert.equal(extra[0].stable, false);
+  assert.match(extra[1].skipped, /EPIC_ROOT/);
 
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
   tool("timeout", 'printf partial >fixture; echo "timeout: sending signal TERM" >&2; exit 124');
