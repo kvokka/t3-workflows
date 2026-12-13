@@ -15,7 +15,7 @@ const url = "https://github.com/o/product";
 const { execFile, execFileSync } = childProcess;
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 Object.assign(process.env, {
-  TMPDIR: tmp, GIT_AUTHOR_NAME: "QA", GIT_AUTHOR_EMAIL: "qa@example.org",
+  HOME: tmp, TMPDIR: tmp, GIT_AUTHOR_NAME: "QA", GIT_AUTHOR_EMAIL: "qa@example.org",
   GIT_COMMITTER_NAME: "QA", GIT_COMMITTER_EMAIL: "qa@example.org",
 });
 const comments = [];
@@ -56,6 +56,8 @@ try {
   const branch = "epic/demo";
   git(tmp, "init", "-qb", branch, root);
   git(root, "remote", "add", "origin", origin);
+  git(root, "commit", "-qm", "test: base", "--allow-empty");
+  git(root, "branch", "program/demo");
   const scripts = [
     { name: "ci", command: "true" },
     { name: "stack-up", command: 'test ! -f "$TMPDIR/blocked" || exit 75; mkdir -p "$EPIC_EVIDENCE" && echo up >> "$TMPDIR/events"' },
@@ -64,9 +66,9 @@ try {
   writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts }) + "\n");
   git(root, "add", "t3.json");
   git(root, "commit", "-qm", "test: prepare stand");
-  const stored = { branch, disposition: "passed", repos: [{ repo: "root", head: git(root, "rev-parse", "HEAD") }] };
+  const stored = { branch, disposition: "passed", repos: [{ repo: "root", path: root, head: git(root, "rev-parse", "HEAD") }] };
   const context = (n) => ({
-    input: { root }, id: "demo", run: { id: `run${n}` }, n, m: `m${n}`, prompts: { qa: "{{evidence}}" },
+    input: { root }, branch: "program/demo", id: "demo", run: { id: `run${n}` }, n, m: `m${n}`, prompts: { qa: "{{evidence}}" },
     issue: `${url}/issues/1`, ticket: `${url}/issues/2`, milestone: { title: "CSV", qa: true },
     setup: { places: { root }, repos: {} }, heads: [], shows: [],
   });

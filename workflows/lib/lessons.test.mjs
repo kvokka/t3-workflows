@@ -301,7 +301,7 @@ try {
     epic = input.epic;
     return { runId: "child" };
   });
-  T3.step = fakeStep((name, options, body) => /^loop-.*-app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body));
+  T3.step = fakeStep((name, options, body) => /^loop\/[^/]+\/app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body));
   const lintLoop = async (tag) => {
     await wave(tag, { app: "Lint the module" }).run();
     assert.doesNotMatch(epic.rules, /Clippy/);
@@ -326,7 +326,7 @@ try {
   T3.step = fakeStep((name, options, body) => {
     if (name.endsWith("/diagnosis-1")) return Effect.succeed({ dead: true, details: "the previous attempt failed" });
     if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
-    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
+    if (name === "ci-1") return Effect.succeed({ code: 0, ci: "check", seconds: 1, head, stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
     return step(name, options, body);
   });
@@ -369,6 +369,10 @@ try {
   await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
   assert.equal(book().revision, updated);
   assert.match(await recall(nextLoop), /next\/coder-1\/1@/);
+  process.env.PATH = `${root}:${process.env.PATH}`;
+  writeFileSync(join(root, "t3"), `#!/bin/sh
+echo '{"steps":[]}'
+`, { mode: 0o755 });
   await loop.onEnd(input, { id: "next", outcome: "cancelled" }).run();
   assert.equal(book().notes.length, 1);
 } finally {

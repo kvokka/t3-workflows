@@ -57,6 +57,46 @@ checks. Keep unrelated scripts. Use `runOnWorktreeCreate: true` only for repeata
    Verify automatic staging is limited to the known fix and a failed test leaves the commit alone. Run full
    checks outside agent sessions. Preserve the failure and its log until the cause is fixed.
 
+## Stand scripts
+
+Install this contract in the stand repository's development guide and gate, even for a single project.
+Exercise the actual commands from `t3.json` in separate shells under the project budget. Supply synthetic
+data, isolated service doubles and a minimal environment. Keep real infrastructure out of setup tests.
+
+- Give each stand its own `EPIC_ID`, `EPIC_STATE` directory and `EPIC_EVIDENCE` directory. Pass
+  `EPIC_ROOT` and each `EPIC_REPO_<NAME>` explicitly. Only `stack-build` can receive the forge token.
+- Register resources under `EPIC_ID` as they are created. Save identifiers in `EPIC_STATE` so
+  `stack-down` can clean up a partial start from a fresh checkout of the start commit. Keep the
+  command and its dependencies in that commit. Use relative paths or `EPIC_ROOT`.
+- Start adjacent IDs. Interrupt one start after the first resource. Stop it twice, verifying both
+  stops succeed, all its resources are gone and the neighbour still answers. A failed removal must
+  return a nonzero status. Exercise retry after a partial stop.
+- Have `stack-up` return after a bounded readiness check. Save addresses and stand-only logins
+  privately under `EPIC_STATE` and print them on stdout for QA. Check that `stack-e2e` can read
+  them in a separate process without starting or stopping anything. Check named tests and discovery
+  with no arguments. Keep logins out of stderr, test output, evidence and source control.
+- For a missing access, budget or host tool, verify exit 75 from the affected build, start or E2E
+  command. End stderr with the missing item, provider link or command and steps to resolve it.
+  Use a different error code for product failures. Stop the remaining stand and verify cleanup.
+
+## First cloud apply
+
+When the infrastructure and store checks work against doubles, commit the inventory, infrastructure,
+checks, recipient configuration and owner guide together on the review branch. Keep secret scanning
+and all commit hooks active. Verify that missing required values still fail the gate by name.
+Leave that result visible and pause before merge or deployment.
+
+Give the infrastructure owner the exact commit, diff, guide and inventory links, account checks,
+cost and resource scope, and the command to obtain that revision. Use the project's authorized
+review channel or a local Git bundle when the branch cannot be published. Include the steps to
+verify the SHA, run the first apply, recover a partial apply and add the encrypted values.
+The owner returns the commit containing the encrypted files and the non-secret verification results.
+Never ask for plaintext, private keys or decrypted output.
+
+Resume on that commit after verifying its ancestry. Check the store and each consumer's decrypt
+permissions without decrypting. Require the complete external gate on the resulting SHA before
+merge. If any required value is still absent, keep the gate red and return to the owner step.
+
 ## Check the working copies
 
 Run `node ~/.t3/workflows/lib/project.mjs` in the root checkout or its linked worktree. It reads the local
@@ -69,8 +109,20 @@ node ~/.t3/workflows/lib/project.mjs --worktree worker=/path/to/worker-feature
 
 Repeat `--worktree` for each additional member under development. Other members use their mapped paths.
 Check the paths and revisions in the output against the intended changes. Local edits are included here.
-The workflows start from commits. For a shared `base`, compare `git rev-parse --verify '<base>^{commit}'`
-in each mapped project to the HEAD checked here. Without a base compare each project's HEAD.
+
+## Check the selected base
+
+For handoff add `--base <ref>` with the exact workflow input. Use `--base HEAD` when the input omits
+it. For a continuing program check its program branch. The command resolves the ref in the main
+checkout of each mapped repository. A linked worktree supplies the working files for comparison.
+
+```sh
+node ~/.t3/workflows/lib/project.mjs --base feature --worktree worker=/path/to/worker-feature
+```
+
+Check the reported program route (`review-loop` or `epic`) and each starting SHA. A different working
+HEAD is reported. A missing gate, invalid topic or mismatch in the map, scripts or topics fails
+handoff, including ignored files. Commit the intended inputs and check the launch base again.
 
 Add equivalent checks to the project's CI using its own test framework. A job with one checkout can
 validate local scripts, map syntax, field types, names and topic conditions. Verify Git paths and member
@@ -81,10 +133,10 @@ scripts where all checkouts are available. Keep machine paths and T3 access out 
 On the launch machine, call `t3_project_list` for the target environment. Follow `nextCursor` as `cursor`
 until null. Collect the `projects` entries for the mapped paths, including the root, across all pages.
 Keep only `workspaceRoot`, `archivedAt` and `deletedAt` in a temporary JSON array outside the repositories.
-Repeat the local command with the same worktrees and pipe that array to `--t3`.
+Repeat the selected base check with the same worktrees and pipe that array to `--t3`.
 
 ```sh
-node ~/.t3/workflows/lib/project.mjs --worktree worker=/path/to/worker-feature --t3 < "$projects"
+node ~/.t3/workflows/lib/project.mjs --base feature --worktree worker=/path/to/worker-feature --t3 < "$projects"
 ```
 
 Each project needs an active registration at the mapped absolute path. A matching title, tracked folder

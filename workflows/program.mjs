@@ -22,9 +22,8 @@ import { checkOf } from "./lib/program-stand.mjs";
 import { release } from "./lib/ownership.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopOnCancel } from "./lib/program-stack.mjs";
-import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { bullets, drainChildren, exec, invalidLimits, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { confirmCleanup, bullets, drainChildren, exec, invalidLimits, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -53,6 +52,7 @@ export default workflow(
         const id = input.program ?? end.id.slice(0, 8);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopOnCancel(end.id);
+        if (!down || down.stopped) yield* confirmCleanup(end.id);
         const issue = yield* cancelIssue(input, id);
         const text =
           `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
@@ -252,9 +252,9 @@ export default workflow(
         const passed = stored?.disposition === "passed" && !fell;
         verdict = passed ? "✅ **Done**" : blocked ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
-          ? `${stored.outcome}${failed ? FAILED + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
+          ? `${stored.outcome}${failed ? "; its stand showed the task not done" + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
           : `its run ${built.runId} ${built.outcome} with no result`;
-        outcome = stored ? `${failed ? "not done: " : blocked ? UNCHECKED : `${stored.disposition}: `}${said}` : said;
+        outcome = stored ? `${failed ? "not done: " : blocked ? "not checked: " : `${stored.disposition}: `}${said}` : said;
         settled = yield* settle({
           ...qa,
           changes: checked.next.changes,

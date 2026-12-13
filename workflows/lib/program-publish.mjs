@@ -1,9 +1,9 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { worktreePath } from "./epic-repos.mjs";
 import { claim, verifyTree } from "./ownership.mjs";
-import { exec, git, hasBranch } from "./shell.mjs";
+import { changesIn, exec, git, hasBranch } from "./shell.mjs";
 
-const ancestor = (path, from, to) =>
+export const ancestor = (path, from, to) =>
   Effect.gen(function* () {
     const result = yield* exec("git", ["merge-base", "--is-ancestor", from, to], path);
     if (result.code > 1) return yield* Effect.fail(new Error(`Cannot check ${from} in ${path}: ${result.out.trim()}`));
@@ -62,9 +62,9 @@ export const syncProgram = (path, branch, self) =>
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* verifyTree(path, cwd);
       yield* claim(cwd, { id: self });
-      if ((yield* git(cwd, "branch", "--show-current")) !== branch || (yield* git(cwd, "status", "--porcelain")))
+      if ((yield* git(cwd, "branch", "--show-current")) !== branch || (yield* changesIn(cwd)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
-      yield* git(cwd, "merge", "--ff-only", tip);
+      yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }
     return tip;
   });

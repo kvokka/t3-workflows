@@ -3,13 +3,13 @@
 // this machine, and its stop, the same for a run that goes on, one that is cancelled and one that cannot go on.
 // What is looked at on the stand, and what follows, is lib/program-stand.mjs.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { repoVariable } from "./project.mjs";
-import { Stand, git, onStand, scriptsOf, standOf, tree } from "./shell.mjs";
+import { Stand, git, onStand, scriptsOf, standOf, tree, withSnapshot } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -28,7 +28,8 @@ const kept = (names) => Object.fromEntries(names.filter((name) => name in proces
 // carry the server's secrets, where a session that looks at a process finds them. A secret the system needs is the
 // script's own to load.
 const standOfEpic = (setup, epic, tag) =>
-  Effect.map(scriptsOf(setup.places.root), (scripts) => {
+  Effect.gen(function* () {
+    const scripts = yield* scriptsOf(setup.places.root);
     const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
     if (command("stack-up") === null) return null;
     const id = epic.replace(/^[^/]+\//, "");
@@ -36,11 +37,13 @@ const standOfEpic = (setup, epic, tag) =>
       ...kept(STACK_ENV),
       EPIC_ID: id,
       EPIC_ROOT: setup.places.root,
+      EPIC_STATE: join(homedir(), ".t3", "stand-state", id, tag),
       // Per stand of the milestone (`tag`): one built again on the same branch keeps what the stand before showed.
       EPIC_EVIDENCE: join(tmpdir(), `epic-${id}`, tag),
       ...Object.fromEntries(Object.keys(setup.repos).map((name) => [repoVariable(name), setup.places[name]])),
     };
-    return { cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down") };
+    const head = yield* git(setup.places.root, "rev-parse", "HEAD");
+    return { head, cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down") };
   });
 // Where all a stack script printed is kept, apart from the evidence, which goes to GitHub: `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
@@ -96,8 +99,8 @@ export const standHeads = (places, stored, rechecking) =>
     const at = {};
     for (const { repo, head } of stored.repos) {
       const path = places[repo];
-      const branch = yield* git(path, "branch", "--show-current");
       const current = yield* tree(path);
+      const { branch } = current;
       if (branch !== stored.branch || current.dirty || (!rechecking && current.head !== head))
         return yield* Effect.fail(new Error(`Expected a clean ${stored.branch} in ${path}${rechecking ? "" : ` at ${head}`}, found ${branch || "detached HEAD"} at ${current.head} with ${current.dirty} uncommitted paths.`));
       at[repo] = current.head;
@@ -118,6 +121,7 @@ export const upOf = (c, stand, tag, verify) =>
   live(`stand-up-${tag}`, { returns: Ran }, (prints) =>
     Effect.gen(function* () {
       yield* verify;
+      yield* Effect.promise(() => mkdir(stand.env.EPIC_STATE, { recursive: true, mode: 0o700 }));
       yield* standOf(`${c.run.id}/${stand.env.EPIC_ID}`).set(stand);
       return yield* ran(stand, "stack-up", stand.up, prints);
     }));
@@ -140,7 +144,11 @@ const tryDown = (runId, prints) =>
     const left = [];
     for (const { key, value: stand } of stands) {
       const named = `the stand \`${stand.env.EPIC_ID}\``;
-      const down = yield* ran(stand, "stack-down", stand.down, prints);
+      const down = yield* withSnapshot(stand.cwd, stand.head, (cwd) => {
+        const env = { ...stand.env, EPIC_ROOT: cwd };
+        if (env.EPIC_REPO_ROOT) env.EPIC_REPO_ROOT = cwd;
+        return ran({ ...stand, cwd, env }, "stack-down", stand.down, prints);
+      });
       if (down.code === 0) yield* T3.store.entry(key, Stand).delete;
       else left.push(`${named} did not stop: \`${stand.down}\` exited ${down.code}: ${down.tail.slice(-500).trim()}\n\n${printed(stand, "stack-down")}`);
     }

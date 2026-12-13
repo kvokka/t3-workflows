@@ -4,7 +4,9 @@
 import { branchOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { sinceReview } from "./review-loop-history.mjs";
-import { LOOP, exec, git, hasBranch, runsOf } from "./shell.mjs";
+import { recover } from "./program-places.mjs";
+import { ancestor } from "./program-publish.mjs";
+import { LOOP, git, hasBranch, runsOf } from "./shell.mjs";
 
 const SAID = 6000; // characters of a loop's last review and the reports after it
 
@@ -21,14 +23,21 @@ export const leftOf = (places, branch, epics) =>
       const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n");
       const lines = [];
       const held = [];
-      for (const name of new Set(epics.map(branchOf))) {
-        if (yield* hasBranch(path, name)) {
-          const commits = yield* git(path, "rev-list", "--count", `${branch}..${name}`);
+      const names = [...new Set(epics.map(branchOf))];
+      const tips = yield* recover(path, names);
+      for (const name of names) {
+        const local = (yield* hasBranch(path, name)) && (yield* git(path, "rev-parse", `refs/heads/${name}`));
+        const remote = tips.get(name);
+        if (remote && local && remote !== local && !(yield* ancestor(path, local, remote)) && !(yield* ancestor(path, remote, local)))
+          lines.push(`  - \`${name}\` (${local}) and origin (${remote}) diverged. Preserve both sides.`);
+        for (const [ref, head] of [[name, local], [`origin/${name}`, remote]]) {
+          if (!head) continue;
+          const commits = yield* git(path, "rev-list", "--count", `${branch}..${head}`);
           let known = commits === "0";
-          for (const newer of held) known ||= (yield* exec("git", ["merge-base", "--is-ancestor", name, newer], path)).code === 0;
+          for (const newer of held) known ||= yield* ancestor(path, head, newer);
           if (!known) {
-            held.push(name);
-            lines.push(`  - the branch \`${name}\`: ${commits} commits that \`${branch}\` lacks`);
+            held.push(head);
+            lines.push(`  - the branch \`${ref}\`: ${commits} commits that \`${branch}\` lacks, through \`${head}\``);
           }
         }
         for (const stash of stashes.filter((s) => s.endsWith(`: left on ${name}`)))
@@ -55,8 +64,7 @@ export const leftOf = (places, branch, epics) =>
       `not hold it yet. A plan is of what is left to do, and gives each repository named here a task that begins with ` +
       `taking the work over, also when nothing else is left there.\n` +
       `- **Who takes it over**: the first session that writes code in the repository, before anything else. It merges ` +
-      `the branches into the one it works on, in the order above, and of each one \`origin/<branch>\` too where ` +
-      `\`git fetch origin\` shows commits there that it lacks; then \`git stash apply <stash>\`, unless its changes are ` +
+      `the listed commit IDs into the branch it works on in the order above, then \`git stash apply <stash>\`, unless its changes are ` +
       `there already; then it commits. It resolves the conflicts for both sides to hold. Merge nothing twice: ` +
       `\`git log\` says what is there. An epic's architect writes documents and merges nothing, except in a root that has no task: its branch holds ` +
       `only documents, and it takes those over itself.\n` +

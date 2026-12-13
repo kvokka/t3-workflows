@@ -94,7 +94,7 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
    the loop stops without passing. The failed agent step holds the reason. Only valid reviews enter the
    history and update the score.
 
-The final CI attempt must start and end on the same clean commit. The loop checks the tree again before
+The final CI attempt must start and end on the same clean commit and original branch. The loop checks the tree again before
 review, after review and when recording the verdict. A change at that last check stops the run and the result
 names the reviewed commit. T3 asks a coder who submits an empty blocking question to correct it on the same thread.
 
@@ -218,7 +218,8 @@ worktree or branch of its own, and pushes and merges nothing. Without `thread` i
 and reports to no one.
 
 Read the unique nonblank `ci` script from strict JSON `t3.json` in the worktree at setup and again before
-each cycle. A standalone run may supply a one-off `ci` input. This runs only the supplied command, without
+each cycle. After every automatic fix commit, reread both commands from the resulting revision,
+including any changes made by commit hooks. A standalone run may supply a one-off `ci` input. This runs only the supplied command, without
 a project fixer.
 
 ## The budgets of time
@@ -244,7 +245,8 @@ See [worktree ownership](../README.md#worktree-ownership).
 A summarizer then writes, from every report and review of the run, one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
-T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread` and its issue
+T3's store under `run-results/<run id>`. The result step rechecks branch, HEAD and cleanliness
+after the summary, including on retry. A cancelled run sends no summary: one of its own tells `thread` and its issue
 that it was cancelled, and why; one that an epic or a program started is told by it. A run that could not be set up
 (it has no task or no CI command, the tree is not clean, it cannot `continue` the run named) ends with that reason and
 no summary.
@@ -253,7 +255,8 @@ no summary.
 
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports and
 reviews with scores, recent CI and check results with log paths, the owner's answers and the base.
-The loop saves the round immediately after CI, then adds the results of requested checks before review. The next coder sees the
+The loop saves each coder report before asking the owner or waiting for CI. It records owner replies,
+CI, requested checks and reviews as they arrive. The next coder sees the
 previous attempt’s phase, SHA, exit code, tree state, log path and a short diagnostic when available.
 The new run must perform its own CI. Round numbers continue and both budgets start fresh. A `task` given with it is a follow-up added to the old task.
 A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
@@ -267,7 +270,9 @@ must be ancestors of HEAD. Cancellation cleanup finishes before the next loop ta
 
 ## As a part of an epic or a program
 
-Both give it `worktree`, `waited`, `issue` and `watcher`. An epic gives
+Both give it `worktree`, `waited`, `issue` and `watcher`. In a member's `ci-fix` and `ci`,
+`EPIC_ROOT` names a temporary checkout at the wave's root commit, `EPIC_ROOT_SHA`. Use that
+directory for shared checks. The workflow removes it after the cycle. An epic gives
 it `epic` too: its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has

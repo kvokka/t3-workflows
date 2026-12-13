@@ -41,7 +41,7 @@ try {
   for (const workflow of ["epic", "program"]) {
     const branch = `${workflow}/test`;
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
-    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow)).run();
+    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow, ["epic/milestone"])).run();
     await assert.rejects(prepare(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"

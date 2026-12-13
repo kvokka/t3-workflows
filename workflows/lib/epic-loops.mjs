@@ -1,7 +1,7 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, child, git, loopLimits, loopPassed, readResult } from "./shell.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesStamp, rulesText } from "./epic-rules.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
@@ -40,32 +40,34 @@ export const loopsOf = (ctx) =>
       Effect.gen(function* () {
         rules = yield* readRules(`rules-${tag}`);
         const stamp = rulesStamp(rules);
+        const rootHead = yield* step(`root/${tag}`, { returns: S.String, retry: READ_RETRY }, git(places.root.path, "rev-parse", "HEAD"));
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
             Effect.gen(function* () {
               // A loop cut off before setup never saved its task. Replay that input, including
               // unanswered follow-ups, until a new snapshot takes over.
+              const path = `loop/${tag}/${repo}`;
               const before = last[repo];
               const kept = before && (yield* step(
-                `loop-${tag}-${repo}/snapshot`,
+                `${path}/snapshot`,
                 { returns: S.Boolean, retry: READ_RETRY },
                 Effect.map(T3.store.entry(keptKey(before.runId), Kept).get, Option.isSome),
               ));
               const source = kept ? { continue: before.runId } : before?.source ?? { base: places[repo].base };
               const pending = [source.task, task].filter(Boolean).join("\n\n## The epic's follow-up\n\n");
               const next = pending ? { ...source, task: pending } : source;
-              const ran = yield* child({ run: run.id, tag: input.waited?.tag ?? branch }, `loop-${tag}-${repo}`, LOOP, `${run.id}/${tag}/${repo}`, {
+              const ran = yield* child({ run: run.id, tag: input.waited?.tag ?? branch }, path, LOOP, `${run.id}/${tag}/${repo}`, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
-                epic: { id, repo, working, rules: rulesFor(repo), rulesRoot: places.root.path, rulesStamp: stamp },
+                epic: { id, repo, working, rules: rulesFor(repo), rulesRoot: places.root.path, rootHead, rulesStamp: stamp },
                 ...next,
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
               });
               const stored = yield* step(
-                `loop-${tag}-${repo}/result`,
+                `${path}/result`,
                 { returns: S.NullOr(LoopResult), retry: READ_RETRY },
                 readResult(ran.runId, LoopResult),
               );

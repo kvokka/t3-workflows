@@ -16,6 +16,7 @@ const tool = (name, body) => writeFileSync(join(root, name), "#!/bin/sh\n" + bod
 const path = process.env.PATH;
 try {
   mkdirSync(worktree, { recursive: true });
+  process.env.HOME = root;
   process.env.PATH = root + ":" + path;
   tool("mise", "echo '{}'");
   assert.deepEqual(await budgetsOf(worktree).run(), { ci: 300, test: 20 });
@@ -55,9 +56,12 @@ try {
   writeFileSync(fixture, "baseline");
   git("add", "fixture");
   git("commit", "-qm", "fixture");
-  const original = git("rev-parse", "HEAD").toString().trim();
   const ci = 'test -z "$(git status --porcelain)" && git show HEAD:tracked | grep -q formatted && echo "test passed"';
   const fix = 'if grep -q needs tracked; then echo formatted > tracked && git add -- tracked; fi';
+  writeFileSync(scriptFile, JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: fix }] }));
+  git("add", "t3.json");
+  git("commit", "-qm", "configure gate");
+  const original = git("rev-parse", "HEAD").toString().trim();
   const result = await ciOf(1, { ...options, ci, fix }).run();
   assert.equal(result.code, 0);
   assert.equal(result.stable, true);
@@ -133,6 +137,40 @@ try {
   assert.equal(changed.stable, false);
   assert.notEqual(next.head, changed.head);
   assert.equal(next.stable, true);
+
+  // A hook may replace the whole gate while committing a fix.
+  const branch = git("branch", "--show-current").toString().trim();
+  git("config", "core.hooksPath", root);
+  tool("pre-commit", `echo '{"scripts":[{"name":"ci","command":"exit 7"}]}' > t3.json && git add t3.json`);
+  const updated = await ciOf(10, { ...options, ci: "exit 0", fix: "echo edit >>tracked && git add tracked" }).run();
+  assert.equal(updated.ci, "exit 7");
+  assert.equal(updated.code, 7);
+  assert.equal(updated.stable, true);
+  assert.equal((await ciOf(11, { ...options, ci: "exit 3" }).run()).code, 3);
+  git("config", "core.hooksPath", "/dev/null");
+  const switched = await ciOf(12, { ...options, ci: "git switch -qc same-head" }).run();
+  assert.equal(switched.stable, false);
+  assert.equal(switched.head, updated.head);
+  git("switch", branch);
+
+  // Both phases see the root of their wave, even when a parallel loop has replaced its gate.
+  const rulesRoot = join(root, "o", "system");
+  git("init", "-q", rulesRoot);
+  const common = (code) => {
+    writeFileSync(join(rulesRoot, "check"), `exit ${code}`);
+    git("-C", rulesRoot, "add", "check");
+    git("-C", rulesRoot, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "test: shared gate");
+    return git("-C", rulesRoot, "rev-parse", "HEAD").toString().trim();
+  };
+  const firstWave = common(8);
+  const secondWave = common(0);
+  const shared = (rootHead) => ciOf(13, {
+    ...options, epic: { repo: "worker", rulesRoot, rootHead },
+    fix: 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA"',
+    ci: 'sh "$EPIC_ROOT/check"',
+  }).run();
+  assert.equal((await shared(firstWave)).code, 8);
+  assert.equal((await shared(secondWave)).code, 0);
 
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
   tool("timeout", 'printf partial >fixture; echo "timeout: sending signal TERM" >&2; exit 124');

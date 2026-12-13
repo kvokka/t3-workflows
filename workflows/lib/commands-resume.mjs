@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { readConfig, worktreePath } from "./epic-repos.mjs";
 import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
-import { recover, shelve } from "./program-places.mjs";
+import { shelve } from "./program-places.mjs";
 import { claim, verifyTree } from "./ownership.mjs";
 import { childrenOf, drainChildren, exec, findRun, git, settled, showRun } from "./shell.mjs";
 
@@ -53,7 +53,6 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
     const { repos } = yield* readConfig(root, true, base);
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
     for (const path of new Set(Object.values(places))) {
-      yield* recover(path, epics.map(branchOf));
       for (const branch of epics.map(branchOf)) {
         const tree = worktreePath(path, branch);
         if (!existsSync(tree)) continue;

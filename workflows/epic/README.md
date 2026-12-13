@@ -194,6 +194,11 @@ provider result and its own client result, including files and checks. Remaining
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
 
+Each wave journals its root commit before starting loops. A member runs shared checks from a
+[temporary checkout of that commit](../review-loop/README.md#as-a-part-of-an-epic-or-a-program).
+In T3, `loop/<wave>/<repository>` names the wait. Its `/start`, `/snapshot` and `/result` steps
+belong to that same pair.
+
 ### Requests
 
 While it builds, a repository may find that it needs something from a neighbour. It first reads the neighbour's

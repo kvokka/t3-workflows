@@ -128,7 +128,6 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
     const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}` })).reverse();
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
-    for (const path of Object.values(paths)) yield* recover(path, builds.map(branchOf));
 
     const last = known[0] ?? told[0];
     const epic = known[0] ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;
@@ -139,7 +138,7 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
         ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result`
         : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
     // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
-    const { places } = yield* setupOf(root, branch, base, self);
+    const { places } = yield* setupOf(root, branch, base, self, builds.map(branchOf));
     const left = yield* leftOf(places, branch, builds);
     // The milestone before this one, as the first attempt was told of it.
     const prior = issue ? previous : yield* settledAt(root, issue, id, n - 1);

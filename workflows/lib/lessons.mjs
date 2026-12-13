@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { rulesOf, rulesStamp } from "./epic-rules.mjs";
-import { exec, git } from "./shell.mjs";
+import { changesIn, exec, git } from "./shell.mjs";
 import { gateIn } from "./project.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -143,7 +143,7 @@ const inspect = ({ setup, input, answers }, notes, reports) => Effect.gen(functi
   if (cwd !== input.project && (yield* common(cwd)) !== (yield* common(input.project)))
     return yield* Effect.fail(new Error("The worktree belongs to another project"));
   const head = yield* git(cwd, "rev-parse", "HEAD");
-  if (reports.length && (yield* git(cwd, "status", "--porcelain")))
+  if (reports.length && (yield* changesIn(cwd)))
     return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
   const visible = yield* scoped(setup, head, notes);
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];

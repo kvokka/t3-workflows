@@ -2,8 +2,8 @@
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { Stand, git, settled, showRun } from "./shell.mjs";
+import { step } from "./step.mjs";
+import { Stand, binding, findRun, git, settled, showRun } from "./shell.mjs";
 
 export const canonical = (path) => Effect.tryPromise({
   try: async () => {
@@ -27,18 +27,22 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
   return common;
 });
 
-// A payload naming a parent is no proof of a handoff. The child can reach setup while
-// T3.start is still returning its id to the parent's step.
-const handoff = (parent, id) => Effect.gen(function* () {
+// A lost start reply can pause the parent. Only a matching reservation waits for it.
+// The wait survives a restart and ends on cancellation. No checkout is claimed while waiting.
+export const awaitHandoff = ({ run: parent, key }, workflow, id) => Effect.gen(function* () {
   for (let i = 0; ; i++) {
-    const { run, steps } = yield* showRun(parent);
-    if (run.endedAt !== null || run.retired) break;
-    const starts = steps.filter((s) => s.name.endsWith("/start"));
-    if (starts.some((s) => s.status === "completed" && s.result === id)) return;
-    if (i >= 10 || !starts.some((s) => s.status === "running" || s.result === null)) break;
-    yield* Effect.promise(() => delay(200));
+    const ready = yield* step(`handoff/${i}`, { returns: Schema.Boolean }, Effect.gen(function* () {
+      const link = Option.getOrNull(yield* binding({ workflow, key }).get);
+      if (link?.parent !== parent || link.workflow !== workflow || link.key !== key || (link.id && link.id !== id))
+        return yield* Effect.fail(new Error(`No reservation for ${workflow} ${key} from ${parent} to ${id}`));
+      if (link.id === id) return true;
+      if (!(yield* findRun({ workflow, keyPrefix: key }, (r) => r.key === key && r.id === id)))
+        return yield* Effect.fail(new Error(`Cannot verify ${workflow} ${key} as ${id}`));
+      return false;
+    }));
+    if (ready) return;
+    yield* T3.sleep(`handoff/wait/${i}`, i < 3 ? "1 second" : "30 seconds");
   }
-  return yield* Effect.fail(new Error(`Run ${parent} did not hand the worktree to ${id}`));
 });
 
 const owners = (path) => T3.store.entry(`worktrees${path}`, Schema.Array(Schema.String));
@@ -46,7 +50,7 @@ const same = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 // Check the journal outside the transaction. Replace exactly the chain we checked, or
 // lose the race. The same step replayed before its result was recorded already owns it.
-export const claim = (path, { id, parent }) => Effect.gen(function* () {
+export const claim = (path, { id, parent, workflow, key }) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("A worktree claim needs a run id"));
   const entry = owners(path);
   const before = Option.getOrNull(yield* entry.get) ?? [];
@@ -64,7 +68,10 @@ export const claim = (path, { id, parent }) => Effect.gen(function* () {
   }
   if (parent) {
     if (stack.at(-1) !== parent) return yield* Effect.fail(new Error(`${parent} does not own ${path}`));
-    yield* handoff(parent, id);
+    const { run } = yield* showRun(parent);
+    const link = Option.getOrNull(yield* binding({ workflow, key }).get);
+    if (run.endedAt !== null || run.retired || link?.parent !== parent || link.id !== id)
+      return yield* Effect.fail(new Error(`Run ${parent} did not hand the worktree to ${id}`));
   }
   const after = [...stack, id];
   const current = yield* entry.update((value) => {

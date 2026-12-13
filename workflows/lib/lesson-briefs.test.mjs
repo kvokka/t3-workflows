@@ -59,7 +59,7 @@ try {
     }
     const effect = name === "budgets" ? Effect.succeed({ outcome: "done", value: { ci: 60, test: 10 } })
       : /^ci-\d+$/.test(name) ? Effect.succeed({
-        head: git("rev-parse", "HEAD"), dirty: 0, stable: true, code: name === "ci-1" ? 1 : 0,
+        ci: "check", head: git("rev-parse", "HEAD"), dirty: 0, stable: true, code: name === "ci-1" ? 1 : 0,
         log: "ci.log", seconds: 1, previous: [], excerpt: name === "ci-1" ? `currency\nerror: fixtures ${mark}` : "",
       }) : step(name, opts, body);
     return Effect.tap(effect, (value) => Effect.sync(() => saved.set(name, structuredClone(value))));

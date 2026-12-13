@@ -44,12 +44,15 @@ const askedOf = (root, url) =>
     const of = program ? { workflow: PROGRAM, id: program, part: true } : found;
     if (of.workflow !== PROGRAM) return { ...asked, live: run?.endedAt === null ? [run.id] : [] };
     const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(of.id) });
-    // The program id is the prefix of its first run's id, even before that run reaches its tags step.
+    // A successor can start before its tags step while its predecessor still has the tag.
+    const next = yield* runsOf({ workflow: PROGRAM, keyPrefix: `${of.id}/m` });
+    const live = new Set([...runs, ...next.filter((r) => /^\d+$/.test(r.key.slice(of.id.length + 2)))]
+      .filter((r) => r.endedAt === null).map((r) => r.id));
     if (!runs.length) {
       const first = yield* findRun({ workflow: PROGRAM }, (r) => r.id.startsWith(of.id));
-      if (first) runs.push(first);
+      if (first?.endedAt === null) live.add(first.id);
     }
-    return { ...asked, found: of, live: runs.filter((r) => r.endedAt === null).map((r) => r.id) };
+    return { ...asked, found: of, live: [...live] };
   });
 
 export default workflow(
@@ -138,7 +141,7 @@ export default workflow(
           if (begun) settings = { ...settings, begun };
         }
       }
-      if (ofProgram && !going) return yield* reply(elsewhere);
+      if ((ofProgram || found?.part) && !going) return yield* reply(elsewhere);
       if (live.length > 0 && !going) return yield* reply(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
       const name = going ? found.workflow : command;
       const input = { ...settings, root, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };

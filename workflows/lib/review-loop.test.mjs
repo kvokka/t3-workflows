@@ -20,8 +20,8 @@ const feedback = { ...done, status: "ci", report: "check the palette" };
 const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
-const clean = { head: "h", dirty: 0 };
-const green = { ...clean, phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
+const clean = { branch: "main", head: "h", dirty: 0 };
+const green = { ...clean, ci: "check", phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
 T3.ask = () => Effect.sync(() => owner.shift());
@@ -34,7 +34,7 @@ T3.step = fakeStep((name, options, body) => {
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name in steps) return Effect.succeed(steps[name]);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
-  if (/^ci-\d+$/.test(name)) return Effect.succeed(green);
+  if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: steps.override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { hints: [] } });
   return step(name, options, body);
 });
@@ -42,6 +42,7 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   calls.push(name);
   assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
   briefs[name] = brief;
+  if (name === "summary" && typeof sessions.summary === "function") return sessions.summary();
   if (name === "summary") return sessions.summary ?? { outcome: "done", value: "the summary" };
   if (thread) {
     assert.equal(thread.threadId, name.split("-again")[0]);
@@ -68,6 +69,14 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   }
   return { outcome: "failed", thread: { threadId: name }, reason: `the agent's result did not fit: ${corrections.at(-1)}` };
 }) };
+mock.method(childProcess, "execFile", (file, args, opts, done) => {
+  assert.equal(file, "git");
+  assert.equal(opts.cwd, project);
+  assert.ok(args.includes("--porcelain=v2"));
+  const { head, branch, dirty } = steps["end-tree"];
+  done(null, `# branch.oid ${head}\n# branch.head ${branch}\n${dirty ? "? edit" : ""}`, "");
+});
+syncBuiltinESMExports();
 const loop = (await import("../review-loop.mjs")).default;
 const run = (agents, results = {}, input = {}) => {
   writeGate("check");
@@ -78,6 +87,7 @@ const run = (agents, results = {}, input = {}) => {
   steps = {
     setup: { outcome: "done", value: { base: "b", branch: "main", worktree: project } },
     budgets: { outcome: "done", value: { ci: 900, test: 20 } },
+    "end-head": clean.head, override: input.ci,
     "end-tree": clean,
     ...results,
   };
@@ -140,6 +150,27 @@ try {
   assert.match(briefs["reviewer-3"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-3"], /palette trace/);
 
+  const entry = T3.store.entry;
+  T3.store.entry = (key, schema) => {
+    const slot = entry(key, schema);
+    return { ...slot, set: (value) => slot.set(structuredClone(value)) };
+  };
+  // A cancelled first CI or unanswered question leaves the just-finished report in the store.
+  for (const waiting of [false, true]) {
+    owner = [];
+    const original = T3.ask;
+    if (waiting) T3.ask = () => Effect.fail(new Error("cancelled at question"));
+    await assert.rejects(run({ "coder-1": waiting ? { ...blocked, report: "progress" } : feedback },
+      { "ci-1": new Error("cancelled during CI") }), /cancelled/);
+    T3.ask = original;
+    const checkpoint = structuredClone(records.get("review-loop/runs/loop-test"));
+    assert.equal(checkpoint.round, 1);
+    assert.match(checkpoint.history[0], waiting ? /progress.*Which colour/s : /check the palette/);
+    await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: checkpoint } }, { continue: "previous" });
+    assert.ok(calls.includes("ci-2"));
+    assert.ok(briefs["coder-2"].includes(checkpoint.history[0]));
+  }
+
   // A new run never takes credit for a previous attempt, even if the SHA is unchanged.
   const resume = async (ended) => {
     const snapshot = structuredClone(records.get("review-loop/runs/loop-test"));
@@ -150,7 +181,7 @@ try {
     return briefs["coder-2"];
   };
   for (const phase of ["ci", "ci-fix"]) {
-    const failed = { ...red, phase, stable: false, dirty: 2, log: "failed.log", excerpt: "long".repeat(4000) + "bad brush" };
+    const failed = { ...red, phase, fix: "tidy", stable: false, dirty: 2, log: "failed.log", excerpt: "long".repeat(4000) + "bad brush" };
     await run({ "coder-1": feedback }, { "gate-1": { outcome: "done", value: { ci: "check", fix: "tidy" } }, "ci-1": failed }, { ciCycles: 1 });
     const brief = await resume("stopped");
     assert.match(brief, new RegExp(phase + " .*exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush", "s"));
@@ -180,7 +211,7 @@ try {
   assert.doesNotMatch(briefs["reviewer-3"], /obsolete|(?:mix|blend){100}/);
   assert.ok(records.get("review-loop/runs/loop-test").evidence.join("\n\n").length <= 8000);
 
-  const moved = { head: "new", dirty: 0 };
+  const moved = { branch: "main", head: "new", dirty: 0 };
   await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
     "ready-2": moved, "tree-2": moved, "end-tree": moved });
   assert.match(briefs["coder-1"], /targeted tests only/);
@@ -233,8 +264,11 @@ try {
   await run({ "coder-1": { ...blocked, question: " " }, "coder-1-again": done, "reviewer-1": pass }, {}, one);
   assert.match(briefs["coder-1-again"], /blocked requires a meaningful question/);
   assert.deepEqual(owner, []);
-  for (const at of [moved, { ...clean, dirty: 1 }]) {
-    const changed = await run({ "coder-1": done, "reviewer-1": pass }, { "end-tree": at });
+  for (const at of [moved, { ...clean, dirty: 1 }, { ...clean, branch: "different" }]) {
+    const changed = await run({ "coder-1": done, "reviewer-1": pass, summary: () => {
+      steps["end-tree"] = at;
+      return { outcome: "done", value: "summary changed the tree" };
+    } });
     assert.match(changed.outcome, /^not passed: the tree changed/);
     assert.equal(changed.head, clean.head);
     const stored = records.get("run-results/loop-test");

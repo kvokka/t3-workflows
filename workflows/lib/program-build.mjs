@@ -16,8 +16,8 @@ const S = Schema;
 const branchFor = (path, name, base) =>
   Effect.gen(function* () {
     const exists = yield* hasBranch(path, name);
-    yield* git(path, "switch", ...(exists ? [name] : ["-c", name, base]));
-    if (exists) yield* git(path, "merge", "--no-edit", base);
+    yield* git(path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, base]));
+    if (exists) yield* git(path, "merge", "--no-overwrite-ignore", "--no-edit", base);
     const commits = yield* git(path, "rev-list", "--count", `${base}..${name}`);
     // What was not committed on it went to a stash named after it (`home` of lib/program-places.mjs).
     const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n").filter((s) => s.endsWith(`: left on ${name}`));

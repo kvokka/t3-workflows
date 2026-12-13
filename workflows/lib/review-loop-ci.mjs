@@ -1,9 +1,9 @@
 // The full CI of review-loop.mjs and the checks its coders request: the project's CI command and budgets of time, a run
 // into its log, and what a session is shown of that log.
-import { gateIn } from "./project.mjs";
+import { STATUS, gateIn } from "./project.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, runScript, tree } from "./shell.mjs";
+import { exec, runScript, tree, withSnapshot } from "./shell.mjs";
 
 const S = Schema;
 
@@ -33,10 +33,10 @@ const folderOf = (logs, name) => Effect.promise(async () => {
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. `timeout`
 // stops it after `seconds` with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, cwd, seconds, prints) =>
+const logged = (command, log, cwd, seconds, prints, env) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, prints });
+    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, prints, env });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 // The budgets of a project where the run works, as mise gives its environment there (`[env]` of its mise.toml).
@@ -65,6 +65,8 @@ export const Checked = S.Union([
 ]);
 export const Ci = S.Struct({
   ...attempt,
+  ci: S.String,
+  fix: S.optional(S.String),
   previous: S.Array(S.Struct({ ...attempt, head: S.String })),
   phase: S.Literals(["ci", "ci-fix"]),
   ...output,
@@ -79,12 +81,12 @@ export const ciOfProject = (project) => Effect.tryPromise({
   catch: (cause) => new Error(`No CI command for ${project} (${cause.message}). Define one ci script in t3.json or pass "ci" for a standalone run.`),
 });
 
-const unchanged = (start, end) => start.head === end.head && !start.dirty && !end.dirty;
+const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
 
 // The fixer stages only its own edits to tracked files. Do not sweep up any other change,
 // including an unstaged edit to the same file. A hook refusal must reach the next session.
 const commitFixes = (cwd) => Effect.gen(function* () {
-  const status = yield* exec("git", ["status", "--porcelain", "--untracked-files=all"], cwd);
+  const status = yield* exec("git", [...STATUS, "--porcelain"], cwd);
   if (status.code) return status;
   if (!status.stdout || !status.stdout.trimEnd().split("\n").every((line) => line.startsWith("M  ")))
     return { code: 1, out: `ci-fix must stage only its own tracked modifications.\n${status.stdout}` };
@@ -95,19 +97,29 @@ const commitFixes = (cwd) => Effect.gen(function* () {
 
 // Repeat the fix phase after each commit. Only a clean fixed point can start the full gate.
 // Its duration is evidence for this SHA, never permission to run suites in a session.
-export const ciOf = (round, { ci, fix, logs, setup: { worktree }, budgets, prints }) =>
+export const ciOf = (round, options) => {
+  const { epic } = options;
+  if (!epic || epic.repo === "root") return cycle(round, options);
+  return withSnapshot(epic.rulesRoot, epic.rootHead, (root) =>
+    cycle(round, options, { ...process.env, EPIC_ROOT: root, EPIC_ROOT_SHA: epic.rootHead }));
+};
+const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, budgets, prints }, env) =>
   Effect.gen(function* () {
     const folder = yield* folderOf(logs, `ci-${round}`);
     const previous = [];
     let start = yield* tree(worktree);
     const result = (phase, run, stable, error = "") => Effect.gen(function* () {
       const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
-      return { ...run, ...start, previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
+      return { ...run, head: start.head, dirty: start.dirty, ci, ...(fix ? { fix } : {}), previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
     });
+    if (branch && start.branch !== branch)
+      return yield* Effect.fail(new Error(`Expected ${branch} in ${worktree}, found ${start.branch}`));
+    if (project) ({ ci, fix } = yield* ciOfProject(worktree));
     if (fix && !start.dirty) {
       for (;;) {
-        const run = yield* logged(fix, join(folder, `fix-${previous.length + 1}.log`), worktree, budgets.ci, prints);
+        const run = yield* logged(fix, join(folder, `fix-${previous.length + 1}.log`), worktree, budgets.ci, prints, env);
         const end = yield* tree(worktree);
+        if (start.branch !== end.branch) return yield* result("ci-fix", run, false, "\nci-fix switched branches");
         if (run.code || run.timedOut || start.head !== end.head)
           return yield* result("ci-fix", run, false, start.head !== end.head ? "\nci-fix moved HEAD" : "");
         if (!end.dirty) {
@@ -120,17 +132,21 @@ export const ciOf = (round, { ci, fix, logs, setup: { worktree }, budgets, print
         if (commit.code)
           return yield* result("ci-fix", run, false, `\nGit exited ${commit.code}: ${commit.out.slice(-4000)}`);
         const next = yield* tree(worktree);
-        if (next.dirty || next.head === start.head)
+        if (next.dirty || next.head === start.head || next.branch !== start.branch)
           return yield* result("ci-fix", run, false, "\nThe fix commit did not leave a new clean HEAD");
         previous.push({ ...run, head: start.head });
         start = next;
+        const gate = yield* Effect.catch(ciOfProject(worktree), (cause) => Effect.succeed({ error: cause.message }));
+        if (gate.error) return yield* result("ci-fix", run, false, `\n${gate.error}`);
+        ({ ci, fix } = gate);
+        if (!fix) break;
       }
     }
-    const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints);
+    const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints, env);
     const end = yield* tree(worktree);
     const stable = unchanged(start, end);
-    const changes = stable ? "" : (yield* exec("git", ["status", "--short", "--untracked-files=normal"], worktree)).out;
-    return yield* result("ci", run, stable, stable ? "" : `\nCI needs a clean, unchanged HEAD. Ended at ${end.head}.\n${changes.slice(-2000)}`);
+    const changes = stable ? "" : (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
+    return yield* result("ci", run, stable, stable ? "" : `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`);
   });
 
 // A check can run after a failed gate or another check that changed the tree. Record its own revision.

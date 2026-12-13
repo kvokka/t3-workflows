@@ -34,7 +34,7 @@ After your loop the workflow runs on the stand: {{run}}.
 - `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
   worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
   `EPIC_REPO_<NAME>`, the worktree of each repository, and `EPIC_EVIDENCE`) and no other variable of yours. It
-  finds the stand's addresses and logins where `stack-up` leaves them under that name: read that script for where.
+  reads the stand's addresses and logins from the private `EPIC_STATE` directory shared with `stack-up`.
   One that leaves them nowhere `stack-e2e` can read is a fault of the stand, for your report.
 - No end-to-end test is part of the full CI.
 
