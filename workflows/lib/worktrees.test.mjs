@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import "./test-runtime.mjs";
 
-const { configOf, worktreeOf } = await import("./epic-repos.mjs");
+const { configOf, removeWorktree, worktreeOf } = await import("./epic-repos.mjs");
 const { rulesOf, rulesText, topicsOf } = await import("./epic-rules.mjs");
+const { worktreesIn } = await import("./project.mjs");
 const { setupOf } = await import("./program-places.mjs");
 
 const tmp = mkdtempSync(join(os.tmpdir(), "worktree-setup-"));
@@ -45,22 +46,40 @@ try {
     await assert.rejects(prepare(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
-      ? { path, base: head }
-      : { worktree: path, roadmap: "engineering/roadmap.md", repos: {}, places: { root: path }, loop: true };
+      ? { path, base: head, created: true }
+      : { worktree: path, roadmap: "engineering/roadmap.md", left: null, repos: {}, places: { root: path }, loop: true };
     assert.deepEqual(await prepare(), result);
     git(root, "worktree", "lock", "--reason", "owner", path);
     assert.deepEqual(await prepare(), result);
-    assert.ok(git(root, "worktree", "list", "--porcelain").split("\n\n")
-      .some((entry) => entry.startsWith(`worktree ${path}\n`) && entry.endsWith("locked owner")));
+    assert.ok((await worktreesIn(root)).some((entry) => entry.path === path && entry.lock === "owner"));
     assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     if (workflow === "program") {
-      assert.deepEqual(await worktreeOf(root, "epic/milestone", head, path, { id: workflow }).run(), { path, base: head });
+      assert.deepEqual(await worktreeOf(root, "epic/milestone", head, path, { id: workflow }).run(), { path, base: head, created: false });
       assert.equal(git(path, "branch", "--show-current"), "epic/milestone");
       assert.deepEqual(await prepare(), result);
       assert.equal(git(path, "branch", "--show-current"), branch);
       assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
+    } else {
+      const remove = () => removeWorktree({ path: root, worktree: path, head }, branch, workflow).run();
+      git(root, "worktree", "unlock", path);
+      git(path, "switch", "-qc", "other");
+      await assert.rejects(remove(), /Cannot confirm ownership/);
+      git(path, "switch", branch);
+      git(root, "worktree", "remove", path);
+      git(root, "worktree", "add", path, branch);
+      await assert.rejects(remove(), /Cannot confirm ownership/);
+      await assert.rejects(prepare(), /was not created/);
+      assert.equal(git(path, "branch", "--show-current"), branch);
     }
   }
+
+  const foreign = join(tmp, ".t3", "worktrees", "product", "program-foreign");
+  git(root, "worktree", "add", "-b", "owner", foreign);
+  writeFileSync(join(foreign, "pending"), "editing");
+  await assert.rejects(setupOf(root, "program/foreign", "main", "next").run(), /was not created/);
+  assert.equal(git(foreign, "status", "--porcelain"), "?? pending");
+  assert.equal(git(foreign, "stash", "list"), "");
+  assert.equal(git(root, "branch", "--list", "program/foreign"), "");
 
   const entry = { path: "." };
   config({ repos: { root: entry }, roadmap: "plan.md" });

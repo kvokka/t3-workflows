@@ -221,7 +221,8 @@ checks left goes down once the owner answered, or at once when they are not aske
   ahead is in the roadmap and the record of decisions. One whose mark failed is read once more.
   Before completion review, after it and on delivery, the program checks every page for unread IDs absent
   from the planning thread. The next batch goes to the same architect and invalidates the completion claim.
-  Reviewers see the comments and answers, with links for long entries. A failed read pauses completion.
+  Reviewers see the same comment excerpts and owner answers across batches. A [large brief](../README.md#limits)
+  reaches the session as a file, including the commands to read long comments. A failed read pauses completion.
   A comment left for a later milestone gets no reaction yet.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
@@ -341,7 +342,12 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   short head, so the report shows its summary whole. Folded under the report are [TIL](../review-loop/README.md#reading-the-counts)
   for the milestone's review loops, Tokens for what its sessions spent and Context for the size of each session's
   context. The TIL heading shows reuse across runs and how often hints appeared. Expand it for the counts by role. The text of
-  hints stays out of the table. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for the tables of any run.
+  hints stays out of the table. Tokens counts each provider turn once, including child threads. For Claude
+  children without turn counts it reads local transcripts. Claude's ledger can also cover compaction and
+  background work. Only the excess over recorded native child usage appears below the table, with cache
+  included in input. **Tokens · partial** means some turns or sessions lack full counts. Missing Context
+  events alone leave a dash and do not affect token totals. Run `node ~/.t3/workflows/lib/usage.mjs <runId>`
+  for the tables of any run.
 - **A merged milestone** first fast-forwards the local branches, then publishes each accepted commit to
   `program/<id>` on that repository's `origin`. A failed push pauses the run with the milestone open.
   Fix the failure and use `/t3 resume`. A retry skips commits already reachable, including those under newer
@@ -386,6 +392,10 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   A divergent checkout needs the owner to reconcile it. Every accepted SHA must be reachable from the
   corresponding local and remote branches, even after a later drop. Unpublished work and stashes stay on
   their machine. Only a program outside GitHub uses T3's store to track settlement.
+- **Recovery prepares each worktree once.** The history step synchronizes the branches, reads the committed
+  map and records the revisions. Setup checks them again before using the map. If one changed, start a new
+  recovery to read the current history. Setup returns each checkout to its program branch before listing
+  unfinished work, so the architect and the build see the same branches and stashes.
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
   number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before
   ended, and the issues that attempt made are closed as not planned. Either way its architect gets the report of the

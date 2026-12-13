@@ -14,7 +14,7 @@ import { bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readP
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
-import { sideText, seamLines } from "./lib/epic-text.mjs";
+import { builtSeams, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
@@ -184,20 +184,7 @@ export default workflow(
       const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end });
 
       const seams = yield* seamsOf({ input, run, task, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
-      const seamText = (repo) =>
-        seams
-          .filter((s) => s.provider === repo || s.consumers.includes(repo))
-          .map(
-            (s) =>
-              `### \`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}\n${s.need}\n\nServing side in \`${s.provider}\`\n${sideText(s.sides.get(s.provider))}` +
-              (repo === s.provider ? "" : `\n\nYour client in \`${repo}\`\n${sideText(s.sides.get(repo))}`) +
-              (s.gaps.length > 0 ? `\n\nWhat the users lacked at first, given to \`${s.provider}\` since:\n${bullets(s.gaps)}` : "") +
-              (s.open.length > 0
-                ? `\n\nWhat the users still lack after its review, not given yet; the repository that lacks it makes it a request to \`${s.provider}\`:\n${bullets(s.open)}`
-                : ""),
-          )
-          .join("\n\n") || "(none: this repository shares no interface in this epic)";
-      if (seams.length > 0) log.push(`# The seams\n\n${working.map((repo) => `## Seen from \`${repo}\`\n\n${seamText(repo)}`).join("\n\n")}`);
+      if (seams.length > 0) log.push(`# The seams\n\n${builtSeams(seams)}`);
 
       const failed = yield* wave(
         "build",
@@ -211,7 +198,7 @@ export default workflow(
               repo: r.repo,
               own: r.task,
               done: r.done,
-              seams: seamText(r.repo),
+              seams: builtSeams(seams, r.repo),
               neighbours: neighbours(r.repo),
             }),
           ]),

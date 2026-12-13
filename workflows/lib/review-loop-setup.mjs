@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { canonical, claim, verifyTree } from "./ownership.mjs";
+import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
 import { exec, git, tree } from "./shell.mjs";
 
 export const placeOf = (input, inherited, id) =>
@@ -14,8 +14,7 @@ export const placeOf = (input, inherited, id) =>
     const project = yield* canonical(input.project);
     const worktree = yield* canonical(path);
     const common = yield* verifyTree(project, worktree);
-    const listed = yield* git(project, "worktree", "list", "--porcelain", "-z");
-    if (!listed.split("\0\0").some((entry) => entry.startsWith(`worktree ${worktree}\0`)))
+    if (!(yield* worktrees(project)).some((entry) => entry.path === worktree))
       return yield* Effect.fail(new Error(`${worktree} is not registered in ${project}`));
     const parent = input.waited?.run;
     yield* claim(worktree, { id, parent });

@@ -43,6 +43,7 @@ T3.runs = () => Effect.succeed([]);
 const journal = new Map();
 T3.step = fakeStep((name, _, body) => journal.has(name) ? Effect.succeed(journal.get(name)) : Effect.map(body, (x) => (journal.set(name, x), x)));
 const { settle } = await import("./program-merge.mjs");
+const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
 
 try {
@@ -84,7 +85,14 @@ try {
   const fresh = join(tmp, "new", "o", "root");
   for (const repo of ["root", "api"]) git(tmp, "clone", "-q", "--single-branch", origins[repo], join(tmp, "new", "o", repo));
   const resume = (id = "resume") => resumeOf("aaaa", branch, fresh, undefined, issue, [], id).run();
-  assert.equal((await resume()).milestone, 1);
+  const open = await resume();
+  assert.equal(open.milestone, 1);
+  const setup = () => setupOf(fresh, branch, undefined, "resume", open).run();
+  const { places } = await setup();
+  git(places.api, "commit", "-qm", "another commit", "--allow-empty");
+  await assert.rejects(setup(), /api changed during recovery/);
+  git(places.api, "switch", "-qc", "other");
+  git(places.api, "branch", "-f", branch, open.heads.api);
   rmSync(hook);
   // A later commit in the first origin must survive replay.
   git(paths.root, "commit", "--allow-empty", "-qm", "owner");

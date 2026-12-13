@@ -1,5 +1,6 @@
 // The architect of a program (program.mjs): the session that reads the goal, the roadmap, how the milestone before
 // ended and what the owner said on the program's issue, and plans the next milestone.
+import { attempt } from "./brief.mjs";
 import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { COMMENT_BATCH, Said, markRead, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
@@ -11,18 +12,11 @@ import { CompletionReview, Milestone, testsToRun } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
-const { agent } = T3;
 const S = Schema;
 
 const PLANS = 3; // includes replies to the owner and corrections to the evidence
 
-// A planning thread sees each batch once. Keep an independent review within T3's brief
-// limit even across batches, with a link to read each long comment in full.
-const commentText = (messages) => {
-  const limit = Math.floor(80000 / Math.max(1, messages.length));
-  return bullets(messages.map(({ by, at, body, url }) =>
-    `${by}, ${at}: ${body.length <= limit ? body : body.slice(0, limit) + "… Read the full comment at " + url}`));
-};
+const commentText = (messages) => bullets(messages.map(({ by, at, body }) => `${by}, ${at}: ${body}`));
 
 // The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
@@ -74,7 +68,7 @@ export const architect = (c) =>
       const planned = yield* persist(
         `milestone-${k}`,
         (name, more, correction) =>
-          agent.try(name, {
+          attempt(name, {
             ...(correction || planner
               ? { thread: correction ?? planner }
               : {

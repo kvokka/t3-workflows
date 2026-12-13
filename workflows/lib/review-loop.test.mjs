@@ -20,7 +20,7 @@ const feedback = { ...done, status: "ci", report: "check the palette" };
 const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
-const clean = { head: "h", dirty: 0 };
+const clean = { head: "h", dirty: 0, branch: "main" };
 const green = { ...clean, phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
@@ -113,6 +113,13 @@ try {
   assert.equal(result.ciCycles, 1);
   assert.equal(result.reviews, 1);
 
+  // A fresh gate takes precedence over green feedback. A standalone override stays fixed.
+  const replaced = { ...confirm, "coder-2": changeGate("new gate") };
+  assert.equal((await run(replaced)).ciCycles, 2);
+  assert.match(briefs["reviewer-2"], /new gate/);
+  assert.equal((await run(replaced, {}, { ci: "one-off" })).ciCycles, 1);
+  assert.match(briefs["reviewer-2"], /one-off/);
+
   // The coder can ask for checks on a checkpoint. A confirmation reuses its logs exactly once.
   const requestCheck = { command: "mix", why: "blend" };
   const checkedMix = { ...requestCheck, ...clean, code: 0, stable: true, timedOut: false, seconds: 2, log: "mix.log", excerpt: "palette trace" };
@@ -166,7 +173,7 @@ try {
   const resumed = await resume("cancelled");
   assert.match(resumed, /changed paint/);
   assert.match(resumed, /exited 0.*at h,.*ci.log/s);
-  await run(confirm, { "ci-1": { ...green, dirty: 1, stable: false }, "ready-1": { head: "moved", dirty: 2 } });
+  await run(confirm, { "ci-1": { ...green, dirty: 1, stable: false }, "ready-1": { ...clean, head: "moved", dirty: 2 } });
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
   assert.match(briefs["coder-2"], /1 uncommitted paths.*After checks: moved, 2 uncommitted paths/s);
 
@@ -180,7 +187,7 @@ try {
   assert.doesNotMatch(briefs["reviewer-3"], /obsolete|(?:mix|blend){100}/);
   assert.ok(records.get("review-loop/runs/loop-test").evidence.join("\n\n").length <= 8000);
 
-  const moved = { head: "new", dirty: 0 };
+  const moved = { ...clean, head: "new" };
   await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
     "ready-2": moved, "tree-2": moved, "end-tree": moved });
   assert.match(briefs["coder-1"], /targeted tests only/);
@@ -243,15 +250,40 @@ try {
     assert.equal(stored.outcome, changed.outcome);
   }
 
-  const pending = { from: "client", to: "paint", id: "swatches", need: "list", why: "selector", answer: null };
-  const board = { "board-1": { rows: [] }, "board-save-1": "", "board-gate-1": { rows: [pending] } };
-  assert.match(await run({ "coder-1": { ...done, requests: [] } }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "", working: ["paint", "client", "palette"] } }),
-    /CI limit reached.*swatches/);
+  // A request arrives after the first board read. A reply on the same candidate keeps even the last green CI.
+  const { board: rows, declare, unseen } = await import("./requests.mjs");
+  const epic = { id: "art", repo: "paint", rules: "", working: ["paint", "client", "palette"] };
+  const pending = { to: "paint", id: "swatches", need: "list", why: "selector" };
+  const late = { "board-1": { rows: [] } };
+  const handoffDone = { ...done, requests: [] };
+  const refused = { ...handoffDone, answers: [{ from: "client", id: "swatches", status: "refused", note: "Use the palette" }] };
+  const reply = async (results = {}, ciCycles = 1, answer = refused) => {
+    records.delete("epic/art/board");
+    await declare("art", "client", [pending], [], []).run();
+    return run({ "coder-1": handoffDone, "coder-2": answer, "reviewer-2": pass }, { ...late, ...results }, { epic, ciCycles });
+  };
+  assert.equal((await reply()).ciCycles, 1);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "reviewer-2", "summary"]);
+  assert.match(briefs["coder-2"], /Answer the requests.*swatches/);
+  assert.match(briefs["reviewer-2"], /refused: Use the palette/);
+  assert.equal(briefs["reviewer-2"].split("ci.log").length, 2);
+  assert.match(await reply({}, 1, handoffDone), /reply limit reached.*swatches/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "summary"]);
+  for (const results of [
+    { "confirm-2": { ...clean, dirty: 1 } }, { "confirm-2": moved },
+    { "gate-2": { outcome: "done", value: { ci: "new" } } },
+    { "gate-2": { outcome: "done", value: { ci: "check", fix: "tidy" } } },
+  ]) assert.match(await reply(results), /CI limit reached/);
+  assert.match(await reply({ "gate-2": { outcome: "failed", reason: "invalid gate" } }), /invalid gate/);
+  for (const step of ["ci-1", "ready-1", "confirm-2", "ready-2"])
+    assert.match(await reply({ [step]: { ...green, branch: "other" } }), /Expected main.*other/);
+  const revised = await reply({ "confirm-2": moved, "ci-2": { ...green, ...moved }, "ready-2": moved, "tree-2": moved, "end-tree": moved }, 2);
+  assert.deepEqual([revised.head, revised.ciCycles], [moved.head, 2]);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
+  records.delete("epic/art/board");
 
   // Opening a round cannot acknowledge an answer. An invalid handoff and an owner stop leave it due.
-  const { board: rows, declare, unseen } = await import("./requests.mjs");
   const request = { to: "palette", id: "mix", need: "colours", why: "preview" };
-  const epic = { id: "art", repo: "paint", rules: "", working: ["paint", "client", "palette"] };
   await declare("art", "paint", [request], [], []).run();
   await declare("art", "palette", [], [{ from: "paint", id: "mix", status: "done", note: "use blue" }], await rows("art").run()).run();
   const invalid = { ...blocked, question: " ", requests: [request] };

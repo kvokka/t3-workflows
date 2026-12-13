@@ -12,11 +12,13 @@ import { fakeAge, fakeStep, records } from "./test-runtime.mjs";
 const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // the worktrees of the epics go there
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 const { execFile, execFileSync } = childProcess;
-let issue, said, runs, calls;
+let issue, said, runs, calls, sealedBytes;
 const cancelled = new Set();
 const cleanup = new Map();
 const replies = () => calls.filter(([what]) => what === "reply").map(([, body]) => body);
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "age" && sealedBytes !== undefined)
+    return { stdin: { on() {}, end() { done(sealedBytes ? null : new Error("no key"), Buffer.alloc(sealedBytes)); } } };
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
   if (file === "git") return execFile(file, args, options, done);
   const line = args.join(" ");
@@ -46,6 +48,7 @@ const later = (body) => Effect.sync(body);
 Object.assign(T3, {
   webhook: (name, options) => ({ name, ...options }),
   subject: () => Effect.void,
+  stop: (reason) => Effect.fail(new Error(`stopped: ${reason}`)),
   skip: (reason) => later(() => { throw new Error(`skipped: ${reason}`); }),
   runs: ({ workflow, keyPrefix = "", tag, before, limit = 500 }) => later(() => {
     const after = before === undefined ? 0 : runs.findIndex((r) => r.id === before) + 1;
@@ -106,6 +109,31 @@ await assert.rejects(on("/t3 stop!", { truth: { user: { login: "stranger" } } })
 await assert.rejects(on("/t3 program", { truth: { html_url: "https://github.com/o/shop/pull/3#issuecomment-7" } }), /skipped/);
 assert.deepEqual(calls, []);
 
+// UTF-8 bytes, JSON escaping and age overhead each matter. A size refusal carries no input.
+const huge = "я".repeat(24_000);
+issue = at(made(huge, false));
+for (const [name, advice] of [["program", /PRD.md/], ["epic", /shorter `task`.*link/]]) {
+  await on(`/t3 ${name}`);
+  assert.deepEqual(calls.map(([what]) => what), ["seen", "reply"]);
+  assert.match(replies()[0], advice);
+  assert.doesNotMatch(replies()[0], /я/);
+}
+const seal = (task) => remember("epic", "e1", "e1", URL, { root, task }).run();
+calls = [];
+sealedBytes = 0;
+await assert.rejects(seal(huge), /stopped: .*shorter/);
+await assert.rejects(seal('"'.repeat(24_000)), /stopped: .*shorter/);
+await assert.rejects(seal("private"), /age failed.*FNOX/);
+sealedBytes = 45_000;
+await assert.rejects(seal("private"), /stopped: .*shorter/);
+assert.equal(replies().length, 3);
+assert.doesNotMatch(replies().join(""), /private|я|<!-- input /);
+sealedBytes = 44_900;
+await seal("private");
+assert.match(replies().at(-1), /<!-- input .* -->\n\n<!-- t3 epic e1 input e1 -->$/);
+sealedBytes = undefined;
+issue = at(made("Sell things.", false));
+
 // An issue of the owner is the goal of a new program; the reply carries the marker a later command finds it by.
 const [, [, name, input], [, reply]] = await on("/t3 program");
 assert.equal(name, "program");
@@ -149,6 +177,9 @@ issue.comments.nodes.push(saved, made("<!-- t3 program a1b2c3d4 m7 report -->"),
 for (const go of ["/t3 resume", "/t3 Continue"])
   assert.deepEqual({ ...(await on(go)).find(([what]) => what === "start")[2], root: "" }, { root: "", issue: URL, ...owner, program: "a1b2c3d4" });
 assert.match(replies()[0], /program `a1b2c3d4` goes on/);
+await on(`/t3 resume ${JSON.stringify({ goal: huge })}`);
+assert.deepEqual(calls.map(([what]) => what), ["seen", "reply"]);
+assert.match(replies()[0], /PRD.md/);
 const patch = '/t3 resume {"autoMerge":true,"epic":{"reviews":2}}';
 assert.deepEqual((await on(patch))[1][2], { root, issue: URL, program: "a1b2c3d4", ...owner, autoMerge: true, epic: { ...owner.epic, reviews: 2 } });
 for (const edits of [
@@ -283,8 +314,9 @@ for (const path of [root, join(home, "o", "api")]) {
   git(path, "commit", "-qm", "start");
   git(path, "branch", "stable");
 }
-const api = join(home, ".t3/worktrees/api/epic-e1");
-git(join(home, "o", "api"), "worktree", "add", "-qb", "epic/e1", api);
+const { worktreeOf } = await import("./epic-repos.mjs");
+const apiRepo = join(home, "o", "api");
+const { path: api } = await worktreeOf(apiRepo, "epic/e1", git(apiRepo, "rev-parse", "HEAD"), undefined, { id: "e1" }).run();
 git(api, "commit", "-qm", "half", "--allow-empty");
 writeFileSync(join(api, "open"), "not committed");
 git(root, "switch", "-qc", "epic/e0");
@@ -306,6 +338,20 @@ await assert.rejects(on("/t3 resume"), /Cleanup failed.*leftover/);
 assert.match(git(api, "status", "--porcelain"), /open/);
 assert.ok(!calls.some(([what]) => what === "start"));
 cleanup.clear();
+// A caller-supplied path and a checkout someone placed at the usual path both lack proof of creation.
+const custom = join(home, "o", "shop work");
+const usual = join(home, ".t3/worktrees/shop/epic-e0");
+mkdirSync(join(home, ".t3/worktrees/shop"));
+git(root, "worktree", "add", custom, "epic/e0");
+for (const path of [custom, usual]) {
+  if (path !== custom) git(root, "worktree", "move", custom, path);
+  writeFileSync(join(path, "owner-edit"), "pending");
+  await assert.rejects(on("/t3 resume"), (e) => e.message.includes(path) && /epic\/e0.*\n\?\? owner-edit/.test(e.message));
+  assert.equal(git(path, "status", "--porcelain"), "?? owner-edit");
+  assert.equal(git(path, "stash", "list"), "");
+  assert.ok(!calls.some(([what]) => what === "start" || what === "reply"));
+}
+rmSync(join(usual, "owner-edit"));
 const went = await on("/t3 resume");
 const [, [, again, { begun, ...rest }]] = went;
 assert.equal(again, "epic");

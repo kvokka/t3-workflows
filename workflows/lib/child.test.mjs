@@ -12,6 +12,7 @@ let stopped; // whether the run that waits is cancelled
 let reason;
 let parentTag;
 let cancels;
+let parents, children;
 Object.assign(T3, {
   step: (name, _options, body) => Effect.map(body, (value) => (steps.set(name, value), value)),
   start: ({ name }, input, { key }) => Effect.sync(() => (assert.deepEqual([name, input, key], ["loop", { task: "t", waited }, run.key]), { runId: run.id })),
@@ -21,20 +22,24 @@ Object.assign(T3, {
       else assert.deepEqual([workflow, keyPrefix], ["loop", run.key]);
       if (before === undefined) return Array.from({ length: limit }, (_, i) => ({ id: `newer-${i}` }));
       assert.equal(before, "newer-499");
-      if (status) return stopped ? [{ id: "w1", detail: reason }] : [];
+      if (status) {
+        parents++;
+        return stopped && parents >= stopped ? [{ id: "w1", detail: reason }] : [];
+      }
       if (!steps.has("a/start")) return [];
+      children++;
       // `w1/ab` begins as the key of the run does, and is another.
       return [{ id: "c2", key: "w1/ab", endedAt: null }, { ...run, detail: null, endedAt: null, ...(looks.length > 1 ? looks.shift() : looks[0]) }];
     }),
   cancel: (id, reason) => Effect.sync(() => { cancels.push([id, reason]); looks = [{ title: "r1", status: "completed", endedAt: "then" }]; }),
 });
 const { child } = await import("./shell.mjs");
-const wait = () => child({ ...waited, parentTag }, "a", "loop", run.key, { task: "t" }, 20).run();
-const begin = (...all) => (steps.clear(), (parentTag = "program-p"), (looks = all), (stopped = false), (reason = "the owner stopped it"), (cancels = []));
+const wait = (every = 20) => child({ ...waited, parentTag }, "a", "loop", run.key, { task: "t" }, every).run();
+const begin = (...all) => (steps.clear(), (parentTag = "program-p"), (looks = all), (parents = children = stopped = 0), (reason = "the owner stopped it"), (cancels = []));
 
 test("the step shows each title of the started run and why it is paused", async () => {
   const held = (look) => Array(10).fill(look);
-  begin(...held({ title: "r1", status: "running" }), ...held({ title: "r2", status: "paused", detail: "it failed" }), { title: "r2", status: "stopped", endedAt: "then" });
+  begin(...held({ title: "r1", status: "running" }), ...Array(3).fill({ title: "r2", status: "paused", detail: "it failed" }), { title: "r2", status: "stopped", endedAt: "then" });
   assert.deepEqual(await wait(), { runId: "c1", outcome: "stopped" });
   assert.deepEqual(steps.get("a").split("\n"), ["title: r2", "outcome: stopped"]);
   const shown = [...steps].filter(([name]) => name.startsWith("a/out-")).map(([, text]) => text);
@@ -44,16 +49,36 @@ test("the step shows each title of the started run and why it is paused", async 
 
 test("a cancel of the run that waits cancels the started one, with its reason", async () => {
   begin({ title: "r1", status: "running" });
-  stopped = true;
+  stopped = 1;
   await wait();
   assert.deepEqual(cancels, [["c1", "the owner stopped it"]]);
 });
 
 test("a cancel without a reason identifies the run that waited", async () => {
   begin({ title: "r1", status: "running" });
-  stopped = true;
+  stopped = 1;
   reason = null;
   parentTag = undefined;
   await wait();
   assert.deepEqual(cancels, [["c1", "the run w1, which waited for it, was cancelled"]]);
+});
+
+test("only an unchanged pause slows child reads, and running restores the normal interval", async () => {
+  const paused = { title: "r", status: "paused", detail: "one" };
+  const changed = { ...paused, detail: "two" };
+  const running = { title: "r", status: "running" };
+  begin(paused, paused, changed, running, running, { title: "r", status: "completed", endedAt: "then" });
+  await wait(2);
+  assert.deepEqual([parents, children], [10, 6]);
+});
+
+test("a parent cancel between child reads interrupts the pause and checks the child before cancelling", async () => {
+  const paused = { title: "r", status: "paused", detail: "held" };
+  for (const ended of [false, true]) {
+    begin(paused, paused, ended ? { title: "r", status: "completed", endedAt: "then" } : paused);
+    stopped = 3;
+    await wait(2);
+    assert.equal(parents, ended ? 3 : 4);
+    assert.deepEqual(cancels, ended ? [] : [["c1", reason]]);
+  }
 });

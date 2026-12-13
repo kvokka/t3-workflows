@@ -15,8 +15,8 @@ import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { missingResult, persist } from "./lib/persist.mjs";
 import { LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
-import { briefs } from "./lib/review-loop-brief.mjs";
+import { Budgets, Candidate, Checked, Ci, Gate, budgetsOf, candidate, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { attempt, loopBriefs } from "./lib/brief.mjs";
 import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
@@ -25,7 +25,7 @@ import { release } from "./lib/ownership.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
-const { workflow, agent, title, subject, tags } = T3;
+const { workflow, title, subject, tags } = T3;
 const S = Schema;
 
 // Keep log references across reviews and continuations. A long command or explanation must leave room for the logs.
@@ -96,7 +96,7 @@ export default workflow(
         );
       };
       const logs = join(tmpdir(), `review-loop-${run.id.slice(0, 8)}`); // the whole output of the CI and of those runs
-      const budget = briefs(logs);
+      const budget = loopBriefs();
       // The end of every run (lib/review-loop-end.mjs): a summary of the whole task, for `thread` and the run's result.
       const { finish, end } = ending({
         input,
@@ -159,8 +159,8 @@ export default workflow(
           const render = (rules, ciResult) => fill(prompt, { ...context, hints, epic: epicOf(context.rows, rules), ciResult }) + more;
           const full = correction ? more : render(input.epic?.rules, context.ciResult);
           const compact = (rules) => render(rules, returns === ReviewResult || !tested ? context.ciResult : feedback);
-          const brief = yield* budget(name, full, correction ? null : compact, input.epic?.rules);
-          const result = yield* agent.try(name, {
+          const brief = yield* budget(full, correction ? null : compact, input.epic?.rules);
+          const result = yield* attempt(name, {
             ...(correction ? { thread: correction } : { project: input.project, workspace, model, title: `${headline} · ${role}` }),
             timeout,
             quiet: LOOP_QUIET,
@@ -189,6 +189,7 @@ export default workflow(
           `The history goes on from it${input.task ? `; the ${whose} follow-up is at the end of the task` : ""}.`
         : "(nothing: this is the first round)";
       let green = null; // CI feedback the next coder can confirm without touching the tested commit
+      let replyCycle = 0; // each green cycle buys at most one extra turn to answer the board
       const progress = () => `CI ${tested}/${ciCycles} · review ${reviewed}/${reviews}${score === null ? "" : ` · ${score}/10`}`;
       const exhausted = (limit) => end(`not passed: ${limit} limit reached (${progress()}). ${returned}`, setup);
       const ciText = (r, full) =>
@@ -291,31 +292,30 @@ export default workflow(
           return yield* end("the owner ended the run", setup);
         }
 
-        // Only a confirmation of the last green feedback can omit another full run. A review sends the
-        // work back through CI even if its author ultimately makes no change.
+        // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
+        const gate = input.ci ? ciCommand
+          : yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
         let ciRun = null;
         if (green && c.status === "done") {
-          const now = yield* step(`confirm-${round}`, { returns: Tree }, tree(setup.worktree));
-          if (now.head === green.head && !now.dirty) ciRun = green;
+          const now = yield* step(`confirm-${round}`, { returns: Candidate, retry: READ_RETRY }, candidate(setup.worktree));
+          if (now.branch !== setup.branch) return yield* end(`Expected ${setup.branch}, found ${now.branch || "detached HEAD"}.`, setup);
+          if (now.head === green.head && !now.dirty && gate.outcome === "done" && gate.value.ci === ci && gate.value.fix === fix)
+            ciRun = green;
         }
         green = null;
         if (!ciRun) {
           if (tested === ciCycles) {
-            returned = "The coder needs another full CI cycle.";
+            returned = gate.outcome === "failed" ? gate.reason : "The coder needs another full CI cycle.";
             return yield* exhausted("CI");
           }
           tested++;
           yield* title(`${progress()} · ${headline}`);
-          // A coder can change the project gate. Check the candidate's command before running it.
-          if (!input.ci) {
-            const gate = yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
-            if (gate.outcome === "failed") {
-              error = lastCi = feedback = returned = gate.reason;
-              if (tested === ciCycles) return yield* exhausted("CI");
-              continue;
-            }
-            ({ ci, fix } = gate.value);
+          if (gate.outcome === "failed") {
+            error = lastCi = feedback = returned = gate.reason;
+            if (tested === ciCycles) return yield* exhausted("CI");
+            continue;
           }
+          ({ ci, fix } = gate.value);
           ciRun = yield* live(
             `ci-${round}`,
             { returns: Ci },
@@ -344,7 +344,9 @@ export default workflow(
           evidence[evidence.length - 1] += links;
           feedback += links;
         }
-        const ready = yield* step(`ready-${round}`, { returns: Tree }, tree(setup.worktree));
+        const ready = yield* step(`ready-${round}`, { returns: Candidate, retry: READ_RETRY }, candidate(setup.worktree));
+        if (ciRun.branch !== setup.branch || ready.branch !== setup.branch)
+          return yield* end(`Expected ${setup.branch}, CI started on ${ciRun.branch || "detached HEAD"} and the worktree is on ${ready.branch || "detached HEAD"}.`, setup);
         if (ready.head !== ciRun.head || ready.dirty) {
           const state = `\nAfter checks: ${ready.head}, ${ready.dirty} uncommitted paths.`;
           lastCi += state;
@@ -361,7 +363,7 @@ export default workflow(
         }
         if (c.status !== "done") {
           green = ciRun;
-          returned = "Full CI passed. Finish the task and confirm readiness. An unchanged clean commit keeps this result.";
+          returned = "Full CI passed. Finish the task and confirm readiness. The same clean commit on this branch with unchanged CI commands keeps this result.";
           continue;
         }
 
@@ -370,7 +372,9 @@ export default workflow(
         const open = input.epic ? unanswered(asked, input.epic.repo) : [];
         if (open.length) {
           returned = `Answer the requests of other repositories before review: ${open.map((q) => q.id).join(", ")}.`;
-          if (tested === ciCycles) return yield* exhausted("CI");
+          if (replyCycle === tested) return yield* exhausted("reply");
+          replyCycle = tested;
+          green = ciRun;
           continue;
         }
         reviewed++;

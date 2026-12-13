@@ -43,7 +43,7 @@ export const ending = ({ input, run, prompts, budget, keep, workspaceOf, history
           model: input.summarizer ?? SUMMARIZER,
           title: `${headline} · summary`,
           timeout: SUMMARY_TIMEOUT,
-          brief: yield* budget("summary", render(lastCi), () => render(feedback)),
+          brief: yield* budget(render(lastCi), () => render(feedback)),
         });
         summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
       }

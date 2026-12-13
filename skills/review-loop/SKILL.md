@@ -51,11 +51,13 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 4. **The task** is everything a coder with no access to this conversation needs: the goal, the decisions already
    made, what is out of scope, how "done" is checked. Write it to a file. Show it to the user and wait for their
    word only when the conversation has not settled it: not when they gave the text, approved it, or said to start.
-5. Start it. The key is unique per run:
+5. For each new start, including `continue`, run `node -p 'crypto.randomUUID()'` once. Save the UUID
+   in this thread before sending the request. Use it again only to resend that same request with
+   identical input, for example after a lost reply.
 
    ```sh
-   t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
-     --input "$(jq -n --arg project "<project root>" --arg thread "$T3CODE_THREAD_ID" --rawfile task <task file> \
+   t3 workflow start review-loop --key "<saved UUID>" \
+     --input "$(jq -n --arg project "<project root>" --arg thread "$T3CODE_THREAD_ID" --rawfile task "<task file>" \
        '{$project, $thread, $task}')"
    ```
 
@@ -76,9 +78,10 @@ Cancel it and use `continue` only when T3 says its version is not registered.
 Wait for cancellation cleanup before touching the tree. Use the original worktree and branch,
 with HEAD descended from the original base. The tree must be clean for it: commit or stash, with the user's consent, what a session that was cut off
 left. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
+Generate and save a fresh UUID as in [Start a run](#start-a-run).
 
 ```sh
-t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
+t3 workflow start review-loop --key "<saved UUID>" \
   --input "$(jq -n --arg project "<project root>" --arg thread "$T3CODE_THREAD_ID" --arg continue "<run id>" \
     '{$project, $thread, $continue}')"
 ```

@@ -74,7 +74,7 @@ export default workflow(
       const headline = yield* step("headline", { returns: S.String }, headlineOf(input.root, input.goal));
       if (input.thread) yield* subject({ threadId: input.thread });
       yield* T3.tags([tagOf(id)]);
-      const read = yield* programIssue(input, id, headline);
+      const read = yield* programIssue(input, id, headline, run.id);
       const issue = read?.url ?? null;
       // An issue the program opened itself carries its marker: it is named as the program is and typed as an epic,
       // also one opened under another name. An issue the owner gave keeps its title and type.
@@ -108,7 +108,6 @@ export default workflow(
       }
       if (issue && input.milestone === undefined) yield* remember(PROGRAM, id, run.id, issue, input);
       const n = input.milestone ?? resumed?.value.milestone ?? 1;
-      const previous = input.report ?? resumed?.value.report ?? null;
       const before = input.before ?? resumed?.value.before ?? null;
       const attempt = resumed?.value.attempt ?? 1;
       // The milestone's name in keys and markers: a milestone planned again has its own build and comments.
@@ -126,6 +125,19 @@ export default workflow(
               `${bullets(ended)}\n\nThe next open milestone is planned again on its issue.`,
           ),
         );
+      yield* title(`${m} plan · ${headline}`);
+      const prompts = yield* step(
+        "prompts",
+        { returns: S.Record(S.String, S.String), retry: READ_RETRY },
+        readPrompts(new URL("./program/", import.meta.url), ["milestone", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
+      );
+      const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
+      const { tell, status, publish, land, end, asking } = reporting(ctx);
+      yield* status("gh-status", issue, "In progress");
+
+      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id, resumed?.value));
+      if (placed.outcome === "failed") return yield* end(placed.reason);
+      const setup = (ctx.setup = placed.value);
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
       const again = resumed?.value.again ?? null;
       if (again)
@@ -139,22 +151,13 @@ export default workflow(
             madeBy("epic", again.epic),
             `## Milestone ${n} is planned again\n\nIts attempt before did not end: ${again.how}.` +
               (ended.length ? `\n\nThe run ${run.id} of the program ended:\n\n${bullets(ended)}` : "") +
-              `\n\nThe run ${run.id} plans milestone ${n} again, on this issue${resumed.value.left ? ", to go on with the work begun" : ""}; the issues of the attempt before are closed.`,
+              `\n\nThe run ${run.id} plans milestone ${n} again, on this issue${setup.left ? ", to go on with the work begun" : ""}; the issues of the attempt before are closed.`,
           ),
         );
-      yield* title(`${m} plan · ${headline}`);
-      const prompts = yield* step(
-        "prompts",
-        { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
-      );
-      const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
-      const { tell, status, publish, land, end, asking } = reporting(ctx);
-      yield* status("gh-status", issue, "In progress");
-
-      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id));
-      if (placed.outcome === "failed") return yield* end(placed.reason);
-      const setup = (ctx.setup = placed.value);
+      const report = input.report ?? resumed?.value.report ?? null;
+      const previous = !resumed?.value.builds ? report : report + (setup.left
+        ? `\n\nGo on with the following work. The workflow puts this under the milestone's task.\n\n${setup.left}`
+        : "\nNo work was found outside the program branches.");
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
         `${setup.roadmap} in ${setup.worktree}.` +
@@ -231,8 +234,7 @@ export default workflow(
       }
       const qa = { ...ctx, m, milestone, ticket, prompts, shows: [], heads: [] };
       const build = buildOf(qa);
-      const begun = milestone.fresh ? null : resumed?.value.left;
-      const first = yield* build("", begun ?? null, null);
+      const first = yield* build("", milestone.fresh ? null : setup.left, null);
       // Checked on its stand, then settled; checked again when the owner says so. What its stands showed, whole and in
       // a line each, is gathered in `shows` and `heads`.
       const { shows, heads } = qa;

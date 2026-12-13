@@ -17,6 +17,8 @@ each by its own review loop. The task below names the other repositories, their 
   Each reply includes `from`, `id`, `status` and `note`. A `done` reply requires committed work and says what
   the neighbour gets and where (`file`, commit). A `refused` reply explains why and what the neighbour can
   do instead. An answer stays while the request is unchanged. An unanswered request keeps the loop from passing.
+  When sent back after green CI, answer all open requests now. Return `done` if ready. The same clean
+  commit on the same branch with unchanged CI commands keeps that result. New work requires fresh CI.
 - The reviewer checks that each request this repository keeps is needed by its task, and that each answer is true.
 - No loop pushes: the epic publishes every branch at its end. What holds only once a neighbour's commit is
   on the remote cannot be shown in any round. The coder builds it against the neighbour's worktree and names the

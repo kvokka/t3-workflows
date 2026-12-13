@@ -3,7 +3,10 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { worktreesIn } from "./project.mjs";
 import { Stand, git, settled, showRun } from "./shell.mjs";
+
+export const worktrees = (path) => Effect.tryPromise({ try: () => worktreesIn(path), catch: (cause) => cause });
 
 export const canonical = (path) => Effect.tryPromise({
   try: async () => {

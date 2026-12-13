@@ -8,7 +8,7 @@ import { bullets, exec, git, notify } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;
-const LIMIT = 60_000; // GitHub refuses a body over 65536 characters
+export const BODY_LIMIT = 60_000; // GitHub refuses a body over 65536 characters
 
 export const gh = (cwd, ...args) =>
   Effect.flatMap(exec("gh", args, cwd), (r) =>
@@ -19,7 +19,7 @@ const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
 export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
 // The start of the marker of everything a run made whose marker begins with `parts` (`epic <run id>`).
 export const madeBy = (...parts) => `<!-- t3 ${parts.join(" ")} `;
-const marked = (body, mark) => `${body.slice(0, LIMIT)}\n\n${mark}`;
+const marked = (body, mark) => `${body.slice(0, BODY_LIMIT)}\n\n${mark}`;
 
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean });
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
@@ -95,8 +95,7 @@ export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
 // marker, and one a run has read carries its 👀 (`markRead`). A command to the workflows is none of them. A passer-by's comment on a public issue decides nothing.
-// One longer than `WHOLE` is cut, so that `COMMENT_BATCH` of them fit a brief (T3 refuses one over 120,000 characters), and says
-// so, with the command that prints it whole.
+// Keep long comments bounded in the journal, with the command that prints each one whole.
 const WHOLE = 4000;
 const said = ({ url, body }) =>
   body.length <= WHOLE
@@ -269,7 +268,7 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
     const target = yield* targetOf(cwd);
     const base = target.defaultBranchRef.name;
-    const text = ["--title", title.slice(0, 200), "--body", body(target.url).slice(0, LIMIT)];
+    const text = ["--title", title.slice(0, 200), "--body", body(target.url).slice(0, BODY_LIMIT)];
     const list = yield* json(cwd, "pr", "list", "--head", branch, "--base", base, "--state", "open", "--json", fields);
     const open = list.find((p) => matches(p, target, branch));
     if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);

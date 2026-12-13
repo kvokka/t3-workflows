@@ -2,9 +2,9 @@
 // the SSH identity of this fnox profile. A new T3 with that identity needs no local state.
 import { execFile } from "node:child_process";
 import { Payload as Epic, epicOptions } from "./epic-schema.mjs";
-import { comment, marker } from "./github.mjs";
+import { BODY_LIMIT, comment, marker } from "./github.mjs";
 import { Payload as Program } from "./program-keys.mjs";
-import { invalidLimits } from "./shell.mjs";
+import { invalidLimits, notify } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const fields = (schema, names) => Object.fromEntries(names.map((name) => [name, schema.fields[name]]));
@@ -33,15 +33,36 @@ const pipe = (file, args, input) => Effect.tryPromise({
 const key = () => process.env.FNOX_AGE_KEY_FILE ?? "";
 const binding = (workflow, id, issue) => `${workflow}/${id} ${issue}`;
 
-export const remember = (workflow, id, run, issue, input) =>
-  step("gh-input", { returns: Schema.String }, Effect.gen(function* () {
+// Even without the binding, age header and authentication tags this input cannot fit.
+export const tooLarge = (workflow, input) =>
+  4 * Math.ceil(Buffer.byteLength(JSON.stringify(ownerInput(workflow, input))) / 3) > BODY_LIMIT;
+
+export const sizeAdvice = (workflow) =>
+  `The encrypted ${workflow} settings exceed the GitHub comment limit. ` +
+  (workflow === "program"
+    ? 'Commit the goal in the root repository and start from T3 with its path, for example `"goal": "PRD.md"`.'
+    : 'Start from T3 with a shorter `task` or a link to the full description that the agents can read.');
+
+export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* () {
+  const reason = sizeAdvice(workflow);
+  if (issue) yield* step("gh-input-size", { returns: Schema.String },
+    comment(input.root, issue, marker("input-size", run), reason));
+  yield* notify("notify", input.thread, issue ? `${issue} — ${reason}` : reason);
+  return yield* T3.stop(reason);
+});
+
+export const remember = (workflow, id, run, issue, input) => Effect.gen(function* () {
+  const saved = yield* step("gh-input", { returns: Schema.NullOr(Schema.String) }, Effect.gen(function* () {
+    if (tooLarge(workflow, input)) return null;
     const publicKey = yield* pipe("ssh-keygen", ["-y", "-P", "", "-f", key()]);
     const data = JSON.stringify({ for: binding(workflow, id, issue), input: ownerInput(workflow, input) });
     const sealed = yield* pipe("age", ["-r", publicKey.toString().trim()], data);
     const body = `▶️ The ${workflow} \`${id}\` saved its settings for \`/t3 resume\`.\n\n<!-- input ${sealed.toString("base64")} -->`;
-    if (body.length > 60_000) return yield* Effect.fail(new Error("Resume input exceeds the GitHub comment limit. Shorten the task or use a goal file."));
+    if (body.length > BODY_LIMIT) return null;
     return yield* comment(input.root, issue, marker(workflow, id, "input", run), body);
   }));
+  if (saved === null) return yield* rejectSize(workflow, input, issue, run);
+});
 
 export const savedInput = (comments, { workflow, id }) => {
   const mark = new RegExp(`<!-- t3 ${workflow} ${id} input [0-9a-f]+ -->$`);

@@ -174,7 +174,8 @@ export const child = ({ parentTag, ...waited }, name, workflow, key, input, ever
     const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, prints, every), every);
     return { runId, outcome };
   });
-const LOOK = 5000; // ms between two looks at a started run
+const LOOK = 5000; // ms between checks for parent cancellation
+const PAUSED_TICKS = 6; // read an unchanged pause every 30 seconds
 const Ended = S.Struct({ title: S.String, outcome: S.String });
 // T3 calls the `onEnd` of a cancelled run only once its steps are over, so the cancel of the started run is done here.
 const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
@@ -195,10 +196,18 @@ const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
       const now = status === "paused" ? `${title} · paused: ${detail}` : title;
       // After a restart of T3 the step begins anew, and so does its file.
       if (now !== before) yield* Effect.promise(() => writeFile(said, `${now}\n`, { flag: before === undefined ? "w" : "a" }));
+      const ticks = status === "paused" && now === before ? PAUSED_TICKS : 1;
       before = now;
-      const cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
-      if (cancelled) yield* T3.cancel(runId, cancelled.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
-      yield* Effect.promise(() => delay(every));
+      for (let tick = 0; tick < ticks; tick++) {
+        const cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
+        if (cancelled) {
+          // During a long pause, refresh the child first. It may already have ended.
+          if (tick > 0) break;
+          yield* T3.cancel(runId, cancelled.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
+        }
+        yield* Effect.promise(() => delay(every));
+        if (cancelled) break;
+      }
     }
   });
 // T3 keeps the thread id on its agent step, even when cancellation cuts the body
