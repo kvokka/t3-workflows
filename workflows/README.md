@@ -358,9 +358,9 @@ checks again afterwards. Workflow pushes send only the requested branch, even wi
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
 | A loop’s CI and check logs | `$TMPDIR/review-loop-<id>/` |
-| A [large session brief](#limits) or a loop’s shared rules | `$TMPDIR/t3-brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
-| What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
-| QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
+| A [large session brief](#limits) or a loop’s shared rules | `~/.t3/workflow-files/<run>/scratch/brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
+| What a stand's scripts printed | `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
+| QA's evidence of a milestone | `~/.t3/workflow-files/<run>/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
 
 `<id>` is the first eight characters of the run's id, a program's of its first run; `t3 workflow store list <prefix>`
 shows the store. The keys of the runs a run starts:
@@ -389,7 +389,8 @@ with your changes before starting another run.
 including context, owner replies and retry diagnostics. A [review loop](review-loop/README.md#a-round)
 first shortens log output and can link its shared rules. If the message still exceeds the limit,
 the session gets a path to the full original brief with instructions to read it before acting.
-Keep these private, read-only files accessible to sessions on the server until the run ends.
+The files are private and read-only. They survive a pause and are removed by `onEnd` with any remaining
+QA publication copies. Original QA evidence and stand logs stay outside the scratch directory.
 
 T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
 attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread

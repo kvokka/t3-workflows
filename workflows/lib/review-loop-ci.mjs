@@ -75,6 +75,9 @@ export const Ci = S.Struct({
 });
 
 export const Gate = S.Struct({ ci: S.String, fix: S.optional(S.String) });
+// A program can finish on the root loop's exact gate without running it twice.
+export const checkedGate = (worktree) => T3.store.entry(`checked-gate${worktree}`,
+  S.Struct({ ...Gate.fields, head: S.String, log: S.String }));
 export const ciOfProject = (project) => Effect.tryPromise({
   try: () => gateIn(project),
   catch: (cause) => new Error(`No CI command for ${project} (${cause.message}). Define one ci script in t3.json or pass "ci" for a standalone run.`),
@@ -141,9 +144,12 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
         if (!fix) break;
       }
     }
+    if (project && !env) yield* checkedGate(worktree).delete;
     const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints, env);
     const end = yield* tree(worktree);
     const stable = unchanged(start, end);
+    if (project && !env && stable && !run.code && !run.timedOut)
+      yield* checkedGate(worktree).set({ head: start.head, ci, ...(fix && { fix }), log: run.log });
     const changes = stable ? "" : (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
     return yield* result("ci", run, stable, stable ? "" : `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`);
   });

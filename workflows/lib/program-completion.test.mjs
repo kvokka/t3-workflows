@@ -52,11 +52,19 @@ const run = (goal, ...answers) => {
   }).run();
 };
 try {
+  process.env.HOME = tmp;
+  process.env.PATH = tmp + ":" + process.env.PATH;
+  writeFileSync(join(tmp, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
   for (const cwd of [root, peer]) {
     mkdirSync(cwd, { recursive: true });
     git(cwd, "init", "-qb", "main");
     git(cwd, "config", "core.hooksPath", "/dev/null");
     write(cwd, "README.md", "Product manual");
+    write(cwd, "t3.json", JSON.stringify({ scripts: [
+      { name: "ci", command: 'echo checked >> "$HOME/checks"; ! grep -q broken README.md' },
+      { name: "ci-fix", command: "exit 9" },
+    ] }));
+    if (cwd === root) write(cwd, "epic.json", '{"repos":{"root":{"path":"."},"service":{"path":"../service"}}}');
     setup.bases[cwd === root ? "root" : "service"] = commit(cwd);
     git(cwd, "switch", "-qc", branch);
   }
@@ -101,6 +109,31 @@ try {
   assert.deepEqual(submitted.heads, { root: git(root, "rev-parse", branch), service: git(peer, "rev-parse", branch) });
   for (const head of Object.values(submitted.heads)) assert.ok(reviewBriefs[0].includes(head));
   assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
+
+  const checks = () => readFileSync(join(tmp, "checks"), "utf8").trim().split("\n").length;
+  assert.equal(checks(), 1);
+  write(root, "README.md", "[broken](roadmap.md#gone)");
+  commit(root);
+  assert.equal((await run(text, done, plan)).done, false);
+  assert.match(briefs[1], /Root CI.*failed/);
+  assert.equal(reviewBriefs.length, 0);
+  assert.equal(checks(), 2);
+  write(root, "README.md", "Product manual");
+  commit(root);
+  assert.ok((await run(text, done)).done);
+  assert.equal(checks(), 3);
+
+  // A root loop can supply proof for the final commit. A different command invalidates it.
+  const { ciOf, checkedGate } = await import("./review-loop-ci.mjs");
+  write(root, "t3.json", '{"scripts":[{"name":"ci","command":"echo checked >> $HOME/checks"}]}');
+  commit(root);
+  const ci = await ciOf(1, { project: true, setup: { worktree: root, branch }, logs: join(tmp, "ci"), budgets: { ci: 30 } }).run();
+  assert.equal(ci.code, 0);
+  assert.ok((await run(text, done)).done);
+  assert.equal(checks(), 4);
+  await checkedGate(root).set({ head: ci.head, ci: "different", log: ci.log }).run();
+  assert.ok((await run(text, done)).done);
+  assert.equal(checks(), 5);
 
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);
   // A different goal file can finish with the root's unrelated PRD and its links still in place.

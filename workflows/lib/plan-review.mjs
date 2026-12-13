@@ -62,7 +62,7 @@ export const remarksOf = ({ findings }) => {
 export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief }) =>
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
-      attempt(step, {
+      attempt(tell.runId, step, {
         ...(correction ? { thread: correction } : { ...session, model: reviewers[i], title: `${session.title}.${i + 1}` }),
         timeout: REVIEW_TIMEOUT,
         quiet: QUIET,

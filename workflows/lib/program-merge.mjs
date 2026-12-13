@@ -5,7 +5,7 @@ import { settledOf } from "./program-keys.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
 import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
-import { home } from "./program-places.mjs";
+import { checkMap, home } from "./program-places.mjs";
 import { close, gh } from "./github.mjs";
 import { bullets, exec, git, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -33,8 +33,10 @@ const compare = (path, from, to, head) =>
 
 // A milestone joins the program's branch, which only ever moves forward: its build started from it. What joins is the
 // commit the build ended on, not its branch, which may have moved since the owner was shown it.
-const mergeOf = (setup, branch, epic) =>
+const mergeOf = (root, setup, branch, epic) =>
   Effect.gen(function* () {
+    const candidate = epic.repos.find((r) => r.repo === "root");
+    if (candidate) yield* checkMap(root, candidate.head, setup);
     for (const { repo, head } of epic.repos) {
       yield* home(setup.places[repo], branch, [epic.branch]);
       yield* git(setup.places[repo], "merge", "--no-overwrite-ignore", "--ff-only", head);
@@ -50,13 +52,13 @@ const homeAll = (setup, branch, build) =>
 
 export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 
-const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch }, { script, tail }, stand, diffs, drafts) => ({
+const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch }, { script, output, tail }, stand, diffs, drafts) => ({
   title: `Milestone ${n} needs your help · ${headline}`,
   kind: "work",
   decide: "Supply the missing prerequisite and retry the same commits, or stop the program?",
   why: `\`${script}\` exited 75. Milestone ${n} waits here without merging or starting another build.`,
   facts: [
-    `## ${milestone.title}\n\n${tail.trim() || "The script gave no instructions. Check its log on the server."}\n\n${printed(stand, script)}`,
+    `## ${milestone.title}\n\n${tail.trim() || "The script gave no instructions. Check its log on the server."}\n\n${printed(stand, output)}`,
     "Provide access on the host. Keep credentials out of the reply and the logs.",
     `## Commits to check again\n\n${bullets(stored.repos.map((r) => `\`${r.repo}\` at \`${r.head}\` in \`${r.worktree}\``))}`,
     ticket && `Milestone: ${ticket}`,
@@ -202,7 +204,7 @@ export const settle = (c) =>
     // with the next milestone, also one that stopped before its build ran.
     const settled = () => (issue ? Effect.void : settledOf(id, n).set({ fell, report, before }));
     if (choice === "merge") {
-      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(setup, branch, stored), settled));
+      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(input.root, setup, branch, stored), settled));
       if (issue) yield* step(`publish-${n}`, { returns: S.Void }, publishHeads(branch, stored.repos));
       yield* closeAll(
         "completed",

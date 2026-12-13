@@ -10,7 +10,7 @@ import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const tmp = process.env.TMPDIR;
-process.env.TMPDIR = root;
+process.env.HOME = process.env.TMPDIR = root;
 const project = join(root, "o", "paint");
 mkdirSync(project, { recursive: true });
 const writeGate = (command) => writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));

@@ -1,8 +1,8 @@
 // Only the named evidence files may leave the stand. Git hooks run on a disposable copy.
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { workingCopy } from "./run-files.mjs";
 import { git } from "./shell.mjs";
 
 const S = Schema;
@@ -65,10 +65,10 @@ export const evidence = (folder, checks, online) => Effect.gen(function* () {
 
 export const Copy = S.Struct({ path: S.String, head: S.String });
 export const discard = (path) => io(() => rm(path, { force: true, recursive: true }));
-export const commitEvidence = (folder, hashes, branch) => Effect.gen(function* () {
-  const path = yield* io(() => mkdtemp(join(tmpdir(), "qa-publish-")));
+export const commitEvidence = (runId, folder, hashes, branch) => Effect.gen(function* () {
+  const path = yield* io(() => workingCopy(runId, "qa-publish-"));
   const files = Object.keys(hashes);
-  const blobs = new Map();
+  const expected = new Set();
   return yield* Effect.catch(Effect.gen(function* () {
     yield* git(path, "init", "-q");
     for (const file of files) {
@@ -79,14 +79,16 @@ export const commitEvidence = (folder, hashes, branch) => Effect.gen(function* (
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, bytes, { flag: "wx" });
       });
-      blobs.set(file, yield* git(path, "hash-object", "--no-filters", "--", file));
+      const hash = yield* git(path, "hash-object", "--no-filters", "--", file);
+      expected.add(`100644 blob ${hash}\t${file}`);
     }
     yield* git(path, "--literal-pathspecs", "add", "--", ...files);
     yield* git(path, "commit", "-q", "-m", `test(qa): attach evidence for ${branch}`);
     const head = yield* git(path, "rev-parse", "HEAD");
-    for (const [file, hash] of blobs)
-      if ((yield* git(path, "rev-parse", `${head}:${file}`)) !== hash)
-        return yield* Effect.fail(new Error(`Git changed QA evidence ${file}. Original preserved in ${folder}. Repeat QA with a compatible capture.`));
+    const tree = (yield* git(path, "ls-tree", "-rz", head)).split("\0").filter(Boolean);
+    if (tree.length !== expected.size || tree.some((entry) => !expected.delete(entry)) ||
+        (yield* git(path, "rev-list", "--parents", "-1", head)) !== head)
+      return yield* Effect.fail(new Error(`Git changed QA evidence for ${branch}. Original preserved in ${folder}. Repeat QA with a compatible capture.`));
     return { path, head };
   }), (error) => Effect.andThen(discard(path), Effect.fail(error)));
 });
