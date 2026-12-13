@@ -16,6 +16,12 @@ T3.agent = history.agent(() => ({ outcome: "done", value: { done: "built", owner
 
 const paths = {}, origins = {};
 const issue = "https://github.com/o/root/issues/1";
+const { closureMark } = await import("./program-told.mjs");
+const proof = closureMark("demo", "m1.2", "merge", false, ["root", "api"].map((repo) => ({ repo, head: "a".repeat(40) })), null, "ce01");
+const part = (n, body, repo = "root") => ({
+  url: `https://github.com/o/${repo}/issues/${n}`, state: "CLOSED", stateReason: "COMPLETED", viewerDidAuthor: true, body,
+});
+const task = (n, epic) => part(n, `<!-- t3 epic ${epic} api -->`, "api");
 let comments = [], late, moveRoot, reads = 0, trees = 0;
 let branch, fail, pulls, writes, statuses, reports;
 mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) => {
@@ -54,13 +60,21 @@ mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) =>
       assert.ok(args.includes("url=" + current.url));
       return send({ data: { repository: target, resource: current } });
     }
-    if (line.includes("subIssues(first:") && line.includes("stateReason")) {
+    if (line.includes("subIssues(first:") && line.includes("comments(last:")) {
+      if (fail === "history") return done({ code: 1 }, "", "history unavailable");
+      if (fail === "gap") return send({ data: { resource: { subIssues: { nodes: [part(4, "<!-- t3 program demo m2 -->")] } } } });
+      if (fail === "empty") return send({ data: { resource: { subIssues: { nodes: [] } } } });
       trees++;
+      assert.match(line, /comments\(last: 1\).*viewerDidAuthor lastEditedAt/s);
       return send({ data: { resource: { subIssues: { nodes: [
-        { url: "https://github.com/o/root/issues/2", stateReason: "COMPLETED", subIssues: {
-          nodes: [{ url: "https://github.com/o/api/issues/3", stateReason: "COMPLETED" }],
-        } },
-        { url: "https://github.com/o/root/issues/4", stateReason: "NOT_PLANNED" },
+        { ...part(2, "<!-- t3 program demo m1 -->"), comments: { nodes: [{ viewerDidAuthor: true, body: proof }] },
+          subIssues: { nodes: [
+            task(3, "ce01"), task(7, "ce00"), { ...task(8, "ce01"), viewerDidAuthor: false }, part(9, "Manual"),
+            { ...task(10, "ce01"), stateReason: "NOT_PLANNED" }, { ...task(11, "ce01"), state: "OPEN", stateReason: null },
+          ] } },
+        { ...part(4, "<!-- t3 program demo m2 -->"), stateReason: "NOT_PLANNED", subIssues: { nodes: [task(12, "ce01")] } },
+        part(5, "<!-- t3 program abcd m1 -->"), { ...part(6, "<!-- t3 program demo m3 -->"), viewerDidAuthor: false },
+        part(13, "Manual"),
       ] } } } });
     }
     if (line.includes("nodes(ids:")) return send({ data: { nodes: comments } });
@@ -142,7 +156,7 @@ try {
     }
     const { root } = paths;
     const ctx = {
-      input: { root, goal: "Export", base: "main", worktrees: paths }, id: "demo", run: { id: type }, issue, branch, named: "Build",
+      input: { root, goal: "Export", base: "main", worktrees: paths }, id: "demo", n: 3, run: { id: type }, issue, branch, named: "Build",
       setup: { bases: Object.fromEntries(Object.entries(places).map(([name, place]) => [name, place.base])), places: paths, repos: paths, worktree: root },
     };
     const head = last.root.result.head;
@@ -166,6 +180,17 @@ try {
     git(root, "switch", "-q", "main");
     git(root, "update-ref", `refs/heads/${branch}`, head, later);
     if (type === "epic") git(root, "switch", "-q", branch);
+    if (type === "program") {
+      fail = "history";
+      const previous = pulls.root.body = "Closes https://github.com/o/root/issues/2";
+      assert.match(await history.run(reporting(ctx).publish("preview")), /gh-milestones-preview/);
+      await assert.rejects(run(), /history unavailable/);
+      for (fail of ["gap", "empty"]) await assert.rejects(run(), /Incomplete milestone history/);
+      assert.deepEqual(writes, []);
+      assert.equal(pulls.root.body, previous);
+      assert.equal(statuses, 0);
+      fail = "pr create";
+    }
     // The same repository and branch can still point at an unreviewed commit.
     pulls.root.headRefOid = later;
     await assert.rejects(run(), /must be open/);
@@ -183,7 +208,7 @@ try {
     if (type === "program") {
       assert.equal(trees, 1);
       assert.match(pulls.root.body, /Closes https:\/\/github.com\/o\/root\/issues\/2/);
-      assert.ok(pulls.root.body.includes("issues/4") && !pulls.root.body.includes("issues/3"));
+      assert.deepEqual(pulls.root.body.match(/issues\/\d+/g), ["issues/2", "issues/4", "issues/2", "issues/1"]);
     }
     fail = "pr ready";
     pulls.root.headRefOid = later;
@@ -223,7 +248,8 @@ try {
       // The planner accepted a revised proposal. A fresh round has its own steps.
       await history.run(reporting(ctx).land(goal, "Revised", 2, new Set(["new"])));
       comments = [];
-      assert.ok(pulls.api.body.includes("Closes https://github.com/o/api/issues/3"));
+      assert.deepEqual(pulls.api.body.match(/^Closes .*$/gm), ["Closes https://github.com/o/api/issues/3"]);
+      assert.deepEqual(pulls.api.body.match(/issues\/\d+/g), ["issues/2", "issues/4", "issues/3", "issues/1"]);
       assert.deepEqual(writes, ["pr edit root", "pr create api", "pr ready root", "pr ready root", "pr ready root", "pr ready api"]);
     } else {
       moveRoot = later;
@@ -307,8 +333,11 @@ try {
       git(worktrees.root, "commit", "--allow-empty", "-qm", "new gate");
       last.api.result.rootHead = git(worktrees.root, "rev-parse", "HEAD");
       last.root = { result: { disposition: "passed", head: last.api.result.rootHead } };
-      plan.repos.push({ repo: "root", task: "gate", done: "checked" });
-      plan.seams.push({ provider: "api", consumers: ["root"] });
+      // Without a PR for unchanged, the cycle breaks and api must precede root.
+      plan.repos.unshift({ repo: "unchanged", task: "audit", done: "checked" }, { repo: "root", task: "gate", done: "checked" });
+      last.unchanged = { result: { disposition: "passed", head: places.unchanged.base, rootHead: last.api.result.rootHead } };
+      plan.seams.push({ provider: "unchanged", consumers: ["api"] }, { provider: "api", consumers: ["root"] },
+        { provider: "root", consumers: ["unchanged"] });
     }
     const set = T3.store.entry;
     T3.store.entry = (key, schema) => {
@@ -318,7 +347,7 @@ try {
         Effect.sync(() => writeFileSync(join(places.unchanged.path, "new"), "owner edit"))) };
     };
     await history.run(finishOf({
-      input: { root: paths.root, worktrees }, id, run: { id }, issue, branch, snapshot: { head: places.root.base, rules: { always: [], topics: [] } },
+      input: { root: paths.root, worktrees, thread: "owner" }, id, run: { id }, issue, branch, snapshot: { head: places.root.base, rules: { always: [], topics: [] } },
       task: "build", headline: "build", prompts: { summary: "" }, log: [], places, tickets: {},
       last, plan,
       config: { value: { repos: Object.fromEntries(Object.entries(paths).map(([repo, path]) => [repo, { path }])) } },
@@ -327,7 +356,13 @@ try {
     const steps = [...history.journal.keys()];
     assert.ok(steps.indexOf("gh-push-root") < steps.indexOf("gh-push-api"));
     assert.equal(git(origins.root, "rev-parse", branch), last.api.result.rootHead);
-    if (worktrees.root) assert.match(reports.at(-1), /1\. `api`.*2\. `root`/s);
+    const order = [`1. \`api\`: ${pulls.api.url}`];
+    if (worktrees.root) order.push(`2. \`root\`: ${pulls.root.url}`);
+    for (const text of [reports.at(-1), records.get(`run-results/${id}`).summary, records.get(`notifications/owner/${id}/notify`)]) {
+      assert.equal(text.match(/in the order to merge/g).length, 1);
+      assert.deepEqual(text.match(/^\d+\. .*$/gm), order);
+      assert.equal(text.split(pulls.api.url).length, 2);
+    }
     assert.equal(existsSync(places.root.path), Boolean(worktrees.root));
     assert.equal(existsSync(places.api.path), false);
     assert.equal(git(paths.api, "rev-parse", branch), head);
@@ -336,7 +371,7 @@ try {
     assert.equal(history.journal.get("worktree-unchanged/remove").outcome, "failed");
   }
   // A red gate on the architect's commit leaves both PRs in draft. Even draft pushes need the root first.
-  for (const id of ["docs", "draft"]) {
+  for (const id of ["docs", "missing", "draft"]) {
     branch = `epic/${id}`;
     history.journal.clear();
     pulls = {};
@@ -362,6 +397,14 @@ try {
       assert.equal(records.get("run-results/docs").disposition, "failed");
       assert.ok(pulls.root.isDraft && pulls.api.isDraft);
       assert.ok(!history.journal.has("gh-ready"));
+    } else if (id === "missing") {
+      fail = "pr create";
+      await history.run(finishOf({
+        ...ctx, last: {}, plan: { title: id, seams: [], repos: [{ repo: "api" }, { repo: "root" }] },
+      }, "failed", "review failed"));
+      assert.deepEqual(reports.at(-1).match(/^\d+\. .*$/gm), [`1. \`root\`: ${pulls.root.url}`]);
+      assert.match(reports.at(-1), /Publication failures.*`api`.*gh-pull-api/s);
+      fail = null;
     } else {
       const draft = { ...ctx, last: {}, plan: { title: id, seams: [], repos: [{ repo: "api" }, { repo: "root" }] } };
       git(paths.api, "switch", "-qc", "personal-work");
@@ -377,6 +420,7 @@ try {
       }, "failed", "review failed"));
       assert.equal(git(origins.api, "branch", "--list", branch), "");
       assert.match(reports.at(-1), /Skipped because the root commit was not published/);
+      assert.doesNotMatch(reports.at(-1), /order to merge|^\d+\./m);
     }
   }
 } finally {

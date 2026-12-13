@@ -164,17 +164,21 @@ try {
   assert.equal(switched.head, updated.head);
   git("switch", branch);
 
-  // One worktree can switch branches without moving HEAD. A green milestone proves only that branch.
+  // A green build leaves no proof. Even a recorded result for the same commit on a different branch is unusable.
   const { finalGate } = await import("./program-completion.mjs");
   tool("mise", "echo '{}'");
   const program = "program/a";
   const milestone = "milestone/a-m1";
+  git("switch", "-qc", program);
   git("switch", "-qc", milestone);
   writeFileSync(scriptFile, JSON.stringify({ scripts: [{ name: "ci", command: `test "$(git branch --show-current)" = "${milestone}"` }] }));
   git("commit", "-qam", "test: branch-specific CI");
   const checked = await ciOf(13, { ...options, project: true, setup: { worktree, branch: milestone } }).run();
   assert.equal(checked.code, 0);
-  git("switch", "-qc", program);
+  assert.equal(await checkedGate(worktree, milestone).get.run(), null);
+  await checkedGate(worktree, "program/other").set({ head: checked.head, ci: checked.ci, log: checked.log }).run();
+  git("switch", "-q", program);
+  git("merge", "--ff-only", milestone);
   const heads = { root: checked.head };
   const final = await finalGate({
     branch: program, input: { root: worktree }, run: { id: "final" }, setup: { worktree, places: { root: worktree }, bases: heads },
@@ -221,7 +225,8 @@ try {
 
   // Git exports its own index to hooks. Clear local Git variables before reading the other repository.
   const linked = join(root, "o", "linked");
-  git("worktree", "add", "-qb", "linked", linked);
+  const linkedBranch = "program/linked";
+  git("worktree", "add", "-qb", linkedBranch, linked);
   const verify = `test "$EPIC_ROOT_SHA" = "${firstWave}" && test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA"`;
   const stage = `${verify} && { grep -q formatted fixture || { echo formatted >fixture && git add fixture; }; }`;
   writeFileSync(join(linked, "t3.json"), JSON.stringify({ scripts: [
@@ -231,7 +236,7 @@ try {
   git("-C", linked, "commit", "-qm", "test: configure shared checks");
   tool("pre-commit", `unset $(git rev-parse --local-env-vars)\n${verify} && echo "$EPIC_ROOT_SHA" > "${root}/hook-sha"`);
   git("config", "core.hooksPath", root);
-  const pinned = { ...options, epic: { repo: "worker", rulesRoot, rootHead: firstWave }, setup: { worktree: linked, branch: "linked" } };
+  const pinned = { ...options, setup: { worktree: linked, branch: linkedBranch, shared: { root: rulesRoot, head: firstWave } } };
   assert.throws(() => git("-C", linked, "commit", "--allow-empty", "-qm", "test: missing root"));
   const fixed = await ciOf(14, { ...pinned, project: true }).run();
   assert.equal(fixed.phase, "ci", fixed.excerpt);
@@ -243,8 +248,9 @@ try {
   assert.equal(requested.code, 0);
 
   // A formatter, commit hook or the gate itself can edit the snapshot without moving its HEAD.
-  const proof = checkedGate(linked, "linked");
+  const proof = checkedGate(linked, linkedBranch);
   const saved = (await proof.get.run()).value;
+  assert.equal(saved.rootHead, firstWave);
   const replace = 'echo "exit 0" > "$EPIC_ROOT/check"';
   for (const phase of ["ci-fix", "hook", "ci"]) {
     git("config", "core.hooksPath", "/dev/null");

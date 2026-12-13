@@ -62,7 +62,7 @@ echo '{"run":{"status":"cancelled","endedAt":"now"},"steps":[{"name":"onEnd","st
   await assert.rejects(recover(), /Unexpected branch/);
   assert.ok(existsSync(join(worktree, "pending")));
   git(worktree, "switch", "-q", "milestone/local-m1");
-  assert.match((await recover()).left, /stash/);
+  assert.match((await recover()).left.repos.root, /stash/);
   assert.equal(git(worktree, "branch", "--show-current"), branch);
 
   const main = repo("product");

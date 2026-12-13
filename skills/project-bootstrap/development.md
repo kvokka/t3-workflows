@@ -56,7 +56,8 @@ Describe the services, their startup order and what the stand provides.>
 - Return from `stack-up` once an external readiness check passes. Bound the wait and name any service
   that did not answer. Save addresses, logins and approved QA commands under `EPIC_STATE` and print
   them on stdout. Keep logs on stderr and credentials out of logs, tests, Git and `EPIC_EVIDENCE`,
-  the directory for QA captures. Give QA narrow commands for any private operations it needs.
+  the directory for QA captures. Allow a separate evidence file for each performed check.
+  Give QA narrow commands for any private operations it needs.
 - When requested, `stack-e2e` reads connection details from state in a separate process. Run each named
   test passed as an argument, or discover all with no arguments. Leave the stand running. Keep the
   live suite outside the gate. QA follows changed instructions through the user's entry point and

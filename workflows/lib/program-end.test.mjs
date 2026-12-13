@@ -49,7 +49,10 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
       return send({ data: { resource: {
         title: "Export", body: "", viewerDidAuthor: false, url: issue,
         repository: { planningStatuses: { nodes: [{ id: "1", name: "In progress" }] } },
-        comments: { nodes: [], pageInfo: { hasNextPage: false } }, subIssues: { nodes: [] },
+        comments: { nodes: [], pageInfo: { hasNextPage: false } }, subIssues: { nodes: args[3].includes("comments(last:") ? [{
+          url: url + "/issues/2", state: "CLOSED", stateReason: "COMPLETED", viewerDidAuthor: true,
+          body: "<!-- t3 program abcd1234 m1 -->", comments: { nodes: [{ body: reports.at(-1), viewerDidAuthor: true }] },
+        }] : [] },
       } } });
     case "issue list": return send([]);
     case "issue view": return send({ parent: { url: issue }, subIssues: { nodes: [] } });

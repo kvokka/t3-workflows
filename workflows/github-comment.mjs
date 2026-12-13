@@ -4,12 +4,13 @@
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
 import { versions } from "./lib/versions.mjs";
+import { Begun } from "./lib/epic-schema.mjs";
 import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./lib/commands.mjs";
 import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
 import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./lib/commands-start.mjs";
 import { continueProgram, includeSuccessors, inTime, programRuns, stopProgram } from "./lib/program-stop.mjs";
 import { release } from "./lib/ownership.mjs";
-import { ROOTS } from "./lib/connected.mjs";
+import { OWNERS, ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM } from "./lib/program-keys.mjs";
 import { LOOP, findRun } from "./lib/shell.mjs";
@@ -18,8 +19,6 @@ import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
 const S = Schema;
-
-const OWNERS = ["kvokka"]; // the logins on GitHub whose commands are carried out
 
 const USAGE =
   "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now), `/t3 resume` (what stopped or failed goes on).";
@@ -99,7 +98,7 @@ export default workflow(
       const going = command === "resume";
       const stopping = command === "stop" || command === "stop!";
       const superseded = () => skip("superseded by a newer command on this issue");
-      const apply = (name, action) => step(name, { returns: S.NullOr(S.Boolean) }, current(said, Effect.as(action, true)));
+      const apply = (name, action) => step(name, { returns: S.NullOr(S.Boolean) }, current(said, action));
       const admission = yield* step("reserve", { returns: Admission }, admit(said, run.id, key, command));
       if (!admission) return yield* superseded();
       const { busy, held } = admission;
@@ -134,7 +133,7 @@ export default workflow(
           );
         }
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
-        if (!(yield* apply("stop", stopProgram(chains, said.url, false)))) return yield* superseded();
+        if (!(yield* apply("stop", Effect.as(stopProgram(chains, said.url, false), true)))) return yield* superseded();
         return yield* reply(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 resume\` lets it go on.`);
       }
 
@@ -146,11 +145,19 @@ export default workflow(
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
           if (changes) return yield* reply("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
-          if (ofProgram && !(yield* apply("no-stop", continueProgram(chains)))) return yield* superseded();
+          if (ofProgram && !(yield* apply("no-stop", Effect.as(continueProgram(chains), true)))) return yield* superseded();
           if (stuck.paused.length === 0)
             return yield* reply(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
-          if (!(yield* apply("wake", Effect.all(stuck.paused.map(wake))))) return yield* superseded();
-          return yield* reply(`▶️ The step that failed runs again: ${stuck.paused.map((id) => `\`t3 workflow show ${id}\``).join(", ")} says which.`);
+          const resumed = [], changed = [];
+          for (const pause of stuck.paused) {
+            const woke = yield* apply(`wake-${pause.id}`, wake(pause));
+            if (woke === null) return yield* superseded();
+            (woke ? resumed : changed).push(`\`t3 workflow show ${pause.id}\``);
+          }
+          return yield* reply([
+            resumed.length && `▶️ The step that failed runs again: ${resumed.join(", ")} says which.`,
+            changed.length && `The pause changed. Check ${changed.join(", ")} before sending a new \`/t3 resume\`.`,
+          ].filter(Boolean).join("\n\n"));
         }
         // Waking an accepted run needs no reservation. Replacing it always does.
         if (busy) return yield* reply(busy);
@@ -166,7 +173,7 @@ export default workflow(
         if (tooLarge(found.workflow, settings)) return yield* reply(sizeAdvice(found.workflow));
         if (found.workflow === EPIC) {
           yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
-          const begun = yield* step("begun", { returns: S.NullOr(S.String) },
+          const begun = yield* step("begun", { returns: S.NullOr(Begun) },
             unlessStopped(run.id, key, begunBy(root, epics, run.id, settings.base)));
           if (begun) settings = { ...settings, begun };
         }

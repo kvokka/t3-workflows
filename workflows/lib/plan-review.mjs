@@ -118,8 +118,8 @@ export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, sessi
         said:
           `(the plan's reviewers, not the owner) Review ${reviewed} of ${PLAN_REVIEWS} of your plan found:\n\n${text}\n\n` +
           `Revise ${revise} for blocking findings that hold. Desirable findings are optional. ` +
-          "In `replies`, give one entry per blocking finding you decline. Give [] if you accept them all. " +
-          "Omitting `replies` keeps earlier objections open through clarifications and draft corrections. " +
+          "Before submitting a work plan, answer this review in `replies`. Give [] if you accept all blocking findings " +
+          "or one entry per refusal. A clarification can omit the field. An omitted field keeps your answer to this review. " +
           "The owner may decide from this alone. Explain in plain words what is disputed (`dispute`), " +
           "what goes wrong for whom if the reviewer is right (`risk`), why you decline (`reason`) " +
           "and what accepting it would change and cost (`cost`).",

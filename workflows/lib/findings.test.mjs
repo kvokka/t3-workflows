@@ -2,7 +2,7 @@
 // builders are left (lib/plan-review.mjs, lib/epic-plan.mjs, lib/program-architect.mjs), and what follows a review of a
 // review loop (lib/findings.mjs), without T3: `node lib/findings.test.mjs`.
 import assert from "node:assert/strict";
-import { fakeAgent, fakeStep } from "./test-runtime.mjs";
+import { fakeAgent, fakeStep, validate } from "./test-runtime.mjs";
 
 let sessions; // name of a session -> its result
 let asked; // the questions the owner got
@@ -99,22 +99,27 @@ assert.match(got.plan.repos[0].task, /^build it\n\n.*a comma/s);
 assert.match(got.outline, /a comma/);
 
 // A blocking one costs a session; taken by the architect after the last review, it stops nothing, found twice or not.
-const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no seam"]), "plan-2": done(task) };
-await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-3": done(task) });
+const accepted = (plan) => done({ ...plan, replies: [] });
+const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no seam"]), "plan-2": accepted(task) };
+await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-3": accepted(task) });
 assert.equal(asked.length, 0);
 assert.equal(calls["plan-2"].thread.threadId, "plan-1");
 assert.equal(calls["plan-3"].thread.threadId, "plan-1");
 assert.match(calls["plan-2"].brief, /no seam.*Revise the plan.*`replies`/s);
-const checkSpending = (name) => {
+const checkPlanningBriefs = (name) => {
   assert.match(calls[name].brief, /Free before paid.*Record proposed spending.*`decisions`/s);
   assert.doesNotMatch(calls[name].brief, /`replies`/);
   assert.ok(!("replies" in calls[name].returns.fields));
   assert.ok("replies" in calls[name.replace("-1", "-2")].returns.fields);
   const review = calls[`${name}-review-1`].brief;
+  for (const brief of [calls[name].brief, review]) {
+    assert.match(brief, /12,000 changed lines.*tests included.*generated files/);
+    assert.match(brief, /background work.*10 minutes of silence/s);
+  }
   assert.match(review, /Free before paid.*Flag avoidable spending/s);
   assert.doesNotMatch(review, /Record proposed spending/);
 };
-checkSpending("plan-1");
+checkPlanningBriefs("plan-1");
 // Refused by the architect after it, it goes to the owner with the reply and the plan.
 await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-3": done({ ...task, replies: refused("it has one") }) });
 assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
@@ -190,12 +195,12 @@ assert.doesNotMatch(m.note, /provider is down/);
 assert.match(m.note, /^n\n\n.*had missing results.*reviewer 1: Session state unknown.*milestone-1-review-1/s);
 const block = review(["blocking", "cannot be built"]);
 m = await milestone({
-  "milestone-1": done(first), "milestone-1-review-1": block, "milestone-2": done(first),
+  "milestone-1": done(first), "milestone-1-review-1": block, "milestone-2": accepted(first),
   "milestone-2-review-1": block, "milestone-3": done({ ...first, replies: refused("it can") }),
 });
 assert.equal(calls["milestone-2"].thread.threadId, "milestone-1");
 assert.match(calls["milestone-2"].brief, /cannot be built.*Revise the task and roadmap.*`replies`/s);
-checkSpending("milestone-1");
+checkPlanningBriefs("milestone-1");
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
@@ -213,11 +218,22 @@ for (const [name, plan, run, limit] of [["milestone", first, milestone, 3], ["pl
   else await assert.rejects(open, /no planning turn left/);
   assert.equal(asked.length, limit - 1);
 
+  const reviewed = {
+    [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,
+    [`${name}-2`]: accepted(plan), [`${name}-2-review-1`]: block,
+  };
+  const question = run === epic ? clarify : { done: false, note: "", question: "Which currency?" };
+  // Accepting an earlier review cannot answer the next one, even through a clarification.
+  const missing = run({ ...reviewed, [`${name}-3`]: done(question), [`${name}-4`]: done(plan) }, {}, [currency]);
+  if (run === epic) assert.match((await missing).stop, /architect gave no result/);
+  else await assert.rejects(missing, /architect gave no result/);
+  assert.match(asked[1], /Answer this review in replies/);
+  for (const field of ["dispute", "risk", "reason", "cost"])
+    assert.match(validate(calls[`${name}-3`].returns, { ...plan, replies: [{ ...refused("it can")[0], [field]: " \t" }] }), /Each refusal/);
+
   for (const replies of [undefined, []]) {
     await run({
-      [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,
-      [`${name}-2`]: done(plan), [`${name}-2-review-1`]: block,
-      [`${name}-3`]: done({ ...(run === epic ? clarify : { done: false, note: "", question: "Which currency?" }), replies: refused("it can") }),
+      ...reviewed, [`${name}-3`]: done({ ...question, replies: refused("it can") }),
       [`${name}-4`]: done({ ...plan, replies }),
     }, {}, [currency]);
     assert.match(calls[`${name}-4`].brief, /EUR/);

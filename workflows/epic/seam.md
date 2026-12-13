@@ -31,8 +31,7 @@ Use your repository's task for context.
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+{{submission}}
 
 Return `contracts` with one entry for each listed seam, giving the complete current state after your changes.
 

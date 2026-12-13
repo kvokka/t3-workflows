@@ -1,6 +1,6 @@
 // What an epic runs with and gives back: the models of its sessions, its limits and budgets of time, its payload,
 // epic.json, the results its sessions return, and the result it leaves for the run that waits for it.
-import { Replies } from "./findings.mjs";
+import { draftResult } from "./findings.mjs";
 import { Model } from "./sessions.mjs";
 import { Waited, loopFields } from "./shell.mjs";
 
@@ -21,10 +21,11 @@ export const epicOptions = {
   seamReviewer: S.optional(S.NullOr(Model)), // null: the seams get no review
 };
 
+export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String) });
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project with epic.json
   task: S.optional(S.String), // the feature and the state the owner wants; default: the title and body of `issue`
-  begun: S.optional(S.String), // work found on resume, separate from the owner’s task
+  begun: S.optional(Begun), // work found on resume, separate from the owner’s task
   issue: S.optional(S.String), // the address of the epic's issue in the root repository: the run reports to it on GitHub
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
   thread: S.optional(S.String), // the thread that starts the run and indexes the summary
@@ -50,7 +51,7 @@ export const Config = S.Struct({
   ),
 });
 export const Digest = S.Struct({ involved: S.Boolean, digest: S.String });
-export const planResult = (reviewed) => S.Struct({
+export const planResult = (found) => draftResult(found, {
   title: S.String,
   criteria: S.Array(S.String),
   repos: S.Array(S.Struct({ repo: S.String, task: S.String, done: S.String, rules: S.Array(S.String) })),
@@ -59,7 +60,6 @@ export const planResult = (reviewed) => S.Struct({
   rest: S.optional(S.String), // what of the request this epic does not build, for a later one; empty when it builds all
   question: S.optional(S.String),
   decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
-  ...(reviewed && { replies: Replies }),
 });
 export const seamReview = (sides) =>
   S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String })

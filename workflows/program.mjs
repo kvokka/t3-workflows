@@ -6,9 +6,8 @@
 //   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 //
 // Its design and its input: program/README.md. What the workflows share: README.md.
-import { privateHandoff } from "./lib/brief.mjs";
+import { begunFor, privateHandoff } from "./lib/brief.mjs";
 import { versions } from "./lib/versions.mjs";
-import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { goalPath } from "./lib/project.mjs";
 import { fileURLToPath } from "node:url";
@@ -159,7 +158,7 @@ export default workflow(
         );
       const report = input.report ?? resumed?.value.report ?? null;
       const previous = !resumed?.value.builds ? report : report + (setup.left
-        ? `\n\n${privateHandoff(setup.left)}`
+        ? `\n\n${privateHandoff(begunFor(setup.left))}`
         : "\nNo work was found outside the program branches.");
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
@@ -262,6 +261,7 @@ export default workflow(
         outcome = stored ? `${failed ? "not done: " : blocked ? "not checked: " : `${stored.disposition}: `}${said}` : said;
         settled = yield* settle({
           ...qa,
+          epic: setup.loop ? null : built.runId,
           changes: checked.next.changes,
           where,
           stored,
@@ -303,7 +303,7 @@ export default workflow(
         const tokens = yield* step.try(
           `usage-${n}`,
           { returns: S.String },
-          Effect.flatMap(exec("node", [fileURLToPath(new URL("./lib/usage.mjs", import.meta.url)), run.id], homedir()), (r) =>
+          Effect.flatMap(exec("node", [fileURLToPath(new URL("./lib/usage.mjs", import.meta.url)), run.id]), (r) =>
             r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`lib/usage.mjs: ${r.out.trim()}`)),
           ),
         );

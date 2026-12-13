@@ -238,7 +238,7 @@ export const settle = (c) =>
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     const rest = stored.rest ?? null;
-    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest);
+    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest, c.epic);
     if (mark && !fitsMarker(mark))
       return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task and replan before merging. ${where}`, "");
     // The milestone's issue and those of its repositories, closed with what became of the work. Its own is what a run

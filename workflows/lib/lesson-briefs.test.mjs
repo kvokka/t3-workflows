@@ -38,7 +38,7 @@ const loop = (id, epic) => lessons({
 const confirm = async (id, index, epic) => {
   const who = loop(id, epic);
   const entries = (await who.recall("reviewer-1").run()).split("\n").map((s) => JSON.parse(s));
-  await who.learn("reviewer-1", entries.map((h) => ({ kind: "confirm", id: h.id, evidence: proof[index] })), "").run();
+  await who.learn("reviewer-1", entries.map((h) => ({ kind: "confirm", id: h.id, evidence: proof[index] }))).run();
 };
 try {
   mkdirSync(project, { recursive: true });
@@ -79,6 +79,7 @@ try {
       : { score: 10, findings, review: "", observations: [] };
     return { outcome: "done", value };
   });
+  T3.stop = (reason) => Effect.succeed(reason);
   const workflow = (await import("../review-loop.mjs")).default;
   await workflow.body({ project, task }, run).run();
   assert.equal(section("coder-1"), "(none)");
@@ -146,8 +147,46 @@ try {
   write("runner.sh", proof.join("\n"));
   const retract = loop("withdraw", epic);
   const note = (await retract.recall("coder-1").run()).split("\n").map((s) => JSON.parse(s)).find((h) => h.symptom === "Repeated omission");
-  await retract.learn("coder-1", [{ kind: "withdraw", id: note.id, evidence: "not applicable" }], "").run();
+  await retract.learn("coder-1", [{ kind: "withdraw", id: note.id, evidence: "not applicable" }]).run();
   assert.equal(await milestone(false), "(none)");
+
+  // The successful attempt owns the write. The original thread owns the displayed IDs and evidence.
+  T3.ask = (name) => Effect.succeed({ value: name.startsWith("owner-")
+    ? { choice: "stop" } : { choice: "again", reason: proof[3] } });
+  T3.step = fakeStep((name, opts, body) => {
+    if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 60, test: 10 } });
+    assert.doesNotMatch(name, /^hints-coder-1-again/);
+    return step(name, opts, body);
+  });
+  for (const evidence of proof.slice(1)) {
+    records.clear();
+    const id = "repair";
+    await loop(id).learn("previous", ["No fixtures", "Lost ledger", "Currency mismatch"].map(offer)).run();
+    const notes = () => [...records.values()].find((row) => row.notes).notes;
+    const hidden = notes().find((h) => h.symptom === "Currency mismatch").id;
+    T3.agent = fakeAgent((name, { brief, thread }) => {
+      if (name === "summary") return { outcome: "done", value: "done" };
+      if (name === "coder-1") {
+        briefs.set(name, brief);
+        assert.doesNotMatch(section(name), /Currency/);
+        return { outcome: "failed", thread: { threadId: "original" }, reason: "the agent did not return a result: missing" };
+      }
+      assert.equal(thread.threadId, "original");
+      assert.match(brief, /select example/);
+      const [first, second] = section("coder-1").split("\n").map((s) => JSON.parse(s));
+      const withdraw = (id) => ({ kind: "withdraw", id, evidence: "The runner changed" });
+      return { outcome: "done", value: {
+        status: "blocked", question: "Proceed?", report: "",
+        observations: [withdraw(first.id), withdraw(hidden), { kind: "confirm", id: second.id, evidence }],
+      } };
+    });
+    await workflow.body({ project, task: `Check fixtures and ledger. ${proof[2]}` }, { id }).run();
+    const receipt = records.get(`review-loop/receipt/${id}`);
+    assert.equal(receipt.name, "lessons-coder-1-again");
+    assert.equal(receipt.counts.withdrawn, 1);
+    assert.equal(notes().find((h) => h.id === hidden).withdrawn.length, 0);
+    assert.equal(receipt.counts.confirmed, Number(evidence === proof[1]));
+  }
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

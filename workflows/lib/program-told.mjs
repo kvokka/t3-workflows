@@ -9,8 +9,8 @@ import { settledOf } from "./program-keys.mjs";
 export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => /<!-- t3 epic ([0-9a-f]+)/.exec(body)?.[1] ?? []))].reverse();
 
 // The milestones of the program `id` on its `issue`: each with its number `n` and its issue.
-export const milestonesOf = (cwd, issue, id) =>
-  Effect.map(partsOf(cwd, issue), (parts) =>
+export const milestonesOf = (cwd, issue, id, links) =>
+  Effect.map(partsOf(cwd, issue, links), (parts) =>
     parts.flatMap((part) => {
       if (!part.viewerDidAuthor) return [];
       const n = new RegExp(`<!-- t3 program ${id} m(\\d+) -->$`).exec(part.body.trimEnd())?.[1];
@@ -23,17 +23,17 @@ const plain = (body = "") => body.split("\n<details")[0].replace(/<!-- t3 [^>]*-
 
 // GitHub folds newlines in comment bodies. The record keeps the exact remaining task
 // and the accepted revisions independently of Markdown and the owner's wording.
-export const closureMark = (id, m, choice, fell, repos, rest) => {
+export const closureMark = (id, m, choice, fell, repos, rest, epic = null) => {
   const heads = choice === "merge" ? repos.map(({ repo, head }) => ({ repo, head })) : [];
-  const proof = { choice, fell, heads, rest: choice === "merge" ? rest : null };
+  const proof = { choice, fell, heads, rest: choice === "merge" ? rest : null, epic: choice === "merge" ? epic : null };
   return marker("program", id, m, "closed", Buffer.from(JSON.stringify(proof)).toString("base64"));
 };
 
 // The epic plans before its commit IDs exist. Their encoded size is fixed.
-export const closureError = (waited, names, rest) => {
+export const closureError = (waited, names, rest, epic) => {
   const [id, m] = waited.key.split("/");
   const repos = names.map((repo) => ({ repo, head: "0".repeat(40) }));
-  return fitsMarker(closureMark(id, m, "merge", false, repos, rest?.trim() || null)) ? null :
+  return fitsMarker(closureMark(id, m, "merge", false, repos, rest?.trim() || null, epic)) ? null :
     "The milestone record exceeds the GitHub comment limit. Shorten rest or link the remaining task in the roadmap.";
 };
 
@@ -41,7 +41,10 @@ const closure = (cwd, id, milestone) =>
   Effect.gen(function* () {
     const { n, url, stateReason } = milestone;
     const mark = new RegExp(`<!-- t3 program ${id} m${n}(?:\\.\\d+)? closed ([^\\n]*) -->$`);
-    const body = (yield* ownComments(cwd, url)).findLast((body) => mark.test(body.trimEnd()));
+    // The closing record is normally last. Later comments require the full paginated read.
+    const last = milestone.comments?.nodes.at(-1);
+    const body = last?.viewerDidAuthor && !last.lastEditedAt && mark.test(last.body.trimEnd())
+      ? last.body : (yield* ownComments(cwd, url)).findLast((body) => mark.test(body.trimEnd()));
     if (!body && stateReason === "NOT_PLANNED") return { closed: "", heads: [], fell: false, rest: null };
     const invalid = new Error(`Cannot verify the accepted commits of milestone ${n}: ${url}. Check its closing comment or reopen the milestone.`);
     if (!body) return yield* Effect.fail(invalid);
@@ -50,15 +53,41 @@ const closure = (cwd, id, milestone) =>
       try: () => JSON.parse(Buffer.from(encoded, "base64").toString()),
       catch: () => invalid,
     });
-    const { choice, heads, fell, rest } = proof ?? {};
+    const { choice, heads, fell, rest, epic } = proof ?? {};
     const valid = Array.isArray(heads) && typeof fell === "boolean" && (rest === null || typeof rest === "string") &&
+      (epic === null || (typeof epic === "string" && /^[0-9a-f]+$/.test(epic))) &&
       (choice === "drop" ? stateReason === "NOT_PLANNED" && heads.length === 0 && rest === null :
         choice === "merge" && stateReason === "COMPLETED" && heads.some((r) => r?.repo === "root") &&
         heads.every((r) => typeof r?.repo === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(r.repo) &&
           typeof r.head === "string" && /^[0-9a-f]{40}$/.test(r.head)) &&
         new Set(heads.map((r) => r.repo)).size === heads.length);
     if (!valid) return yield* Effect.fail(invalid);
-    return { closed: body.trimEnd().replace(mark, "").trim(), heads, fell, rest };
+    return { closed: body.trimEnd().replace(mark, "").trim(), heads, fell, rest, epic };
+  });
+
+const sequence = (milestones, issue, { started = 0, settled = 0 }) => Effect.gen(function* () {
+  const ordered = milestones.toSorted((a, b) => a.n - b.n);
+  if (Math.max(started, settled) > ordered.length || ordered.some((m, i) => m.n !== i + 1 ||
+      (m.state !== "CLOSED" && (i < ordered.length - 1 || m.n <= settled))))
+    return yield* Effect.fail(new Error(`Incomplete milestone history on ${issue}`));
+  return ordered;
+});
+
+// GitHub links even closed issues through Closes. A milestone can have tasks from discarded builds.
+const completed = (part) => part.state === "CLOSED" && part.stateReason === "COMPLETED";
+export const milestoneLinks = (cwd, issue, id, settled) =>
+  Effect.gen(function* () {
+    const milestones = yield* sequence(yield* milestonesOf(cwd, issue, id, true), issue, { settled });
+    const done = [];
+    for (const milestone of milestones.filter(completed)) {
+      const { epic, heads } = yield* closure(cwd, id, milestone);
+      done.push(milestone.url);
+      if (!epic) continue;
+      for (const part of milestone.subIssues.nodes)
+        if (part.viewerDidAuthor && completed(part) && heads.some(({ repo }) => part.body.trimEnd().endsWith(marker("epic", epic, repo))))
+          done.push(part.url);
+    }
+    return { urls: milestones.map((m) => m.url), done };
   });
 
 const reportOf = (id, milestone, { closed, fell, rest }, reports) => {
@@ -86,14 +115,10 @@ export const settledAt = (cwd, issue, id, n) =>
     return { fell: closed.fell };
   });
 
-export const historyOf = (root, issue, id, milestones, projects, latestBuild) =>
+export const historyOf = (root, issue, id, milestones, projects, latestBuild, reports) =>
   Effect.gen(function* () {
-    const reports = yield* ownComments(root, issue);
     const reported = reports.flatMap((body) => new RegExp(`<!-- t3 program ${id} m(\\d+)(?:\\.\\d+)? (?:plan|report) -->$`).exec(body.trimEnd())?.[1] ?? []);
-    const ordered = milestones.toSorted((a, b) => a.n - b.n);
-    if (Math.max(latestBuild, ...reported.map(Number)) > ordered.length ||
-        ordered.some((m, i) => m.n !== i + 1 || (m.state !== "CLOSED" && i < ordered.length - 1)))
-      return yield* Effect.fail(new Error(`Incomplete milestone history on ${issue}`));
+    const ordered = yield* sequence(milestones, issue, { started: Math.max(latestBuild, ...reported.map(Number)) });
     let previous = null;
     for (const milestone of ordered) {
       if (milestone.state !== "CLOSED") break;

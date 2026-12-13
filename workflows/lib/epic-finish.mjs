@@ -85,11 +85,6 @@ export const finishOf = (ctx, disposition, outcome) =>
           task,
           branch,
           places: bullets(repos.map((r) => `\`${r.repo}\`: \`${r.worktree}\`, at ${r.head}`)),
-          landing:
-            issue && plan && input.push !== false
-              ? "Right after your summary the workflow pushes these branches and opens a pull request for each, and " +
-                "lists them under it: say nothing of pushing or of pull requests."
-              : "The branches are local: nothing is pushed.",
           log: [...log, ...Object.entries(last).map(([name, loop]) =>
             `## Latest loop of ${name}\n${loop.result?.outcome ?? loop.outcome}\n${loop.result?.summary ?? ""}`)].join("\n\n") || "(nothing)",
         }),
@@ -98,24 +93,21 @@ export const finishOf = (ctx, disposition, outcome) =>
       summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.notice})`;
     }
     // A passed epic waits for each changed repository. A failed build still reports its available drafts.
-    const pulls = new Map();
-    let landing = [];
-    if (issue && plan) {
+    let publication = "";
+    let ready = false;
+    if (issue && plan && input.push !== false) {
       const required = disposition === "passed";
-      landing =
-        input.push === false
-          ? []
-          : mergeOrder(plan.repos.map((r) => r.repo), plan.seams).flatMap((name) => repos.filter((r) => r.repo === name));
-      if (landing.length) yield* step("publish-trees", { returns: S.Void }, verify());
+      const unavailable = [];
+      yield* step("publish-trees", { returns: S.Void }, verify());
       // A member push can start hosted CI. Publish even an unchanged local root base it needs.
-      const publish = rootFirst(landing);
+      const publish = rootFirst(repos.filter((r) => r.repo === "root" || tasked.has(r.repo)));
       for (const repo of publish) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
           yield* checkout(name, repo.head);
           const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
-          if (changed || (name === "root" && landing.some((r) => r.head !== places[r.repo].base)))
+          if (changed || (name === "root" && publish.some((r) => r.head !== places[r.repo].base)))
             yield* pushCommit(repo.worktree, branch, repo.head, name === "root" ? null : publish[0]);
           return changed;
         }));
@@ -137,18 +129,29 @@ export const finishOf = (ctx, disposition, outcome) =>
                 }),
               );
         if (opened.outcome === "done") repo.pull = opened.value;
-        const failedStep = pushed.outcome === "failed" ? `gh-push-${name}` : `gh-pull-${name}`;
-        pulls.set(name, opened.outcome === "done" ? opened.value : publicStep(run.id, failedStep, "Pull request unavailable"));
+        else {
+          const failedStep = pushed.outcome === "failed" ? `gh-push-${name}` : `gh-pull-${name}`;
+          unavailable.push(`\`${name}\`: ${publicStep(run.id, failedStep, "Pull request unavailable")}`);
+        }
         if (name === "root" && pushed.outcome === "failed") {
           for (const member of publish.slice(1)) if (member.head !== places[member.repo].base)
-            pulls.set(member.repo, "Skipped because the root commit was not published.");
+            unavailable.push(`\`${member.repo}\`: Skipped because the root commit was not published.`);
           break;
         }
       }
-      if (required && pulls.size) {
-        const ready = landing.filter((r) => r.pull).map((r) => ({ path: r.worktree, head: r.head, url: r.pull }));
-        yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, ready));
+      const opened = new Map(publish.filter((r) => r.pull).map((r) => [r.repo, r]));
+      const names = tasked.has("root") ? [...tasked] : ["root", ...tasked];
+      const pulls = mergeOrder(names.filter((name) => opened.has(name)), plan.seams).map((name) => opened.get(name));
+      if (required && pulls.length) {
+        const batch = pulls.map((r) => ({ path: r.worktree, head: r.head, url: r.pull }));
+        yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, batch));
+        ready = true;
       }
+      publication = [
+        pulls.length && `🔀 **Pull requests${required ? "" : " (drafts)"}, in the order to merge**\n\n` +
+          numbered(pulls.map(({ repo, pull }) => `\`${repo}\`: ${pull}`)),
+        unavailable.length && `⚠️ **Publication failures**\n\n${bullets(unavailable)}`,
+      ].filter(Boolean).join("\n\n") || "No pull requests. No repository has new commits.";
     }
     if (issue) {
       yield* delivery(
@@ -162,15 +165,15 @@ export const finishOf = (ctx, disposition, outcome) =>
             (rest ? `🧩 **Not built here, for a later epic**\n\n${rest}\n\n` : "") +
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
-              : `🔀 **Pull requests${disposition === "passed" ? "" : " (drafts)"}, in the order to merge**\n\n` +
-                (numbered(landing.filter((r) => pulls.has(r.repo)).map(({ repo }) => `\`${repo}\`: ${pulls.get(repo)}`)) || "(none: no repository has commits)")),
+              : publication),
         ),
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
       // and the program says where it stands.
-      if (disposition === "passed" && pulls.size)
+      if (ready)
         yield* step.try("gh-review", { returns: S.String }, sign(input.root, issue, { status: "In review" }));
     }
+    if (publication) summary += `\n\n${publication}`;
     yield* step(
       "result",
       { returns: S.Void },
@@ -179,7 +182,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     );
     // The worktrees the run made itself go once the work passed and is whole on GitHub: a build folder in each is
     // what fills a disk. git refuses one with changes it does not hold, and that one stays.
-    const landed = disposition === "passed" && repos.some((r) => r.pull) && repos.every((r) => r.pull || r.head === places[r.repo].base);
+    const landed = ready && repos.every((r) => r.pull || r.head === places[r.repo].base);
     const gone = new Set(); // the repositories whose worktree is removed
     if (landed) {
       for (const r of repos) {
@@ -193,7 +196,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       input.thread,
       run.id,
       `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of each repository:\n` +
-        bullets(repos.map((r) => `${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`)) +
+        bullets(repos.map((r) => `${r.repo}: ${gone.has(r.repo) ? "worktree removed" : r.worktree}`)) +
         `\n\n${summary ?? ""}`,
     );
     return { outcome, disposition, summary, branch, repos: toText(repos) }; // T3 shows the first in the row of the run

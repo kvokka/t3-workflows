@@ -1,17 +1,11 @@
 // Measure the complete message, including hints, corrections and retry diagnostics.
 // Only the path goes in this step's journal. Agent names can include slashes.
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { workingCopy } from "./run-files.mjs";
+import { inputFile } from "./run-files.mjs";
 import { confirmStop } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const LIMIT = 120_000;
-const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.String }, Effect.promise(async () => {
-  const path = join(await workingCopy(runId, "brief-"), "input.md");
-  await writeFile(path, text, { mode: 0o400, flag: "wx" });
-  return path;
-}));
+const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.String }, inputFile(runId, text));
 
 export const attempt = (runId, name, { writes, ...options }) => Effect.gen(function* () {
   let { brief } = options;
@@ -45,6 +39,16 @@ export const loopBriefs = (runId) => {
 export const commitsOf = (workflow, run, issue) =>
   "Each commit message has a subject in the project's convention and a body that sums up what the commit did and why. " +
   `It ends with these trailers, as they are:\n\n${issue ? `Refs: ${issue}\n` : ""}T3-Run: ${workflow} ${run}`;
+
+// Planners need the full handoff. Each build takes only the repositories it works with.
+export const begunFor = (begun, names) => {
+  if (!begun) return "";
+  const { common, repos } = begun;
+  const parts = [common];
+  for (const name of new Set(names ?? Object.keys(repos)))
+    if (Object.hasOwn(repos, name)) parts.push(`### \`${name}\`\n${repos[name]}`);
+  return parts.filter(Boolean).join("\n\n");
+};
 
 export const privateHandoff = (text) => text
   ? "Private handoff. Relevant owner decisions still hold. Keep this text out of commits, questions and public reports." +

@@ -4,15 +4,17 @@ import { oneShot } from "./persist.mjs";
 import { SCOUT, QUIET } from "./sessions.mjs";
 import { Digest, PLANS, SCOUT_TIMEOUT } from "./epic-schema.mjs";
 import { fill } from "./shell.mjs";
+import { taskFor } from "./epic-text.mjs";
 
 const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
 
-export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, names, about, inRepo, prompts, headline }, turn) =>
+export const scoutsOf = (ctx, turn) =>
   Effect.gen(function* () {
+    const { input, run, branch, places, worktree, repos, names, about, inRepo, prompts, headline } = ctx;
     const root = places.root.path;
     let candidates = names;
     if (names.length > 5) {
-      let brief = fill(prompts.select, { task, repos: about(names), root, branch, quiet: QUIET });
+      let brief = fill(prompts.select, { task: taskFor(ctx), repos: about(names), root, branch, quiet: QUIET });
       for (let n = 1; ; n++) {
         const selection = yield* turn(`select-${n}`, Selection, brief);
         if (!selection) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
@@ -36,7 +38,7 @@ export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, na
             timeout: SCOUT_TIMEOUT,
             quiet: QUIET,
             returns: Digest,
-            brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, head, quiet: QUIET }),
+            brief: fill(prompts.scout, { task: taskFor(ctx, [name]), repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, head, quiet: QUIET }),
           }),
         ),
         { concurrency: FAN_OUT },

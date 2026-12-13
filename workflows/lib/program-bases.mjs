@@ -4,6 +4,9 @@ import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
 
+// The same identifier appears in Git refs and in patterns for the program's issue markers.
+export const programId = /^[\w-]+$/;
+
 // A symlink can resolve outside the project. Keep those directory names off GitHub.
 const fingerprint = (path) => createHash("sha256").update(path).digest("hex");
 export const basePair = (name, { head, path }) => `${name}=${head}:${fingerprint(path)}`;

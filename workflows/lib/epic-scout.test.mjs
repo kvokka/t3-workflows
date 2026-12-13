@@ -102,16 +102,21 @@ try {
   commit(root);
 
   writeFileSync(join(a, "t3.json"), "{}");
-  const begun = "private owner decision";
-  await epic.body({ root, task: "build", begun, ciCycles: 7, reviews: 4, approvePlan: true }, { id: "selected" }).run();
+  const begun = { common: "private owner decision", repos: { a: "private A", b: "private B", c: "private C" } };
+  const input = Schema.decodeSync(epic.payload)({ root, task: "build", begun, ciCycles: 7, reviews: 4, approvePlan: true });
+  await epic.body(input, { id: "selected" }).run();
   // Ask before validating an incomplete plan or scouting more repositories. Only a runnable plan reaches approval.
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), [
     "select-1", "select-2", "scout-a", "plan-1", "owner-1", "plan-2", "owner-2", "plan-3", "plan-4", "scout-b", "plan-5", "plan-5-review-1", "owner-3",
   ]);
   const seen = Object.fromEntries(calls);
-  assert.ok(seen["plan-1"].brief.includes(begun));
-  assert.equal(loop.begun, begun);
-  for (const publicText of [loop.task, seen.summary.brief, seen["owner-3"].data.body]) assert.ok(!publicText.includes(begun));
+  for (const name of ["select-1", "plan-1", "plan-5-review-1"])
+    assert.match(seen[name].brief, /private owner decision.*private A.*private B.*private C/s);
+  for (const [brief, own] of [[seen["scout-a"].brief, "A"], [seen["scout-b"].brief, "B"], [loop.begun, "B"]]) {
+    assert.ok(brief.includes(begun.common));
+    assert.deepEqual(brief.match(/private [ABC]/g), ["private " + own]);
+  }
+  for (const publicText of [loop.task, seen.summary.brief, seen["owner-3"].data.body]) assert.doesNotMatch(publicText, /private (owner decision|[ABC])/);
   for (const name of ["select-2", "plan-1", "plan-2", "plan-3", "plan-4", "plan-5"]) assert.equal(seen[name].thread.threadId, "select-1");
   assert.match(seen["plan-1"].brief, /7 full CI cycles and 4 reviews/);
   assert.match(seen["owner-1"].data.body, /Who owns the missing guide/);

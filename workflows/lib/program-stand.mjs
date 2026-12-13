@@ -8,13 +8,14 @@
 // fit one epic. Where the stand could not be checked (the root has no script for it, a stack script lacked what no code
 // gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
 import { capture, checkLine, discard, publish } from "./program-evidence.mjs";
+import { begunFor } from "./brief.mjs";
 import { abandon, comment, madeBy, marker } from "./github.mjs";
 import { ruleFailures } from "./epic-rules.mjs";
 import { consumers, recheck } from "./final-ci.mjs";
 import { live } from "./live.mjs";
 import { onBranch } from "./ownership.mjs";
 import { Ran, tagOf, testsToRun } from "./program-keys.mjs";
-import { bare, buildsOf, prerequisite, printed, quoted, scriptOn, standDown, standFor, standHeads, upOf } from "./program-stack.mjs";
+import { bare, prepareStand, prerequisite, printed, quoted, scriptOn, standDown, standHeads, upOf } from "./program-stack.mjs";
 import { LOOP, LoopResult, Tree, bullets, child, fill, loopLimits, loopPassed, childResult, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -47,7 +48,7 @@ const loopOf = (c, stored, name, input, about) =>
       `${run.id}/${name}`,
       {
         project: c.input.root, worktree: root, branch: stored.branch, base, ...loopLimits(c.input.epic), ...input,
-        ...(!c.milestone.fresh && setup.left && { begun: setup.left }),
+        ...(!c.milestone.fresh && setup.left && { begun: begunFor(setup.left, ["root"]) }),
         ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}),
       },
     );
@@ -126,13 +127,13 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
       }
       const found = []; // what this stand showed, for the run that builds the milestone again
       // On the milestone's issue and in what the owner and the next architect read.
-      const told = (what, verdict, text, suffix = "") =>
+      const told = (what, verdict, text, { suffix = "", post = step.try } = {}) =>
         Effect.gen(function* () {
           found.push(`### ${what} ${k + 1}: ${verdict}\n\n${text}`);
           c.shows.push(found.at(-1));
           c.heads.push(`${what} ${k + 1}: ${verdict}`);
           if (ticket)
-            yield* step.try(
+            yield* post(
               `gh-${what.toLowerCase()}-${tag}${suffix}`,
               { returns: S.String },
               comment(input.root, ticket, marker("program", id, m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${n}: ${verdict}\n\n${what === "QA" ? text : runLink(c.run.id, "Stand details in T3")}`),
@@ -141,14 +142,12 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
       // Ask ahead while tests are written, then order any missing images at the final revisions.
       let stand;
       const prepare = (suffix) => Effect.gen(function* () {
-        const label = tag + suffix;
-        stand = yield* standFor(c, stored, label, verify());
-        if (!stand || !looked) return;
-        const asked = yield* buildsOf(stand, label, verify());
+        const prepared = yield* prepareStand(c, stored, tag + suffix, looked);
+        stand = prepared.stand;
+        const { build: asked, blocker } = prepared;
         if (!asked?.code) return;
-        const blocker = prerequisite("stack-build", asked);
         yield* told("Builds", blocker ? "⛔ builds blocked" : "⚠️ build request failed",
-          `\`stack-build\` exited ${asked.code}:\n\n${asked.tail}\n\n${printed(stand, "stack-build")}`, suffix);
+          `\`stack-build\` exited ${asked.code}:\n\n${asked.tail}\n\n${printed(stand, "stack-build")}`, { suffix });
         if (blocker) return done({ stand, up: null, blocker }, false, "the stand's builds are blocked");
       });
       const blocked = yield* prepare("");
@@ -240,10 +239,10 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           return done(shown, false, "the root has no script `stack-e2e` to run its end-to-end tests");
         }
         let fix = "";
-        if (tests.code !== 0 && !unchecked("stack-e2e", tests) && writer !== null) {
+        if (tests.code !== 0 && !unchecked("stack-e2e", tests)) {
           const head = rootHead(stored);
-          // A rebuilt epic has a new branch. Only a loop on this branch can continue.
-          const same = writer.stored.branch === stored.branch;
+          // Existing tests and a rebuilt epic on a new branch need a fresh diagnosis.
+          const same = writer?.stored.branch === stored.branch;
           const task = fill(prompts["e2e-red"], {
             run: names.map(quoted).join(" "),
             bare: bare(stand),
@@ -252,10 +251,10 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, same ? { continue: writer.runId, task } : {
             task: [
               task,
-              `## Milestone task\n\n${milestone.task}\n\n## Requested scenarios\n\n${write}`,
-              `## Test work on ${writer.stored.branch}\n\n${writer.said}`,
-              `## Rebuild on ${stored.branch}\n\n${stored.summary ?? "(none)"}`,
-            ].join("\n\n"),
+              `## Milestone task\n\n${milestone.task}\n\n## Requested scenarios\n\n${write || testsToRun(run)}`,
+              writer && `## Test work on ${writer.stored.branch}\n\n${writer.said}`,
+              `## Build on ${stored.branch}\n\n${stored.summary ?? "(none)"}`,
+            ].filter(Boolean).join("\n\n"),
           }, "the end-to-end tests are repaired");
           stored = fixed.stored;
           fix = `\n\n${same ? "The loop that wrote the tests" : `The repair loop on ${stored.branch}`}, given the failure: ${fixed.said}`;
@@ -298,23 +297,31 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           stored = { ...stored, disposition: "stopped", outcome: notice };
           return done({ stand: null, up: null }, false);
         }
-        let at = null;
-        if (copy) {
-          const send = publish(input.root, copy, branch);
-          const sent = yield* step.try(`gh-shots-${tag}`, { returns: S.Void }, send);
-          if (sent.outcome === "failed") {
-            // Delivery can pause. Stop the stand and retry only the saved commit.
-            yield* standDown(c, `${tag}-shots`);
+        // Both the push and the links must arrive. Stop the stand before a retry can pause.
+        const deliver = (name, options, send) => Effect.gen(function* () {
+          const sent = yield* step.try(name, options, send);
+          if (sent.outcome === "done") return;
+          if (shown) {
+            yield* standDown(c, name);
             shown = null;
-            yield* step(`gh-shots-${tag}-retry`, { returns: S.Void }, send);
           }
+          yield* step(`${name}-retry`, options, send);
+        });
+        let at = null;
+        let link = "";
+        if (copy) {
+          yield* deliver(`gh-shots-${tag}`, { returns: S.Void }, publish(input.root, copy, branch));
           yield* step(`discard-shots-${tag}`, { returns: S.Void }, discard(copy.path));
-          at = `${c.issue.split("/issues/")[0]}/blob/${copy.head}/`;
+          const repo = c.issue.split("/issues/")[0];
+          at = `${repo}/blob/${copy.head}/`;
+          // Keep a link to every file even if GitHub's comment limit cuts the report short.
+          link = `[QA evidence](${repo}/tree/${copy.head})\n\n`;
         }
         const verdict = verdictOf(checks ?? []);
         failed = verdict === "fail";
         const text = checks ? `${report}\n\n${checks.map((x) => checkLine(x, at, folder)).join("\n")}` : `QA gave no result: ${notice}`;
-        yield* told("QA", failed ? "❌ what a user gets falls short of the task" : verdict === "blocked" ? "⛔ required checks incomplete" : "✅ all planned checks passed", text);
+        yield* told("QA", failed ? "❌ what a user gets falls short of the task" : verdict === "blocked" ? "⛔ required checks incomplete" : "✅ all planned checks passed",
+          link + text, { post: copy ? deliver : step.try });
         if (verdict === "blocked")
           return done(shown, false, !checks ? "QA gave no result" : checks.length > 0 ? "QA could not complete all planned checks" : "QA made no check of its stand");
       }

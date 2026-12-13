@@ -17,25 +17,27 @@ const url = "https://github.com/o/shop/issues/1";
 const slot = `github-starts/${encodeURIComponent(url)}`;
 const latest = `github-commands/${encodeURIComponent(url)}`;
 let body, issue, runs, starts, fail, owner;
-const replies = [], cancelled = [], wakes = [];
+const replies = [], cancelled = [], wakes = [], shows = [];
 mock.method(childProcess, "execFile", (file, args, _, done) => {
   const send = (data) => done(null, JSON.stringify(data), "");
   if (file === "t3") {
     const id = args[2];
     if (args[1] === "resume") {
       wakes.push(id);
+      if (fail === "resume-" + id) return done({ code: 1 }, "", "reply lost");
       return send({});
     }
     assert.equal(args[1], "show");
+    shows.push(id);
     const run = id === "command1" ? owner : runs.find((r) => r.id === id);
     assert.ok(run);
     if (fail === "raced") records.set(slot, { owner: "other", key: "github/N9" });
-    return send({ run: { ...run, runId: id }, steps: run.steps ?? [] });
+    return send({ run: { pauses: 1, updatedAt: "2025-01-01T00:59:59Z", ...run, runId: id }, steps: run.steps ?? [] });
   }
   assert.equal(file, "gh");
   if (args[1].startsWith("repos/")) {
     const id = args[1].split("/").at(-1);
-    return send({ id: Number(id), node_id: "N" + id, html_url: url + "#issuecomment-" + id, body, user: { login: "kvokka" },
+    return send({ id: Number(id), node_id: "N" + id, html_url: url + "#issuecomment-" + id, body, user: { login: "owner" },
       created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z" });
   }
   if (args[1] === "graphql") {
@@ -72,7 +74,8 @@ Object.assign(T3, {
     return { runId: id };
   }),
 });
-const { ROOTS } = await import("./connected.mjs");
+const { OWNERS, ROOTS } = await import("./connected.mjs");
+OWNERS.splice(0, OWNERS.length, "owner");
 ROOTS.clear();
 ROOTS.set("o/shop", root);
 const { default: command } = await import("../github-comment.mjs");
@@ -82,7 +85,7 @@ const webhook = (id, text) => {
   const step = T3.step;
   const request = {
     headers: { "x-github-event": "issue_comment" },
-    body: JSON.stringify({ action: "created", repository: { full_name: "o/shop" }, comment: { id, body: text, user: { login: "kvokka" } } }),
+    body: JSON.stringify({ action: "created", repository: { full_name: "o/shop" }, comment: { id, body: text, user: { login: "owner" } } }),
   };
   return (between) => {
     body = text;
@@ -96,7 +99,7 @@ const reset = () => {
   records.clear();
   issue = { title: "Buy", body: "", viewerDidAuthor: false, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
   runs = [];
-  starts = cancelled.length = replies.length = wakes.length = 0;
+  starts = cancelled.length = replies.length = wakes.length = shows.length = 0;
   owner = { endedAt: null, status: "paused" };
 };
 
@@ -176,7 +179,7 @@ await reserved();
 assert.deepEqual(runs.map((r) => r.key), ["github/N1"]);
 
 // The target can already be known when a soft stop or its withdrawal pauses.
-for (const step of ["stop", "no-stop", "wake"]) {
+for (const step of ["stop", "no-stop", "wake-aa"]) {
   reset();
   issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa -->" });
   runs.push({ workflow: "program", key: "start", id: "aa", status: "paused", endedAt: null });
@@ -190,6 +193,33 @@ for (const step of ["stop", "no-stop", "wake"]) {
   assert.equal(records.has("program-stops/aa"), !stopped);
   assert.deepEqual(wakes, stopped ? ["aa"] : []);
 }
+
+// The second resume can lose its reply before or after T3 accepts it. A
+// completed wake has its own journal entry even if that run has failed again.
+const failed = (name, attempts) => [{ name, attempts, status: "failed" }];
+for (const change of [null, { steps: failed("next", 1) }, { steps: failed("build", 2) },
+  { updatedAt: "2025-01-01T01:01:00Z" }, { status: "running" }, { retired: true }]) {
+  reset();
+  issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 epic aa started aa -->" });
+  runs.push({ workflow: "epic", key: "start", id: "aa", status: "paused", steps: failed("plan", 1), endedAt: null });
+  const child = { workflow: "review-loop", key: "aa/build/api", id: "bb", parent: "aa" };
+  records.set(`children/${child.workflow}/${child.key}`, child);
+  runs.push({ ...child, status: "paused", steps: failed("build", 1), endedAt: null });
+  const resume = webhook(1, "/t3 resume");
+  fail = "resume-bb";
+  await assert.rejects(resume(), /reply lost/);
+  assert.deepEqual(wakes, ["aa", "bb"]);
+  fail = null;
+  shows.length = 0;
+  runs[0].steps = failed("plan", 2);
+  Object.assign(runs[1], change);
+  await resume();
+  assert.deepEqual(shows, ["bb"]);
+  assert.deepEqual(wakes, change ? ["aa", "bb"] : ["aa", "bb", "bb"]);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].includes("The pause changed. Check `t3 workflow show bb`"), !!change);
+}
+
 for (const failure of ["before", "after", "reply"]) {
   reset();
   const first = webhook(1, "/t3 epic");

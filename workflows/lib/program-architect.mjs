@@ -16,7 +16,10 @@ const S = Schema;
 
 const PLANS = 3; // includes replies to the owner and corrections to the evidence
 
-const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, body }) => `${by}, ${lastEditedAt ? `edited ${lastEditedAt}` : at}: ${body}`));
+// Keep replies in chronological order. A quoted line cannot introduce a new speaker.
+const commentText = (messages) => bullets(messages.map(({ by, owner, at, lastEditedAt, body, whole }) =>
+  `[${owner ? "owner" : "information only"}] ${by}, ${lastEditedAt ? `edited ${lastEditedAt}` : at}: ${JSON.stringify(body)}` +
+  (whole ? `\n  Read this comment in full at \`${whole}\` before acting. The same authority applies to the whole file.` : "")));
 
 // The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
@@ -26,7 +29,7 @@ export const architect = (c) =>
     const prd = prdGoal(input);
     const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Set();
-    const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
+    const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, run.id, shown));
     const initial = issue ? yield* read("heard") : { comments: [], remaining: 0 };
     const messages = [...initial.comments];
     for (const message of messages) shown.add(revision(message));
@@ -47,7 +50,7 @@ export const architect = (c) =>
       if (!batch?.comments.length) return false;
       for (const message of batch.comments) shown.add(revision(message));
       messages.push(...batch.comments);
-      said = `Reconsider completion in light of these owner comments.${restore}\n\n${commentText(batch.comments)}`;
+      said = `Reconsider completion in light of these issue comments.${restore}\n\n${commentText(batch.comments)}`;
       return true;
     };
     // Where a review loop builds the milestone with no epic between, the milestone's task is reviewed as an epic's
@@ -82,7 +85,7 @@ export const architect = (c) =>
                 }),
             timeout: SESSION_TIMEOUT,
             quiet: QUIET,
-            returns: milestoneResult(prd, reviewed),
+            returns: milestoneResult(prd, found),
             brief: correction ? more :
               (planner
                 ? `${said}\n\nGive your result again, whole.`

@@ -32,7 +32,7 @@ Check every planned scenario once, by the shortest route. Keep its id.
 - A check fails when what you get is not what the task asks: it is missing, wrong, broken (an error page, a blank
   screen, an answer that is an error) or the system does not serve it. Say what you did and what you saw. Do not
   look for why: who builds the milestone again finds the cause.
-- The evidence of each check is a file under `{{evidence}}` (make the folder), named for its check: a screenshot of
+- For each performed check, save a separate file under `{{evidence}}` (make the folder). Name it for the check. Use a screenshot of
   a page, a recording where a flow matters; for a command or a call, a text file with what you sent and what came
   back. Mask each token, password and key with `***`. {{delivery}}
   Before submitting, check each size with `wc -c`. For a large capture keep the original and save a smaller
@@ -52,8 +52,7 @@ says what is missing for you to look.
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence. This session ends {{timeout}} after its start, whatever it has done: without a result by then the
+{{submission}} This session ends {{timeout}} after its start, whatever it has done: without a result by then the
 milestone counts as not checked.
 
 - In `checks`, return each planned `id` exactly once with `expected`, `state` (`pass`, `fail` or `blocked`),

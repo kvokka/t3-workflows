@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { rulesOf, rulesStamp } from "./epic-rules.mjs";
-import { changesIn, exec, git } from "./shell.mjs";
+import { exec, git, tree } from "./shell.mjs";
 import { gateIn, OVERVIEW } from "./project.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -163,15 +163,16 @@ const scoped = (setup, head, notes) => Effect.gen(function* () {
 
 const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   const cwd = setup.worktree;
-  const branch = yield* git(cwd, "rev-parse", "--abbrev-ref", "HEAD");
-  if (branch === "HEAD" || branch !== setup.branch)
-    return yield* Effect.fail(new Error("The branch changed"));
   const common = (path) => git(path, "rev-parse", "--path-format=absolute", "--git-common-dir");
   if (cwd !== input.project && (yield* common(cwd)) !== (yield* common(input.project)))
     return yield* Effect.fail(new Error("The worktree belongs to another project"));
-  const head = yield* git(cwd, "rev-parse", "HEAD");
-  if (writing && (yield* changesIn(cwd)))
-    return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
+  // A read does not need a scan for uncommitted files.
+  const state = writing ? yield* tree(cwd) : null;
+  const [head, branch] = state ? [state.head, state.branch] :
+    (yield* git(cwd, "rev-parse", "HEAD", "--abbrev-ref", "HEAD")).split("\n");
+  if (branch === "HEAD" || branch === "(detached)" || branch !== setup.branch)
+    return yield* Effect.fail(new Error("The branch changed"));
+  if (state?.dirty) return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
   return head;
 });
 
@@ -408,11 +409,16 @@ export const lessons = (ctx) => {
     session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
     return textOf(hints);
   });
-  const learn = (name, observations, brief) => Effect.gen(function* () {
+  // Corrections add evidence to the same thread. Only a fresh thread calls recall again.
+  const recordBrief = (brief) => {
+    session.fields.push(brief);
+    return session.name;
+  };
+  const learn = (name, observations, lookup = name) => Effect.gen(function* () {
     if (!observations.length) return;
     // Check both the brief and the unescaped values of the JSON strings it displays.
-    const seen = session?.name === name ? { ids: session.ids, shared: normalize([brief, ...session.fields].join("\n")) } : null;
+    const seen = session?.name === lookup ? { ids: session.ids, shared: normalize(session.fields.join("\n")) } : null;
     yield* once(ctx.run, `lessons-${name}`, prepare(ctx, name, observations, seen));
   });
-  return { recall, learn };
+  return { recall, recordBrief, learn };
 };

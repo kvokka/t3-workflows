@@ -2,8 +2,10 @@
 import assert from "node:assert/strict";
 import { fakeAgent, validate } from "./test-runtime.mjs";
 
-const { milestoneResult, newestFirst } = await import("./program-keys.mjs");
-const milestone = milestoneResult(true, false);
+const { milestoneResult, newestFirst, Payload } = await import("./program-keys.mjs");
+const { UNREVIEWED } = await import("./plan-review.mjs");
+const milestone = milestoneResult(true, UNREVIEWED);
+assert.match(validate(Payload, { root: "/o/shop", goal: "Export", program: "ab.c" }), /Invalid program id/);
 
 // The milestone decides, then the attempt, then the build after QA, however large the one after it is.
 const order = ["p/m2", "p/m1.1000", "p/m1.2/qa1", "p/m1.2", "p/m1/qa100", "p/m1/qa99", "p/m1"];

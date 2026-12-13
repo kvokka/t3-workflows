@@ -138,6 +138,9 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
   No session has to investigate a hint. Each run can confirm a hint once, up to 48 confirmations per hint.
 - **Withdraw.** Give the displayed ID and what disproved it. A withdrawal takes precedence over a confirmation
   in the same result and suppresses matching offers in its scope until expiry.
+- **Corrections.** A correction in the same thread keeps the displayed IDs. Evidence copied from the original
+  brief or any correction cannot confirm a hint. A fresh thread gets its own selection. The successful
+  attempt's step name identifies the write.
 - **Storage.** Each write checks Git ancestry once for the reported IDs and competing offers. It verifies
   the branch, HEAD, clean state, cited files and rules again before saving. If the store revision changed,
   the loop discards the batch.
@@ -266,7 +269,8 @@ commit, applicable topics and files. The reviewer receives the pinned path and c
 ## The budgets of time
 
 Each CI cycle pays for slow tests. A project sets its budgets in `[env]` of its `mise.toml`, where its test runner,
-gate and CI can read them.
+gate and CI can read them. Elapsed time includes the wait for checkout and CI locks.
+Only command execution counts against the budget. A timeout is reported explicitly.
 
 | Variable | Default | What it limits |
 |---|---|---|

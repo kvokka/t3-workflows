@@ -1,5 +1,12 @@
 // The lists in an epic's briefs and reports.
 import { bullets } from "./shell.mjs";
+import { begunFor, privateHandoff } from "./brief.mjs";
+
+export const withProviders = (repo, seams) =>
+  [repo, ...seams.filter((s) => s.consumers.includes(repo)).map((s) => s.provider)];
+
+export const taskFor = ({ task, input }, names) =>
+  [task, privateHandoff(begunFor(input.begun, names))].filter(Boolean).join("\n\n");
 
 // Review the architect's commit and each member's starting commit. Builders need
 // each other's ongoing work, except for repositories with no epic worktree.

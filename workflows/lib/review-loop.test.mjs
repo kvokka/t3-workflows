@@ -146,9 +146,10 @@ try {
 
   // Green feedback on the final allowed CI cycle still permits confirmation and review.
   const confirm = { "coder-1": feedback, "coder-2": done, "reviewer-2": pass };
-  const result = await run(confirm, { "ci-1": { ...green, seconds: 23 } }, { ciCycles: 1 });
+  const result = await run(confirm, { "ci-1": { ...green, seconds: 1200 } }, { ciCycles: 1 });
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "reviewer-2", "summary"]);
-  assert.match(briefs["coder-2"], /targeted tests only.*check the palette.*23 seconds/s);
+  assert.match(briefs["coder-2"], /targeted tests only.*check the palette.*20 minutes total including lock waits \(command limit 15 minutes\)/s);
+  assert.doesNotMatch(briefs["coder-2"], /stopped it at its budget/);
   assert.equal(result.ciCycles, 1);
   assert.equal(result.reviews, 1);
 

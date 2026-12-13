@@ -3,7 +3,7 @@
 import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
@@ -11,7 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { TREE_STATUS, scriptsIn, stateOf } from "./project.mjs";
 import { live } from "./live.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
-import { discardCopies } from "./run-files.mjs";
+import { discardCopies, runFiles } from "./run-files.mjs";
 import { step } from "./step.mjs";
 import { versions } from "./versions.mjs";
 
@@ -102,7 +102,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
     // Redirect the whole group so a shell reporting a killed script writes to its log.
     const script = log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
       : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$2" 5>&- 6>&-';
-    const slots = log && join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "workflow-files", "project-ci");
+    const slots = log && runFiles("project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, ...files.slice(1)], { cwd, env }, slots);
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
@@ -168,7 +168,6 @@ export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number });
 export const tree = (cwd) => Effect.map(git(cwd, ...TREE_STATUS), (out) => stateOf(out, cwd));
-export const changesIn = (cwd) => Effect.map(tree(cwd), (state) => state.dirty);
 
 // Give a command its own checkout of a pinned commit. No branch or worktree registration
 // survives the command and a parallel writer cannot change the files it reads.
@@ -196,7 +195,10 @@ export const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).j
 // The prompts of a workflow: the files `<name>.md` of its folder, read at the start of a run.
 export const readPrompts = (folder, names) =>
   Effect.promise(async () => {
-    const shared = { publication: "publication", reviewPolicy: "review", hintsPolicy: "hints", observations: "observations", spending: "spending" };
+    const shared = {
+      publication: "publication", reviewPolicy: "review", hintsPolicy: "hints", observations: "observations",
+      spending: "spending", submission: "submission", taskSize: "task-size",
+    };
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
       let prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
@@ -225,7 +227,7 @@ export const findRun = (filter, match) => Effect.map(runsOf(filter, match), (run
 
 // Only the CLI gives a run's steps and whether its version is retired.
 export const showRun = (runId) =>
-  Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"], homedir()), (shown) =>
+  Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"]), (shown) =>
     shown.code === 0 ? Effect.succeed(JSON.parse(shown.stdout)) : Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`)),
   );
 
@@ -263,20 +265,28 @@ const forgetChild = (parent, child) => binding(child).update((old) => {
   return current?.parent === parent ? undefined : current ?? undefined;
 });
 const LOOK = 5000; // ms between checks for parent cancellation
-const PAUSED_TICKS = 6; // read an unchanged pause every 30 seconds
+const IDLE_TICKS = 6; // read unchanged waits and pauses every 30 seconds
+const unchanged = (row, last) => (row.status === "waiting" || row.status === "paused") &&
+  row.status === last?.status && row.title === last.title && row.detail === last.detail;
 const Ended = S.Struct({ title: S.String, outcome: S.String });
 
 // Share one timer across the wave. A late waiter joins the next read, never an old result.
 // Milestone tags recur across programs. Use the indexed key range for the wave, and
 // T3's status and tag index for cancellation. Both searches can span several pages.
 export const wavePoll = ({ run, tag }, keyPrefix, every = LOOK) => Effect.gen(function* () {
-  let next;
+  let next, previous = new Map(), ticks = 1;
   const poll = Effect.gen(function* () {
-    yield* Effect.promise(() => delay(every));
-    const cancelled = yield* findRun({ status: "cancelled", tag }, (r) => r.id === run);
+    let cancelled;
+    for (let tick = 0; tick < ticks && !cancelled; tick++) {
+      yield* Effect.promise(() => delay(every));
+      cancelled = yield* findRun({ status: "cancelled", tag }, (r) => r.id === run);
+    }
     const runs = yield* runsOf({ workflow: LOOP, keyPrefix });
+    const active = runs.filter((r) => r.endedAt === null);
+    ticks = active.length && active.every((r) => unchanged(r, previous.get(r.id))) ? IDLE_TICKS : 1;
+    previous = new Map(runs.map((r) => [r.id, r]));
     next = yield* Effect.cached(poll);
-    return { cancelled, rows: new Map(runs.map((r) => [r.id, r])) };
+    return { cancelled, rows: previous };
   });
   next = yield* Effect.cached(poll);
   return () => next;
@@ -300,7 +310,7 @@ const endOf = (waiting, parentTag, runId, workflow, key, report, every, poll) =>
     const lookup = () => findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
     const stop = (parent) => T3.cancel(runId, parent.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
     let row = yield* lookup();
-    for (let before; ; ) {
+    for (let before, shown; ; ) {
       const { title, status, detail, endedAt } = row;
       if (endedAt !== null) {
         if (status === "cancelled") {
@@ -311,9 +321,8 @@ const endOf = (waiting, parentTag, runId, workflow, key, report, every, poll) =>
         return { title, outcome: status };
       }
       const now = status === "paused" ? `${title} · paused: ${detail}` : title;
-      if (now !== before) report(now);
-      const ticks = status === "paused" && now === before ? PAUSED_TICKS : 1;
-      before = now;
+      if (now !== shown) report(now);
+      shown = now;
       if (poll) {
         const { cancelled, rows } = yield* poll();
         row = rows.get(runId) ?? (yield* lookup());
@@ -321,6 +330,8 @@ const endOf = (waiting, parentTag, runId, workflow, key, report, every, poll) =>
         continue;
       }
       // A program has a different tag from its build and waits for just one child.
+      const ticks = unchanged(row, before) ? IDLE_TICKS : 1;
+      before = row;
       for (let tick = 0; tick < ticks; tick++) {
         const cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
         if (cancelled) {
@@ -343,7 +354,7 @@ export const idle = (thread, id) =>
 
 export const confirmStop = (id) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
-  const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"], homedir());
+  const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"]);
   if (shown.code !== 0 || !idle(JSON.parse(shown.stdout).thread, id))
     return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
 });

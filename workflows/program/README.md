@@ -76,18 +76,16 @@ restores the input before continuing. Other goals leave the PRD alone.
 
 Before completion review, the program checks the map, root, changed members and consumers of
 changed [shared checks](../epic/README.md#what-the-root-repository-provides).
-Each needs a clean program branch and green CI at the cited commit. Reuse requires the same worktree,
-branch, SHA, gate commands and shared root SHA. Otherwise only `ci` runs, under the project's budget.
+Each needs a clean program branch and green CI at the cited commit. Final checks and loops running the
+project gate on `program/<id>` save evidence. Reuse requires the same worktree, branch, SHA, gate
+commands and shared root SHA. Otherwise only `ci` runs, under the project's budget.
 Failures block completion and go back to the architect within the planning limit. After the last attempt
 PRs stay in draft. GitHub gets the failing step names and a link. Private diagnostics stay in T3.
 
 ## Building a milestone
 
-Who builds it depends on the root (`lib/program-build.mjs`). The milestones, the roadmap, the stand and the merge are
-the same for one repository and for several; what several repositories add (scouts, a plan across them, seams,
-requests) is all in `epic`. So a root whose `epic.json` names other repositories gets an `epic` per milestone, and a
-root that is the only repository (no `epic.json`, or one that names only `root`) gets one `review-loop` per milestone,
-with no epic between:
+When `epic.json` names other repositories, [an epic](../epic/README.md) coordinates each milestone.
+With only the root, [the program](../lib/program-build.mjs) starts a review loop directly.
 
 - The loop's coder and reviewer get the architect's task as it is, so that task carries the numbered criteria
   an epic's architect would write ([by-loop.md](by-loop.md); [by-epic.md](by-epic.md) for a root of several). No
@@ -96,10 +94,10 @@ with no epic between:
   review](../epic/README.md#an-epic-phase-by-phase)), here against the goal, the roadmap and the code
   ([plan-review.md](plan-review.md)). What does not block goes with the task to its loop and onto the milestone's
   issue. Each enabled round needs a valid review. If all reviewers fail, the first goes through session
-  recovery before the build can start. The architect's `note` names missing reviewers. A draft with a question to the owner is
-  answered first. An objection stays open through clarifications and draft corrections until the architect
-  explicitly withdraws it, a new review replaces it or the owner resolves it. A milestone its stand sends back is not planned again, so not reviewed again. In a root of several
-  repositories the milestone's task has no review of its own: the epic's plan of it has.
+  recovery before the build can start. The architect's `note` names missing reviewers. Each review with
+  blockers requires `replies` before a work plan can proceed. Give `[]` to accept all or explain each refusal.
+  Clarifications and draft corrections keep that answer until replaced or resolved. A rebuild after a
+  stand failure keeps the plan. In a multi-repository system the epic's plan gets the review.
 - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
   again), in the program's worktree; the loop is reviewed from `program/<id>`, so its reviewer sees the whole
   milestone.
@@ -154,9 +152,9 @@ In both:
   without arguments on the stand, so the suite includes tests added or renamed after planning.
   For `"run":{"mode":"named","names":["export"]}` it receives each name as a separate argument.
   Only `named` takes names and it requires at least one nonblank name.
-  A failure goes back to the writing loop while its branch is current. On a rebuilt epic's new branch
-  a fresh loop gets the original task, test scenarios, reports, failure output and log paths. After a test
-  repair the tests run again. A product fault sends the milestone back for another build as after QA.
+  A failure goes to the writing loop on the same branch. Existing tests without a writer and a rebuilt
+  epic on a new branch get a fresh root loop for diagnosis. Exit 75 and timeouts skip repair. A runner
+  or test repair reruns the tests. A product fault sends the milestone back for another build as after QA.
   The milestone issue links the result in T3. A loop that does not pass fails the milestone, and what it
   changed runs on no stand before another loop that passed has had it reviewed. A project of one repository is the
   same case: its root is the whole product.
@@ -175,7 +173,7 @@ In both:
   of a provider), walks no earlier work unless the task names it to be checked again, provokes no fault and waits for
   no timer: the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without
   looking for why. Each planned id needs exactly one result, including a separate `blocked` for each action
-  that lacks an address or login. Each performed check needs a readable nonempty evidence file even for a
+  that lacks an address or login. Each performed check needs its own readable nonempty evidence file even for a
   local program. QA masks credentials and measures the file before submission.
   For GitHub, QA keeps each submitted capture within 500 KiB, retaining larger originals separately.
   The workflow records SHA-256 hashes and commits disposable copies under the normal Git hooks.
@@ -184,7 +182,8 @@ In both:
   If a file is missing, its size differs or the commit fails verification, QA retries once in a fresh session
   on the same stand and commits. The earlier files and diagnostics stay available. A second capture failure,
   a skipped action that QA performed earlier or a failure that disappears on recapture stops the stand
-  and blocks automatic merge. A failed push stops the stand and retries delivery of the saved commit.
+  and blocks automatic merge. A failed push or link comment stops the stand before retrying the failed
+  delivery step with the saved SHA. A link to the evidence tree survives truncation of the report.
 - **Built again.** When a check fails (or the stand does not start, after the loop that repairs its start), and the
   epic left no `rest`, the milestone is built again from the branch it ended on: by a new epic, the issues of the one
   before closed and its architect told the task, what was built and what the stand showed; or by the same loop
@@ -235,16 +234,13 @@ checks left goes down once the owner answered, or at once when they are not aske
   included, from its builds on. When commits changed after review, the owner sees both commit IDs and decides
   whether to merge even if the stand passes. The rebuild limit applies across all rounds. A milestone whose
   loops did not pass has no `again`: its stand was not reached.
-- **The owner speaks on the program's issue.** The architect of a milestone gets the comments there that no run wrote
-  and none has read, of those who may write to the repository (its owner, a member, a collaborator), except the
-  [commands](../README.md#commands-on-an-issue) that begin with `/t3`: the oldest 20 unread, a long one cut with the
-  command that prints it whole. It takes each for what it is. A decision says what holds when the program is over (a
-  choice of the product settled, a rule set, an access or a budget given): the architect records it where the root keeps the owner's decisions. A direction says what this program is to do ("this first",
-  "QA once more", "milestones of up to 13,000 lines", "ten hours without questions", "stop"): the architect carries it
-  out and records it as no decision; one that holds beyond the milestone stays in the roadmap until it ends, and one
-  to stop ends the program (`stop` of the architect's result). An "ok" to the agents' choices is an acceptance, which
-  makes none of them the owner's decision. An observation, a hint or a wish it acts on (a fault repaired, a wish
-  planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once its plan
+- **Comments on the program's issue.** The architect receives the oldest 20 unread comments from owners,
+  members and collaborators, excluding workflow reports and [commands](../README.md#commands-on-an-issue).
+  Only comments whose author and any last editor are in [`OWNERS`](../lib/connected.mjs) can direct the
+  program. Other comments supply information to verify. The architect records lasting owner decisions in
+  the project's decision record and temporary directions in the roadmap while they apply. A stop direction
+  ends the program. Acceptance leaves an agent's choice attributed to the agent.
+  The architect explains its interpretation in `note` and asks what later work needs. Once its plan
   stands, the program rechecks comment IDs and `lastEditedAt` in batches before marking them with 👀.
   It checks each reaction and the returned revision separately, including when only part of a batch succeeds.
   The reaction survives an edit. T3 records the acknowledged edit time and shows a newer edit to the
@@ -252,7 +248,7 @@ checks left goes down once the owner answered, or at once when they are not aske
   Before completion review, after it and on delivery, the program checks every page for unread revisions absent
   from the planning thread. The next batch goes to the same architect and invalidates the completion claim.
   Reviewers see the same comment excerpts and owner answers across batches. A [large brief](../README.md#limits)
-  reaches the session as a file, including the commands to read long comments. A failed read pauses completion.
+  reaches the session as a file. Long comments link to private copies of the exact revision read.
   If an instruction arrives during delivery, the program returns PRs it marked ready at the same SHA to
   draft and changes the closing reference to a link. It verifies each PR before replanning. If a PR was
   already ready or GitHub lost the transition reply, check its head and return it to draft before resuming.
@@ -298,7 +294,7 @@ runs in the root's worktree with a bare environment: `PATH`, `HOME`, the user, `
 
 Stack scripts load their own secrets. Services inherit only the variables listed above.
 
-The program keeps all a stack script printed in `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/`, a folder per stand of the
+The program keeps script output in `$T3CODE_HOME/workflow-files/<run>/stand-<EPIC_ID>/<stand>/` (default home `~/.t3`), per stand of the
 milestone (`<n>-<k>` of its checks, `<n>` of one brought up for the owner), apart from the evidence: `<script>.out`
 (stdout) and `<script>.log` (stderr), files only the server's user reads. GitHub gets the verdict and a link to T3.
 The owner's T3 question includes private diagnostics and any instructions for exit 75. For a running
@@ -400,10 +396,10 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   Fix the failure and use `/t3 resume`. A retry skips commits already reachable, including those under newer
   commits. The closing step verifies each SHA locally and on origin before recording the list and closing
   the milestone. It then closes the repositories' issues and updates the draft pull requests into the
-  default branches. A dropped milestone closes its issues as not planned without publishing its build. A
-  pull request lists the program's milestones and says "Closes" for each issue of its repository that a merged
-  milestone closed (the milestone's issue in the root, a repository's issue in its own), so GitHub links them; the
-  issues are closed already, the word only links them.
+  default branches. A dropped milestone closes its issues as not planned without publishing its build.
+  PRs list only milestones marked for this program by its workflow account. `Closes` links completed
+  milestones and the completed issues of the accepted epic recorded at merge, each in its own repository.
+  Missing history leaves draft descriptions intact and pauses final delivery.
 - **A question to the owner** is laid out [as every one is](../README.md#questions-to-the-owner); the architect's has the
   program's pull requests too. That of a milestone to merge says why it is asked (it did not pass, with its outcome, its
   stand could not be checked, or the owner asked to see it), and has what its stand showed, the milestone's issue and
@@ -453,7 +449,7 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 - **Recovery prepares each worktree once.** The history step selects the program commits and reads the
   committed map. It checks member identities, accepted history against planned and remote tips, gates
   and shared rules before moving branches. It checks refs again at the write. Setup rechecks the
-  revisions. If one changed, start a new recovery to read the current history. Setup
+  revisions and rereads the starting records. If one changed, start a new recovery to read the current history. Setup
   returns each checkout to its program branch before listing unfinished work so the architect and
   the build see the same branches and stashes.
 - **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
@@ -464,7 +460,8 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 - **Its build goes on with the work begun:** the branches of all its attempts, the owner's commits on them too, the
   local and remote tips by SHA (including divergence without moving the local attempt),
   the stash of uncommitted work, each loop's latest report and saved owner replies, with links to the history in T3.
-  The architect, build, E2E and stand repair loops receive this private handoff separately from the published task.
+  The architect gets the full [private handoff](../epic/README.md#going-on-after-an-epic). Root-only builds,
+  E2E and stand repairs get the common and root sections separately from the published task.
   The first session that writes code in a repository merges the commits into the branch it works on.
   The loop then reviews the whole. The architect starts anew only on the owner's word on the issue (`fresh`). What a
   stop costs is the plan made again and the session it cut off.

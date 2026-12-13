@@ -3,7 +3,7 @@ import { pushCommit, rootFirst } from "./github.mjs";
 import { madeFor, worktreePath } from "./epic-repos.mjs";
 import { ancestor, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 import { tipOf } from "./project-revisions.mjs";
-import { changesIn, exec, git, hasBranch } from "./shell.mjs";
+import { exec, git, hasBranch, tree } from "./shell.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
 export const recover = (path, names) =>
@@ -58,16 +58,17 @@ export const syncProgram = (branch, self, { path, local, tip }) =>
 const advance = (path, branch, self, tip, local) =>
   Effect.gen(function* () {
     const ref = `refs/heads/${branch}`;
-    const tree = (yield* worktrees(path)).find((entry) => entry.branch === branch);
-    if (!tree) yield* git(path, "update-ref", ref, tip, local);
+    const checkout = (yield* worktrees(path)).find((entry) => entry.branch === branch);
+    if (!checkout) yield* git(path, "update-ref", ref, tip, local);
     else {
-      const cwd = worktreePath(path, branch);
-      yield* verifyTree(path, tree.path);
-      if (tree.path !== cwd)
+      const cwd = yield* worktreePath(path, branch);
+      yield* verifyTree(path, checkout.path);
+      if (checkout.path !== cwd)
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* claim(cwd, { id: self });
-      if (!(yield* madeFor(cwd, branch)) || (yield* git(cwd, "branch", "--show-current")) !== branch ||
-          (yield* git(cwd, "rev-parse", "HEAD")) !== local || (yield* changesIn(cwd)))
+      const owned = yield* madeFor(cwd, branch);
+      const current = yield* tree(cwd);
+      if (!owned || current.branch !== branch || current.head !== local || current.dirty)
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }

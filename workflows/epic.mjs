@@ -6,7 +6,6 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
-import { privateHandoff } from "./lib/brief.mjs";
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
@@ -61,7 +60,6 @@ export default workflow(
       const issue = read?.outcome === "done" ? read.value.url : null;
       const request = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
       if (issue && !input.waited) yield* remember("epic", run.id, run.id, issue, { ...input, task: request });
-      const task = [request, privateHandoff(input.begun)].filter(Boolean).join("\n\n");
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const architect = input.architect ?? ARCHITECT;
       const prompts = yield* step(
@@ -132,7 +130,7 @@ export default workflow(
         for (const name of names)
           places[name] ??= yield* worktree(name);
 
-      const planning = yield* planOf({ input, run, branch, task, headline, issue, architect, prompts, places, worktree, inRepo, repos, names, about, owner, log });
+      const planning = yield* planOf({ input, run, branch, task: request, headline, issue, architect, prompts, places, worktree, inRepo, repos, names, about, owner, log });
       if (planning.stop) return yield* end(planning.stop);
       const working = planning.plan.repos.map((r) => r.repo);
       ({ plan, snapshot } = planning);
@@ -175,7 +173,7 @@ export default workflow(
 
       const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end });
 
-      const seams = yield* seamsOf({ input, run, task, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
+      const seams = yield* seamsOf({ input, run, task: request, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
       if (seams.length > 0) log.push(`# The seams\n\n${builtSeams(seams)}`);
 
       const failed = yield* wave(

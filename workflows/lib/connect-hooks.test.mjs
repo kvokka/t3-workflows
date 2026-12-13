@@ -20,9 +20,11 @@ await new Promise((resolve) => relay.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${relay.address().port}`;
 const script = (name, body) => writeFileSync(file(`bin/${name}`), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 mkdirSync(file("bin"));
-mkdirSync(file(".t3/userdata/logs"), { recursive: true });
 const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
-writeFileSync(file(".t3/userdata/logs/relay-client.ndjson"), tunnel("0".repeat(16)) + tunnel("a".repeat(16)));
+for (const [dir, key] of [[".t3", "b"], ["server", "a"]]) {
+  mkdirSync(file(`${dir}/userdata/logs`), { recursive: true });
+  writeFileSync(file(`${dir}/userdata/logs/relay-client.ndjson`), tunnel("0".repeat(16)) + tunnel(key.repeat(16)));
+}
 script("t3", `case "$1" in workflow) echo '[{"workflow":"github-comment","path":"/api/hooks/wf-github-comment.github/secret"}]';; *) echo '{"relayUrl":"${origin}/"}';; esac`);
 script("gh", `case "$*" in *--method*) echo "$*" >> ${home}/calls; cat >> ${home}/calls;; *) cat ${home}/hooks;; esac`);
 // The script has a repository of the test in place of those connected.
@@ -31,8 +33,9 @@ writeFileSync(file("roots.mjs"), `import { ROOTS } from ${JSON.stringify(new URL
 const connect = async (hooks) => {
   writeFileSync(file("calls"), "");
   writeFileSync(file("hooks"), JSON.stringify(hooks));
-  const env = { ...process.env, HOME: home, PATH: `${file("bin")}:${process.env.PATH}` };
-  const { stdout } = await promisify(execFile)(process.execPath, ["--import", file("roots.mjs"), new URL("./connect-hooks.mjs", import.meta.url).pathname], { env });
+  const env = { ...process.env, HOME: home, T3CODE_HOME: "~/server", PATH: `${file("bin")}:${process.env.PATH}` };
+  const { stdout } = await promisify(execFile)(process.execPath,
+    ["--import", file("roots.mjs"), join(import.meta.dirname, "connect-hooks.mjs")], { cwd: home, env });
   assert.doesNotMatch(stdout, /secret/);
   const [args, hook] = readFileSync(file("calls"), "utf8").trim().split("\n");
   return { stdout, args, hook: JSON.parse(hook) };

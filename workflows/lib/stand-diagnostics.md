@@ -10,7 +10,8 @@ The Docker count comes from `docker ps` in the current context, filtered by the 
 the stand ID. A positive count warrants checking the matching containers. Zero leaves other project names, Docker
 contexts and resources unaccounted for. A terminal run with zero matches can leave a stale record.
 
-Log names come from `~/.t3/workflow-files/<run>/stand-<id>/<attempt>/` for the saved stand. An owner preview uses
+Use the server's `T3CODE_HOME` (default `~/.t3`). Log names come from
+`$T3CODE_HOME/workflow-files/<run>/stand-<id>/<attempt>/` for the saved stand. An owner preview uses
 `<milestone>` or `<milestone>-again<round>`. A check uses `<milestone>-<check>`, with `-written` after
 writing the tests or `-fixed` after repairing startup. The workflow writes the files after a script exits.
 A retry of `stack-down` appends to its output and log. An E2E retry has its own `stack-e2e-<milestone>-<check>-again`

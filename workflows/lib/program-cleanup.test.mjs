@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { records } from "./test-runtime.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "stand-cleanup-"));
@@ -12,11 +12,16 @@ try {
   process.env.HOME = process.env.TMPDIR = dir;
   process.env.PATH = `${dir}:${process.env.PATH}`;
   mkdirSync(root, { recursive: true });
+  // Resolve a relative T3CODE_HOME in the directory where the server started.
+  process.chdir(join(dir, "o"));
+  process.env.T3CODE_HOME = "server";
+  mkdirSync("server");
   const row = { workflow: "program", id: "owner", status: "cancelled", endedAt: "then" };
   const child = { workflow: "review-loop", id: "child", key: "owner/e2e", status: "running", endedAt: null };
   T3.runs = ({ workflow }) => Effect.succeed(workflow === "program" ? [row] : [child]);
   T3.cancel = () => Effect.void;
   writeFileSync(join(dir, "t3"), `#!/bin/sh
+cd "$T3CODE_HOME" || exit 1
 case "$*" in
   "workflow show owner --json") cat "$HOME/journal" ;;
   "workflow show child --json") cat "$HOME/child" ;;
@@ -116,5 +121,6 @@ esac
     rmSync(join(dir, "clean"));
   }
 } finally {
+  process.chdir(dirname(dir));
   rmSync(dir, { recursive: true, force: true });
 }

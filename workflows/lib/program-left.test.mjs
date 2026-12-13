@@ -11,6 +11,7 @@ const loops = [];
 T3.runs = ({ keyPrefix }) => Effect.succeed(loops.filter((r) => r.key.startsWith(keyPrefix)));
 const { keptKey } = await import("./review-loop-continue.mjs");
 const { leftOf } = await import("./program-left.mjs");
+const { begunFor } = await import("./brief.mjs");
 const { home } = await import("./program-places.mjs");
 
 const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "program-left-"));
@@ -28,7 +29,10 @@ try {
   const kept = { worktree: root, branch: "program/p", base: git("rev-parse", "HEAD"), common: join(root, ".git"),
     task: "build", feedback: "", gaps: [], answers: [], evidence: [], round: 1 };
   const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
-  const left = () => leftOf(places, "program/p", [two, one]).run();
+  const left = async (attempts = [two, one]) => {
+    const found = await leftOf(places, "program/p", attempts, "resume", "setup").run();
+    return found && begunFor(found);
+  };
   assert.equal(await left(), null);
   // A loop that changed nothing and was reviewed leaves its review.
   loops.push({ id: "loop0", key: `${one.id}/build/root` });
@@ -78,7 +82,7 @@ try {
   git("switch", "-qc", "milestone/p-m1-3");
   commit("three");
   git("switch", "-q", "program/p");
-  const mixed = await leftOf(places, "program/p", [three, two, one]).run();
+  const mixed = await left([three, two, one]);
   assert.match(mixed, /the branch `milestone\/p-m1-3`: 1 commits/);
   assert.ok(mixed.includes("7/10") && !mixed.includes("8/10"));
 
@@ -91,7 +95,7 @@ try {
     "### Round 2, review: 7/10\n" + "x".repeat(7000) + "last blocker", "### Round 3, coder: blocked\nready for the format",
   ] });
   records.set(keptKey(later.id), { ...kept, answers: ["Use UTF-8"], history: [] });
-  const handoff = await leftOf(places, "program/p", [later, resumed, three]).run();
+  const handoff = await left([later, resumed, three]);
   assert.match(handoff, /7\/10.*last blocker.*ready for the format.*Use the existing file.*Write CSV.*Use UTF-8/s);
   assert.equal(handoff.split(earlier).length, 2);
   for (const { id } of [later, resumed, three]) assert.ok(handoff.includes(keptKey(id)));
@@ -106,7 +110,7 @@ try {
   git("-C", ".git/mirror", "update-ref", `refs/heads/${name}`, remote, previous);
   git("branch", "-f", name, "program/p");
   const local = git("rev-parse", name);
-  const report = () => leftOf(places, "program/p", [three]).run();
+  const report = () => left([three]);
   assert.ok((await report()).includes(remote));
   assert.equal(git("rev-parse", name), local);
   git("switch", name);

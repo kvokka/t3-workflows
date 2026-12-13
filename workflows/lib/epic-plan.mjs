@@ -11,7 +11,7 @@ import { PLANS, planResult } from "./epic-schema.mjs";
 import { Snapshot, snapshotOf, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
-import { neighboursOf, seamLines } from "./epic-text.mjs";
+import { neighboursOf, seamLines, taskFor } from "./epic-text.mjs";
 import { closureError } from "./program-told.mjs";
 import { EPIC } from "./program-keys.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -19,7 +19,8 @@ import { READ_RETRY, step } from "./step.mjs";
 // The plan approved, `{ plan, outline }`, or why the run ends without one, `{ stop }`.
 export const planOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, branch, task, headline, issue, architect, prompts, places, inRepo, names, about, owner, log } = ctx;
+    const { input, run, branch, headline, issue, architect, prompts, places, inRepo, names, about, owner, log } = ctx;
+    const task = taskFor(ctx);
     const inRoot = inRepo("root");
     const tell = {
       runId: run.id,
@@ -73,11 +74,12 @@ export const planOf = (ctx) =>
             task, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics: topics(known.value),
             timeout: SESSION_TIMEOUT, quiet: QUIET, commits: commitsOf(EPIC, run.id, issue),
           }) + (input.begun
-            ? "\n\nPlan the work that remains. Give each repository with commits or stashes to recover a task, " +
+            ? "\n\nPlan the work that remains. Apply each owner answer to every affected task without quoting the private handoff. " +
+              "Give each repository with commits or stashes to recover a task, " +
               "even if recovery is all it needs. The exception is a root with only shared documents to recover " +
               "and no other task. Merge those changes yourself."
             : "");
-      const draft = yield* turn(`plan-${n}`, planResult(reviewed), brief);
+      const draft = yield* turn(`plan-${n}`, planResult(found), brief);
       if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
       found = answered(found, draft);
       // A draft can ask who owns the work before it has a single task to route.
@@ -88,7 +90,7 @@ export const planOf = (ctx) =>
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         snapshot = drafted.value;
         const errors = planErrors(draft, names, snapshot.rules.topics.map((t) => t.name));
-        const oversized = issue && input.waited && closureError(input.waited, names, draft.rest);
+        const oversized = issue && input.waited && closureError(input.waited, names, draft.rest, run.id);
         if (oversized) errors.push(oversized);
         if (errors.length) {
           said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;

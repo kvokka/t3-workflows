@@ -17,8 +17,10 @@ process.env.PATH = dir + ":" + process.env.PATH;
 const root = join(dir, "o/root"), worker = join(dir, "o/worker");
 const cli = fileURLToPath(new URL("./project.mjs", import.meta.url));
 const list = [root, worker].map((workspaceRoot) => ({ workspaceRoot }));
-const check = (args, input = list) => spawnSync(process.execPath, [cli, ...args],
-  { cwd: root, input: JSON.stringify(input), encoding: "utf8" });
+const check = (args, input = list, cwd = root) => spawnSync(process.execPath, [cli, ...args], {
+  cwd, env: { ...process.env, T3CODE_HOME: "server", EXPECTED_HOME: join(cwd, "server") },
+  input: JSON.stringify(input), encoding: "utf8",
+});
 const starts = (result, heads) => {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual([...result.stdout.matchAll(/starts at (\w+)/g)].map((m) => m[1]), [heads.root, heads.worker]);
@@ -41,6 +43,7 @@ T3.runs = () => Effect.succeed([]);
 
 try {
   writeFileSync(join(dir, "t3"), `#!/bin/sh
+test "$PWD/$T3CODE_HOME" = "$EXPECTED_HOME" || exit 1
 case "$*" in
   "workflow store list ${key} --json") cat "$HOME/records" ;;
   "workflow store list ${branch}/name --json") cat "$HOME/name" ;;
@@ -105,6 +108,7 @@ cat "$HOME/pages"`, { mode: 0o755 });
   starts(check([...launch, "--program", "p"]), recovered.heads);
   const prepared = await setupOf(root, branch, undefined, "run", recovered).run();
   assert.equal(git(prepared.places.worker, "rev-parse", "HEAD"), original);
+  starts(check(continuation, list, prepared.worktree), recovered.heads);
 
   // The advertised tip is newer than the local program. The CLI can fetch objects,
   // but only the workflow may advance the branch after verifying milestone history.

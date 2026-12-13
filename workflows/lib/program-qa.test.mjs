@@ -20,7 +20,10 @@ Object.assign(process.env, {
 });
 mkdirSync(process.env.TMPDIR);
 const comments = [];
+let pushes = 0;
+let attempts = 0;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "git" && args[0] === "push") pushes++;
   if (projectCommand(file, args)) return execFile(file, args, options, done);
   assert.equal(file, "gh");
   if (args[0] === "api") {
@@ -28,7 +31,11 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
     return done(null, JSON.stringify({ data: { resource } }), "");
   }
   assert.deepEqual(args.slice(0, 2), ["issue", "comment"]);
-  comments.push({ body: args.at(-1), viewerDidAuthor: true, url: "comment" });
+  const body = args.at(-1);
+  const delivery = body.endsWith("<!-- t3 program demo m10 qa-1 -->");
+  if (delivery && ++attempts === 1) return done(new Error("rejected"), "", "rejected");
+  comments.push({ body, viewerDidAuthor: true, url: "comment" });
+  if (delivery) return done(new Error("reply lost"), "", "reply lost");
   done(null, "comment", "");
 });
 syncBuiltinESMExports();
@@ -50,7 +57,8 @@ T3.agent = history.agent((name, { brief, returns }) => {
   for (const shot of ["../outside.png", "", ".git/hook", "sub/.pre-commit-config.yaml"])
     assert.match(validate(returns, { report: "", checks: [{ ...checks[0], shot }] }), /under/);
   if (name === "qa-8-1-recapture") Object.assign(checks[0], { state: "blocked", shot: "", bytes: 0 });
-  return { outcome: "done", value: { report: "Checked CSV", checks } };
+  const report = name === "qa-10-1" ? "Checked CSV. ".repeat(5000) : "Checked CSV";
+  return { outcome: "done", value: { report, checks } };
 });
 const { stopStands } = await import("./program-stack.mjs");
 const { settle } = await import("./program-merge.mjs");
@@ -156,6 +164,20 @@ try {
   }
   assert.doesNotMatch(comments.at(-1).body, /size changed/);
 
+  // The first comment fails and the reply to the retry is lost. Resume finds the marker.
+  history.journal.clear();
+  const before = pushes;
+  await assert.rejects(check(10), /reply lost/);
+  assert.match(history.journal.get("gh-qa-10-1").reason, /rejected/);
+  assert.ok(!records.has("stands/run10/demo"));
+  const sent = git(origin, "rev-parse", "qa/demo/m10-1");
+  assert.equal((await check(10)).shown, null);
+  assert.equal(pushes, before + 1);
+  assert.equal(attempts, 2);
+  assert.ok(sessions.has("qa-10-1"));
+  assert.match(comments.at(-1).body, /text shortened/);
+  assert.ok(comments.at(-1).body.includes(`[QA evidence](${url}/tree/${sent})`));
+
   // A missing capture cannot turn a performed check into a skip or erase a failure.
   for (const n of [8, 9]) {
     history.journal.clear();
@@ -229,6 +251,10 @@ try {
   for (const checks of [[], [pass], [pass, pass], [pass, { ...blocked, id: "C" }]])
     assert.match(validateChecks(checks), /per planned id/);
   assert.equal(validateChecks([pass, blocked]), true);
+  assert.equal(validateChecks([{ ...blocked, id: "A" }, blocked]), true);
+  assert.equal(validateChecks([pass, { ...pass, id: "B", shot: "b.txt" }]), true);
+  for (const shot of ["a.txt", "./a.txt", "sub/../a.txt", join(tmp, "a.txt")])
+    assert.match(validateChecks([pass, { ...pass, id: "B", shot }]), /separate evidence file/);
   assert.match(validateChecks([pass, { ...blocked, state: "fail" }]), /under/);
   assert.match(validateChecks([{ ...pass, bytes: 501 * 1024 }, blocked]), /500 KiB/);
   await assert.rejects(evidence(tmp, [{ ...pass, shot: "missing.txt" }], false).run(), /ENOENT/);

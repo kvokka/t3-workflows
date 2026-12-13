@@ -26,8 +26,7 @@ matter of taste is no fix: the loops still change their own code behind the seam
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+{{submission}}
 
 - `fixes`: one per defect: `repo`, the side that makes it (a name above, exactly), and `fix`. Empty when the seam holds.
 - `note`: the review in a few lines, for the log of the epic.

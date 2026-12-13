@@ -2,6 +2,7 @@
 // the repositories of the root, or, where the root is the only repository (`loop` of the setup), a review loop of the
 // root, which gets the architect's task as it is, on a branch the program makes for the milestone.
 import { EpicResult } from "./epic-schema.mjs";
+import { begunFor } from "./brief.mjs";
 import { onBranch, verifyTree } from "./ownership.mjs";
 import { EPIC, LoopIntent, builtOf, loopBranch, tagOf } from "./program-keys.mjs";
 import { LOOP, loopLimits, child, fill, git, hasBranch, tree } from "./shell.mjs";
@@ -56,7 +57,8 @@ export const buildOf = (c) => (suffix, more, before) =>
     const here = setup.loop && !before ? yield* step(`${name}/branch`, {
       returns: S.Struct({ from: S.String, begun: S.String }),
     }, branchFor(c, key)) : null;
-    const begun = [!milestone.fresh && setup.left, here?.begun].filter(Boolean).join("\n\n");
+    const left = !milestone.fresh && setup.left;
+    const begun = setup.loop ? [begunFor(left, ["root"]), here?.begun].filter(Boolean).join("\n\n") : left;
     const task = [milestone.task, more].filter(Boolean).join("\n\n");
     yield* title(`${m} · it is built${suffix ? " again" : ""} · ${milestone.title}`);
     const built = yield* child(

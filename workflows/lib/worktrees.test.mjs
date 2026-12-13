@@ -85,6 +85,8 @@ try {
     } else {
       const remove = () => removeWorktree({ path: root, worktree: path, head }, branch, workflow).run();
       git(root, "worktree", "unlock", path);
+      git(path, "switch", "--detach");
+      await assert.rejects(remove(), /Cannot confirm ownership/);
       git(path, "switch", "-qc", "other");
       await assert.rejects(remove(), /Cannot confirm ownership/);
       git(path, "switch", branch);

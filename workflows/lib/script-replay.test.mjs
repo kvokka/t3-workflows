@@ -36,12 +36,12 @@ const crash = async (script, seconds = 10, log = "") => {
   }
 };
 const hold = 'echo start >> "$HOME/order"; while ! test -e "$HOME/release"; do sleep .02; done; echo finish >> "$HOME/order"';
-const testCrash = async (retry, script = hold, log) => {
+const testCrash = async (retry, script = hold, log, wait = 300) => {
   const release = join(tmp, "release");
   await crash(script, 10, log);
   try {
     // Release the orphan only after the replacement has had a chance to run.
-    const releaseLater = delay(300).then(() => writeFileSync(release, ""));
+    const releaseLater = delay(wait).then(() => writeFileSync(release, ""));
     await Promise.all([retry(), releaseLater]);
     for (let i = 0; i < 100 && !readFileSync(order, "utf8").includes("finish"); i++) await delay(10);
     assert.equal(readFileSync(order, "utf8"), "start\nfinish\nretry\n");
@@ -63,17 +63,23 @@ try {
 
   // A server slot can be reassigned while the old CI is still running. One other checkout
   // can start immediately. A third must wait even though it has its own checkout lock.
-  const ci = (repo, command) => {
+  const ci = (repo, command, seconds = 10) => {
     const path = join(tmp, "o", repo);
     mkdirSync(path);
-    return runScript(command, path, { seconds: 10, log: join(tmp, `${repo}.log`) }).run();
+    return runScript(command, path, { seconds, log: join(tmp, `${repo}.log`) }).run();
   };
   const busy = join(tmp, "busy");
   const peer = ci("peer", 'touch "$HOME/busy"; while test -e "$HOME/busy"; do sleep .02; done');
   try {
     for (let i = 0; i < 500 && !existsSync(busy); i++) await delay(10);
     assert.ok(existsSync(busy));
-    await testCrash(async () => assert.equal((await ci("next", retry)).code, 0), hold, join(tmp, "orphan.log"));
+    // Both slots stay taken longer than the next command's entire execution budget.
+    await testCrash(async () => {
+      const began = Date.now();
+      const result = await ci("next", retry, 1);
+      assert.ok(Date.now() - began > 1000);
+      assert.deepEqual(result, { code: 0, timedOut: false });
+    }, hold, join(tmp, "orphan.log"), 1300);
   } finally {
     rmSync(busy, { force: true });
     assert.equal((await peer).code, 0);
@@ -99,7 +105,7 @@ try {
 
   // A nonzero post-checkout leaves a clean, locked registration too.
   const branch = "epic/broken";
-  const path = worktreePath(cwd, branch);
+  const path = await worktreePath(cwd, branch).run();
   const prepare = () => worktreeOf(cwd, branch, git(cwd, "rev-parse", "HEAD"), undefined, { id: "broken" }).run();
   writeFileSync(join(tmp, "post-checkout"), '#!/bin/sh\necho failed >&2\nexit 9\n');
   await assert.rejects(prepare(), /failed/);

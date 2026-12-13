@@ -3,6 +3,8 @@
 import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, bullets, launch, wavePoll, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
 import { FAN_OUT } from "./parallel.mjs";
+import { begunFor } from "./brief.mjs";
+import { withProviders } from "./epic-text.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
 import { CHANGED_RULES, Snapshot, snapshotOf, rootAt, rulesStamp, rulesText, manualChecks } from "./epic-rules.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
@@ -72,7 +74,10 @@ export const loopsOf = (ctx) =>
                 { returns: S.Boolean, retry: READ_RETRY },
                 Effect.map(T3.store.entry(keptKey(before.runId), Kept).get, Option.isSome),
               ));
-              const source = kept ? { continue: before.runId } : before?.source ?? { base: places[repo].base, task };
+              const source = kept ? { continue: before.runId } : before?.source ?? {
+                base: places[repo].base, task,
+                ...(input.begun && { begun: begunFor(input.begun, withProviders(repo, plan.seams)) }),
+              };
               const next = before && task ? {
                 ...source, followUps: [...(source.followUps ?? []), { source: more ? "owner" : "epic", text: task }],
               } : source;
@@ -82,7 +87,6 @@ export const loopsOf = (ctx) =>
                 worktree: places[repo].path,
                 epic: { id, repo, working, rules: rulesFor([repo]), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending },
                 ...next,
-                ...(input.begun && { begun: input.begun }),
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
