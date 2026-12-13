@@ -77,20 +77,24 @@ export const planOf = (ctx) =>
           });
       const draft = yield* turn(`plan-${n}`, Plan, brief);
       if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
-      // The architect may add a topic in its commit: the names are checked against the root as it left it.
-      const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics, retry: READ_RETRY }, topicsOf(places.root.path));
-      if (drafted.outcome === "failed") return { stop: drafted.reason };
-      const errors = planErrors(draft, names, drafted.value.map((t) => t.name));
-      if (errors.length) {
-        said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;
-        continue;
-      }
-      // A valid plan has a single task for each repository, including both sides of every seam.
-      const added = yield* scouts.scout(draft.repos.map((r) => r.repo));
-      if (added) {
-        expansions++;
-        said = `The plan involves more repositories. Their scouts found:\n\n${added}`;
-        continue;
+      // A draft can ask who owns the work before it has a single task to route.
+      const open = draft.question?.trim();
+      if (!open) {
+        // The architect may add a topic in its commit: the names are checked against the root as it left it.
+        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics, retry: READ_RETRY }, topicsOf(places.root.path));
+        if (drafted.outcome === "failed") return { stop: drafted.reason };
+        const errors = planErrors(draft, names, drafted.value.map((t) => t.name));
+        if (errors.length) {
+          said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;
+          continue;
+        }
+        // A valid plan has a single task for each repository, including both sides of every seam.
+        const added = yield* scouts.scout(draft.repos.map((r) => r.repo));
+        if (added) {
+          expansions++;
+          said = `The plan involves more repositories. Their scouts found:\n\n${added}`;
+          continue;
+        }
       }
       const text =
         `## ${draft.title}\n\nCriteria:\n${bullets(draft.criteria)}\n\n` +
@@ -105,7 +109,7 @@ export const planOf = (ctx) =>
       // response to the findings (an empty list means the architect took them all).
       if (draft.replies) disputed = draft.replies;
       // A plan with an open question waits for the owner's answer before it is reviewed.
-      if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
+      if (!open && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
         if (disputed.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(disputed)}`;
         const review = yield* reviewOf({
@@ -145,13 +149,13 @@ export const planOf = (ctx) =>
       const remarks = remarksOf(found);
       const shown = [text, remarks, ...found.missing].filter(Boolean).join("\n\n");
       const stopping = "End the run. The root's branch keeps what the architect committed.";
-      const question = draft.question
+      const question = open
         ? {
             title: "Question of the architect",
             kind: "question",
             decide: "The architect of the epic needs your decision",
             why: "no repository can settle it, and the plan depends on it. Nothing is built until you answer.",
-            facts: [draft.question],
+            facts: [open],
             folded: { "The plan so far": shown },
             choices: [
               { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
@@ -169,11 +173,11 @@ export const planOf = (ctx) =>
       if (question) {
         const answer = yield* owner(question);
         // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.
-        const choice = Option.isSome(answer) ? answer.value.choice : draft.question ? "answer" : "approve";
+        const choice = Option.getOrNull(answer)?.choice;
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
-        if (choice === "answer") {
-          if (Option.isSome(answer)) answers.push(`- Asked about ${draft.question || shown}\n  The owner answered: ${answer.value.reason}`);
-          if (!draft.question) {
+        if (open || choice === "answer") {
+          if (Option.isSome(answer)) answers.push(`- Asked about ${open || shown}\n  The owner answered: ${answer.value.reason}`);
+          if (!open) {
             found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
             disputed = [];
           }

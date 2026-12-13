@@ -5,6 +5,7 @@ import "./test-runtime.mjs";
 const { board, declare, unseen, Requests } = await import("./requests.mjs");
 const { coderResult } = await import("./review-loop-schemas.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
+const epic = (repo) => ({ repo, working: ["client", "server", "other", "proxy"] });
 const csv = { id: "export", to: "server", need: "CSV", why: "downloads" };
 const ready = { from: "client", id: csv.id, status: "done", note: "CSV ready" };
 const read = () => board("demo").run();
@@ -71,7 +72,7 @@ test("only the exact answer shown to the asker can be acknowledged", async () =>
 
 test("only an epic requires an explicit list, including an intentional withdrawal", async () => {
   const shown = await setup();
-  const { fields, validate } = coderResult({ repo: "client" }, shown);
+  const { fields, validate } = coderResult(epic("client"), shown);
   assert.equal(fields.requests, Requests);
   assert.equal(coderResult(null, []).fields.requests, undefined);
   assert.equal(validate({ requests: [] }), true);
@@ -81,17 +82,19 @@ test("only an epic requires an explicit list, including an intentional withdrawa
 
 test("ids are unique per asker and answers must identify one incoming request", async () => {
   const shown = await setup();
-  const valid = (requests, answers) => coderResult({ repo: "server" }, shown).validate({ requests, answers });
+  const valid = (requests, answers) => coderResult(epic("server"), shown).validate({ requests, answers });
   for (const id of ["", " ", " export", "export "]) assert.match(valid([{ ...csv, id }]), /id/);
-  assert.match(valid([csv]), /another repository/);
+  for (const to of ["server", "clinet", "root", "client "])
+    assert.match(valid([{ ...csv, to }]), /another repository with a task/);
+  assert.equal(valid([{ ...csv, to: "client" }]), true);
   assert.match(valid([{ ...csv, to: "client" }, { ...csv, to: "proxy" }]), /unique/);
   assert.match(valid([], [ready, ready]), /once/);
   assert.match(valid([], [{ ...ready, from: "other" }]), /shown/);
-  assert.match(coderResult({ repo: "other" }, shown).validate({ requests: [], answers: [ready] }), /shown/);
+  assert.match(coderResult(epic("other"), shown).validate({ requests: [], answers: [ready] }), /shown/);
   await declare("demo", "other", [csv], [], shown).run();
   const both = await read();
   const answers = [ready, { ...ready, from: "other", note: "second" }];
-  assert.equal(coderResult({ repo: "server" }, both).validate({ requests: [], answers }), true);
+  assert.equal(coderResult(epic("server"), both).validate({ requests: [], answers }), true);
   await answer(both, ...answers);
   assert.deepEqual((await read()).map((q) => q.answer.note), ["CSV ready", "second"]);
 });

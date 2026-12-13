@@ -2,10 +2,35 @@
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
 import { oneShot, persist } from "./persist.mjs";
-import { bullets, fill } from "./shell.mjs";
+import { bullets, fill, showRun } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 import { seamReview, sideResult } from "./epic-schema.mjs";
 
 const { agent, title } = T3;
+const REVIEW_CONCURRENCY = 2;
+const reviewName = (s) => `seam-${s.number}-review`;
+
+// Read actual intervals from the journal. Timing the wait here would measure replay instead.
+const reviewStats = (id, batch) => Effect.gen(function* () {
+  const { steps } = yield* showRun(id);
+  const events = [];
+  for (const s of batch) {
+    const entry = steps.find((row) => row.name === reviewName(s));
+    const start = Date.parse(entry?.startedAt);
+    const end = Date.parse(entry?.endedAt);
+    if (!(end > start)) return yield* Effect.fail(new Error(`Missing or invalid interval for ${reviewName(s)}`));
+    events.push([start, 1], [end, -1]);
+  }
+  // At the same instant a slot is released before it can be filled again.
+  events.sort(([a, x], [b, y]) => a - b || x - y);
+  let active = 0;
+  let peak = 0;
+  for (const [, delta] of events) {
+    active += delta;
+    peak = Math.max(peak, active);
+  }
+  return { seams: batch.map((s) => s.number), elapsedMs: events.at(-1)[0] - events[0][0], peak };
+});
 
 function* batches(seams) {
   let batch = [];
@@ -101,7 +126,7 @@ export const seamsOf = (ctx) =>
     const seamReviewer = input.seamReviewer === undefined ? SEAM_REVIEWER : input.seamReviewer;
     const review = (s) => {
       const sides = [s.provider, ...s.consumers];
-      return oneShot(`seam-${s.number}-review`, {
+      return oneShot(reviewName(s), {
         project: repos[s.provider].path,
         workspace: inRepo(s.provider),
         model: seamReviewer,
@@ -128,8 +153,13 @@ export const seamsOf = (ctx) =>
       yield* turn(batch, "use", (s) => s.consumers);
       yield* turn(batch, "gaps", (s) => s.gaps.length ? [s.provider] : []);
       if (seamReviewer) {
-        for (const s of batch) {
-          const result = yield* review(s);
+        const reviews = yield* Effect.all(batch.map(review), { concurrency: REVIEW_CONCURRENCY });
+        yield* step.try(`seam-${batch[0].number}-reviews`, {
+          returns: Schema.Struct({ seams: Schema.Array(Schema.Number), elapsedMs: Schema.Number, peak: Schema.Number }),
+          retry: READ_RETRY,
+        }, reviewStats(run.id, batch));
+        for (const [i, s] of batch.entries()) {
+          const result = reviews[i];
           if (result.outcome === "done") s.fixes = result.value.fixes;
           log.push(`# The review of the seam ${s.number}\n\n` + (result.outcome === "done"
             ? `${result.value.note}\n\n${bullets(s.fixes.map((f) => `\`${f.repo}\`: ${f.fix}`))}`

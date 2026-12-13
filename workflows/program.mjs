@@ -24,7 +24,7 @@ import { setupOf } from "./lib/program-places.mjs";
 import { stopOnCancel } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { bullets, drainChildren, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { bullets, drainChildren, exec, invalidLimits, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -66,6 +66,8 @@ export default workflow(
   },
   (input, run) =>
     Effect.gen(function* () {
+      const invalid = invalidLimits({ ...input.epic, milestones: input.milestones });
+      if (invalid) return yield* stop(invalid);
       const id = input.program ?? run.id.slice(0, 8);
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;

@@ -1,9 +1,12 @@
 // Exercise the actual plan, seam briefs and loop inputs with disposable checkouts and fake T3.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mock } from "node:test";
+import { fromText } from "./step.mjs";
 import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
@@ -20,12 +23,30 @@ const models = new Map();
 const custom = (model) => ({ instanceId: "local", model });
 const loops = new Map();
 const active = new Set();
+const finished = [];
+const stats = new Map();
+let readers = 0;
+let peak;
 let answers;
+const execFile = childProcess.execFile;
+mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "git") return execFile(file, args, options, done);
+  assert.equal(file, "t3");
+  assert.deepEqual(args, ["workflow", "show", args[2], "--json"]);
+  assert.equal(readers, 0);
+  const steps = [[0, 31], [1, 10], [10, 20]].map(([start, end], i) => ({
+    name: `seam-${i + 1}-review`, startedAt: new Date(start * 1000).toISOString(), endedAt: new Date(end * 1000).toISOString(),
+  }));
+  if (args[2] === "repairs") steps[1].endedAt = null;
+  done(null, JSON.stringify({ steps }), "");
+});
+syncBuiltinESMExports();
 const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
 const { step } = T3;
 Object.assign(T3, {
   step: fakeStep((name, opts, body) => {
     if (name.endsWith("/stopped")) return Effect.succeed(null);
+    if (name.endsWith("-reviews")) return Effect.tap(body, (result) => Effect.sync(() => stats.set(name, result)));
     if (name.includes("/diagnosis-")) return Effect.succeed({ dead: true, details: "failed" });
     return step(name, opts, body);
   }),
@@ -45,7 +66,17 @@ Object.assign(T3, {
     if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
     assert.ok(!active.has(project), name);
     active.add(project);
-    await Promise.resolve();
+    if (name.endsWith("-review")) {
+      peak = Math.max(peak, ++readers);
+      assert.equal(active.size, readers);
+      if (name === "seam-1-review") await new Promise(setImmediate);
+      else await Promise.resolve();
+      readers--;
+      finished.push(name);
+    } else {
+      assert.equal(readers, 0, name);
+      await Promise.resolve();
+    }
     active.delete(project);
     if (answers[name] === null) return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
     const value = answers[name] ?? (name.endsWith("-review") ? { fixes: [], note: "" } : {
@@ -70,6 +101,9 @@ const build = async (id, given = {}, seams = independent, input = {}) => {
   models.clear();
   briefs.clear();
   loops.clear();
+  stats.clear();
+  finished.length = 0;
+  peak = 0;
   answers = given;
   plan.seams = seams;
   await epic.body({ root, task: "List items", worktrees, ...input }, { id }).run();
@@ -94,6 +128,10 @@ try {
     "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve",
     "seam-1-web/use", "seam-1-mobile/use", "seam-1-review", "seam-2-review", "seam-3-review",
   ]);
+  assert.equal(peak, 2);
+  assert.deepEqual(finished, ["seam-2-review", "seam-3-review", "seam-1-review"]);
+  assert.match(briefs.get("summary"), /review of the seam 1.*review of the seam 2.*review of the seam 3/s);
+  assert.deepEqual(fromText(stats.get("seam-1-reviews").value), { seams: [1, 2, 3], elapsedMs: 31000, peak: 2 });
   const { SEAM_REVIEWER, SEAM, ARCHITECT } = await import("./sessions.mjs");
   assert.deepEqual(models.get("plan-1"), ARCHITECT);
   assertReviewBrief(briefs.get("plan-1-review-1"));
@@ -111,11 +149,14 @@ try {
   const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
   const input = { architect: custom("planner"), seam: custom("side"), seamReviewer: custom("review") };
   await build("repairs", {
+    "seam-1-review": null,
     "seam-1-web/use": { contracts: [row(3, "list", ["quantity"]), row(1, "ids"), row(2, "old", ["currency"])] },
     "seam-2-review": review("prices", "web"),
     "seam-3-review": review("mobile", "web"),
     "seam-2-web/fix-consumer": { contracts: [row(3, "counts", ["unit"]), row(2, "money")] },
   }, independent, input);
+  assert.match(briefs.get("summary"), /review of the seam 1\s+\(no review: .*review of the seam 2.*repair prices/s);
+  assert.match(stats.get("seam-1-reviews").reason, /invalid interval for seam-2-review/);
   assert.deepEqual(models.get("plan-1"), input.architect);
   assert.deepEqual(models.get("seam-1-review"), input.seamReviewer);
   assert.deepEqual(models.get("seam-1-root/serve"), input.seam);
@@ -136,15 +177,20 @@ try {
     const steps = await build("ordered", { "seam-1-review": review("web") }, [link("root"), next]);
     assert.ok(steps.indexOf("seam-1-web/fix-consumer") < steps.indexOf(`seam-2-${next.provider}/serve`));
     assert.equal(steps.at(-1), "seam-2-review");
+    assert.equal(stats.size, 2);
+    assert.deepEqual(fromText(stats.get("seam-2-reviews").value), { seams: [2], elapsedMs: 9000, peak: 1 });
   }
   const unreviewed = await build("skip", {}, independent, { seamReviewer: null });
   assert.ok(!unreviewed.some((name) => name.endsWith("-review")));
+  assert.equal(stats.size, 0);
   const retry = await build("retry", { "seam-1-web/use": null });
   assert.ok(retry.includes("seam-1-web/use-again"));
   assert.match(loops.get("web"), /use-again-item3/);
   await assert.rejects(build("stop", { "seam-1-web/use": null, "seam-1-web/use-again": null }), /the owner ended the run/);
   assert.ok(!briefs.has("seam-1-review") && !loops.size);
 } finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
   rmSync(tmp, { recursive: true, force: true });
 }
 

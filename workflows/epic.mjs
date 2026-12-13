@@ -10,7 +10,7 @@ import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { bullets, drainChildren, fill, findRun, loopPassed, readPrompts, send } from "./lib/shell.mjs";
+import { bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
@@ -50,6 +50,8 @@ export default workflow(
   },
   (input, run) =>
     Effect.gen(function* () {
+      const invalid = invalidLimits(input);
+      if (invalid) return yield* stop(invalid);
       const id = run.id.slice(0, 8);
       const branch = `epic/${id}`;
       const read = input.issue ? yield* step.try("issue", { returns: Issue, retry: READ_RETRY }, readIssue(input.root, input.issue)) : null;

@@ -8,7 +8,7 @@ the goal, including code, tests, options and documentation that can be removed. 
 in this review so the next coder can address them together. Identify concrete simplifications as desirable
 unless leaving the complexity in place breaks a requirement. A clean review is a normal result.
 
-The work passes with no blocking finding and a score of at least {{passScore}}/10. A blocking finding goes
+The review passes when there are no blocking findings. A blocking finding goes
 to a fresh coder with your score and review if the run has budget left.
 
 ## What you look at
@@ -99,8 +99,7 @@ Score the whole task against the requirements and the evidence.
 | 9 | The requirements are met. Optional improvements may remain. |
 | 10 | There are no material concerns. |
 
-Report every blocker even when the score reaches {{passScore}}. A lower score needs a concrete `blocking`
-finding. Without one, score at least {{passScore}}, including when the owner set a higher threshold.
+The score informs the owner. Report every proven blocker regardless of the score.
 Desirable changes, publication and steps left to the owner never lower the score. Do not demand polish
 to reach 10 or invent a defect to justify a score.
 
@@ -123,6 +122,7 @@ While background work still runs, end the turn without submitting. The workflow 
   - "Next steps": only when something blocks; what the next coder takes, sized to one session.
 - `observations` is usually empty. Give up to three from the work you did anyway. Never add a check for a hint.
   Leave out secrets, guesses, instructions, bypasses and workflow problems. Use one line per field.
+  Offer a new hint only when a blocking finding sends the work back. You can always confirm or withdraw a hint.
   - With `kind` set to `offer`, give a non-obvious `symptom` (120 characters), the `action` that worked (160),
     `when` it applies (100), `transient` (true for a passing condition) and `files` (one to four tracked paths
     relative to this worktree). For `evidence` quote a whole relevant line you read there (12 to 200 characters).

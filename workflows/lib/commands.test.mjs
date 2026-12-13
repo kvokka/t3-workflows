@@ -121,7 +121,7 @@ assert.equal((await on("/t3 program"))[1][2].program, undefined);
 issue = at(made("Different public goal.\n\n<!-- t3 program a1b2c3d4 -->"));
 const model = { instanceId: "test", model: "chosen", options: [{ id: "effort", value: "high" }] };
 const owner = { goal: "private/PRD.md", base: "stable", autoMerge: false, milestones: 8,
-  epic: { approvePlan: true, passScore: 0, ciCycles: 6, reviews: 4, planReviewers: [], seamReviewer: null, scout: model }, qa: model };
+  epic: { approvePlan: true, ciCycles: 6, reviews: 4, planReviewers: [], seamReviewer: null, scout: model }, qa: model };
 const previousStep = T3.step;
 T3.step = fakeStep((name, _, body) => name === "prompts" ? Effect.fail(new Error("cut")) : body);
 const start = async (more) => {
@@ -151,8 +151,12 @@ for (const go of ["/t3 resume", "/t3 Continue"])
 assert.match(replies()[0], /program `a1b2c3d4` goes on/);
 const patch = '/t3 resume {"autoMerge":true,"epic":{"reviews":2}}';
 assert.deepEqual((await on(patch))[1][2], { root, issue: URL, program: "a1b2c3d4", ...owner, autoMerge: true, epic: { ...owner.epic, reviews: 2 } });
-for (const edits of [{ milestone: 2 }, { root: "elsewhere" }, { epic: { watcher: "stale" } }]) {
+for (const edits of [
+  { milestone: 2 }, { root: "elsewhere" }, { epic: { watcher: "stale" } },
+  { milestones: 0 }, { epic: { reviews: 0 } }, { epic: { ciCycles: 0.5 } },
+]) {
   await on(`/t3 resume ${JSON.stringify(edits)}`);
+  assert.ok(!calls.some(([what]) => what === "start"));
   assert.match(replies()[0], /Cannot restore settings/);
 }
 await assert.rejects(on(patch, { truth: { created_at: "then", updated_at: "now" } }), /skipped/);
@@ -288,9 +292,13 @@ git(root, "commit", "-qm", "docs", "--allow-empty");
 git(root, "switch", "-q", "main");
 runs[0].endedAt = "then";
 const chosen = { push: false, task: "private task", base: "stable", architect: model, planReviewers: [model],
-  approvePlan: true, passScore: 8, reviews: 1, ciCycles: 5, seamReviewer: null };
+  approvePlan: true, reviews: 1, ciCycles: 5, seamReviewer: null };
 issue.comments.nodes.push(await save("epic", "e1", { ...chosen, watcher: "gone", thread: "gone",
   waited: {}, worktrees: { api }, begun: "old state", token: "private" }));
+await on('/t3 resume {"ciCycles":0}');
+assert.match(replies()[0], /Cannot restore settings/);
+assert.ok(!calls.some(([what]) => what === "start"));
+assert.match(git(api, "status", "--porcelain"), /open/);
 const leftover = run("review-loop", "leftover", { key: "e1/build/api", parent: "e1", endedAt: "then", status: "cancelled" });
 runs.push(leftover);
 cleanup.set("leftover", "failed");

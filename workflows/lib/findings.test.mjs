@@ -107,7 +107,7 @@ assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
 
 // Clarifying the currency neither accepts a dispute nor dismisses the reviewer's finding.
 const currency = { choice: "answer", reason: "EUR" };
-const clarify = { ...task, question: "Which currency?" };
+const clarify = { ...task, repos: [], question: "Which currency?" };
 for (const next of [task, { ...task, replies: refused("the check exists") }]) {
   got = await epic({
     ...twice, "plan-2-review-1": review(["blocking", "no check"]),

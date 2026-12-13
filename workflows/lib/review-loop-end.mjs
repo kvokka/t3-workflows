@@ -10,11 +10,11 @@ const S = Schema;
 
 // `finish` and `end` of a run. `state` gives its task, headline and last result of the CI as they stand when the run
 // ends; `history` and `answers` grow in place.
-export const ending = ({ input, run, prompts, keep, workspaceOf, history, answers, state }) => {
+export const ending = ({ input, run, prompts, budget, keep, workspaceOf, history, answers, state }) => {
   // The end of every run: a summary of the whole task, for `thread` and the run's result.
   const finish = (outcome, setup, reviewedHead) =>
     Effect.gen(function* () {
-      const { task, headline, lastCi, score } = state();
+      const { task, headline, lastCi, feedback, score } = state();
       let summary = null;
       let where = "";
       let head = null;
@@ -28,21 +28,22 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           else outcome = `not passed: the tree changed after the gate (${reviewedHead} to ${at.head}, ${at.dirty} uncommitted paths)`;
         }
         where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
+        const render = (ci) => fill(prompts.summary, {
+          outcome,
+          ...setup,
+          head,
+          task,
+          answers: answers.join("\n\n") || "(none)",
+          history: history.join("\n\n") || "(none)",
+          ci,
+        });
         const summed = yield* oneShot("summary", {
           project: input.project,
           workspace: workspaceOf(setup),
           model: input.summarizer ?? SUMMARIZER,
           title: `${headline} · summary`,
           timeout: SUMMARY_TIMEOUT,
-          brief: fill(prompts.summary, {
-            outcome,
-            ...setup,
-            head,
-            task,
-            answers: answers.join("\n\n") || "(none)",
-            history: history.join("\n\n") || "(none)",
-            ci: lastCi,
-          }),
+          brief: yield* budget("summary", render(lastCi), () => render(feedback)),
         });
         summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
       }

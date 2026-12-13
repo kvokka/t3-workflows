@@ -8,7 +8,7 @@ import { mock } from "node:test";
 import { fakeStep, records } from "./test-runtime.mjs";
 
 const { loopsOf } = await import("./epic-loops.mjs");
-const { lessons } = await import("./lessons.mjs");
+const { lessons, finishLessons } = await import("./lessons.mjs");
 const root = mkdtempSync(join(tmpdir(), "lessons-"));
 const project = join(root, "o", "app");
 const other = join(root, "o", "other");
@@ -87,7 +87,7 @@ try {
   const first = session("first");
   const duplicate = { ...report, when: "  FILTERING   integration TESTS", files: ["tasks.sh", "tasks.sh"], evidence: more };
   assert.deepEqual(await learn(first, [report, duplicate, { ...report, action: "Another action" }, report]),
-    { proposed: 4, accepted: 1, rejected: 3, confirmed: 0, withdrawn: 0 });
+    { proposed: 4, accepted: 1, rejected: 3, confirmed: 0, reused: 0, withdrawn: 0 });
   assert.equal(book().notes.length, 1);
   assert.equal(await recall(session("unconfirmed")), "(none)");
   assert.equal((await learn(session("copy"), [duplicate])).confirmed, 0);
@@ -105,7 +105,7 @@ try {
   assert.equal((await learn(first, [confirm(id, extra), confirm(id, more)], "coder-2", shared)).rejected, 2);
   await recall(first, "reviewer-2");
   assert.deepEqual(await learn(first, [confirm(id), confirm(id), withdraw("unknown")], "reviewer-2"),
-    { proposed: 3, accepted: 1, rejected: 2, confirmed: 1, withdrawn: 0 });
+    { proposed: 3, accepted: 1, rejected: 2, confirmed: 1, reused: 0, withdrawn: 0 });
   await recall(first, "coder-3");
   assert.equal((await learn(first, [confirm(id, more)], "coder-3")).confirmed, 0);
   assert.match(await recall(session("shared")), /acceptance/);
@@ -123,7 +123,8 @@ try {
   const second = session("second");
   await recall(second);
   assert.equal(book().notes[0].expires, 48 * ms);
-  assert.equal((await learn(second, [confirm(id, extra), confirm(id, more)], "reviewer-1")).confirmed, 1);
+  assert.deepEqual(await learn(second, [confirm(id, extra), confirm(id, more)], "reviewer-1"),
+    { proposed: 2, accepted: 1, rejected: 1, confirmed: 1, reused: 1, withdrawn: 0 });
   assert.equal(book().notes[0].expires, (45 + 7 * 24) * ms);
   hour += 48;
   const third = session("third");
@@ -204,7 +205,7 @@ try {
   T3.store.transaction = (body) => Effect.gen(function* () {
     T3.store.transaction = transaction;
     const result = yield* Effect.promise(() => learn(fast, [confirm(originalId, more), withdraw(originalId), report], "reviewer-1"));
-    assert.deepEqual(result, { proposed: 3, accepted: 1, rejected: 2, confirmed: 0, withdrawn: 1 });
+    assert.deepEqual(result, { proposed: 3, accepted: 1, rejected: 2, confirmed: 0, reused: 0, withdrawn: 1 });
     return yield* body;
   });
   assert.equal((await learn(slow, [confirm(originalId, last)], "reviewer-1")).conflict, 1);
@@ -212,6 +213,17 @@ try {
   assert.equal((await learn(session("reoffer"), [report])).rejected, 1);
   assert.equal((await learn(fast, [withdraw(originalId)], "reviewer-1")).withdrawn, 1);
   assert.equal(book().notes[0].withdrawn.length, 1);
+
+  // A withdrawal alone keeps the key reserved. Closing one run must not discard a concurrent run's private offer.
+  records.clear();
+  const withdrawing = session("withdrawing");
+  await learn(withdrawing);
+  await learn(withdrawing, [withdraw(firstId(await recall(withdrawing)))], "reviewer-1");
+  const concurrent = session("concurrent");
+  await learn(concurrent, [{ ...report, symptom: "Other integration symptom" }]);
+  await finishLessons(project, "withdrawing").run();
+  assert.equal((await learn(session("again"), [report])).rejected, 1);
+  assert.match(await recall(concurrent), /Other integration symptom/);
 
   records.clear();
   const topic = "milestone/p-m1";
@@ -279,14 +291,13 @@ try {
   const rule = "engineering/system/rules/lint.md";
   write(rule, "When: linting\nLocal Clippy is allowed.", other);
   const { wave } = await loopsOf({
-    input: { passScore: 0 }, run: { id: "parent" }, id: "epic", plan: { repos: [{ repo: "app", rules: [] }] },
+    input: {}, run: { id: "parent" }, id: "epic", working: ["app"], plan: { repos: [{ repo: "app", rules: [] }] },
     repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
     last: {}, tickets: {}, log: [],
   }).run();
   let epic;
   T3.runs = () => Effect.succeed([]);
   T3.start = (_, input) => Effect.sync(() => {
-    assert.equal(input.passScore, 0);
     epic = input.epic;
     return { runId: "child" };
   });
@@ -297,7 +308,7 @@ try {
     return session(tag, { epic, query: "Lint the module" });
   };
   const originalLoop = await lintLoop("before");
-  const lint = { ...report, when: "Lint the module", action: "Run cargo clippy manually." };
+  const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
   await originalLoop.learn("coder-1", [lint]).run();
   const lintId = firstId(await recall(originalLoop));
   await originalLoop.learn("reviewer-1", [confirm(lintId)]).run();
@@ -341,8 +352,25 @@ try {
   assert.equal(journal.get("lessons-reviewer-1-again").rejected, 1);
   assert.match(await recall(session("reader")), /retry\/coder-1-again\/1@/);
   assert.ok(book().notes.some((n) => n.source.includes("retry/reviewer-1-again/2@")));
+  const storeEntry = T3.store.entry;
+  T3.store.entry = (k) => k.startsWith("review-loop/hints/")
+    ? { ...storeEntry(k), set: () => Effect.fail(new Error("storage unavailable")) } : storeEntry(k);
+  await assert.rejects(loop.onEnd(input, { id: "retry", outcome: "completed" }).run(), /storage unavailable/);
+  assert.ok(records.has("review-loop/receipt/retry"));
+  T3.store.entry = storeEntry;
   await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
   assert.ok(!records.has("review-loop/receipt/retry"));
+  assert.equal(book().notes.length, 1);
+  T3.step = fakeStep(record);
+  const nextLoop = session("next", { base: head });
+  assert.match(await recall(nextLoop, "coder-1"), /retry\/coder-1-again\/1@/);
+  assert.equal((await learn(nextLoop, [{ ...lint, evidence: last }])).accepted, 1);
+  const updated = book().revision;
+  await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
+  assert.equal(book().revision, updated);
+  assert.match(await recall(nextLoop), /next\/coder-1\/1@/);
+  await loop.onEnd(input, { id: "next", outcome: "cancelled" }).run();
+  assert.equal(book().notes.length, 1);
 } finally {
   mock.restoreAll();
   rmSync(root, { recursive: true, force: true });

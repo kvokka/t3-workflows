@@ -32,7 +32,15 @@ globalThis.Effect = {
   tryPromise: attempt,
   void: succeed(),
   fail: (error) => effect(() => { throw error; }),
-  all: (list) => effect(() => Promise.all(list.map((one) => one.run()))),
+  all: (list, { concurrency } = {}) => effect(async () => {
+    if (!Number.isInteger(concurrency)) return Promise.all(list.map((one) => one.run()));
+    const jobs = list.entries();
+    const results = [];
+    await Promise.all(Array.from({ length: concurrency }, async () => {
+      for (const [i, one] of jobs) results[i] = await one.run();
+    }));
+    return results;
+  }),
   ensuring: (one, last) => effect(() => one.run().finally(() => last.run())),
   tap: (one, f) => flatMap(one, (value) => map(f(value), () => value)),
   andThen: (one, next) => flatMap(one, () => next),

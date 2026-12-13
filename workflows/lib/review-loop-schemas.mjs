@@ -18,7 +18,7 @@ export const Payload = S.Struct({
   thread: S.optional(S.String), // the thread that starts the run: the run works in its place and reports to it
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
   // The wave gives the session its selection of rules and the loop a way to check all of them.
-  epic: S.optional(S.Struct({ id: S.String, repo: S.String, rules: S.String, rulesRoot: S.String, rulesStamp: S.String })),
+  epic: S.optional(S.Struct({ id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String, rulesStamp: S.String })),
   waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
   watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
@@ -53,25 +53,18 @@ export const coderResult = (epic, shown) =>
   S.Struct(epic ? { ...coderFields, requests: Requests, answers: S.optional(Answers) } : coderFields)
     .check(S.makeFilter((value) => {
       if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
-      return epic ? validDeclaration(epic.repo, shown, value) : true;
+      return epic ? validDeclaration(epic, shown, value) : true;
     }));
 
-const ReviewResult = S.Struct({
+export const ReviewResult = S.Struct({
   score: S.Number,
   findings: Findings,
   review: S.String, // what is no finding: the unverified, what waits for the owner, the next steps
   observations: Observations,
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
-});
-
-// T3 sends the filter's message to the reviewer while it still has the evidence in context.
-export const reviewResult = (passScore) => ReviewResult.check(S.makeFilter(({ score, findings }) => {
+}).check(S.makeFilter(({ score, findings }) => {
   if (!Number.isFinite(score) || score < 0 || score > 10) return "score must be a number from 0 to 10";
-  const valid = validFindings({ findings });
-  if (valid !== true) return valid;
-  if (score < passScore && !findings.some((f) => f.weight === "blocking"))
-    return `Report the concrete blocking defect that justifies a score below ${passScore}, or correct the score if none exists. Desirable findings never block.`;
-  return true;
+  return validFindings({ findings });
 }));
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
