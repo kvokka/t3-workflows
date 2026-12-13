@@ -2,32 +2,35 @@
 // Programs outside GitHub keep their history in T3's store (`settledOf` of lib/program-keys.mjs).
 import { createHash } from "node:crypto";
 import { fitsMarker, marker, ownComments, partsOf } from "./github.mjs";
+import { epicIssue, epicMark, markerLine, milestoneMark } from "./markers.mjs";
 import { verifyHeads } from "./program-publish.mjs";
 import { validPublished } from "./comparison.mjs";
-import { settledOf } from "./program-keys.mjs";
+import { Deferred, settledOf } from "./program-keys.mjs";
+import { openInput } from "./resume-input.mjs";
 
 // The ids of the epics that say something in `bodies` (comments, oldest first), the newest first.
-export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => /<!-- t3 epic ([0-9a-f]+)/.exec(body)?.[1] ?? []))].reverse();
+export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => epicMark(body)?.id ?? []))].reverse();
 
 // The milestones of the program `id` on its `issue`: each with its number `n` and its issue.
 export const milestonesOf = (cwd, issue, id, links) =>
   Effect.map(partsOf(cwd, issue, { last: true, links }), (parts) =>
     parts.flatMap((part) => {
       if (!part.viewerDidAuthor) return [];
-      const n = new RegExp(`<!-- t3 program ${id} m(\\d+) -->$`).exec(part.body.trimEnd())?.[1];
-      return n ? [{ ...part, n: Number(n) }] : [];
+      const mark = milestoneMark(part.body, id);
+      return mark && !mark.action ? [{ ...part, n: mark.n }] : [];
     }),
   );
 
 // What a comment says to a reader: without its marker and the tables folded under a report.
-const plain = (body = "") => body.split("\n<details")[0].replace(/<!-- t3 [^>]*-->/g, "").trim();
+const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).trim();
+const plain = (body = "") => unmarked(body).split("\n<details")[0].trim();
 
 // GitHub folds newlines in comment bodies. The record keeps the exact remaining task
 // and the accepted revisions independently of Markdown and the owner's wording.
-export const closureMark = (id, m, choice, fell, repos, rest, epic = null, pairs) => {
+export const closureMark = (id, m, choice, fell, repos, rest, epic = null, { pairs, sealed = null } = {}) => {
   const heads = choice === "merge" ? repos.map(({ repo, head }) =>
     ({ repo, head, ...(pairs?.[repo] && { pair: pairs[repo] }) })) : [];
-  const proof = { choice, fell, heads, rest: choice === "merge" ? rest : null, epic: choice === "merge" ? epic : null };
+  const proof = { choice, fell, heads, rest: choice === "merge" ? rest : null, epic: choice === "merge" ? epic : null, sealed };
   return marker("program", id, m, "closed", Buffer.from(JSON.stringify(proof)).toString("base64"));
 };
 
@@ -42,29 +45,33 @@ export const closureError = (waited, names, rest, epic) => {
 const closure = (cwd, id, milestone) =>
   Effect.gen(function* () {
     const { n, url, stateReason } = milestone;
-    const mark = new RegExp(`<!-- t3 program ${id} m${n}(?:\\.\\d+)? closed ([^\\n]*) -->$`);
+    const closing = (body) => {
+      const mark = milestoneMark(body, id);
+      return mark?.n === n && mark.action === "closed";
+    };
     // The closing record is normally last. Later comments require the full paginated read.
     const last = milestone.comments?.nodes.at(-1);
-    const body = last?.viewerDidAuthor && !last.lastEditedAt && mark.test(last.body.trimEnd())
-      ? last.body : (yield* ownComments(cwd, url)).findLast((body) => mark.test(body.trimEnd()));
+    const body = last?.viewerDidAuthor && !last.lastEditedAt && closing(last.body)
+      ? last.body : (yield* ownComments(cwd, url)).findLast(closing);
     if (!body && stateReason === "NOT_PLANNED") return { closed: "", heads: [], fell: false, rest: null };
     const invalid = new Error(`Cannot verify the accepted commits of milestone ${n}: ${url}. Check its closing comment or reopen the milestone.`);
     if (!body) return yield* Effect.fail(invalid);
-    const [record, encoded] = mark.exec(body.trimEnd());
+    const { record: encoded } = milestoneMark(body, id);
     const proof = yield* Effect.try({
       try: () => JSON.parse(Buffer.from(encoded, "base64").toString()),
       catch: () => invalid,
     });
-    const { choice, heads, fell, rest, epic } = proof ?? {};
+    const { choice, heads, fell, rest, epic, sealed } = proof ?? {};
     const valid = Array.isArray(heads) && typeof fell === "boolean" && (rest === null || typeof rest === "string") &&
       (epic === null || (typeof epic === "string" && /^[0-9a-f]+$/.test(epic))) &&
+      (sealed === null || (choice === "merge" && typeof sealed === "string" && /^[A-Za-z0-9+/]+=*$/.test(sealed))) &&
       (choice === "drop" ? stateReason === "NOT_PLANNED" && heads.length === 0 && rest === null :
         choice === "merge" && stateReason === "COMPLETED" && heads.some((r) => r?.repo === "root") &&
         heads.every((r) => typeof r?.repo === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(r.repo) &&
           typeof r.head === "string" && /^[0-9a-f]{40}$/.test(r.head) && (r.pair === undefined || validPublished(r.pair))) &&
         new Set(heads.map((r) => r.repo)).size === heads.length);
     if (!valid) return yield* Effect.fail(invalid);
-    return { closed: body.trimEnd().replace(mark, "").trim(), record, heads, fell, rest, epic };
+    return { closed: unmarked(body), record: markerLine(body), heads, fell, rest, epic, sealed };
   });
 
 const sequence = (milestones, issue, { started = 0, settled = 0, final }) => Effect.gen(function* () {
@@ -91,9 +98,10 @@ export const milestoneLinks = (cwd, issue, id, settled, final) =>
       for (const { repo, pair } of heads) if (pair) pairs[repo] = pair;
       done.push(milestone.url);
       if (!epic) continue;
-      for (const part of milestone.subIssues.nodes)
-        if (part.viewerDidAuthor && completed(part) && heads.some(({ repo }) => part.body.trimEnd().endsWith(marker("epic", epic, repo))))
-          done.push(part.url);
+      for (const part of milestone.subIssues.nodes) {
+        const task = epicIssue(part.body);
+        if (part.viewerDidAuthor && completed(part) && task?.id === epic && heads.some(({ repo }) => repo === task.repo)) done.push(part.url);
+      }
     }
     const proof = final ? createHash("sha256").update(JSON.stringify([records, done])).digest("hex") : "";
     return { urls: milestones.map((m) => m.url), done, pairs, proof };
@@ -101,7 +109,10 @@ export const milestoneLinks = (cwd, issue, id, settled, final) =>
 
 const reportOf = (id, milestone, { closed, fell, rest, record }, reports) => {
   const { n, title, url, stateReason } = milestone;
-  const told = plain(reports.findLast((body) => new RegExp(`<!-- t3 program ${id} m${n}(?:\\.\\d+)? report -->$`).test(body.trimEnd())));
+  const told = plain(reports.findLast((body) => {
+    const mark = milestoneMark(body, id);
+    return mark?.n === n && mark.action === "report";
+  }));
   return {
     fell, record,
     report:
@@ -126,14 +137,22 @@ export const settledAt = (cwd, issue, id, n) =>
 
 export const historyOf = (root, issue, id, milestones, projects, latestBuild, reports) =>
   Effect.gen(function* () {
-    const reported = reports.flatMap((body) => new RegExp(`<!-- t3 program ${id} m(\\d+)(?:\\.\\d+)? (?:plan|report) -->$`).exec(body.trimEnd())?.[1] ?? []);
-    const ordered = yield* sequence(milestones, issue, { started: Math.max(latestBuild, ...reported.map(Number)) });
-    let previous = null;
+    const reported = reports.flatMap((body) => {
+      const mark = milestoneMark(body, id);
+      return ["plan", "report"].includes(mark?.action) ? [mark.n] : [];
+    });
+    const ordered = yield* sequence(milestones, issue, { started: Math.max(latestBuild, ...reported) });
+    let previous = null, merged = null;
     for (const milestone of ordered) {
       if (milestone.state !== "CLOSED") break;
       const closed = yield* closure(root, id, milestone);
       yield* verifyHeads(`program/${id}`, closed.heads, projects);
       previous = { milestone, closed };
+      if (completed(milestone)) merged = previous;
     }
-    return previous && reportOf(id, previous.milestone, previous.closed, reports);
+    if (!previous) return null;
+    const { milestone, closed } = previous;
+    const deferred = merged?.closed.sealed ? yield* Schema.decodeEffect(Deferred)(
+      yield* openInput("checks", id, merged.milestone.n, merged.milestone.url, merged.closed.sealed)) : null;
+    return { ...reportOf(id, milestone, closed, reports), deferred };
   });

@@ -37,7 +37,7 @@ mock.method(childProcess, "execFile", (file, args, _, done) => {
   assert.equal(file, "gh");
   if (args[1].startsWith("repos/")) {
     const id = args[1].split("/").at(-1);
-    return send({ id: Number(id), node_id: "N" + id, html_url: url + "#issuecomment-" + id, body, user: { login: "owner" },
+    return send({ id: Number(id), node_id: "N" + id, html_url: (issue.url ?? url) + "#issuecomment-" + id, body, user: { login: "owner" },
       created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z" });
   }
   if (args[1] === "graphql") {
@@ -184,6 +184,51 @@ for (const marked of [false, true]) {
   assert.deepEqual(cancelled, marked ? ["bb"] : []);
 }
 
+// The stop was posted while T3 had accepted the run but its reply was still
+// in flight. Concurrency frees the slot only after the marker and onEnd.
+for (const name of ["epic", "program", "handoff"]) {
+  for (const when of ["before", "tie", "after", "wrong key"]) {
+    reset();
+    const start = name === "epic" ? "/t3 epic" : "/t3 program";
+    await webhook(1, start)();
+    await command.onEnd({}, { id: "command1", outcome: "completed" }).run();
+    assert.equal(records.has(slot), false);
+    const stop = name === "program" ? "/t3 stop" : "/t3 stop!";
+    issue.comments.nodes = [
+      { id: "N1", body: start, author: { login: "owner" } },
+      { id: "N2", body: stop },
+      { id: "N3", viewerDidAuthor: true, body: replies.pop() },
+    ];
+    if (when === "wrong key") runs[0].key = "github/N10";
+    if (when === "tie") runs[0].startedAt = "2025-01-01T01:00:00.000Z";
+    if (when === "after") runs[0].startedAt = after;
+    if (name === "handoff") {
+      runs[0].endedAt = "then";
+      runs.push({ workflow: "program", id: "m2", key: "beef0000/m2/beef0000", startedAt: after, endedAt: null });
+    }
+    await webhook(2, stop)();
+    const due = when === "before";
+    assert.deepEqual(cancelled, due && name !== "program" ? [name === "epic" ? "beef0000" : "m2"] : []);
+    assert.equal(records.has("program-stops/beef0000"), due && name !== "epic");
+    assert.equal(replies.at(-1)?.includes("Nothing runs") ?? false, !due);
+  }
+}
+
+// A tag lookup for an existing program must honour a rejected restart marker.
+for (const test of ["matching", "wrong key", "edited", "stranger"]) {
+  reset();
+  issue.viewerDidAuthor = true;
+  issue.body = "<!-- t3 program abcd1234 -->";
+  issue.comments.nodes = [
+    { id: "N1", body: "/t3 resume", author: { login: test === "stranger" ? "other" : "owner" }, lastEditedAt: test === "edited" ? "now" : null },
+    { id: "N2", body: "/t3 stop!" },
+    { id: "N3", viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started beef -->" },
+  ];
+  runs.push({ workflow: "program", id: "beef", tags, key: test === "wrong key" ? "github/N10" : "github/N1", endedAt: null });
+  await webhook(2, "/t3 stop!")();
+  assert.deepEqual(cancelled, test === "matching" ? ["beef"] : []);
+}
+
 // A rejected duplicate does not invalidate the existing reservation.
 reset();
 const reserved = webhook(1, "/t3 epic");
@@ -195,21 +240,46 @@ assert.match(replies.at(-1), /command1/);
 await reserved();
 assert.deepEqual(runs.map((r) => r.key), ["github/N1"]);
 
-// The target can already be known when a soft stop or its withdrawal pauses.
-for (const step of ["stop", "no-stop", "wake-aa"]) {
-  reset();
-  issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa -->" });
-  runs.push({ workflow: "program", key: "start", id: "aa", status: "paused", endedAt: null });
-  const stopped = step === "stop";
-  const first = webhook(1, stopped ? "/t3 stop" : "/t3 resume");
-  fail = step;
-  await assert.rejects(first(), /offline/);
-  fail = null;
-  await webhook(2, stopped ? "/t3 resume" : "/t3 stop")();
-  await first();
-  assert.equal(records.has("program-stops/aa"), !stopped);
-  assert.deepEqual(wakes, stopped ? ["aa"] : []);
+// The command can pause after selecting its chain. A milestone and its
+// parent have separate command reservations but share that chain.
+for (const milestone of [false, true]) {
+  for (const step of ["stop", "no-stop", "wake-aa"]) {
+    reset();
+    if (milestone) {
+      issue.url = "https://github.com/o/shop/issues/2";
+      issue.viewerDidAuthor = true;
+      issue.body = "<!-- t3 program abcd1234 m1 -->";
+    } else issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa -->" });
+    runs.push({ workflow: "program", key: "start", tags: milestone ? tags : [], id: "aa", status: "paused", endedAt: null });
+    const stopped = step === "stop";
+    const first = webhook(1, stopped ? "/t3 stop" : "/t3 resume");
+    fail = step;
+    await assert.rejects(first(), /offline/);
+    fail = null;
+    if (milestone) {
+      issue.url = url;
+      issue.body = "<!-- t3 program abcd1234 -->";
+    }
+    await webhook(2, stopped ? "/t3 resume" : "/t3 stop")();
+    await first();
+    assert.deepEqual(records.get("program-stops/aa"), { command: 2, hard: false, url: stopped ? null : url + "#issuecomment-2" });
+    assert.deepEqual(wakes, stopped ? ["aa"] : []);
+  }
 }
+
+// A resume between the durable hard stop and cancellation cannot wake the run.
+reset();
+issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa -->" });
+runs.push({ workflow: "program", key: "start", id: "aa", status: "paused", endedAt: null });
+const cut = webhook(1, "/t3 stop!");
+fail = "cancel";
+await assert.rejects(cut(), /offline/);
+fail = null;
+await webhook(2, "/t3 resume")();
+assert.deepEqual(records.get("program-stops/aa"), { hard: true, url: url + "#issuecomment-1" });
+assert.deepEqual(wakes, []);
+await cut();
+assert.deepEqual(cancelled, ["aa"]);
 
 // The second resume can lose its reply before or after T3 accepts it. A
 // completed wake has its own journal entry even if that run has failed again.
@@ -368,8 +438,10 @@ assert.deepEqual(runs.map((r) => r.key), ["github/N3"]);
 // A late terminal comment cannot redirect a command from the next attempt.
 for (const marker of ["started", "input"]) {
   reset();
-  for (const mark of ["a1 started a1", "b2 " + marker + " b2", "a1 input a1", "a1 end cancelled"])
+  for (const mark of ["a1 started a1", "b2 " + marker + " b2", "a1 input a1", "a1 end cancelled",
+    "cc started dd", "cc started", "cc started cc extra"])
     issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 epic " + mark + " -->" });
+  issue.comments.nodes.push({ viewerDidAuthor: true, body: "Quote: <!-- t3 epic cc started cc -->" });
   runs = [{ workflow: "epic", id: "a1", endedAt: "then", key: "old" },
     { workflow: "epic", id: "b2", status: "paused", endedAt: null, key: "new" }];
   await webhook(1, "/t3 resume")();

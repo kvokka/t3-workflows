@@ -51,7 +51,7 @@ try {
         const file = ["escaped", "overview"].includes(id) ? "service.js" : "engineering/decisions.md";
         accepted = id === "same" ? head(root) : commit(root, file, id);
         return { outcome: "done", value: {
-          title: "Build", root: "plan", criteria: ["built"], seams: [], replies: [],
+          title: "Build", root: "plan", criteria: ["built"], seams: [],
           repos: jobs.map((repo) => ({ repo, task: "build", done: "works", rules: [] })),
         } };
       }

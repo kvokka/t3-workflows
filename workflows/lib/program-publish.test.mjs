@@ -1,31 +1,35 @@
 // Two origins, one failed push. Replay the failed step, then resume with no T3 data.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { git, projectCommand, replay } from "./test-runtime.mjs";
+import { fakeAge, git, projectCommand, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "publish-"));
 process.env.HOME = tmp;
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" });
 const { execFile } = childProcess;
 const issue = "https://github.com/o/shop/issues/1";
 const ticket = "https://github.com/o/shop/issues/2";
 const branch = "program/aaaa";
 const milestone = { url: ticket, title: "Export", body: "<!-- t3 program aaaa m1 -->", viewerDidAuthor: true, state: "OPEN" };
+const milestones = [milestone];
 const comments = [], historyRows = [];
-let cut = true;
+let cut = true, oversized = false;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (projectCommand(file, args)) return execFile(file, args, options, done);
+  if (file === "age" || file === "ssh-keygen")
+    return fakeAge(file, args, oversized && file === "age" ? () => done(null, Buffer.alloc(40_000)) : done);
   if (file === "t3" && args[2] === "resume")
     return done(null, JSON.stringify({ run: { status: "paused", endedAt: null }, steps: [] }), "");
   assert.equal(file, "gh");
   if (args[0] === "api") {
     const resource = args.join(" ").includes("comments(first:")
       ? { comments: { nodes: args.includes(`url=${ticket}`) ? comments : historyRows, pageInfo: { hasNextPage: false } } }
-      : { subIssues: { nodes: [milestone] } };
+      : { subIssues: { nodes: milestones } };
     return done(null, JSON.stringify({ data: { resource } }), "");
   }
   if (args[2] === issue && args[1] === "comment") {
@@ -74,12 +78,18 @@ try {
     git(path, "tag", "-a", "demo", "-m", "local release");
     if (repo === "api") git(path, "commit", "--allow-empty", "-qm", "unreviewed");
   }
+  const deferred = { qa: [{ id: "download", action: "Verify UTF-8 download" }], e2e: { write: "", run: { mode: "named", names: ["legacy_csv"] } } };
   const run = (rest) => history.run(settle({
     input: { root: paths.root }, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
     end: (reason) => Effect.fail(new Error(reason)),
-    setup: { places: paths }, stored: { repos, rest, branch: "epic/bbbb" }, milestone: { title: "Export" }, outcome: "passed", passed: true, fell: false, shows: [],
+    setup: { places: paths }, stored: { repos, rest, branch: "epic/bbbb" }, milestone: { title: "Export" },
+    outcome: "not checked", passed: false, fell: true, deferred, shows: ["PRIVATE-log"],
   }));
   await assert.rejects(run("я".repeat(30_000)), /closing record.*exceeds/);
+  history.journal.clear();
+  oversized = true;
+  await assert.rejects(run(), /closing record.*exceeds/);
+  oversized = false;
   for (const [repo, path] of Object.entries(paths)) {
     assert.equal(git(path, "rev-parse", branch), initial.bases[repo]);
     assert.equal(git(origins[repo], "branch", "--list", branch), "");
@@ -92,6 +102,12 @@ try {
   git(paths.api, "switch", "-qc", "unreviewed");
   git(paths.api, "branch", "-f", "epic/bbbb", repos[1].head);
   git(paths.api, "switch", "-q", "epic/bbbb");
+  // One closing record carries both public comparison links and private checks across retries.
+  const { inspectPair } = await import("./comparison.mjs");
+  const pair = { base: initial.bases.api, head: repos[1].head, format: "txt", description: "Export adds headers" };
+  writeFileSync(join(tmp, "before.txt"), "1");
+  writeFileSync(join(tmp, "after.txt"), "id\n1");
+  repos[1].comparison = await inspectPair(tmp, pair, pair.base, pair.head).run();
   // Interrupt the merge after one fast-forward and the next switch.
   const hooks = join(paths.api, ".git", "hooks");
   git(paths.api, "config", "core.hooksPath", hooks);
@@ -111,10 +127,24 @@ try {
   assert.equal(git(origins.root, "branch", "--list", branch), "");
   rmSync(after);
   rmSync(join(paths.api, "dirty"));
+  // Switching between branches at the same commit still needs a successful checkout hook.
+  git(paths.api, "switch", "-q", "epic/bbbb");
+  const pending = join(paths.api, ".git", "t3-switch");
+  writeFileSync(interrupt, "#!/bin/sh\necho called >>.git/calls\nexit 9\n", { mode: 0o755 });
+  for (let i = 1; i <= 2; i++) {
+    await assert.rejects(run(), /git switch .* exited/);
+    assert.equal(git(paths.api, "branch", "--show-current"), branch);
+    assert.equal(readFileSync(join(paths.api, ".git", "calls"), "utf8"), "called\n".repeat(i));
+    assert.ok(existsSync(pending));
+    assert.equal(git(origins.root, "branch", "--list", branch), "");
+    assert.equal(milestone.state, "OPEN");
+  }
+  rmSync(interrupt);
   const hook = join(origins.api, "hooks", "pre-receive");
   git(origins.api, "config", "core.hooksPath", join(origins.api, "hooks"));
   writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   await assert.rejects(run(), /pre-receive hook declined/);
+  assert.ok(!existsSync(pending));
   assert.equal(git(origins.root, "rev-parse", branch), repos[0].head);
   assert.equal(git(paths.api, "rev-parse", branch), repos[1].head);
   assert.equal(git(origins.root, "tag"), "");
@@ -151,11 +181,30 @@ try {
   await assert.rejects(run(), /api: .* must be reachable/);
   assert.equal(milestone.state, "OPEN");
   git(paths.api, "push", "origin", branch);
-  assert.equal((await run()).choice, "merge");
+  const settled = await run();
+  assert.equal(settled.choice, "merge");
+  assert.deepEqual(settled.deferred, deferred);
   assert.equal(comments.length, 1);
+  const closing = comments[0].body;
+  const proof = Buffer.from(closing.trimEnd().split(" ").at(-2), "base64").toString();
+  assert.doesNotMatch(closing + proof, /PRIVATE-log|UTF-8 download|legacy_csv/);
+  assert.equal(JSON.parse(proof).sealed, history.journal.get("seal-checks"));
+  assert.deepEqual(JSON.parse(proof).heads[1].pair, { ...pair, sha: git(origins.api, "rev-parse", "shots/program/aaaa/abcd") });
+  assert.ok(!proof.includes(tmp));
   await assert.rejects(resume("competitor"), /belongs to run resume/);
   assert.equal(git(fresh, "rev-parse", branch), repos[0].head);
-  assert.equal((await resume()).milestone, 2);
+  const next = await resume();
+  assert.equal(next.milestone, 2);
+  assert.deepEqual(next.deferred, settled.deferred);
+  milestones.push({ ...milestone, url: ticket + "0", state: "OPEN", body: "<!-- t3 program aaaa m2 -->" });
+  const replanned = await resume();
+  assert.equal(replanned.attempt, 2);
+  assert.deepEqual(replanned.deferred, settled.deferred);
+  Object.assign(milestones[1], { state: "CLOSED", stateReason: "NOT_PLANNED" });
+  const afterDrop = await resume();
+  assert.equal(afterDrop.milestone, 3);
+  assert.deepEqual(afterDrop.deferred, settled.deferred);
+  milestones.pop();
   git(fresh, "switch", "-qc", "inspect", branch);
   git(fresh, "branch", "-f", "main", branch);
   for (const base of [undefined, "main"])

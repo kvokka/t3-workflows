@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
-import { threadShow, fakeAgent, fakeStep } from "./test-runtime.mjs";
+import { threadShow, fakeAgent, fakeStep, replay } from "./test-runtime.mjs";
 
 const issue = "https://github.com/o/product/issues/1";
 const comment = (n) => ({
@@ -16,6 +16,7 @@ const comment = (n) => ({
 const done = { done: true, note: "Export complete", coverage: [{ criterion: "Report", repo: "root", file: "guide", line: 1 }] };
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 let messages, turns, plans, reviews, receipts, unavailable, pending, batches;
+let attempts = 0;
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, callback) => {
   if (threadShow(file, args)) return execFile(file, args, options, callback);
@@ -23,9 +24,18 @@ mock.method(childProcess, "execFile", (file, args, options, callback) => {
     if (args.includes("status")) return callback(null, `# branch.oid ${"a".repeat(40)}\n# branch.head program/p`, "");
     if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
     if (args[0] === "cat-file") return callback(null, "Report", "");
+    if (args[0] === "rev-list") return callback(null, "0", "");
     throw new Error(args.join(" "));
   }
   assert.equal(file, "gh");
+  if (args[0] === "issue" && args[1] === "comment") {
+    assert.equal(args[2], issue);
+    if (++attempts === 1) return callback({ code: 1 }, "", "HTTP 503");
+    const body = args.at(-1);
+    assert.match(body, /Export complete.*<!-- t3 program p end planning -->$/s);
+    messages.push({ ...comment(1), body, viewerDidAuthor: true });
+    return callback({ code: 1 }, "", "reply lost");
+  }
   assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
   if (args[3].includes("addReaction")) {
     const ids = args.filter((s) => /^id\d+=/.test(s)).map((s) => s.slice(s.indexOf("=") + 1));
@@ -42,18 +52,20 @@ mock.method(childProcess, "execFile", (file, args, options, callback) => {
     return callback(null, JSON.stringify({ data: { nodes } }), "");
   }
   assert.ok(args.includes(`url=${issue}`));
+  if (args[3].includes("subIssues(first:"))
+    return callback(null, JSON.stringify({ data: { resource: { subIssues: { nodes: [] } } } }), "");
   assert.match(args[3], /editor \{ login \}/);
   if (unavailable) return callback({ code: 1 }, "", "service unavailable");
   const comments = { nodes: messages, pageInfo: { hasNextPage: false } };
   callback(null, JSON.stringify({ data: { resource: { comments } } }), "");
 });
 syncBuiltinESMExports();
-const step = T3.step;
-T3.step = fakeStep((name, options, body) => {
-  if (name.startsWith("goal-ci-")) return Effect.succeed({ outcome: "done", value: "checked" });
+const checking = (step) => fakeStep((name, options, body) => {
+  if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: "checked" }));
   if (name.startsWith("heard")) assert.deepEqual(options.retry, { times: 1 });
   return step(name, options, body);
 });
+T3.step = checking(T3.step);
 T3.agent = fakeAgent((name, { brief }) => {
   const review = name.startsWith("completion-");
   (review ? reviews : plans).push(brief);
@@ -67,6 +79,9 @@ const { OWNERS } = await import("./connected.mjs");
 OWNERS.splice(0, OWNERS.length, "owner");
 const { readPrompts } = await import("./shell.mjs");
 const prompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop", "by-epic", "prd", "completion", "plan-review"]).run();
+const setup = (root) => ({
+  worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, repos: {}, places: { root },
+});
 const run = (input, ...answers) => {
   unavailable = false;
   turns = answers;
@@ -78,7 +93,7 @@ const run = (input, ...answers) => {
   const root = "/tmp/o/product";
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
-    setup: { loop: input.loop, worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, repos: {}, places: { root } },
+    setup: { ...setup(root), loop: input.loop },
     land: (_, __, ___, shown, read) => {
       if (pending) messages.push(...pending.comments);
       return Effect.as(pending ? Effect.void : acknowledge(root, read), { pulls: "", pending });
@@ -171,9 +186,7 @@ try {
   const previous = "Report".padEnd(24_000, "r");
   await architect({
     input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,
-    branch: "program/p", previous, setup: {
-      loop: true, worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, roadmap: "roadmap.md", repos: {}, places: { root },
-    },
+    branch: "program/p", previous, setup: { ...setup(root), loop: true, roadmap: "roadmap.md" },
     prompts,
   }).run();
   assert.ok(plans[0].length < 120_000);
@@ -194,6 +207,29 @@ try {
   assert.equal(readFileSync(snapshot.whole, "utf8"), original);
   assert.equal((await unread(root, issue, "planning").run()).comments[0].owner, false);
   assert.deepEqual(receipts, messages.map((c) => c.id));
+
+  // With no starting thread, the issue is the only delivery of the reviewed result.
+  const { reporting } = await import("./program-github.mjs");
+  const history = replay();
+  T3.step = checking(T3.step);
+  const sessions = [];
+  T3.agent = history.agent((name) => {
+    sessions.push(name);
+    return { outcome: "done", value: name === "milestone-1" ? done : { gaps: [] } };
+  });
+  messages = [];
+  const context = {
+    input: { root, goal: "Report" }, run: { id: "planning" }, id: "p", issue, n: 1, branch: "program/p", prompts,
+    setup: setup(root),
+  };
+  const finish = () => history.run(architect({ ...context, ...reporting(context) }));
+  await assert.rejects(finish(), /HTTP 503/);
+  assert.ok(!history.journal.has("gh-end"));
+  await assert.rejects(finish(), /reply lost/);
+  assert.ok((await finish()).done);
+  assert.equal(history.journal.get("gh-end"), messages[0].url);
+  assert.equal(attempts, 2);
+  assert.deepEqual(sessions, ["milestone-1", "completion-1"]);
 } finally {
   if (previousTemp === undefined) delete process.env.TMPDIR;
   else process.env.TMPDIR = previousTemp;

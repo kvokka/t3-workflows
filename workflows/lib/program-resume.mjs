@@ -1,7 +1,8 @@
 // What a run that goes on with a program reads and ends first (program.mjs): the program's runs and their tag, the
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
-import { Before, Closing, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, closingOf, newestFirst, tagOf } from "./program-keys.mjs";
+import { milestoneMark } from "./markers.mjs";
+import { Closing, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, closingOf, followUp, newestFirst, tagOf } from "./program-keys.mjs";
 import { sourcesOf } from "./program-places.mjs";
 import { syncProgram, verifyHeads } from "./program-publish.mjs";
 import { checkProjects } from "./project.mjs";
@@ -96,7 +97,7 @@ export const Resume = S.Struct({
   milestone: S.Number,
   attempt: S.Number,
   report: S.NullOr(S.String),
-  before: S.optional(S.NullOr(Before)),
+  ...followUp,
   again: S.NullOr(S.Struct({ ticket: S.String, epic: S.String, how: S.String })),
   closing: S.optional(Closing),
   confirmed: S.optional(S.Boolean),
@@ -136,13 +137,17 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
     }
     if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
     const settled = issue ? (lastIssue.state === "CLOSED" ? previous : null) : yield* settledAt(root, issue, id, n);
-    if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, again: null };
+    if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, deferred: settled.deferred, again: null };
+
     const said = ticket ? yield* ownComments(root, ticket) : [];
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.
     const known = attempts.filter((r) => attemptOf(r.key).n === n);
-    const tried = said.flatMap((body) => new RegExp(`<!-- t3 program ${id} m${n}\\.(\\d+) `).exec(body)?.[1] ?? []);
-    const attempt = Math.max(1, ...known.map((r) => attemptOf(r.key).attempt), ...tried.map(Number));
+    const tried = said.flatMap((body) => {
+      const mark = milestoneMark(body, id);
+      return mark?.n === n && /^(?:again|closed|(?:rework|builds|stand|e2e|qa|down)-[\w-]+)$/.test(mark.action) ? [mark.attempt] : [];
+    });
+    const attempt = Math.max(1, ...known.map((r) => attemptOf(r.key).attempt), ...tried);
     const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
     // GitHub can recover remote tips without granting permission to shelve an unowned checkout.
     const loops = issue ? Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}`, inferred: true })).reverse() : [];
@@ -172,6 +177,7 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
         (prior ? `\n\n## The milestone before it\n\n${prior.report}` : ""),
       before: prior?.before ?? null,
+      deferred: prior?.deferred ?? null,
       again: ticket ? { ticket, epic: last?.id ?? "", how } : null,
       builds: builds.map(({ id, workflow, key, inferred }) => ({ id, workflow, key, ...(inferred && { inferred }) })),
     };

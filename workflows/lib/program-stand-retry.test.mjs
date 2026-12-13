@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeStart, git, records, replay } from "./test-runtime.mjs";
+import { fakeStart, fakeStep, git, records, replay } from "./test-runtime.mjs";
 
 const dir = process.env.HOME = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "stand-retry-"));
 const root = join(dir, "o", "shop");
@@ -131,13 +131,28 @@ try {
   // The next epic can rebuild the root alone. The untouched member still needs a check.
   for (const repo of [root, api]) git(repo, "switch", "-qc", "epic/original");
   const broken = commit("t3.json", JSON.stringify({ scripts: scripts.map((s) =>
-    s.name === "stack-e2e" ? { ...s, command: "exit 1" } : s) }));
+    s.name === "stack-e2e" ? { ...s, command: `echo run >> "$HOME/calls"
+      if test -e "$EPIC_STATE/order"; then echo OK; exit 0; fi
+      touch "$EPIC_STATE/order"
+      echo 'fail: missing order'
+      exit 1` } : s) }));
   const comparison = { description: "Export adds headers", head: member.head, base: "a".repeat(40),
     format: "txt", folder: dir, before: "b".repeat(64), after: "c".repeat(64) };
   const original = { branch: "epic/original", disposition: "passed",
     repos: [{ ...stored.repos[0], head: broken }, { ...member, rootHead: broken, comparison }] };
   const rebuilding = { ...c, n: 3, m: "m3", heads: [], shows: [],
     milestone: { ...c.milestone, e2e: { write: "", run: { mode: "all" } } } };
+  // Lose the reply after the command changed the order but before T3 recorded the step.
+  const journal = T3.step;
+  T3.step = fakeStep((name, options, body) => journal(name, options, name !== "e2e-3-1" ? body :
+    Effect.andThen(body, Effect.fail(new Error("lost E2E reply")))));
+  await assert.rejects(history.run(checkOf(rebuilding, {}, original)), /lost E2E reply/);
+  T3.step = journal;
+  assert.ok(!history.journal.has("e2e-3-1"));
+  const output = join(dir, ".t3/workflow-files/owner/stand-original/3-1/stack-e2e.out");
+  assert.equal(readFileSync(output, "utf8"), "fail: missing order\n");
+  const selected = { ...rebuilding.milestone, e2e: { write: "", run: { mode: "named", names: ["export"] } } };
+  await assert.rejects(history.run(checkOf({ ...rebuilding, milestone: selected }, {}, original)), /selection for e2e-3-1/);
   const rebuilt = await history.run(checkOf(rebuilding, {}, original, () => Effect.sync(() => {
     assert.equal(runs.at(-1).id, "e2e-fix-3-1");
     assert.equal(git(root, "rev-parse", "HEAD"), broken);
@@ -146,6 +161,9 @@ try {
     const { rootHead, ...untouched } = member;
     return { built: {}, stored: { branch: "epic/rebuilt", disposition: "passed", repos: [{ ...stored.repos[0], head }, untouched] } };
   })));
+  assert.equal(readFileSync(join(dir, "calls"), "utf8"), "run\n");
+  assert.equal(readFileSync(output, "utf8"), "fail: missing order\n");
+  assert.match(history.journal.get("e2e-3-1"), /exited 1: fail: missing order/);
   assert.equal(rebuilt.stored.disposition, "passed");
   assert.deepEqual(rebuilt.stored.repos[1].comparison, comparison);
   assert.equal(rebuilt.stored.repos[1].rootHead, git(root, "rev-parse", "HEAD"));
@@ -213,6 +231,19 @@ try {
       await stopStands("owner").run();
     }
   }
+
+  // A dirty checkout prevents verification after the script. Cleaning it cannot undo a changed stand.
+  const uncertain = { ...existing, n: 7, m: "m7", heads: [], shows: [] };
+  const pending = commit("t3.json", JSON.stringify({ scripts: scripts.map((s) => s.name === "stack-e2e"
+    ? { ...s, command: 'echo run >> "$HOME/uncertain"; touch pending' } : s) }));
+  const check = (head) => history.run(checkOf(uncertain, {}, { ...repaired.stored, repos: [{ ...stored.repos[0], head }] }));
+  await assert.rejects(check(pending), /Expected a clean epic/);
+  rmSync(join(root, "pending"));
+  await assert.rejects(check(pending), /Unknown outcome of e2e-7-1.*fresh stand/);
+  await assert.rejects(check(commit("later", "updated")), /revisions or selection for e2e-7-1/);
+  assert.equal(readFileSync(join(dir, "uncertain"), "utf8"), "run\n");
+  await stopStands("owner").run();
+  assert.ok(!records.has("stands/owner/rebuilt"));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

@@ -111,7 +111,7 @@ try {
   git("remote", "add", "origin", join(dir, "o", "mirror"));
   assert.equal(await resume("c"), null);
   assert.equal(await programIssue(large, "c", "Goal", "local").run(), null);
-  records.set("program/c/m1", { fell: true, report: "Stand failed", before: null });
+  records.set("program/c/m1", { fell: true, report: "Stand failed", before: null, deferred: null });
   git("remote", "set-url", "origin", "https://github.com/o/shop.git");
   const next = await programIssue({ ...input, program: "c", milestone: 2 }, "c", input.goal).run();
   assert.equal(next, null);

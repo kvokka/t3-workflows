@@ -119,9 +119,10 @@ export const reporting = (c) => {
       return result;
     });
   const announce = (goal, note, pulls) =>
-    step.try(
+    delivery(
+      goal,
       "gh-end",
-      { returns: S.String },
+      S.String,
       comment(
         input.root,
         issue,

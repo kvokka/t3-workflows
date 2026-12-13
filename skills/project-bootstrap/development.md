@@ -77,7 +77,9 @@ Describe the services, their startup order and what the stand provides.>
   the directory for QA captures. Allow a separate evidence file for each performed check.
   Give QA narrow commands for any private operations it needs.
 - When requested, `stack-e2e` reads connection details from state in a separate process. Run each named
-  test passed as an argument, or discover all with no arguments. Leave the stand running. Keep the
+  test passed as an argument, or discover all with no arguments. Give each invocation isolated test
+  data, including a run after a test repair on the same stand. A failed order check that created
+  an order must still fail on the same defect next time. Leave the stand running. Keep the
   live suite outside the gate. QA follows changed instructions through the user's entry point and
   reports misleading steps with evidence. QA uses only the advertised entry points, never a provider
   console or production access. Keep fault injection and timers in acceptance tests with doubles.

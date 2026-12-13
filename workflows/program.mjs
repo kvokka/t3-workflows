@@ -11,7 +11,8 @@ import { versions } from "./lib/versions.mjs";
 import { isAbsolute } from "node:path";
 import { goalPath } from "./lib/project.mjs";
 import { fileURLToPath } from "node:url";
-import { ASKS, cancelledPulls, forgetPulls, abandon, comment, madeBy, marker, push, sign } from "./lib/github.mjs";
+import { markerLine } from "./lib/markers.mjs";
+import { ASKS, cancelledPulls, forgetPulls, abandon, comment, marker, push, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
 import { planningOf } from "./lib/plan-changes.mjs";
 import { verifyGoal } from "./lib/program-completion.mjs";
@@ -19,7 +20,7 @@ import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { cancelIssue, milestoneIssue, programIssue, programName } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup, tagOf } from "./lib/program-keys.mjs";
-import { cancelHandoff, stopOf, successorKey } from "./lib/program-stop.mjs";
+import { cancelHandoff, stopUrl, successorKey } from "./lib/program-stop.mjs";
 import { closeAll, settle, showed } from "./lib/program-merge.mjs";
 import { pairText } from "./lib/comparison.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
@@ -70,8 +71,7 @@ export default workflow(
       const id = input.program ?? run.id.slice(0, 8);
       const chain = input.chain ?? run.id;
       if (input.chain) {
-        const asked = yield* step("handoff", { returns: S.NullOr(S.String) },
-          Effect.map(stopOf(chain).get, (intent) => Option.getOrNull(intent)?.url ?? null));
+        const asked = yield* step("handoff", { returns: S.NullOr(S.String) }, stopUrl(chain));
         if (asked) return yield* stop(`The owner stopped the program before milestone ${input.milestone}. ${asked}`);
       }
       const left = input.milestones ?? 10;
@@ -89,7 +89,7 @@ export default workflow(
       if (going && issue) yield* recordRestart(input.root, issue, id, run.id);
       const headline = name?.headline ?? read?.title ?? "Program";
       const named = read?.title ?? headline;
-      const own = issue !== null && read.viewerDidAuthor && read.body.includes(marker("program", id));
+      const own = issue !== null && read.viewerDidAuthor && markerLine(read.body) === marker("program", id);
       if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
       const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
@@ -161,13 +161,17 @@ export default workflow(
             input.root,
             again.ticket,
             marker("program", id, m, "again"),
-            madeBy("epic", again.epic),
+            again.epic,
             `## Milestone ${n} is planned again\n\nIts attempt before did not end: ${again.how}.` +
               (ended.length ? `\n\nThe run ${run.id} of the program ended:\n\n${bullets(ended)}` : "") +
               `\n\nThe run ${run.id} plans milestone ${n} again, on this issue${setup.left ? ", to go on with the work begun" : ""}; the issues of the attempt before are closed.`,
           ),
         );
-      const report = input.report ?? resumed?.value.report ?? null;
+      const inherited = input.deferred ?? resumed?.value.deferred;
+      const report = [
+        input.report ?? resumed?.value.report,
+        inherited && `## Outstanding stand checks from the last merged milestone\n\n${JSON.stringify(inherited)}`,
+      ].filter(Boolean).join("\n\n") || null;
       const previous = !resumed?.value.builds ? report : report + (setup.left
         ? `\n\n${privateHandoff(begunFor(setup.left))}`
         : "\nNo work was found outside the program branches.");
@@ -282,6 +286,8 @@ export default workflow(
           blocked,
           round,
           shown: checked.shown,
+          deferred: checked.deferred,
+          inherited,
           outcome,
           publish,
           status,
@@ -336,8 +342,8 @@ export default workflow(
       const next = yield* step(
         "next",
         { returns: S.NullOr(S.String) },
-        Effect.flatMap(stopOf(chain).get, (asked) =>
-          Option.isSome(asked)
+        Effect.flatMap(stopUrl(chain), (asked) =>
+          asked
             ? Effect.succeed(null)
             : Effect.andThen(release(run.id), startRun(PROGRAM, successorKey(id, n + 1, chain), {
                 ...input,
@@ -347,6 +353,7 @@ export default workflow(
                 milestones: left - 1,
                 report: settled.report,
                 before: settled.before,
+                deferred: settled.deferred,
               })),
         ),
       );

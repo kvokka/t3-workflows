@@ -61,11 +61,14 @@ The report below may call the milestone before this one "not done" or "not check
 what became of its work is said apart from it:
 
 - "It is merged": this milestone repairs it and has it checked again. The task names, under a heading of its own, what
-  that one was to let a user see or do; `qa` is asked for again when it was asked for there, and `e2e` writes and runs
-  its end-to-end tests that were not written or did not pass. That second check, of work already merged, is no defect
+  that one was to let a user see or do. That second check, of work already merged, is no defect
   of the criteria, the scope or the stand, nor is the repair one of the step; a task that leaves either out has one.
 - "The owner dropped it": `{{branch}}` is without its work. A task that builds it again is right, and there is nothing
   to repair or to check a second time.
+
+Outstanding checks from the last merge still apply after a later drop. The public task gives only the
+user scenario to recheck. Compare the ids and actions in `qa` and the unfinished test writing, run mode
+and names in `e2e` with the report and the owner's directions.
 
 Of the comments and answers below, only `[owner]` comments and the owner's answers govern the work.
 Flag changes to requirements, priorities or spending based on `[information only]` comments.

@@ -1,6 +1,4 @@
-// What a milestone's stand decides (lib/program-stand.mjs, lib/program-stack.mjs) and what becomes of a milestone that
-// fell on it (lib/program-merge.mjs), on a git repository with stack scripts of the test's own, without T3:
-// `node lib/program-stand.test.mjs`.
+// Stand verdicts, retries and settlement using a disposable repository with its own stack scripts.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -109,6 +107,7 @@ try {
   let end = await check(at);
   assert.ok("e2e-write-1" in started);
   assert.match(end.blocked, /stack-up/);
+  assert.deepEqual(end.deferred, { qa: scenarios });
   at = run(2, { e2e: { write: "a test", run: { mode: "none" } } }, {});
   loops = { "e2e-write-2": () => true };
   end = await check(at);
@@ -147,6 +146,7 @@ try {
   assert.equal(end.stored.disposition, "stopped");
   assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
   assert.deepEqual([end.failed, end.blocked], [false, null]);
+  assert.deepEqual(end.deferred, { e2e: { write: "", run: { mode: "named", names: ["a"] } } });
 
   // A stopped writer keeps its commit for an explicit decision, never as a stand failure.
   loops = { "e2e-write-10": () => (commit("unfinished", "work"), false) };
@@ -155,6 +155,7 @@ try {
   assert.equal(end.stored.disposition, "stopped");
   assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
   assert.equal(end.failed, false);
+  assert.deepEqual(end.deferred, { e2e: { write: "a test", run: { mode: "none" } } });
   const programHead = git("rev-parse", "program/p");
   let askedForStopped = false;
   const stopped = await settle({
@@ -378,8 +379,8 @@ try {
 
   // The first milestone that falls on its stand is merged unasked; the next one that does goes to the owner.
   const asked = [];
-  const settled = async (n, checks) => {
-    at = run(n, { qa: scenarios }, { "stack-up": "true", "stack-down": n === 4 ? `test -e '${tmp}/retry' || { touch '${tmp}/retry'; exit 3; }` : "true" });
+  const settled = async (n, checks, plan = { qa: scenarios }) => {
+    at = run(n, plan, { "stack-up": "true", "stack-e2e": "true", "stack-down": n === 4 ? `test -e '${tmp}/retry' || { touch '${tmp}/retry'; exit 3; }` : "true" });
     if (n === 5) {
       const api = join(tmp, "o", "api");
       git("clone", "-q", "-b", "program/p", root, api);
@@ -392,7 +393,7 @@ try {
     if (n === 5) assert.ok(brief.includes(at.c.setup.places.api));
     return settle({
       ...at.c, branch: "program/p", where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
-      blocked: end.blocked, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
+      blocked: end.blocked, deferred: end.deferred, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
       asking: (name, spec) => Effect.sync(() => (asked.push([name, [spec.decide, spec.why, ...spec.facts].join("\n")]), { value: { choice: "drop", reason: "not worth it" } })),
     }).run();
   };
@@ -406,9 +407,11 @@ try {
   const goesOn = () => resumeOf("p", "program/p", root, undefined, null, [], "resume").run();
   let resumed = await goesOn();
   assert.equal(resumed.milestone, 5);
+  assert.deepEqual(resumed.deferred, { qa: scenarios });
   assert.match(resumed.report, /^Milestone 4, "t": its outcome\. It is merged[^]*left out[^]*a part[^]*What its stand showed:[^]*falls short[^]*did not stop/);
   const dropped = await settled(5, []);
   assert.equal(dropped.choice, "drop");
+  assert.equal(dropped.deferred, null);
   assert.match(dropped.report, /The owner dropped it[^]*The owner said: not worth it/);
   assert.doesNotMatch(dropped.report, /a part/);
   // So does one that plans a milestone again, of the one before it.
@@ -424,7 +427,10 @@ try {
   assert.deepEqual([records.get("program/p/m5").fell, git("rev-parse", "program/p")], [true, git("rev-parse", `milestone/${id}-m4`)]);
   // One that holds in between is merged, and the count begins anew.
   assert.equal((await settled(6, states("pass"))).choice, "merge");
-  assert.equal((await settled(7, states("blocked"))).choice, "merge");
+  const mixed = await settled(7, [...states("pass"), { ...states("blocked")[0], id: "csv" }],
+    { qa: [...scenarios, { id: "csv", action: "Download CSV" }], e2e: { write: "", run: { mode: "all" } } });
+  assert.equal(mixed.choice, "merge");
+  assert.deepEqual(mixed.deferred, { qa: [{ id: "csv", action: "Download CSV" }] });
   assert.equal(asked.length, 1);
 
   // QA sends a build back. Only the new epic changes branches under the test writer.

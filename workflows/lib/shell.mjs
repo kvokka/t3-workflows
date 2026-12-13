@@ -456,7 +456,6 @@ export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).
 // The stand of a program's milestone (the root's stack scripts, the folder and the bare environment they run in), kept
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
 export const Stand = S.Struct({ head: S.String, cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.String });
-export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
 export const onStand = (stand, command, prints, keep) => runScript(command, stand.cwd, { env: stand.env, prints, keep, lock: stand.lock });
 
 export const LOOP = "review-loop";

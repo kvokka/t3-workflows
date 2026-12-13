@@ -48,8 +48,22 @@ try {
   git("switch", "-q", "epic/11111111");
   assert.throws(() => git("merge", "program/p"));
   writeFileSync(join(root, "untracked"), "work");
+  const conflicts = git("ls-files", "--unmerged");
+  const conflict = readFileSync(join(root, "f"), "utf8");
+  await assert.rejects(home(root, "program/p", ["epic/11111111"]).run(), /Resolve.*conflict/);
+  assert.equal(git("ls-files", "--unmerged"), conflicts);
+  assert.equal(readFileSync(join(root, "f"), "utf8"), conflict);
+  assert.equal(git("branch", "--show-current"), "epic/11111111");
+  assert.equal(git("stash", "list"), "");
+
+  // An unstaged edit undoes the staged change. The worktree alone looks like HEAD.
+  git("merge", "--abort");
+  writeFileSync(join(root, "f"), "staged");
+  git("add", "f");
+  writeFileSync(join(root, "f"), "one");
+  assert.equal(git("status", "--porcelain"), "MM f");
   await home(root, "program/p", ["epic/11111111"]).run();
-  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(git("status", "--porcelain", "-uall"), "");
   loops.push({ id: "loop1", key: `${one.id}/build/root` });
   records.set(keptKey("loop1"), { ...kept, history: ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"] });
 
@@ -62,7 +76,13 @@ try {
   assert.ok(told.includes(`stash \`${stash}\``));
   assert.ok(!told.includes("`epic/22222222`"));
   assert.ok(told.includes("8/10") && !told.includes("coder: done"));
-  assert.match(git("stash", "show", "--name-only", stash), /untracked/);
+  const restored = join(tmp, "o", "restored");
+  git("worktree", "add", "--detach", restored, "epic/11111111");
+  git("-C", restored, "stash", "apply", "--index", stash);
+  assert.equal(git("-C", restored, "show", ":f"), "staged");
+  assert.equal(readFileSync(join(restored, "f"), "utf8"), "one");
+  assert.equal(readFileSync(join(restored, "untracked"), "utf8"), "work");
+  assert.equal(git("-C", restored, "status", "--porcelain", "-uall"), "MM f\n?? untracked");
 
   // Once the second holds the first, with a commit of the owner, it alone is named.
   git("switch", "-q", "epic/22222222");
@@ -125,7 +145,7 @@ try {
   await assert.rejects(home(root, "program/p", ["epic/unrelated"]).run(), /Unexpected branch/);
   assert.equal(readFileSync(join(root, "new"), "utf8"), "unfinished");
   await home(root, "program/p", [name]).run();
-  assert.equal(git("stash", "show", "--name-only"), "new");
+  assert.equal(git("stash", "show", "--include-untracked", "--name-only"), "new");
   assert.equal(readFileSync(join(root, "ignored"), "utf8"), "local state");
   assert.equal(git("status", "--porcelain", "-uall"), "");
 } finally {

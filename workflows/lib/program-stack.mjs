@@ -10,10 +10,13 @@ import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { repoVariable } from "./project.mjs";
 import { onBranch } from "./ownership.mjs";
-import { Stand, onStand, publicStep, scriptsOf, standOf, withSnapshot } from "./shell.mjs";
+import { Stand, onStand, publicStep, scriptsOf, withSnapshot } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
+const Check = S.Struct({ input: S.String, result: S.optional(S.NullOr(Ran)) });
+const Active = S.Struct({ ...Stand.fields, checks: S.optional(S.Record(S.String, Check)) });
+export const standOf = (id) => T3.store.entry(`stands/${id}`, Active);
 
 // What the stack scripts keep of the server's environment.
 const STACK_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TZ", "TMPDIR", "DOCKER_HOST", "XDG_RUNTIME_DIR"];
@@ -79,6 +82,36 @@ export const scriptOn = (stand, name, args = [], prints, output = name) =>
     const command = scripts.find((s) => s.name === name)?.command;
     return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints) : Effect.succeed(null);
   });
+
+// A test can change the stand before T3 journals the step. Claim the attempt before spawning
+// its shell and keep its verified outcome with the stand until teardown.
+export const runE2E = (runId, stand, name, names, output, verify) =>
+  live(name, { returns: S.NullOr(Ran) }, (prints) => Effect.gen(function* () {
+    const heads = yield* verify;
+    const input = JSON.stringify([Object.entries(heads).sort(), names]);
+    const entry = standOf(`${runId}/${stand.env.EPIC_ID}`);
+    const record = (result) => T3.store.transaction(Effect.gen(function* () {
+      const current = Option.getOrNull(yield* entry.get);
+      const prior = current?.checks?.[name];
+      if (current?.env.EPIC_STATE !== stand.env.EPIC_STATE || (prior && prior.input !== input) ||
+          (result !== undefined && !prior))
+        return yield* Effect.fail(new Error(`Cannot verify the stand, revisions or selection for ${name}. Cancel ${runId} and replan the milestone.`));
+      if (prior && result === undefined) {
+        if (prior.result === undefined)
+          return yield* Effect.fail(new Error(`Unknown outcome of ${name}. Cancel ${runId} and replan the milestone on a fresh stand.`));
+        return prior;
+      }
+      const check = result === undefined ? { input } : { input, result };
+      yield* entry.set({ ...current, checks: { ...current.checks, [name]: check } });
+    }));
+    const saved = yield* record();
+    if (saved) return saved.result;
+    const result = yield* scriptOn(stand, "stack-e2e", names, prints, output);
+    yield* verify;
+    yield* record(result);
+    return result;
+  }));
+
 // A stand uses the worktrees, so they must still hold the commits its build returned.
 export const standHeads = (places, stored, base) =>
   Effect.gen(function* () {

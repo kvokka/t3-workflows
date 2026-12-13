@@ -174,7 +174,7 @@ try {
     if (type === "program") {
       const repos = ["root", "api"].map((repo) => ({ repo, path: paths[repo], ...last[repo].result }));
       const pairs = await history.run(publishComparisons(type, branch, repos));
-      proof = closureMark("demo", "m1.2", "merge", false, repos, null, "ce01", pairs);
+      proof = closureMark("demo", "m1.2", "merge", false, repos, null, "ce01", { pairs });
       assert.ok(!Buffer.from(proof.split(" ").at(-2), "base64").toString().includes(tmp));
       history.journal.clear();
     }

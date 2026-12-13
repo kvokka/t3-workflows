@@ -4,6 +4,7 @@
 import { closingOf, ownerPreview, settledOf } from "./program-keys.mjs";
 import { publishComparisons } from "./program-evidence.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
+import { sealInput } from "./resume-input.mjs";
 import { addresses, printed, quoted, standDown, standHeads, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
 import { switchTo } from "./epic-repos.mjs";
@@ -69,11 +70,13 @@ const candidates = (places, branch, epic, merging) =>
       const switched = merging && current.branch === branch;
       if (current.dirty || (!switched && current.branch !== epic.branch))
         return yield* Effect.fail(new Error(`Expected a clean ${epic.branch} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`));
-      if (switched && current.head === head) continue;
+      // Even an unchanged member may have a pending post-checkout hook.
+      const accepted = switched && current.head === head;
+      pending.push({ project, path, head, switched, accepted });
+      if (accepted) continue;
       const tip = switched ? yield* git(path, "rev-parse", `refs/heads/${epic.branch}`) : current.head;
       if (tip !== head) return yield* Effect.fail(new Error(`${repo}: expected ${epic.branch} at ${head}, found ${tip}`));
       yield* git(path, "merge-base", "--is-ancestor", `refs/heads/${branch}`, head);
-      pending.push({ project, path, head, switched });
     }
     return pending;
   });
@@ -83,10 +86,10 @@ const mergeOf = (input, setup, branch, epic) =>
   Effect.gen(function* () {
     const pending = yield* candidates(setup.places, branch, epic, true);
     yield* checkMap(input, epic.repos.find((r) => r.repo === "root").head, setup);
-    for (const { project, path, head, switched } of pending) {
+    for (const { project, path, head, switched, accepted } of pending) {
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       yield* switchTo(path, branch, switched ? branch : epic.branch);
-      yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
+      if (!accepted) yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
     yield* standHeads(setup.places, { ...epic, branch });
     return epic.repos.length;
@@ -145,7 +148,7 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch,
   ],
 });
 
-// `{ choice, report, before }` of a milestone's build that ended with a result, from the run's context `c`: "merge" or
+// The decision and handoff for a milestone that ended with a build result, from the run's context `c`: "merge" or
 // "drop", and what the next milestone gets of it; a stop ends the program (`end`). `shown` is the stand
 // the checks left up (lib/program-stand.mjs), `shows` what the stands showed. Exit 75 waits for the owner on the
 // same commits. Otherwise, work that `fell` (its build passed and its
@@ -261,9 +264,14 @@ export const settle = (c) =>
       yield* step("comparison-trees", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(candidates(setup.places, branch, stored, false)));
       pairs = yield* publishComparisons(c.run.id, branch, stored.repos);
     }
-    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest, c.epic, pairs);
+    // A dropped branch can neither satisfy nor replace the last merge's checks.
+    const deferred = (choice === "merge" ? c.deferred : c.inherited) ?? null;
+    // Age randomizes ciphertext. Journal it once so a lost close reply reuses the exact marker.
+    const sealed = ticket && choice === "merge" && deferred ? yield* step("seal-checks", { returns: S.String },
+      sealInput("checks", id, n, ticket, deferred)) : null;
+    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest, c.epic, { sealed, pairs });
     if (mark && !fitsMarker(mark))
-      return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task and replan before merging. ${where}`, "");
+      return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task or checks and replan before merging. ${where}`, "");
     // For the architect of the next milestone: the whole summary of the build.
     const report =
       `Milestone ${n}, "${milestone.title}": ${outcome}. ` +
@@ -277,7 +285,8 @@ export const settle = (c) =>
     const word = reason ? `\n\nThe owner said: ${reason}` : "";
     // Without an issue, settled in the same step as its work is taken or left: a run that goes on after this one starts
     // with the next milestone, also one that stopped before its build ran.
-    const settled = () => (issue ? Effect.void : settledOf(id, n).set({ fell, report, before }));
+    const handoff = { report, before, deferred };
+    const settled = () => (issue ? Effect.void : settledOf(id, n).set({ fell, ...handoff }));
     if (choice === "merge") {
       yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(input, setup, branch, stored), settled));
       if (issue) {
@@ -293,5 +302,5 @@ export const settle = (c) =>
       const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
       if (ticket) yield* closeAll(input.root, branch, { ticket, mark, note, repos: stored.repos }, false);
     }
-    return { choice, report, before };
+    return { choice, ...handoff };
   });
