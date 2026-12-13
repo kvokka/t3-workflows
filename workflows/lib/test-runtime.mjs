@@ -80,12 +80,16 @@ globalThis.Effect = {
 };
 
 globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getOrNull: (o) => o?.value ?? null };
-// Without Effect, check the workflow's own filters. Only String marks a text step.
+// Without Effect, check top-level fields and the workflow's own filters. Only String marks a text step.
 const coders = {
   String: { ast: { _tag: "String" } },
   Struct: (fields) => ({ ast: {}, fields, check: (validate) => ({ fields, validate }) }),
   makeFilter: (validate) => validate,
-  decodeSync: (schema) => (value) => {
+  decodeSync: (schema) => (value, options) => {
+    if (options?.onExcessProperty === "error" && Object.hasOwn(schema, "fields")) {
+      for (const key of Object.keys(value))
+        if (!Object.hasOwn(schema.fields, key)) throw new Error(`excess property "${key}"`);
+    }
     if (Object.hasOwn(schema, "validate")) {
       const result = schema.validate(value);
       if (result !== true) throw new Error(result);
@@ -132,7 +136,7 @@ export const fakeAgent = (reply, run = (_name, _options, body) => body) => ({
     if (result.outcome !== "done") return result;
     const thread = result.thread ?? options.thread ?? { threadId: name };
     try {
-      const value = Schema.decodeSync(options.returns ?? Schema.String)(result.value);
+      const value = Schema.decodeSync(options.returns ?? Schema.String)(result.value, { onExcessProperty: "error" });
       return { outcome: "done", thread, value };
     } catch (error) {
       return { outcome: "failed", thread, reason: `the agent's result did not fit: ${error.message}` };

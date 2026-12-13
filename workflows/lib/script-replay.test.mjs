@@ -2,15 +2,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { git } from "./test-runtime.mjs";
 
-const { git: runGit, runScript, standOf } = await import("./shell.mjs");
+const { git: runGit, runScript } = await import("./shell.mjs");
 const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("./epic-repos.mjs");
-const { stopStands } = await import("./program-stack.mjs");
+const { standOf, stopStands } = await import("./program-stack.mjs");
 const tmp = mkdtempSync(join(tmpdir(), "script-replay-"));
 const cwd = join(tmp, "o", "root");
 const alias = join(tmp, "alias");
@@ -28,7 +28,8 @@ const crash = async (script, seconds = 10, log = "") => {
   const wrapper = spawn(process.execPath, ["--input-type=module", "-e", worker, script, String(seconds), log], { cwd, stdio: "inherit" });
   const exited = once(wrapper, "exit");
   try {
-    for (let i = 0; i < 500 && !existsSync(order) && wrapper.exitCode === null; i++) await delay(10);
+    // Shell redirection creates the file before echo writes the start signal.
+    for (let i = 0; i < 500 && !statSync(order, { throwIfNoEntry: false })?.size && wrapper.exitCode === null; i++) await delay(10);
     assert.equal(readFileSync(order, "utf8"), "start\n");
   } finally {
     wrapper.kill("SIGKILL");

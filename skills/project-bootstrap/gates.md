@@ -83,11 +83,15 @@ trap 'rm -rf "$EPIC_ROOT"' EXIT
 git -C "$EPIC_ROOT" init -q
 git -C "$EPIC_ROOT" fetch -q --no-tags --depth=1 -- "$ROOT_URL" "$EPIC_ROOT_SHA"
 git -C "$EPIC_ROOT" checkout -q --detach FETCH_HEAD
-verify_pair() {
-  test "$(git rev-parse HEAD)" = "$MEMBER_SHA"
-  test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA"
-  changes=$(git -C "$EPIC_ROOT" status --porcelain --untracked-files=all)
+verify_checkout() {
+  head=$(git -C "$1" rev-parse --verify HEAD)
+  test "$head" = "$2"
+  changes=$(git -C "$1" status --porcelain --untracked-files=all)
   test -z "$changes"
+}
+verify_pair() {
+  verify_checkout . "$MEMBER_SHA"
+  verify_checkout "$EPIC_ROOT" "$EPIC_ROOT_SHA"
 }
 verify_pair
 printf 'member=%s root=%s\n' "$MEMBER_SHA" "$EPIC_ROOT_SHA"
@@ -97,6 +101,8 @@ verify_pair
 
 Test the job with local remotes. Queue a pair, advance the root before starting and verify that the
 job uses the queued commit or fails. Missing, unavailable or mismatched SHAs must fail closed.
+In separate runs change a tracked file, stage a change or leave an untracked file in each checkout.
+Verify the job rejects each change, even when the gate exits successfully.
 
 ## Stand scripts
 
@@ -115,6 +121,9 @@ commands in separate shells with the workflow's minimal environment and isolated
 - Check readiness and its timeout, stdout and stderr separately, private state and absence of
   credentials from logs and evidence. Run named tests and discovery without arguments. Verify
   E2E neither starts nor stops services.
+- Fail a test after it changes a synthetic order. Lose its reply and run the same selection as a
+  separate invocation on the same stand with the same `EPIC_STATE`. Require the same failure and
+  keep each attempt's logs. Repair the defect and verify the selection passes.
 - Simulate missing prerequisites, check exit 75 and actionable stderr, and distinguish a product
   failure. Stop the remaining stand and verify cleanup.
 
@@ -151,9 +160,12 @@ Check the paths and revisions in the output against the intended changes. Local 
 
 ## Check the selected base
 
-For handoff add `--base <ref>` with the exact workflow input (default `HEAD`). For a program with
-a goal file, pass its root-relative path as `--goal <file>`. For a new start the command resolves
-the base in each main checkout. A linked worktree supplies the working files for comparison.
+For handoff add `--base <ref>` with the exact workflow input (default `HEAD`). For a new start the
+command resolves the base in each main checkout. A linked worktree supplies the working files for comparison.
+For a program with a goal file, pass its root-relative path as `--goal <file>`. This selects `HEAD`
+when you omit `--base`. Omit `--goal` for a text goal.
+The selected commit must contain the nonblank file without symlinks. Bootstrap compares it with the
+working copy. The launch check reads only the commit. A continuation can resume after retiring `PRD.md`.
 
 ```sh
 node ~/.t3/workflows/lib/project.mjs --system root,worker --base feature --worktree worker=/path/to/worker-feature

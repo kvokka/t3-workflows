@@ -175,6 +175,20 @@ export const regularPath = async (root, file, commit, label) => {
   return true;
 };
 
+// --goal names a file explicitly. A workflow's free-form goal can also be plain text.
+const checkGoalFile = async (root, file, commit, compare, program) => {
+  const read = async (ref) => {
+    if (!await regularPath(root, file, ref, "--goal")) return;
+    return ref ? blob(root, ref, file) : readFile(join(root, file), "utf8");
+  };
+  const selected = await read(commit);
+  // Completion verifies the retirement commit when resuming after PRD deletion.
+  if (!text(selected) && !(program && file === "PRD.md" && selected === undefined))
+    throw new Error(`--goal needs a nonempty file: ${file} in ${commit ?? root}`);
+  if (compare && selected !== await read())
+    throw new Error(`Working files differ from ${commit}: ${file}`);
+};
+
 export const checkRoadmap = async (root, roadmap, commit, goal) => {
   if (!text(roadmap)) throw new Error("epic.json: roadmap must be a nonblank string");
   const path = normalize(roadmap);
@@ -357,7 +371,9 @@ const check = async () => {
   const [{ path: main }] = await worktreesIn(root);
   const local = launch ? undefined : await mapSource(root);
   const goal = goalPath(main, values.goal);
-  const base = values.base ?? (launch || program ? "HEAD" : undefined);
+  if (values.goal !== undefined && (!goal || goal.split("/").includes(".git")))
+    throw new Error("--goal needs a file inside the root repository");
+  const base = values.base ?? (launch || program || goal ? "HEAD" : undefined);
   const branch = program && `program/${program}`;
   let selected;
   if (branch) {
@@ -368,6 +384,7 @@ const check = async () => {
   } else if (base !== undefined) selected = await mapAt(main, launch === "epic", base, goal);
   else selected = await projectMap(main, local, undefined, root, goal);
   const projects = selected.projects ?? { root: { path: main }, ...selected.repos };
+  if (goal) await checkGoalFile(root, goal, selected.commit ?? projects.root.base, !launch, program);
   const route = loopOnly(selected.repos) ? "review-loop" : "epic";
   if (base !== undefined && launch !== "epic") console.log(`Program route at ${branch ?? base}: ${route}`);
   if (values.system !== undefined) {

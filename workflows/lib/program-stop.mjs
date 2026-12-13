@@ -3,9 +3,10 @@
 import { PROGRAM, tagOf } from "./program-keys.mjs";
 import { findRun, runLink, runsOf } from "./shell.mjs";
 
-export const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct({
-  url: Schema.String, hard: Schema.Boolean,
+const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct({
+  url: Schema.NullOr(Schema.String), hard: Schema.Boolean, command: Schema.optional(Schema.Number),
 }));
+export const stopUrl = (chain) => Effect.map(stopOf(chain).get, (intent) => Option.getOrNull(intent)?.url ?? null);
 
 export const successorKey = (id, n, chain) => `${id}/m${n}/${chain}`;
 const successorChain = (id, key) => key?.startsWith(`${id}/m`)
@@ -14,7 +15,8 @@ const successors = (id) => Effect.map(runsOf({ workflow: PROGRAM, keyPrefix: `${
   runs.filter((r) => successorChain(id, r.key)));
 
 export const inTime = (run, boundary) =>
-  !boundary || run.id === boundary.marked || Date.parse(run.startedAt) < boundary.at;
+  !boundary || (!boundary.rejected.has(run.id) &&
+    Date.parse(run.startedAt) < boundary.at + (run.id === boundary.marked ? 1000 : 0));
 
 export const programRuns = ({ id, started }, boundary) => Effect.gen(function* () {
   const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
@@ -39,13 +41,27 @@ export const programRuns = ({ id, started }, boundary) => Effect.gen(function* (
   };
 });
 
-export const stopProgram = (chains, url, hard) =>
+export const hardStop = (chains, url) =>
   Effect.asVoid(Effect.all(chains.map((chain) => stopOf(chain).update((current) =>
-    Option.getOrNull(current)?.hard ? current.value : { url, hard }))));
+    Option.getOrNull(current)?.hard ? current.value : { url, hard: true }))));
 
-export const continueProgram = (chains) =>
-  Effect.asVoid(Effect.all(chains.map((chain) => stopOf(chain).update((current) =>
-    Option.getOrNull(current)?.hard ? current.value : undefined))));
+// A parent and its sub-issues share the chain but have separate start slots.
+// Withdrawing a stop must keep the command ID even when there was no stop.
+export const setStop = (chains, { id, url }, stop) => T3.store.transaction(Effect.gen(function* () {
+  for (const chain of chains) {
+    const last = Option.getOrNull(yield* stopOf(chain).get);
+    if (last?.hard || last?.command > id) return false;
+  }
+  for (const chain of chains)
+    yield* stopOf(chain).set({ command: id, url: stop ? url : null, hard: false });
+  return true;
+}));
+
+export const afterResume = (chains, id, action) => Effect.gen(function* () {
+  for (const chain of chains)
+    if (Option.getOrNull(yield* stopOf(chain).get)?.command !== id) return null;
+  return yield* action;
+});
 
 // Once the intent is durable, a later successor stops at entry. One which
 // already passed that check must be included in the cancellation tree.
@@ -59,7 +75,7 @@ export const includeSuccessors = (id, chains, live) => Effect.gen(function* () {
 
 // next may have been accepted even if its reply never reached this run.
 export const cancelHandoff = (id, chain, self) => Effect.gen(function* () {
-  yield* stopProgram([chain], runLink(self, "Cancelled run"), true);
+  yield* hardStop([chain], runLink(self, "Cancelled run"));
   for (const successor of yield* includeSuccessors(id, [chain], []))
     if (successor !== self) yield* T3.cancel(successor, `Program run ${self} was cancelled during handoff`);
 });

@@ -14,8 +14,8 @@ Git projects under `o/`. With `T3CODE_HOME` outside `~/.t3`, it checks where wor
 and stand logs land. The trial stops its server on exit and keeps the directory
 on failure. Treat the server log as private.
 
-Only the temporary workflow copy imports [the doubles](fakes.mjs). They return synthetic
-sessions through journalled steps with the requested result schemas. The trial supplies
+Only the temporary workflow copy imports [the doubles](fakes.mjs). They reject undeclared
+fields in synthetic agent replies before the step journals them. The trial supplies
 thread state and mise environment answers. Any GitHub call fails the trial.
 The scheduler runs the workflows, pools, child handoffs, owner questions and cleanup.
 Git, CI and stand commands run on the temporary projects.

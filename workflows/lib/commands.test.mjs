@@ -230,7 +230,7 @@ runs = [
   run("program", "other", { key: "a1b2c3d4/m2-other" }),
 ];
 await on("/t3 stop");
-assert.deepEqual(records.get("program-stops/old"), { url: URL + "#issuecomment-7", hard: false });
+assert.deepEqual(records.get("program-stops/old"), { url: URL + "#issuecomment-7", hard: false, command: 7 });
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "new"]]);
 assert.deepEqual((await on("/t3 resume"))[1], ["wake", "new"]);
 
@@ -246,7 +246,7 @@ runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
   assert.deepEqual((await on(soft)).map(([what]) => what), ["seen", "reply"]);
   assert.deepEqual([...records], [[`github-commands/${encodeURIComponent(URL)}`, 7],
-    ["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false }]]);
+    ["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false, command: 7 }]]);
 }
 for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
   assert.deepEqual(await on(hard), [["seen"], ["cancel", "r2"]]);
@@ -266,12 +266,8 @@ await on(patch);
 assert.match(replies()[0], /only for a new run/);
 assert.deepEqual((await on("/t3 resume")).slice(0, 2), [["seen"], ["wake", "l1"]]);
 deep[1].status = "waiting";
-const deleted = records.delete.bind(records);
-const unstopped = [];
-records.delete = (key) => (unstopped.push(key), deleted(key));
 await on("/t3 resume");
-records.delete = deleted;
-assert.deepEqual(unstopped, ["program-stops/r2"]);
+assert.deepEqual(records.get("program-stops/r2"), { command: 7, url: null, hard: false });
 assert.match(replies()[0], /under way and no step of it failed: it goes on/);
 top.retired = true;
 assert.deepEqual((await on("/t3 resume"))[1][2], { root, issue: URL, program: "a1b2c3d4", ...owner });

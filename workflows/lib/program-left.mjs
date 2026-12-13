@@ -59,7 +59,8 @@ export const leftOf = (places, branch, epics, run, step) =>
           }
         }
         for (const stash of stashes.filter((s) => s.endsWith(`: left on ${name}`)))
-          lines.push(`  - the stash \`${stash.split(" ")[0]}\`: what was not committed on \`${name}\``);
+          lines.push(`  - the stash \`${stash.split(" ")[0]}\`: what was not committed on \`${name}\` ` +
+            "(`^1` base, `^2` index, `^3` untracked files, stash tree for tracked working files)");
       }
       if (lines.length > 0) found.set(repo, `In \`${path}\`:\n${lines.join("\n")}`);
     }
@@ -82,7 +83,7 @@ export const leftOf = (places, branch, epics, run, step) =>
     if (!found.size && !stood.size) return null;
     const work = found.size
       ? `The earlier work has no review as a whole. Owner commits are binding. The worktrees may lack these changes. ` +
-        `The original work is visible with \`git log ${branch}..<commit>\`, \`git show <commit>:<file>\` and \`git show <stash>\`.`
+        `The original work is visible with \`git log ${branch}..<commit>\` and \`git show <commit>:<file>\`.`
       : "The earlier attempt left no change in a repository.";
     for (const [label, { repo, report, answers, links }] of stood)
       found.set(repo, [

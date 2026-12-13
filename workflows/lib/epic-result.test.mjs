@@ -50,7 +50,7 @@ try {
       if (name === "plan-1") {
         accepted = id === "same" ? head(root) : commit(root, "outline", id);
         return { outcome: "done", value: {
-          title: "Build", root: "plan", criteria: ["built"], seams: [], replies: [],
+          title: "Build", root: "plan", criteria: ["built"], seams: [],
           repos: jobs.map((repo) => ({ repo, task: "build", done: "works", rules: [] })),
         } };
       }

@@ -122,7 +122,36 @@ try {
   write(root, "epic.json", { repos: { root: repos.root } });
   ok(check([], undefined, root));
   fails(check(["--base", "HEAD"], undefined, root), /differ.*epic.json/);
+
+  // Compare the linked working copy at handoff. Launch from main using only the chosen commit.
+  const goal = join(feature, "PRD.md");
+  const goalArgs = [...launch, "--goal", "PRD.md"];
+  const start = (file) => check(["--launch", "program", "--base", "feature", "--goal", file, "--t3"],
+    [{ workspaceRoot: root }, { workspaceRoot: worker }], root);
+  writeFileSync(join(root, ".git/info/exclude"), "PRD.md\n");
+  writeFileSync(goal, "Draft");
+  fails(check(goalArgs), /PRD.md/);
+  fails(start("PRD.md"), /PRD.md/);
   writeFileSync(join(root, ".git/info/exclude"), "");
+  writeFileSync(goal, " \n");
+  commit(feature);
+  fails(start("PRD.md"), /PRD.md/);
+  writeFileSync(goal, "# Product");
+  symlinkSync("PRD.md", join(feature, "alias"));
+  commit(feature);
+  ok(check(goalArgs));
+  ok(start("engineering/system/overview.md"));
+  fails(start("alias"), /regular file/);
+  fails(start("../worker/t3.json"), /inside the root/);
+  fails(start(" "), /--goal/);
+  writeFileSync(goal, "Uncommitted change");
+  fails(check(goalArgs), /differ.*PRD.md/);
+  ok(start(join(root, "PRD.md")));
+  rmSync(goal);
+  symlinkSync("engineering/system/overview.md", goal);
+  fails(check(goalArgs), /regular file/);
+  git(feature, "restore", "PRD.md");
+
   write(member, "t3.json", gate);
 
   const only = join(tmp, "o", "one");
@@ -132,6 +161,9 @@ try {
   commit(only);
   ok(check([], undefined, only));
   fails(check(["--base", "HEAD"], undefined, only), /t3.json/);
+  writeFileSync(join(only, ".git/info/exclude"), "PRD.md\n");
+  writeFileSync(join(only, "PRD.md"), "Local draft");
+  fails(check(["--goal", "PRD.md", "--t3"], [{ workspaceRoot: only }], only), /PRD.md/);
 
   const registered = [...args, "--t3"];
   const project = (workspaceRoot) => ({ workspaceRoot });

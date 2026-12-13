@@ -131,7 +131,12 @@ try {
 
   // One that is open is planned again, with the work that was pushed and after the attempts GitHub knows.
   milestones[1] = milestone(2, "OPEN", null);
-  comments[`${ISSUE}2`] = [ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"), ours("<!-- t3 epic e2 plan -->")];
+  comments[`${ISSUE}2`] = [
+    ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"),
+    ours("<!-- t3 program aaaa m2.99 again -->\n\n<!-- t3 epic e2 plan -->"),
+    ours("<!-- t3 epic ee plan -->\n\n<!-- t3 program aaaa m2.2 stand-1 -->"),
+    ours("> <!-- t3 program aaaa m2.50 again -->"),
+  ];
   const prepare = (resume) => setupOf(root, "program/aaaa", undefined, "resume", resume, ISSUE).run();
   maps = homes = parentReads = 0;
   const again = await goesOn();

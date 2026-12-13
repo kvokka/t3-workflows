@@ -3,8 +3,9 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
+import { markerParts } from "./markers.mjs";
 
-// The same identifier appears in Git refs and in patterns for the program's issue markers.
+// The same identifier appears in Git refs and the program's issue markers.
 export const programId = /^[\w-]+$/;
 
 // A symlink can resolve outside the project. Keep those directory names off GitHub.
@@ -14,9 +15,9 @@ export const basePair = (name, { head, path }) => `${name}=${head}:${fingerprint
 export const basesFrom = (branch, bodies) => {
   const records = Object.create(null);
   for (const body of bodies) {
-    const match = /<!-- t3 program ([^ ]+) bases (.+) -->$/.exec(body.trimEnd());
-    if (!match || `program/${match[1]}` !== branch) continue;
-    for (const pair of match[2].split(" ")) {
+    const [kind, id, action, ...pairs] = markerParts(body);
+    if (kind !== "program" || `program/${id}` !== branch || action !== "bases") continue;
+    for (const pair of pairs) {
       const [, name, head, digest] = /^([a-z0-9][a-z0-9_-]*)=([0-9a-f]{40}):([0-9a-f]{64})$/.exec(pair) ?? [];
       const prior = records[name];
       if (!name || (prior && (prior.head !== head || prior.digest !== digest)))

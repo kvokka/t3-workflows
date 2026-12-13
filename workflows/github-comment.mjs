@@ -8,10 +8,10 @@ import { Begun } from "./lib/epic-schema.mjs";
 import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./lib/commands.mjs";
 import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
 import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./lib/commands-start.mjs";
-import { continueProgram, includeSuccessors, inTime, programRuns, stopProgram } from "./lib/program-stop.mjs";
+import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./lib/program-stop.mjs";
 import { release } from "./lib/ownership.mjs";
 import { OWNERS, ROOTS } from "./lib/connected.mjs";
-import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
+import { abandon, comment, isCommand, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM } from "./lib/program-keys.mjs";
 import { LOOP, findRun } from "./lib/shell.mjs";
 import { recordRestart, restore, sizeAdvice, tooLarge } from "./lib/resume-input.mjs";
@@ -97,7 +97,7 @@ export default workflow(
       const key = `github/${said.node}`;
       const going = command === "resume";
       const stopping = command === "stop" || command === "stop!";
-      const superseded = () => skip("superseded by a newer command on this issue");
+      const superseded = () => skip("superseded by another command on this issue or program");
       const apply = (name, action) => step(name, { returns: S.NullOr(S.Boolean) }, current(said, action));
       const admission = yield* step("reserve", { returns: Admission }, admit(said, run.id, key, command));
       if (!admission) return yield* superseded();
@@ -121,7 +121,7 @@ export default workflow(
         if (command === "stop!") {
           // Once identified, the chain and its successors stay stopped even
           // if a duplicate start arrives during cancellation.
-          if (ofProgram) yield* step("stop", { returns: S.Void }, stopProgram(chains, said.url, true));
+          if (ofProgram) yield* step("stop", { returns: S.Void }, hardStop(chains, said.url));
           // The cancelled run tells its issue itself (`onEnd`).
           return yield* step(
             "cancel",
@@ -133,7 +133,7 @@ export default workflow(
           );
         }
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
-        if (!(yield* apply("stop", Effect.as(stopProgram(chains, said.url, false), true)))) return yield* superseded();
+        if (!(yield* apply("stop", setStop(chains, said, true)))) return yield* superseded();
         return yield* reply(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 resume\` lets it go on.`);
       }
 
@@ -145,12 +145,12 @@ export default workflow(
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
           if (changes) return yield* reply("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
-          if (ofProgram && !(yield* apply("no-stop", Effect.as(continueProgram(chains), true)))) return yield* superseded();
+          if (ofProgram && !(yield* apply("no-stop", setStop(chains, said, false)))) return yield* superseded();
           if (stuck.paused.length === 0)
             return yield* reply(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
           const resumed = [], changed = [];
           for (const pause of stuck.paused) {
-            const woke = yield* apply(`wake-${pause.id}`, wake(pause));
+            const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause));
             if (woke === null) return yield* superseded();
             (woke ? resumed : changed).push(`\`t3 workflow show ${pause.id}\``);
           }
@@ -194,7 +194,7 @@ export default workflow(
       const text = `▶️ The ${name} \`${id}\` started: the run \`${started}\`.`;
       // A stopped command retrying delivery must not make an older start the newest marker.
       const report = !going ? comment(root, said.issue, mark, text) :
-        abandon(root, said.issue, mark, madeBy(EPIC, found.id), `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`);
+        abandon(root, said.issue, mark, found.id, `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`);
       return yield* step("reply", { returns: S.NullOr(S.Union([S.String, S.Array(S.String)])) }, guard(report));
     }),
 );

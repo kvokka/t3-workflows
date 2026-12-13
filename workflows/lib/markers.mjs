@@ -1,0 +1,31 @@
+// Only the final line belongs to the workflow. Its prose can quote any other record.
+export const markerLine = (body) => {
+  const text = body.trimEnd();
+  const line = text.slice(text.lastIndexOf("\n") + 1);
+  return /^<!-- t3 [^\s<>]+(?: [^\s<>]+)* -->$/.test(line) ? line : "";
+};
+
+export const markerParts = (body) => markerLine(body).split(" ").slice(2, -1);
+
+export const epicMark = (body) => {
+  const [kind, id, type, value, extra] = markerParts(body);
+  if (kind !== "epic" || !/^[0-9a-f]+$/.test(id) || extra) return null;
+  // A plan comment and an issue for a repository named "plan" have the same marker.
+  if (!value && type && /^[a-z0-9][a-z0-9_-]*$/.test(type)) return { id, repo: type };
+  if (type === "end" && ["passed", "failed", "stopped", "cancelled"].includes(value)) return { id, outcome: value };
+  if (["started", "input"].includes(type) && value === id) return { id };
+  return null;
+};
+
+export const epicIssue = (body) => {
+  const mark = epicMark(body);
+  return mark?.repo ? mark : null;
+};
+
+export const milestoneMark = (body, program) => {
+  const [kind, id, milestone, action, record, extra] = markerParts(body);
+  if (kind !== "program" || id !== program || extra || (action === "closed") !== Boolean(record)) return null;
+  const match = /^m([1-9]\d*)(?:\.([1-9]\d*))?$/.exec(milestone);
+  if (!match || (!action && match[2])) return null;
+  return { n: Number(match[1]), attempt: Number(match[2] ?? 1), action, record };
+};

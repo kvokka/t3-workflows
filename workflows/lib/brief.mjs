@@ -58,5 +58,6 @@ export const privateHandoff = (text) => text
 // The first seam writer or the repository's build coder may need to recover earlier work.
 export const takeOver =
   "Before new work, check which changes listed for this repository are missing. Merge only missing commits " +
-  "by ID in the order listed, then use `git stash apply <stash>` only for changes still missing. " +
+  "by ID in the order listed, then use `git stash apply --index <stash>` only for changes still missing. " +
+  "Check staged, unstaged and untracked work separately. " +
   "Resolve conflicts preserving both sides and the owner's edits, then commit the result.";

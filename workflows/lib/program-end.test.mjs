@@ -110,7 +110,8 @@ for (const ending of ["limit", "stop", "handoff", "lost"]) {
   T3.agent = history.agent(() => ({ outcome: "done", value: {
     done: false, title: "Export", task: "Export", note: "",
   } }));
-  if (ending === "stop") records.set("program-stops/abcd1234", { url: issue, hard: false });
+  if (ending === "stop" || ending === "handoff")
+    records.set("program-stops/abcd1234", { url: ending === "stop" ? issue : null, hard: false, command: 7 });
   lost = ending === "lost";
   const body = program.body({ ...input, milestones: ending === "limit" ? 1 : 2 }, run);
   if (ending === "handoff") assert.equal((await history.run(body)).next, "next");

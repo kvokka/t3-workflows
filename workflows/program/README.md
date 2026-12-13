@@ -49,6 +49,8 @@ flowchart TD
   `t3.json`, `epic.json`, `PRD.md` and the goal. The file and its parents must be free of symlinks. The architect commits outstanding work,
   open questions, live constraints and owner directions with their end conditions. It links to the goal and
   `engineering/decisions.md`. Completed work leaves the plan. Git and issues keep the history.
+- **A file goal.** Pass its path as `--goal <file>` to the [launch check](../README.md#preparing-a-project).
+  A new start needs a nonblank regular file in the selected root commit. Omit the flag for a text goal.
 - **A PRD is planning input.** Keep it through every milestone, interruption and retry. Each task says how the
   reader's scenario changes. Missing evidence goes back into the plan. The architect keeps unresolved questions
   in `engineering/assumptions.md` and clears the program's work from the roadmap at completion.
@@ -122,12 +124,11 @@ In both:
   existing branch lacks its starting record or no longer descends from that commit. A
   merged milestone moves those branches forward to the commit its build ended on. `main` is never touched: the owner
   merges the program's branches when they choose.
-- **One folder per repository.** Every repository has one worktree of the program, and each milestone is built in it,
-  on its own branch (an epic's `epic/<id>`, by `worktrees` of its input; a loop's `milestone/<id>-m<n>`): the
-  milestones follow one another, so one folder holds their builds, and a milestone starts on the build cache of the
-  one before. After a merge or a drop the folder is back on `program/<id>`. Dropping a milestone saves
-  uncommitted work in a stash named after its branch, including untracked files regardless of Git's display settings.
-  Ignored files stay in place. A conflicting checkout or unexpected branch stops the switch.
+- **One worktree per repository.** Milestones reuse the build cache on their own branches (`epic/<id>` via
+  `worktrees` or `milestone/<id>-m<n>`). Merge and drop return to `program/<id>`. An unexpected checkout
+  or branch blocks the switch. Drop and recovery stash unfinished work by branch, including untracked files
+  hidden by Git's display settings. Ignored files stay put. `git stash apply --index <stash>` restores staged and unstaged edits separately.
+  Unresolved conflicts pause the run with the index intact. Resolve them before retrying.
 - **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to end,
   and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with what was
   left out in its closing comment, in its report and before the architect of the next milestone, whose issue names the
@@ -137,27 +138,22 @@ In both:
 
 ## What is looked at on the stand
 
-- **A stand only when the milestone needs one, and its builds asked for ahead.** The stand comes up when the
-  milestone's build passed and its plan has `qa` or requests an end-to-end run (`e2e.run.mode` is `all` or `named`). Tests
-  that are only to be written need none, and the milestone is done without one. As soon as the build of a milestone
-  that needs one has passed, the run asks for the stand's builds by the root's `stack-build`: the images build while
-  the end-to-end tests are written. No other push of the program's work builds an image. The stand of [a milestone the
-  owner is to look at](#the-owner-and-the-program) is another matter: it is the one these checks left or, where they
-  left none, one brought up for the owner.
-- **End-to-end tests are the root's, on the owner's request.** An end-to-end test runs the whole system as it is
-  deployed, so no build of a milestone writes or runs one. When the owner asked for such tests (in the goal, on the
-  program's issue), the architect gives the scenarios to write in `e2e.write` (empty for existing tests).
-  After the build passes, a review loop in the root's worktree writes new tests on the milestone's branch.
-  For `"run":{"mode":"none"}` the tests stay unrun. For `"run":{"mode":"all"}` the root's `stack-e2e` runs
-  without arguments on the stand, so the suite includes tests added or renamed after planning.
-  For `"run":{"mode":"named","names":["export"]}` it receives each name as a separate argument.
-  Only `named` takes names and it requires at least one nonblank name.
-  A failure goes to the writing loop on the same branch. Existing tests without a writer and a rebuilt
-  epic on a new branch get a fresh root loop for diagnosis. Exit 75 and timeouts skip repair. A runner
-  or test repair reruns the tests. A product fault sends the milestone back for another build as after QA.
-  The milestone issue links the result in T3. A loop that does not pass fails the milestone, and what it
-  changed runs on no stand before another loop that passed has had it reviewed. A project of one repository is the
-  same case: its root is the whole product.
+- **Stand preparation.** A passing build needs a stand for `qa` or an E2E run. Only the root's `stack-build`
+  requests images, so builds can run while tests are written. Writing tests alone needs no stand.
+  [Owner previews](#the-owner-and-the-program) reuse a running stand or start one.
+- **End-to-end tests.** When the owner requests tests in the goal or on the issue, the architect lists new
+  scenarios in `e2e.write` (empty for existing tests). After the build passes, a root review loop writes
+  them on the milestone branch. The root's `stack-e2e` checks the deployed system in any project.
+  With `"run":{"mode":"none"}` it stays idle. With `"run":{"mode":"all"}` it gets no arguments and
+  discovers the current suite. Only `"run":{"mode":"named","names":["export"]}` accepts names.
+  Give at least one nonblank name. Each becomes a separate argument.
+  The stand record reserves each step before execution. Replay checks commits and selection and restores
+  the verified result, including a failure. An unknown outcome pauses the run because the test may have
+  changed data. [Cancel and continue the program](#going-on-with-a-program) to get a fresh stand.
+  The milestone issue links the result in T3. Exit 75 and timeouts skip repair. Other failures go to
+  the writer on the same branch or a new root loop if the branch changed or there was no writer.
+  A reviewed test or runner repair gets its own step and logs. A product fault requires another build.
+  A failed loop fails the milestone. Its changes need a passing review before they run on a stand.
 - **Shared checks after writing or repairs.** Before merge the program checks each reviewed member
   whose epic used a different root commit. It runs that member's `ci` once against the final root,
   including when tests were only written. A failure or a change to binding rules since the member's
@@ -218,15 +214,14 @@ checks left goes down once the owner answered, or at once when they are not aske
   milestone closes what it left open), drop it, or stop. A build that left no commit has nothing to merge, so only drop
   and stop are offered. A build without a result ends the program. A dirty checkout at the expected
   commit permits only `drop` or `stop`. A mismatched repository, branch or head stops the comparison.
-  The merge checks all worktrees again after teardown and pauses on a mismatch. A retry keeps any
-  branches already advanced to the accepted commits.
+  Merge rechecks all worktrees after teardown and pauses on a mismatch. Retries keep accepted commits
+  and rerun a failed checkout hook even if both branches already point to the same commit.
 - **Other stand failures are the next milestone's to repair.** Its build passed, and its stand failed or
   could not be checked: it is merged unasked, so that the next milestone has the code to repair, and reported for what
-  it is ("❌ Not done", "⛔ Not checked") with what the stand showed and what stood in the way, on its issue, on the
-  program's and in T3. The next architect gets the same in its report, and plans that repair before any new
-  scope, with the work of the milestone before checked again: other agents than those who did not manage try. When the
-  milestone after it falls so too, the fault is proven and the owner decides. A run that goes on with the program
-  counts it and tells its architect as well.
+  it is ("❌ Not done", "⛔ Not checked") on its issue, on the program's and in T3. The next architect plans
+  repairs first. The report includes each QA id and action without a pass, unfinished test writing and any
+  outstanding E2E run with its mode and names. Recovery and replanning carry the same checks. After a
+  drop, the checks from the last merge still apply. If the next milestone's stand also fails, the owner decides.
 - **The owner repairs the cause and has it checked again.** Asked about the second in a row, they may be who can
   repair it: what failed a milestone on its stand, or kept it from being checked, may be a tool this machine lacks, or
   a few lines they commit on the milestone's branch, in its worktree. Besides merge, drop and stop they answer
@@ -389,8 +384,10 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   Context identifies subagents by step and number. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for
   the tables of any run. Add `--titles` only for local diagnosis. The titles may contain private details.
 - **A merged milestone** needs room in its closing comment for all accepted commits and the exact remaining
-  task. The epic asks its architect to shorten an oversized plan. The program checks the record again
-  before merge. Only the accompanying explanation may be shortened, with a visible notice.
+  task. Unfinished checks are encrypted with the [resume identity](../README.md#settings-on-resume).
+  Recovery needs that identity to read them. The epic asks its architect to shorten an oversized plan.
+  The program checks the whole marker before merge, including the ciphertext. If it cannot fit, shorten
+  the remaining task or check descriptions and replan. Only the accompanying explanation may be shortened.
   The program first fast-forwards the local branches, then publishes each accepted commit to
   `program/<id>` on that repository's `origin`. A failed push pauses the run with the milestone open.
   Fix the failure and use `/t3 resume`. A retry skips commits already reachable, including those under newer
@@ -413,7 +410,9 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   At goal completion the program records each branch tip before checking citations and gives those commits to the
   reviewer. It checks them again before publication and at the ready step. A changed branch pauses delivery.
   Restore the reviewed tip or cancel and replan. A failed publication resumes at the missing delivery.
-  A stop or milestone limit leaves drafts. A comment on the program's issue lists the pull requests.
+  The final comment lists the pull requests. Goal completion waits for that comment even when no
+  repository changed. If delivery fails, resume retries `gh-end` and checks for the comment before
+  posting. A stop or milestone limit leaves drafts and records any notification failure in the journal.
 - **What closes the program's issue.** The owner, or their merge of the program's pull request when the
   architect held the goal reached, the program has one pull request, and it opened the issue itself.
   Only then does the pull request say "Closes"; before that, and with several repositories, it says "Part of", so

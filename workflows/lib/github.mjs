@@ -6,6 +6,7 @@
 // only what is missing.
 import { bullets, exec, git, notify } from "./shell.mjs";
 import { OWNERS } from "./connected.mjs";
+import { epicIssue, markerLine } from "./markers.mjs";
 import { inputFile } from "./run-files.mjs";
 import { step } from "./step.mjs";
 
@@ -19,8 +20,6 @@ export const gh = (cwd, ...args) =>
 const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
 // What marks an issue or a comment as made by a run: an HTML comment, which GitHub does not show.
 export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
-// The start of the marker of everything a run made whose marker begins with `parts` (`epic <run id>`).
-export const madeBy = (...parts) => `<!-- t3 ${parts.join(" ")} `;
 const cut = "… [text shortened]";
 const space = (mark) => 65_536 - mark.length - 2;
 export const fitsMarker = (mark) => space(mark) >= cut.length && Buffer.byteLength(mark + cut) + 2 <= 131_071;
@@ -50,10 +49,10 @@ export const foundIssue = (cwd, mark) =>
     const checked = new Set();
     for (const args of [[], ["--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`]]) {
       for (const { url, body } of yield* list(...args)) {
-        if (!body.includes(mark) || checked.has(url)) continue;
+        if (markerLine(body) !== mark || checked.has(url)) continue;
         checked.add(url);
         const issue = yield* readIssue(cwd, url);
-        if (issue.viewerDidAuthor && issue.body.includes(mark)) return issue;
+        if (issue.viewerDidAuthor && markerLine(issue.body) === mark) return issue;
       }
     }
   });
@@ -144,7 +143,7 @@ const eyes = (c) => c.reactionGroups.some((g) => g.content === "EYES" && g.viewe
 export const fresh = (comments, shown = new Set()) => {
   const next = comments.filter(
     (c) =>
-      !shown.has(revision(c)) && !(c.viewerDidAuthor && c.body.includes("<!-- t3 ")) &&
+      !shown.has(revision(c)) && !(c.viewerDidAuthor && markerLine(c.body)) &&
       !isCommand(c.body) &&
       ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
       (c.lastEditedAt || !eyes(c)),
@@ -226,7 +225,7 @@ export const markRead = (cwd, batch) =>
 // A comment on an issue, one per marker; its address.
 export const comment = (cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const found = (yield* issueComments(cwd, issue)).comments.nodes.find((c) => c.viewerDidAuthor && !c.lastEditedAt && c.body.trimEnd().endsWith(mark));
+    const found = (yield* issueComments(cwd, issue)).comments.nodes.find((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body) === mark);
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 
@@ -258,17 +257,28 @@ export const questions = (cwd, issue, runId, { watcher, thread }) => (name, { ti
     return yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
   });
 
+// gh issue edit --parent replaces a parent acquired between the read and the mutation.
+const ATTACH = `mutation($parent: ID!, $child: ID!) {
+  addSubIssue(input: {issueId: $parent, subIssueId: $child, replaceParent: false}) { issue { id } }
+}`;
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker,
 // its title and body brought up to date (a milestone planned again keeps its issue); its address.
 export const subIssue = (cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
     const found = yield* foundIssue(cwd, mark);
     const text = [title.slice(0, 200), marked(body, mark)];
-    if (found && (found.title !== text[0] || found.body.trim() !== text[1].trim())) yield* gh(cwd, "issue", "edit", found.url, "--title", text[0], "--body", text[1]);
     const url = found?.url ?? (yield* gh(cwd, "issue", "create", "--title", text[0], "--body", text[1]));
-    // The parent is a call of its own, also for gh's `--parent`: a repeat may find the issue without one, and GitHub
-    // refuses a parent given twice.
-    if (!(yield* json(cwd, "issue", "view", url, "--json", "parent")).parent) yield* gh(cwd, "issue", "edit", url, "--parent", parent);
+    // Creation can lose its reply before the parent is set.
+    const { id, parent: held } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
+    if (held === null) {
+      const target = yield* json(cwd, "issue", "view", parent, "--json", "id");
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ATTACH}`, "-f", `parent=${target.id}`, "-f", `child=${id}`);
+      if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
+        return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
+    } else if (held?.url !== parent)
+      return yield* Effect.fail(new Error(`Cannot verify ${url} as a sub-issue of ${parent}. Check its parent before retrying.`));
+    if (found && (found.title !== text[0] || found.body.trim() !== text[1].trim()))
+      yield* gh(cwd, "issue", "edit", url, "--title", text[0], "--body", text[1]);
     return url;
   });
 
@@ -289,15 +299,13 @@ export const close = (cwd, issue, mark, body, reason) =>
     return said;
   });
 
-// What a run that ended without its result leaves on `issue`: a comment that says how (`text`, one per `mark`), and the
-// open sub-issues it made (`made` in their body: the start of the run's marker) closed as not planned with it. The
-// addresses of those it closed.
-export const abandon = (cwd, issue, mark, made, text) =>
+// Report the end of a run and close only the open tasks of its epic.
+export const abandon = (cwd, issue, mark, epic, text) =>
   Effect.gen(function* () {
     yield* comment(cwd, issue, mark, text);
     const closed = [];
     for (const { url, body, state, viewerDidAuthor } of yield* partsOf(cwd, issue)) {
-      if (state !== "OPEN" || !viewerDidAuthor || !body.includes(made)) continue;
+      if (state !== "OPEN" || !viewerDidAuthor || !epic || epicIssue(body)?.id !== epic) continue;
       yield* close(cwd, url, mark, text, "not planned");
       closed.push(url);
     }

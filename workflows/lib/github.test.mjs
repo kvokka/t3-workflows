@@ -40,28 +40,49 @@ assert.equal(read[0].body, "new, from the owner");
 const childProcess = (await import("node:child_process")).default;
 const { syncBuiltinESMExports } = await import("node:module");
 const { mock } = await import("node:test");
-const { issueComments, unread, comment, abandon, foundIssue } = await import("./github.mjs");
+const { issueComments, unread, comment, abandon, foundIssue, subIssue } = await import("./github.mjs");
 const { readAsked } = await import("./commands.mjs");
+const { epicsIn } = await import("./program-told.mjs");
+const task = marker("epic", "abc", "api");
+const quoted = `${task}\n\n${marker("epic", "def", "web")}\r\n`;
+assert.deepEqual(epicsIn([quoted, `> ${task}`, marker("epic", "abc-suffix", "api")]), ["def"]);
+assert.equal(fresh([c(2, `See ${task} for details`)]).comments.length, 1);
+let parent = { url: "other" };
+let changedParent = false;
+const edits = [];
 let posted = 0;
 let closed = [];
 const old = { ...c("old", "<!-- t3 epic abc started abc -->"), viewerDidAuthor: true };
-const forged = { ...c("forged", "<!-- t3 epic abc end -->"), viewerDidAuthor: false };
+const end = marker("epic", "abc", "end", "cancelled");
+const forged = { ...c("forged", end), viewerDidAuthor: false };
 const pages = [[old, ...Array.from({ length: 99 }, (_, n) => c(n + 10, `message ${n}`))], [forged, c("last", "last")]];
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   assert.equal(file, "gh");
   const line = args.join(" ");
   if (line.startsWith("issue list")) {
     assert.ok(!args.includes("--search"), "a recent issue needs no search");
-    return done(null, JSON.stringify(["fake", "real"].map((url) => ({ url, body: "<!-- t3 epic abc -->" }))), "");
+    return done(null, JSON.stringify(["quote", "changed", "fake", "real"].map((url) => ({ url, body: url === "quote" ? quoted : task }))), "");
   }
   if (line.includes("subIssues(first:")) {
-    const nodes = ["fake", "real"].map((url) => ({ url, body: "<!-- t3 epic abc api -->", state: "OPEN", viewerDidAuthor: url === "real" }));
+    const nodes = [task, quoted, `> ${task}`, marker("epic", "abc", "end", "passed"), marker("epic", "abcd", "web"), task]
+      .map((body, i) => ({ url: i ? `other-${i}` : "real", body, state: "OPEN", viewerDidAuthor: i !== 5 }));
     return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes } } } }), "");
   }
   if (line.includes("url title body viewerDidAuthor")) {
     const url = args.at(-1).slice(4);
-    return done(null, JSON.stringify({ data: { resource: { url, body: "<!-- t3 epic abc -->", viewerDidAuthor: url === "real" } } }), "");
+    assert.notEqual(url, "quote");
+    return done(null, JSON.stringify({ data: { resource: { url, body: url === "changed" ? quoted : task, viewerDidAuthor: url !== "fake" } } }), "");
   }
+  if (line === "issue view real --json parent,id") return done(null, JSON.stringify({ id: "child", parent }), "");
+  if (line === "issue view issue --json id") return done(null, '{"id":"owner"}', "");
+  if (line.includes("addSubIssue(")) {
+    assert.match(line, /replaceParent: false/);
+    assert.deepEqual(args.slice(-4), ["-f", "parent=owner", "-f", "child=child"]);
+    if (changedParent) return done({ code: 1 }, "", "already has a parent");
+    parent = { url: "issue" };
+    return done(null, '{"data":{"addSubIssue":{"issue":{"id":"owner"}}}}', "");
+  }
+  if (line.startsWith("issue edit real ")) return edits.push(args.slice(3)), done(null, "", "");
   if (line.includes("comments(first:")) {
     const second = line.includes("cursor=next");
     return done(null, JSON.stringify({ data: { resource: { title: "Goal", body: "Goal body", viewerDidAuthor: false, comments: { nodes: pages[Number(second)], pageInfo: { hasNextPage: !second, endCursor: "next" } } } } }), "");
@@ -76,7 +97,24 @@ assert.equal((await readAsked("/tmp/o/r", "issue").run()).found.id, "abc");
 const batch = await unread("/tmp/o/r", "issue", "run").run();
 assert.equal(batch.remaining, 81);
 assert.deepEqual(batch.comments.map((x) => x.id), pages[0].slice(1, 21).map((x) => x.id));
-assert.equal(await comment("/tmp/o/r", "issue", "<!-- t3 epic abc end -->", "report").run(), "posted-1");
-assert.equal((await foundIssue("/tmp/o/r", "<!-- t3 epic abc -->").run()).url, "real");
-assert.deepEqual(await abandon("/tmp/o/r", "issue", "<!-- t3 epic abc end -->", "<!-- t3 epic abc ", "end").run(), ["real"]);
+assert.equal(await comment("/tmp/o/r", "issue", end, "report").run(), "posted-1");
+assert.equal((await foundIssue("/tmp/o/r", task).run()).url, "real");
+assert.deepEqual(await abandon("/tmp/o/r", "issue", end, "abc", "end").run(), ["real"]);
 assert.deepEqual(closed, ["real"]);
+const update = () => subIssue("/tmp/o/r", "issue", task, "Title", "Task").run();
+await assert.rejects(update(), /sub-issue of issue/);
+assert.deepEqual(edits, []);
+parent = null; // A lost reply to creation left the task unattached.
+changedParent = true;
+await assert.rejects(update(), /already has a parent/);
+assert.deepEqual(edits, []);
+changedParent = false;
+assert.equal(await update(), "real");
+assert.equal(parent.url, "issue");
+assert.deepEqual(edits, [["--title", "Title", "--body", `Task\n\n${task}`]]);
+pages[1].push(c(2, "> <!-- t3 epic def started def -->"), c(2, "> <!-- t3 epic abc end passed -->"),
+  { ...c(2, marker("epic", "def", "started", "def")), lastEditedAt: "later" });
+const asked = await readAsked("/tmp/o/r", "issue").run();
+assert.deepEqual([asked.found.id, asked.epics, asked.outcome], ["abc", ["abc"], null]);
+const expected = `posted-${posted + 1}`;
+assert.equal(await comment("/tmp/o/r", "issue", marker("epic", "abc", "end", "passed"), "report").run(), expected);

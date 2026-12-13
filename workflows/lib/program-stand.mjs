@@ -9,13 +9,12 @@
 // gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
 import { capture, checkLine, discard, publish } from "./program-evidence.mjs";
 import { begunFor } from "./brief.mjs";
-import { abandon, comment, madeBy, marker } from "./github.mjs";
+import { abandon, comment, marker } from "./github.mjs";
 import { ruleFailures } from "./epic-rules.mjs";
 import { consumers, recheck } from "./final-ci.mjs";
-import { live } from "./live.mjs";
 import { onBranch } from "./ownership.mjs";
-import { Ran, tagOf, testsToRun } from "./program-keys.mjs";
-import { bare, prepareStand, prerequisite, printed, quoted, scriptOn, standDown, standHeads, upOf } from "./program-stack.mjs";
+import { tagOf, testsToRun } from "./program-keys.mjs";
+import { bare, prepareStand, prerequisite, printed, quoted, runE2E, standDown, standHeads, upOf } from "./program-stack.mjs";
 import { LOOP, LoopResult, Tree, bullets, child, fill, loopLimits, loopPassed, childResult, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -105,9 +104,20 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
     const members = new Map(from.members);
     for (let k = from.k; ; k++) {
       for (const r of stored?.repos ?? []) if (r.rootHead && r.repo !== "root") members.set(r.repo, r.rootHead);
-      const done = (shown, failed, blocked = null) => ({
-        built, stored, shown, failed, blocked, next: { k: k + 1, writer, reworks, changes, members: [...members] },
-      });
+      // Each new stand starts with all checks pending. Keep tests that already passed writing review.
+      let pendingWrite = !writer && write ? milestone.e2e.write : "";
+      let pendingRun = run.mode !== "none";
+      let qa = milestone.qa;
+      const done = (shown, failed, blocked = null) => {
+        const deferred = {
+          ...(qa?.length && { qa }),
+          ...((pendingWrite || pendingRun) && { e2e: { write: pendingWrite, run } }),
+        };
+        return {
+          built, stored, shown, failed, blocked, deferred: Object.keys(deferred).length ? deferred : null,
+          next: { k: k + 1, writer, reworks, changes, members: [...members] },
+        };
+      };
       if ((!looked && (!write || writer)) || stored?.disposition !== "passed") return done(null, false);
       const tag = `${n}-${k + 1}`;
       // Only a product repair admits new commits. The script step may replay after the heads step
@@ -167,6 +177,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           yield* told("E2E", "❌ the tests were not written", `The loop that writes them did not pass: ${writer.said}`);
           return done({ stand: null, up: null }, false);
         }
+        pendingWrite = "";
         if (stand?.head !== rootHead(stored)) {
           const blocked = yield* prepare("-written");
           if (blocked) return blocked;
@@ -231,8 +242,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
       if (!failed && run.mode !== "none") {
         yield* title(`${m} · the end-to-end tests run · ${milestone.title}`);
         let output = "stack-e2e";
-        const test = (name) => live(name, { returns: S.NullOr(Ran) }, (prints) =>
-          Effect.andThen(verify(), Effect.tap(scriptOn(stand, "stack-e2e", names, prints, output), verify)));
+        const test = (name) => runE2E(c.run.id, stand, name, names, output, verify());
         let tests = yield* test(`e2e-${tag}`);
         if (tests === null) {
           yield* told("E2E", "⛔ nothing runs them", "The root's t3.json has no script named stack-e2e: the end-to-end tests the owner asked for did not run.");
@@ -281,6 +291,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           return done({ ...shown, blocker: prerequisite("stack-e2e", tests, output) }, false, "its end-to-end tests could not run");
         }
         failed = tests.code !== 0;
+        pendingRun = failed;
         yield* told(
           "E2E",
           failed ? "❌ the end-to-end tests fail" : "✅ the end-to-end tests pass",
@@ -318,6 +329,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           link = `[QA evidence](${repo}/tree/${copy.head})\n\n`;
         }
         const verdict = verdictOf(checks ?? []);
+        qa = milestone.qa.filter(({ id }) => !checks?.some((check) => check.id === id && check.state === "pass"));
         failed = verdict === "fail";
         const text = checks ? `${report}\n\n${checks.map((x) => checkLine(x, at, folder)).join("\n")}` : `QA gave no result: ${notice}`;
         yield* told("QA", failed ? "❌ what a user gets falls short of the task" : verdict === "blocked" ? "⛔ required checks incomplete" : "✅ all planned checks passed",
@@ -338,7 +350,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
             input.root,
             ticket,
             marker("program", id, m, `rework-${k + 1}`),
-            madeBy("epic", built.runId),
+            built.runId,
             `## Milestone ${n} is built again\n\nIts stand showed the task not done. The work of ` +
               `\`${stored.branch}\` is carried on, on this issue; the issues an epic made for it are closed.`,
           ),

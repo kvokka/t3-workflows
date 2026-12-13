@@ -62,6 +62,7 @@ cat "$HOME/pages"`, { mode: 0o755 });
   mkdirSync(join(root, "engineering/system"), { recursive: true });
   for (const file of ["rules", "overview"]) writeFileSync(join(root, `engineering/system/${file}.md`), "shared");
   writeFileSync(join(root, "epic.json"), '{"repos":{"root":{"path":"."},"worker":{"path":"../worker"}}}');
+  writeFileSync(join(root, "PRD.md"), "# Product");
   const selected = commit(root, "add worker");
   git(root, "switch", "-q", "main");
   git(worker, "branch", "feature");
@@ -118,7 +119,8 @@ cat "$HOME/pages"`, { mode: 0o755 });
   }
   const author = join(dir, "o/author");
   git(dir, "clone", "-qb", branch, root + ".git", author);
-  const next = commit(author, "new root");
+  git(author, "rm", "PRD.md");
+  const next = commit(author, "retire goal");
   git(author, "push", "-q", "origin", branch);
   const page = (...nodes) => ({ data: { resource: { comments: { nodes } } } });
   const mark = (pairs) => ({ body: `<!-- t3 program p bases ${pairs} -->`, viewerDidAuthor: true });
@@ -128,7 +130,7 @@ cat "$HOME/pages"`, { mode: 0o755 });
     page(mark(basePair("worker", record))),
   ]));
   const unchanged = before();
-  const remote = [...launch, "--program", "p", "--issue", "https://github.com/o/root/issues/1"];
+  const remote = [...launch, "--program", "p", "--goal", "PRD.md", "--issue", "https://github.com/o/root/issues/1"];
   history({ ...old, path: "../other" });
   assert.match(check(remote).stderr, /Restore the path for worker/);
   history(old);
