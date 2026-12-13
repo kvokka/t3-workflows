@@ -205,7 +205,9 @@ checks left goes down once the owner answered, or at once when they are not aske
   merged unasked). They decide on the work itself, not its code: the stand stays up until they answer (the one the
   checks left, else one brought up for them), with what it showed and the worktrees. Merge it as it is (the next
   milestone closes what it left open), drop it, or stop. A build that left no commit has nothing to merge, so only drop
-  and stop are offered; one that left no result asks nothing, and ends the program.
+  and stop are offered. A build without a result ends the program. If a preview requires a dirty
+  checkout or the wrong commit, the question shows the diff and offers `drop` or `stop`. T3 shows
+  the failed check. Stop to keep the worktree as it stands.
 - **Other stand failures are the next milestone's to repair.** Its build passed, and its stand failed or
   could not be checked: it is merged unasked, so that the next milestone has the code to repair, and reported for what
   it is ("❌ Not done", "⛔ Not checked") with what the stand showed and what stood in the way, on its issue, on the
@@ -230,15 +232,17 @@ checks left goes down once the owner answered, or at once when they are not aske
   to stop ends the program (`stop` of the architect's result). An "ok" to the agents' choices is an acceptance, which
   makes none of them the owner's decision. An observation, a hint or a wish it acts on (a fault repaired, a wish
   planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once its plan
-  stands, each comment it got is marked with 👀, and no later architect is given a marked one again: what binds the work
-  ahead is in the roadmap and the record of decisions. One whose mark failed is read once more.
-  Before completion review, after it and on delivery, the program checks every page for unread IDs absent
+  stands, the program checks each comment's id and `lastEditedAt` again before marking it with 👀.
+  The reaction survives an edit. T3 records the acknowledged edit time and shows a newer edit to the
+  architect again. A fresh T3 reads edited comments again. A failed reaction also leaves a comment unread.
+  Before completion review, after it and on delivery, the program checks every page for unread revisions absent
   from the planning thread. The next batch goes to the same architect and invalidates the completion claim.
   Reviewers see the same comment excerpts and owner answers across batches. A [large brief](../README.md#limits)
   reaches the session as a file, including the commands to read long comments. A failed read pauses completion.
-  If an instruction arrives during final delivery, the program returns the entire set of PRs to draft,
-  changes the closing reference to the program issue to a link, and verifies each PR before replanning.
-  A failed rollback resumes at the same step. A comment left for a later milestone gets no reaction yet.
+  If an instruction arrives during delivery, the program returns PRs it marked ready at the same SHA to
+  draft and changes the closing reference to a link. It verifies each PR before replanning. If a PR was
+  already ready or GitHub lost the transition reply, check its head and return it to draft before resuming.
+  A comment left for a later milestone gets no reaction yet.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
   options, what each changes, a recommendation.
@@ -369,7 +373,10 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   included in input. **Tokens · partial** means some turns or sessions lack full counts. Missing Context
   events alone leave a dash and do not affect token totals. Run `node ~/.t3/workflows/lib/usage.mjs <runId>`
   for the tables of any run.
-- **A merged milestone** first fast-forwards the local branches, then publishes each accepted commit to
+- **A merged milestone** needs room in its closing comment for all accepted commits and the exact remaining
+  task. The epic asks its architect to shorten an oversized plan. The program checks the record again
+  before merge. Only the accompanying explanation may be shortened, with a visible notice.
+  The program first fast-forwards the local branches, then publishes each accepted commit to
   `program/<id>` on that repository's `origin`. A failed push pauses the run with the milestone open.
   Fix the failure and use `/t3 resume`. A retry skips commits already reachable, including those under newer
   commits. The closing step verifies each SHA locally and on origin before recording the list and closing
@@ -384,8 +391,9 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   its diff over `program/<id>`. The comparison fixes both commits by SHA. The milestone push
   publishes both, even before the first program push. Without a difference in any repository
   there is no merge choice or extra preview.
-- **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
-  to date. The program records each branch tip before checking citations and gives those commits to the
+- **The run that ends the program** reuses the draft list for the accepted commits when a merge reaches
+  the milestone limit or an owner stop. A stop before merge can still publish the plan.
+  At goal completion the program records each branch tip before checking citations and gives those commits to the
   reviewer. It checks them again before publication and at the ready step. A changed branch pauses delivery.
   Restore the reviewed tip or cancel and replan. A failed publication resumes at the missing delivery.
   A stop or milestone limit leaves drafts. A comment on the program's issue lists the pull requests.

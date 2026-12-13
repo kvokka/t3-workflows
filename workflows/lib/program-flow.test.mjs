@@ -66,6 +66,8 @@ cat "$HOME/cleanup"
       start: ({ name }, input, { key }) => Effect.sync(() => {
         if (name === "program") {
           assert.equal(input.milestone, 2);
+          assert.equal(input.chain, "parent");
+          assert.equal(key, "parent/m2/parent");
           assert.match(input.report, /exited 75[\s\S]*end-to-end tests pass/);
           return { runId: "next" };
         }

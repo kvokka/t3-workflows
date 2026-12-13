@@ -2,7 +2,7 @@
 // ended and what the owner said on the program's issue, and plans the next milestone.
 import { attempt, commitsOf } from "./brief.mjs";
 import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
-import { COMMENT_BATCH, Said, markRead, unread } from "./github.mjs";
+import { COMMENT_BATCH, Said, acknowledge, revision, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
 import { oneShot, persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
@@ -16,7 +16,7 @@ const S = Schema;
 
 const PLANS = 3; // includes replies to the owner and corrections to the evidence
 
-const commentText = (messages) => bullets(messages.map(({ by, at, body }) => `${by}, ${at}: ${body}`));
+const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, body }) => `${by}, ${lastEditedAt ? `edited ${lastEditedAt}` : at}: ${body}`));
 
 // The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
@@ -27,7 +27,7 @@ export const architect = (c) =>
     const read = (name) => step(name, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
     const initial = issue ? yield* read("heard") : { comments: [], remaining: 0 };
     const messages = [...initial.comments];
-    for (const message of messages) shown.add(message.id);
+    for (const message of messages) shown.add(revision(message));
     const comments = () => !issue ? "(the program has no issue on GitHub)"
       : commentText(messages) || "(nothing new: what they said before is in the roadmap and the root's record of the owner's decisions)";
 
@@ -43,7 +43,7 @@ export const architect = (c) =>
     let said = "";
     const reconsider = (batch) => {
       if (!batch?.comments.length) return false;
-      for (const message of batch.comments) shown.add(message.id);
+      for (const message of batch.comments) shown.add(revision(message));
       messages.push(...batch.comments);
       said = `Reconsider completion in light of these owner comments. Restore the goal if work remains.\n\n${commentText(batch.comments)}`;
       return true;
@@ -163,7 +163,7 @@ export const architect = (c) =>
           }
           if (issue && reconsider(yield* read(`heard-review-${k}`))) continue;
           const note = [draft.note.trim(), check.value.coverage, ...found.missing].join("\n\n");
-          const delivery = yield* land(check.value, note, k, shown);
+          const delivery = yield* land(check.value, note, k, shown, messages);
           if (reconsider(delivery.pending)) continue;
           milestone = { ...draft, pulls: delivery.pulls, note };
           break;
@@ -249,7 +249,7 @@ export const architect = (c) =>
     }
     if (milestone === null) return yield* end(`no milestone after ${sessions} sessions of the architect. ${where}`);
     // Marked only now: a comment read by a session that gave no result is read again by the next run.
-    if (shown.size) yield* step("seen", { returns: S.Number }, markRead(input.root, [...shown]));
+    if (!milestone.done && shown.size) yield* step("seen", { returns: S.Number }, acknowledge(input.root, messages));
     if (milestone.stop) return yield* end(`the owner directed the program to stop: ${milestone.stop}\n\n${milestone.note}\n\n${where}`);
     return milestone;
   });

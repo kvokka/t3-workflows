@@ -263,7 +263,8 @@ leaves branches. With it:
   task's: the owner's merge ends it. One comment on the epic's issue then holds the summary (what is done, what the
   owner owes, then the details), what the plan left for a later epic, the pull requests in the order to merge (a
   serving repository before those that use it, and first of all a root without a task). The run's result names each
-  repository's issue and pull request.
+  repository's issue and pull request. Repositories that depend on one another stay together in plan
+  order, after their outside providers and ahead of their consumers.
 - The final comment of a standalone epic records its disposition in a marker. A failed comment pauses
   delivery before the workflow records the result. On `/t3 resume`, a passed marker prevents a replacement
   even on a new T3. If the markers, local result or terminal state disagree, the command leaves the epic
@@ -284,7 +285,8 @@ way by hand: for an epic without an issue, for other input, or to go on with one
 program's milestone is not gone on from here: [its program does](../program/README.md#going-on-with-a-program).
 
 - **A cancelled epic** ends its loops, says on its issue and to `thread` why and where it stood, closes as not planned
-  the open sub-issues it made, and pushes nothing. The issue it was given stays open.
+  the open sub-issues it made and leaves any published commits and PRs in place. If cancellation interrupts
+  the ready step, the notice lists the PR states and heads. The issue it was given stays open.
 - **One that T3 [retired](../README.md#changing-the-workflows)** does none of that: cancel it and each of its loops, or
   let `/t3 stop!` on its issue do it.
 

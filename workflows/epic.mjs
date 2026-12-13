@@ -8,7 +8,7 @@
 // Its design and its input: epic/README.md. What the workflows share: README.md.
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
-import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
+import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
 import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
@@ -36,17 +36,19 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* drainChildren(end.id);
-        if (end.outcome !== "cancelled") return yield* release(end.id);
+        if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
         yield* confirmCleanup(end.id);
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
+        const pulls = yield* cancelledPulls(input.root, end.id);
         const text =
           `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
           (stood ? ` It stood at: ${stood}.` : "") +
           `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
-          "The issues it made for its repositories are closed.";
+          "The issues it made for its repositories are closed." + pulls;
         if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), madeBy("epic", end.id), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
         if (input.thread) yield* send(input.thread, text);
+        yield* forgetPulls(end.id);
       }),
   },
   (input, run) =>

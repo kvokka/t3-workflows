@@ -14,7 +14,7 @@ process.env.HOME = join(tmp, "home");
 const { execFile, execFileSync } = childProcess;
 const ISSUE = "https://github.com/o/shop/issues/1";
 let milestones, comments;
-let maps = 0, homes = 0;
+let maps = 0, homes = 0, parentReads = 0;
 // Observe both the CLI helper's promise calls and the workflow shell's callback calls.
 const execAsync = promisify(execFile);
 childProcess.execFile = (file, args, options, done) => {
@@ -26,6 +26,7 @@ childProcess.execFile = (file, args, options, done) => {
   assert.equal(file, "gh");
   if (args.some((a) => a.includes("comments(first:"))) {
     const issue = args.find((a) => a.startsWith("url=")).slice(4);
+    if (issue === ISSUE) parentReads++;
     return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: comments[issue] ?? [] } } } }), "");
   }
   return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
@@ -35,7 +36,7 @@ syncBuiltinESMExports();
 T3.runs = () => Effect.succeed([]);
 const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
-const { closureMark, settledAt } = await import("./program-told.mjs");
+const { closureError, closureMark, settledAt } = await import("./program-told.mjs");
 
 const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const ours = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
@@ -74,13 +75,28 @@ try {
   assert.deepEqual([next.milestone, next.attempt, next.before], [2, 1, { issue: `${ISSUE}1`, rest: "the cart" }]);
   assert.match(next.report, /^Milestone 1: a step: merged\.[^]*issues\/11[^]*The owner said: go on[^]*the cart[^]*It sells\.$/);
   assert.equal(git(root, "rev-parse", "program/aaaa"), git(origin, "rev-parse", "program/aaaa"));
+  parentReads = 0;
   assert.equal((await settledAt(root, ISSUE, "aaaa", 1).run()).fell, true);
+  assert.equal(parentReads, 0);
   const rest = "remaining\n<details>open</details>\nwork";
   comments[`${ISSUE}1`].push(ours("The owner said: go on\nnot checked: QA blocked\n\n" + proofOf(false, rest)));
   const verdict = await settledAt(root, ISSUE, "aaaa", 1).run();
   assert.equal(verdict.fell, false);
-  assert.equal(verdict.before.rest, rest);
+  assert.equal((await goesOn()).before.rest, rest);
   comments[`${ISSUE}1`].pop();
+  const { marked } = await import("./github.mjs");
+  const long = "я".repeat(18_000);
+  const proofLong = proofOf(false, long);
+  const closed = marked("Merged. " + long, proofLong);
+  assert.ok(closed.length <= 65_536 && closed.endsWith(proofLong));
+  assert.match(closed, /text shortened/);
+  comments[`${ISSUE}1`].push(ours(closed));
+  assert.equal((await goesOn()).before.rest, long);
+  comments[`${ISSUE}1`].pop();
+  const waited = { key: "aaaa/m1/qa2" };
+  assert.equal(closureError(waited, ["root"], long), null);
+  assert.match(closureError(waited, ["root"], long + long), /Shorten rest/);
+  assert.match(closureError(waited, Array.from({ length: 800 }, (_, i) => `api-${i}`), ""), /exceeds/);
   // A missing predecessor cannot count as a green stand.
   await assert.rejects(settledAt(root, ISSUE, "aaaa", 2).run(), /Cannot verify the verdict of milestone 2/);
 
@@ -107,7 +123,8 @@ try {
 
   // Dropped, or closed by hand, it is settled too, and fell on no stand.
   milestones[1] = milestone(2, "CLOSED", "NOT_PLANNED");
-  assert.deepEqual(await settledAt(root, ISSUE, "aaaa", 2).run(), { fell: false, report: `Milestone 2: a step: dropped. Its issue, whose comments hold its plan, what its builds came to and what its stand showed: ${ISSUE}2\n\n(closed by hand)`, before: null });
+  assert.deepEqual(await settledAt(root, ISSUE, "aaaa", 2).run(), { fell: false });
+  assert.match((await goesOn()).report, /Milestone 2: a step: dropped.*\n\n\(closed by hand\)$/);
 
   assert.equal((await goesOn()).milestone, 3);
   milestones[1] = milestone(2);

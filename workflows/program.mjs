@@ -11,12 +11,13 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ASKS, abandon, comment, gh, madeBy, marker, push, sign } from "./lib/github.mjs";
+import { ASKS, cancelledPulls, forgetPulls, abandon, comment, gh, madeBy, marker, push, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { cancelIssue, milestoneIssue, programIssue } from "./lib/program-issue.mjs";
-import { PROGRAM, Payload, Setup, stopOf, tagOf } from "./lib/program-keys.mjs";
+import { PROGRAM, Payload, Setup, tagOf } from "./lib/program-keys.mjs";
+import { stopOf, successorKey } from "./lib/program-stop.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { release } from "./lib/ownership.mjs";
@@ -48,20 +49,22 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* drainChildren(end.id);
-        if (end.outcome !== "cancelled") return yield* release(end.id);
+        if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
         const id = input.program ?? end.id.slice(0, 8);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopOnCancel(end.id);
         if (!down || down.stopped) yield* confirmCleanup(end.id);
         const issue = yield* cancelIssue(input, id);
+        const pulls = yield* cancelledPulls(input.root, end.id);
         const text =
           `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
           "The run it waited for, if any, is cancelled with it. " +
           (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${down.said}\n\n`) : "") +
-          `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again${issue ? ", on its issue," : ""} and goes on with the work begun.`;
+          `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again${issue ? ", on its issue," : ""} and goes on with the work begun.` + pulls;
         if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try comments only once.
         if (input.thread) yield* send(input.thread, text);
+        yield* forgetPulls(end.id);
       }),
   },
   (input, run) =>
@@ -69,6 +72,12 @@ export default workflow(
       const invalid = invalidLimits({ ...input.epic, milestones: input.milestones });
       if (invalid) return yield* stop(invalid);
       const id = input.program ?? run.id.slice(0, 8);
+      const chain = input.chain ?? run.id;
+      if (input.chain) {
+        const asked = yield* step("handoff", { returns: S.NullOr(S.String) },
+          Effect.map(stopOf(chain).get, (intent) => Option.getOrNull(intent)?.url ?? null));
+        if (asked) return yield* stop(`The owner stopped the program before milestone ${input.milestone}. ${asked}`);
+      }
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;
       const headline = yield* step("headline", { returns: S.String }, headlineOf(input.root, input.goal));
@@ -283,7 +292,7 @@ export default workflow(
       // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
       // is shown by its summary.
-      const pulls = choice === "merge" ? yield* publish(`m${n}`, { published: true }) : "";
+      const pulls = choice === "merge" ? yield* publish(`m${n}`, { published: stored.repos }) : "";
       const short =
         [
           `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
@@ -311,15 +320,17 @@ export default workflow(
           comment(input.root, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
         );
       }
-      if (left <= 1) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
+      const finish = (reason) => end(reason, choice === "merge" ? pulls : undefined);
+      if (left <= 1) return yield* finish(`"${milestone.title}"\n\n${short}${more}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
       const next = yield* step(
         "next",
         { returns: S.NullOr(S.String) },
-        Effect.flatMap(stopOf(run.id).get, (asked) =>
+        Effect.flatMap(stopOf(chain).get, (asked) =>
           Option.isSome(asked)
             ? Effect.succeed(null)
-            : Effect.andThen(release(run.id), startRun(PROGRAM, `${id}/m${n + 1}`, {
+            : Effect.andThen(release(run.id), startRun(PROGRAM, successorKey(id, n + 1, chain), {
                 ...input,
+                chain,
                 program: id,
                 milestone: n + 1,
                 milestones: left - 1,
@@ -328,7 +339,7 @@ export default workflow(
               })),
         ),
       );
-      if (next === null) return yield* end(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 resume\` on its issue goes on with it. ${where}`);
+      if (next === null) return yield* finish(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 resume\` on its issue goes on with it. ${where}`);
       yield* tell("notify", `"${milestone.title}"\n\n${short}${pulls}${more}\n\nThe next milestone is the run ${next}. ${where}`);
       return { program: id, milestone: n, choice, next };
     }),

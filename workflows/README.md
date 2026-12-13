@@ -202,8 +202,12 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 - **Nothing names an epic or a run.** The issue does: a program builds one milestone at a time, and a command to stop, or
   to run a failed step again, on the issue of a milestone, or on one its epic made in the root, is for the program. What
   starts a new run goes on the program's or the epic's own issue. A sub-issue stays with its parent
-  even after that run ends. During a program handoff commands also find the next milestone by key
-  before its tag appears.
+  even after that run ends. A program stop follows automatic handoffs. The successor checks it
+  before planning, and an immediate stop also cancels successors already running. An explicit
+  replacement starts a new chain. Commands use the full run id in the start comment before tags appear.
+- A start or resume reserves the issue before reading it. A paused command keeps the reservation.
+  Check the run named in the reply and use `t3 workflow resume <run>` to retry it. After a lost
+  start reply, the command finds its run by the exact workflow and comment key.
 - **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
   the request. On a pull request, or edited into an older comment, a command does nothing.
 - **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
@@ -339,8 +343,10 @@ record that the milestone is settled. A merged milestone also waits for its acce
 participating origin. The program checks the commits again on recovery. A failed draft preview stays in the journal.
 For a passed standalone epic or a completed program, delivery to GitHub must succeed for every changed
 repository before the issue can enter review. A paused step retries the missing delivery. The workflow
-checks the PR's source repository, branch, commit and default target branch before marking it ready and
-checks again afterwards. Workflow pushes send only the requested branch, even with `push.followTags` enabled.
+checks the source repository, branch, commit and default target of every PR before marking any ready.
+It checks again before each transition and verifies the full set afterwards. GitHub can accept only part
+of a batch. Resume retries the remaining work. Cancellation reports the observed states and heads
+and leaves the PRs as they stand. Workflow pushes send only the requested branch, even with `push.followTags` enabled.
 
 ## Where things are
 
@@ -355,7 +361,10 @@ checks again afterwards. Workflow pushes send only the requested branch, even wi
 | The board of requests | T3's store, `epic/<id>/board` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
-| The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
+| A stop for the current chain of program runs | T3's store, `program-stops/<first run id in chain>` |
+| A GitHub command reserving its issue | T3's store, `github-starts/<encoded issue URL>` |
+| An edited comment the architect acknowledged | T3's store, `comment-edits/<node id>` |
+| PRs being marked ready and the changes the run confirmed | T3's store, `pulls/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
 | A loop’s CI and check logs | `$TMPDIR/review-loop-<id>/` |
 | A [large session brief](#limits) or a loop’s shared rules | `$TMPDIR/t3-brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
@@ -371,7 +380,7 @@ shows the store. The keys of the runs a run starts:
 | the build of a milestone | `<id>/m<n>`; planned again `<id>/m<n>.<attempt>`; sent back by its stand `<id>/m<n>[.<attempt>]/qa<k>` |
 | the loop of its end-to-end tests, of its stand's start | `<program run id>/e2e-write-<n>`, `e2e-fix-<n>-<k>`; `stand-fix-<n>-<k>` |
 | a run started by a comment | `github/<the comment's node id>` |
-| the program's next run | `<id>/m<n+1>`; every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
+| the program's next run | `<id>/m<n+1>/<first run id in chain>`. Every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 A new worktree runs the `runOnWorktreeCreate` scripts of its `t3.json`, from the start again when they failed or were
 cut off. Once a passed epic has published its changes, it removes each worktree it created that is still

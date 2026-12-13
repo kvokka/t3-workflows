@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import "./test-runtime.mjs";
 
-const { completed, fresh, marker } = await import("./github.mjs");
+const { completed, fresh, marker, mergeOrder } = await import("./github.mjs");
+
+assert.deepEqual(mergeOrder(["web", "a", "b", "base"], [
+  { provider: "a", consumers: ["b", "web"] },
+  { provider: "b", consumers: ["a"] },
+  { provider: "base", consumers: ["b"] },
+]), ["root", "base", "a", "b", "web"]);
 
 const c = (id, body, authorAssociation = "MEMBER", seen = false) => ({
   id,

@@ -28,6 +28,10 @@ mock.method(childProcess, "execFile", (file, args, options, callback) => {
     receipts.push(args.at(-1).slice(3));
     return callback(null, "", "");
   }
+  if (args[3].includes("node(id:")) {
+    const node = messages.find((c) => c.id === args.at(-1).slice(3));
+    return callback(null, JSON.stringify({ data: { node } }), "");
+  }
   assert.ok(args.includes(`url=${issue}`));
   if (unavailable) return callback({ code: 1 }, "", "service unavailable");
   const comments = { nodes: messages, pageInfo: { hasNextPage: false } };
@@ -46,6 +50,7 @@ T3.agent = { try: (name, { brief }) => Effect.sync(() => {
   assert.ok(action, `unexpected ${name}`);
   return { outcome: "done", thread: "t", value: typeof action === "function" ? action() : action };
 }) };
+const { acknowledge } = await import("./github.mjs");
 const { architect } = await import("./program-architect.mjs");
 const run = (count, ...answers) => {
   unavailable = false;
@@ -58,7 +63,10 @@ const run = (count, ...answers) => {
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
     setup: { worktree: root, repos: {}, places: { root } },
-    land: () => Effect.succeed({ pulls: "", pending }),
+    land: (_, __, ___, shown, read) => {
+      if (pending) messages.push(...pending.comments);
+      return Effect.as(pending ? Effect.void : acknowledge(root, read), { pulls: "", pending });
+    },
     prompts: { milestone: "{{said}}", completion: "{{comments}}" }, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
@@ -90,6 +98,19 @@ await assert.rejects(run(1, done, () => {
 }), /service unavailable/);
 assert.deepEqual(receipts, []);
 assert.equal(plans.length, 1);
+
+// A second revision of the same comment invalidates completion. Only the last one is acknowledged.
+const revise = () => Object.assign(messages[0], { lastEditedAt: "tomorrow", body: "Keep the old export" });
+assert.equal((await run(1, done, () => { revise(); return { gaps: [] }; }, build)).done, false);
+assert.match(plans[1], /edited tomorrow: Keep the old export/);
+assert.deepEqual(receipts, ["1"]);
+const { unread } = await import("./github.mjs");
+messages[0].reactionGroups.push({ content: "EYES", viewerHasReacted: true });
+assert.equal((await unread("/tmp/o/product", issue).run()).comments.length, 0);
+messages[0].lastEditedAt = "later";
+assert.equal((await unread("/tmp/o/product", issue).run()).comments.length, 1);
+await run(1, () => { revise(); return build; });
+assert.deepEqual(receipts, []);
 
 pending = { comments: [comment(2)], remaining: 0 };
 assert.equal((await run(1, done, { gaps: [] }, build)).done, false);

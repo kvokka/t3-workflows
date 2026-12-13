@@ -1,7 +1,7 @@
 // What a run of a program tells (program.mjs): the thread that started it, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { Said, unread, comment, delivery, doneUnder, hasCommits, marker, pullRequest, push, questions, setPulls, sign, subIssues } from "./github.mjs";
+import { Said, acknowledge, unread, comment, delivery, doneUnder, hasCommits, marker, pullRequest, push, questions, setPulls, sign, subIssues } from "./github.mjs";
 import { verifyGoal } from "./program-completion.mjs";
 import { bullets, git, notify, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -24,7 +24,9 @@ export const reporting = (c) => {
       // epic.json may name the root itself, as `root`: it is pushed once.
       for (const [name, path] of Object.entries({ root: input.root, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
-          const head = goal ? goal.heads[name] : yield* git(path, "rev-parse", `refs/heads/${branch}`);
+          const head = published ? published.find((r) => r.repo === name)?.head :
+            goal ? goal.heads[name] : yield* git(path, "rev-parse", `refs/heads/${branch}`);
+          if (!head) return yield* Effect.fail(new Error(`Missing accepted commit for ${name}`));
           const base = c.setup.bases[name];
           const changed = yield* (published ? hasCommits(path, head, base) : push(path, branch, base, head));
           return changed ? head : null;
@@ -35,7 +37,7 @@ export const reporting = (c) => {
     });
   // The program's branches on GitHub and a pull request per repository from each, a draft while the goal is not
   // reached; the list of them, for the issue, the owner and the thread.
-  const deliver = (tag, { published = false, goal, shown } = {}) =>
+  const deliver = (tag, { published, goal, shown, messages } = {}) =>
     Effect.gen(function* () {
       if (issue === null || c.setup === null) return { pulls: "" };
       const pulls = [];
@@ -78,13 +80,15 @@ export const reporting = (c) => {
           const latest = yield* unread(input.root, issue, shown);
           if (latest.comments.length) return latest;
           yield* verifyGoal(c, goal);
-          yield* setPulls(branch, ready);
+          yield* setPulls(run.id, branch, ready);
+          // Re-read after the reactions too. An edit can race the receipt itself.
+          if (messages.length) yield* acknowledge(input.root, messages);
           return latest;
         }));
-        const latest = pending.comments.length || !ready.length ? pending :
+        const latest = pending.comments.length || (!ready.length && !messages.length) ? pending :
           yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
         if (latest.comments.length) {
-          if (ready.length) yield* step(`gh-drafts-${tag}`, { returns: S.Void }, setPulls(branch, ready, issue));
+          if (ready.length) yield* step(`gh-drafts-${tag}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));
           return { pending: latest };
         }
         if (ready.length) yield* status("gh-status-end", issue, "In review");
@@ -94,26 +98,32 @@ export const reporting = (c) => {
   const publish = (tag, options) => Effect.map(deliver(tag, options), (result) => result.pulls);
   // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its
   // result, for the thread.
-  const land = (goal, note, round, shown) =>
+  const land = (goal, note, round, shown, messages = []) =>
     Effect.gen(function* () {
-      if (goal) yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
+      yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
       if (issue === null || c.setup === null) return { pulls: "" };
-      const result = yield* deliver(goal ? `end-${round}` : "end", { goal, shown });
-      if (result.pending) return result;
-      yield* step.try(
-        "gh-end",
-        { returns: S.String },
-        comment(
-          input.root,
-          issue,
-          marker("program", id, "end", run.id),
-          `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${result.pulls}`,
-        ),
-      );
+      const result = yield* deliver(`end-${round}`, { goal, shown, messages });
+      if (!result.pending) yield* announce(true, note, result.pulls);
       return result;
     });
-  const end = (reason) =>
-    Effect.flatMap(land(null, reason), ({ pulls }) => Effect.flatMap(tell("notify", `${reason}${pulls}`), () => stop(reason)));
+  const announce = (goal, note, pulls) =>
+    step.try(
+      "gh-end",
+      { returns: S.String },
+      comment(
+        input.root,
+        issue,
+        marker("program", id, "end", run.id),
+        `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`,
+      ),
+    );
+  const end = (reason, published) =>
+    Effect.gen(function* () {
+      const pulls = published ?? (yield* publish("end"));
+      if (issue && c.setup) yield* announce(false, reason, pulls);
+      yield* tell("notify", `${reason}${pulls}`);
+      return yield* stop(reason);
+    });
 
   const asking = questions(input.root, issue, run.id, input);
   return { tell, status, publish, land, end, asking };
