@@ -95,7 +95,8 @@ with no epic between:
   ([plan-review.md](plan-review.md)). What does not block goes with the task to its loop and onto the milestone's
   issue. Each enabled round needs a valid review. If all reviewers fail, the first goes through session
   recovery before the build can start. The architect's `note` names missing reviewers. A draft with a question to the owner is
-  answered first; a milestone its stand sends back is not planned again, so not reviewed again. In a root of several
+  answered first. An objection stays open through clarifications and draft corrections until the architect
+  explicitly withdraws it, a new review replaces it or the owner resolves it. A milestone its stand sends back is not planned again, so not reviewed again. In a root of several
   repositories the milestone's task has no review of its own: the epic's plan of it has.
 - The program makes the milestone's branch itself, `milestone/<id>-m<n>` (`-<attempt>` when it is planned
   again), in the program's worktree; the loop is reviewed from `program/<id>`, so its reviewer sees the whole
@@ -111,7 +112,11 @@ with no epic between:
 
 In both:
 
-- **The program's branches.** Every repository has `program/<id>`, and each milestone's build starts from it. A
+- **The program's branches.** Every repository has `program/<id>`, and each milestone's build starts from it.
+  Before creating a branch the program saves its starting commit on the program issue or, for a local
+  program, in `program/<id>/bases`. Later runs use those commits for delivery and PRD retirement.
+  Switching the main checkout or moving a named base leaves those ranges intact. Recovery stops if an
+  existing branch lacks its starting record or no longer descends from that commit. A
   merged milestone moves those branches forward to the commit its build ended on. `main` is never touched: the owner
   merges the program's branches when they choose.
 - **One folder per repository.** Every repository has one worktree of the program, and each milestone is built in it,
@@ -150,7 +155,7 @@ In both:
   changed runs on no stand before another loop that passed has had it reviewed. A project of one repository is the
   same case: its root is the whole product.
 - **QA uses what was built as its user would, and the milestone is built again until it holds.** When the architect
-  gave the milestone something new for a user to see or do on the running system (`qa: true` of its plan), its build
+  listed user actions in the milestone plan’s `qa`, its build
   passed and the requested end-to-end tests ran green, QA looks at the same stand. QA, a cheap session, goes once through
   each door the milestone's task opens, the one a user goes through: a page in the browser, a command of the product's
   CLI, a call of its API or MCP server, a script the stand named. Its doors are what `stack-up` printed, which it
@@ -159,11 +164,14 @@ In both:
   QA uses no other login, goes behind the product nowhere (no console of a cloud, no tool
   of a provider), walks no earlier work unless the task names it to be checked again, provokes no fault and waits for
   no timer: the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without
-  looking for why, and keeps a file of evidence for it: a picture, or what it sent and what came back, logins masked.
-  Its checks go on the milestone's issue; the files they name, and no other, the run pushes to a branch of their
-  own in the root. Links name the evidence commit. If a named file is missing or delivery fails, the run
-  stops the stand before retrying. Restore a missing original at the reported path or repeat the check in a
-  new run. Resume a failed push to send the recorded commit without repeating QA.
+  looking for why. Each planned id needs exactly one result, including a separate `blocked` for each action
+  that lacks an address or login. Each performed check needs a readable nonempty evidence file even for a
+  local program. QA masks credentials and measures the file before submission.
+  For GitHub, QA keeps each submitted capture within 500 KiB, retaining larger originals separately.
+  The workflow records SHA-256 hashes and commits disposable copies under the normal Git hooks.
+  It verifies each committed blob against the input and links the evidence commit on the milestone issue.
+  A missing file, changed content or a failed push stops the stand before retry. Restore only the original
+  file. If a hook rewrites it, repeat QA with a compatible capture. A failed push reuses the saved commit.
 - **Built again.** When a check fails (or the stand does not start, after the loop that repairs its start), and the
   epic left no `rest`, the milestone is built again from the branch it ended on: by a new epic, the issues of the one
   before closed and its architect told the task, what was built and what the stand showed; or by the same loop
@@ -173,6 +181,10 @@ In both:
   This happens when a required `stack-up` or `stack-e2e` script is missing or times out, or when the loop repairing
   startup finds no cause in the code. The root still writes any requested tests. QA can also return no result,
   make no check or report `blocked` for a problem outside the system, such as a browser that could not start.
+
+The workflow verifies clean worktrees on the expected branch and commits inside the stand steps and
+before and after QA. A successful repair loop supplies the new root commit. An owner repair is recorded
+on `again`, except after exit 75 when the original commits remain required.
 
 Every result of the stand is a line of the milestone's report on the program's issue ("On its stand"). The stand the
 checks left goes down once the owner answered, or at once when they are not asked.
@@ -222,7 +234,9 @@ checks left goes down once the owner answered, or at once when they are not aske
   Before completion review, after it and on delivery, the program checks every page for unread IDs absent
   from the planning thread. The next batch goes to the same architect and invalidates the completion claim.
   Reviewers see the comments and answers, with links for long entries. A failed read pauses completion.
-  A comment left for a later milestone gets no reaction yet.
+  If an instruction arrives during final delivery, the program returns the entire set of PRs to draft,
+  changes the closing reference to the program issue to a link, and verifies each PR before replanning.
+  A failed rollback resumes at the same step. A comment left for a later milestone gets no reaction yet.
 - **The architect asks only what blocks the next milestone.** A decision a later milestone needs waits in the
   roadmap, and the run that plans that milestone asks it. A question gives the owner what to decide on: the
   options, what each changes, a recommendation.

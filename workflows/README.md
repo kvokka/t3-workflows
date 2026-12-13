@@ -32,7 +32,9 @@ flowchart TD
 
 A workflow starts another by name with `T3.start`. A program starts its next milestone independently. When it
 waits for a build, or an epic waits for a loop, `child` in `lib/shell.mjs` keeps the run id for continuation,
-accounting and the full result in the store, even when the child stops. Each child has its own searchable row in
+accounting and the full result in the store, even when the child stops. A child passes only when its run
+completed and the stored disposition is `passed`. A cancelled build ends its program without merging or
+starting another milestone, even if the build wrote a result before cancellation. Each child has its own searchable row in
 **All runs**. The waiting step shows progress and passes on cancellation. After a child is cancelled it waits for
 the child's steps to settle before returning the worktree. The parent reserves the workflow and exact key
 before dispatch and records the returned run id. Cancellation also checks this record when the waiting step
@@ -256,7 +258,7 @@ A question has no deadline: a run waits for its answer, and so does the run that
 | a missing stand prerequisite or a milestone to merge | `owner-merge-<n>`, then `owner-merge-<n>-again<round>` | the program ends, the milestone not merged |
 | a session gave no result, including a brief too large to start | `<step>/stuck-<k>` | the run stops |
 
-For a stuck session the issue and watcher get the failure class, the action and a link to the run on the local
+For a stuck session or a missing agent report, the issue and watcher get the failure class, the action and a link to the run on the local
 T3 server. The provider error, last messages and worktree details stay in T3. Keep them private.
 T3 corrects a rejected submission in its own thread. If it still needs help, `again` asks that thread
 for the result alone. After other failures the workflow checks that the thread stopped, including when you
@@ -402,6 +404,15 @@ The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreuti
 
 ```sh
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
+```
+
+CI also runs workflow contract tests with Effect installed in a temporary directory. See
+`t3-workflows.yaml` for the command. The test runtime copies stored values and its replay helper
+checks names within a pass and reuses saved results across passes.
+To exercise QA delivery with the managed Git hooks and secret scanner, run from the repository root
+
+```sh
+T3_TEST_HOOKS=1 PREK_HOME="$HOME/.cache/prek" node --test homedir/dot_t3/workflows/lib/program-qa.test.mjs
 ```
 
 A step is made by `step` and `step.try` of `lib/step.mjs`, never by those of `T3`, or its result shows as one line of

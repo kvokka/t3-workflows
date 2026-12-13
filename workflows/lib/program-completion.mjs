@@ -34,7 +34,7 @@ export const prdGoal = ({ root, goal }) => {
 };
 
 const Revisions = Schema.Record(Schema.String, Schema.String);
-export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions, bases: Revisions }));
+export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions }));
 
 // A saved verdict cannot cover commits that arrived while the reviewer worked or a publication paused.
 export const verifyGoal = ({ setup, branch }, { heads }) =>
@@ -56,10 +56,9 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
     }
     if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");
     if (!coverage?.length) return yield* refuse("Give coverage for each goal criterion.");
-    const heads = {}, bases = {};
+    const heads = {};
     for (const [name, path] of Object.entries(setup.places)) {
       heads[name] = yield* git(path, "rev-parse", branchRef);
-      bases[name] = yield* git(setup.repos[name] ?? input.root, "rev-parse", "--verify", "--end-of-options", `${input.base ?? "HEAD"}^{commit}`);
     }
     const ref = heads.root;
     const files = new Map();
@@ -75,7 +74,7 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
     if (prdGoal(input)) {
       if (yield* git(root, "ls-tree", ref, "--", "PRD.md")) return yield* refuse(`PRD.md is still on ${branch}.`);
       // A retry may be several commits past retirement. Ignore deletions inherited from the base.
-      const range = `${bases.root}..${ref}`;
+      const range = `${setup.bases.root}..${ref}`;
       const retired = yield* git(input.root, "log", "-1", "--first-parent", "--no-renames", "--diff-filter=D",
         "--format=%H", "--end-of-options", range, "--", "PRD.md");
       if (!retired) return yield* refuse(`No retirement of PRD.md found on ${branch}.`);
@@ -86,5 +85,5 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
       if (left.length) return yield* refuse(`Pointers to PRD.md remain in ${left.join(", ")}.`);
       evidence.push(`\`${source}:PRD.md\``);
     } else if (prdSource !== undefined) return yield* refuse("Leave prdSource out for a goal other than the root PRD.md.");
-    return { coverage: bullets(evidence), heads, bases };
+    return { coverage: bullets(evidence), heads };
   });

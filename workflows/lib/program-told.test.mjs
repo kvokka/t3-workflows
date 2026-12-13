@@ -56,7 +56,7 @@ try {
       ours("Merged into `program/aaaa`:\n\n- `root` at " + git(origin, "rev-parse", "program/aaaa") + "\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n<!-- t3 program aaaa m1 closed 1 -->"),
       ours("Dropped\n\n<!-- t3 program aaaa m1 closed 1 -->", false),
     ],
-    [ISSUE]: [ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
+    [ISSUE]: [ours(`<!-- t3 program aaaa bases root=${git(origin, "rev-parse", "main")} -->`), ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
   };
   records.set("program/aaaa/m1", "merged"); // T3's store is not asked
   const next = await goesOn();

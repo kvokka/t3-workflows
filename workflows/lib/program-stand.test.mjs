@@ -26,6 +26,9 @@ Object.assign(T3, {
   step: fakeStep(step),
   agent: { try: (_, session) => Effect.sync(() => {
     brief = session.brief;
+    const folder = /file under `([^`]+)`/.exec(brief)[1];
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "export.txt"), "CSV\n");
     return { outcome: "done", value: { checks: qa, report: "" } };
   }) },
   runs: ({ workflow }) => Effect.succeed(built.filter((r) => r.workflow === workflow).reverse()),
@@ -44,7 +47,8 @@ const { bare } = await import("./program-stack.mjs");
 const { settle } = await import("./program-merge.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
 
-const states = (...all) => all.map((state) => ({ expected: "e", state, seen: "s", shot: "" }));
+const scenarios = [{ id: "export", action: "Export orders" }];
+const states = (...all) => all.map((state) => ({ id: "export", expected: "e", state, seen: "s", bytes: state === "blocked" ? 0 : 4, shot: state === "blocked" ? "" : "export.txt" }));
 assert.equal(verdictOf(states("pass", "pass")), "pass");
 assert.equal(verdictOf(states("pass", "blocked", "fail")), "fail");
 assert.equal(verdictOf(states("pass", "blocked")), "blocked");
@@ -87,16 +91,16 @@ try {
   git("init", "-q", "-b", "program/p");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
-  commit("f", "0");
+  records.set("program/p/bases", { root: commit("f", "0") });
 
   for (const [n, name] of [[17, "stack-up"], [18, "stack-down"]]) {
-    await assert.rejects(check(run(n, { qa: true }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
+    await assert.rejects(check(run(n, { qa: scenarios }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
     assert.ok(!existsSync(join(root, "unexpected")));
   }
 
   // A root without `stack-up`: the tests to write are written, and QA asked for is a milestone not checked.
   loops = { "e2e-write-1": () => true };
-  let at = run(1, { qa: true, e2e: { write: "a test", run: { mode: "none" } } }, {});
+  let at = run(1, { qa: scenarios, e2e: { write: "a test", run: { mode: "none" } } }, {});
   let end = await check(at);
   assert.ok("e2e-write-1" in started);
   assert.match(end.blocked, /stack-up/);
@@ -154,15 +158,15 @@ try {
 
   // A writer can add the stand and a repair can replace both its start and its stop.
   loops = {
-    "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": "touch old-down" }), true),
-    "stand-fix-11-1": () => (scripts({ "stack-up": "touch new-up", "stack-down": "true" }), true),
+    "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": 'touch "$TMPDIR/old-down"' }), true),
+    "stand-fix-11-1": () => (scripts({ "stack-up": 'touch "$TMPDIR/new-up"', "stack-down": "true" }), true),
   };
-  at = run(11, { qa: true, e2e: { write: "a test", run: { mode: "none" } } }, {});
+  at = run(11, { qa: scenarios, e2e: { write: "a test", run: { mode: "none" } } }, {});
   qa = states("pass");
   end = await check(at);
   assert.equal(end.failed, false);
-  assert.ok(existsSync(join(root, "old-down")));
-  assert.ok(existsSync(join(root, "new-up")));
+  assert.ok(existsSync(join(tmp, "old-down")));
+  assert.ok(existsSync(join(tmp, "new-up")));
   assert.ok(!steps.has("e2e-11-1"));
 
   loops = { "e2e-write-12": () => true };
@@ -172,7 +176,7 @@ try {
   assert.match(at.c.shows[0], /reviewed head other differs/);
 
   // A failed teardown leaves the original stop command and evidence intact. It cannot start the repaired stand.
-  at = run(15, { qa: true }, { "stack-up": "exit 1", "stack-down": "exit 3" });
+  at = run(15, { qa: scenarios }, { "stack-up": "exit 1", "stack-down": "exit 3" });
   loops = { "stand-fix-15-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
   await assert.rejects(check(at), /did not stop: .* exited 3/);
   assert.ok(steps.has("stand-down-15-1-red/retry"));
@@ -265,14 +269,28 @@ try {
     assert.equal(git("rev-parse", "program/p"), at.stored.repos[0].head);
   }
 
+  // Normal checks, too, can resume after the heads step has been journalled.
+  for (const [n, stage] of [[31, "stand-build"], [32, "stand-up"], [33, "e2e"], [34, "qa-end"]]) {
+    at = run(n, { qa: scenarios, e2e: { write: "", run: { mode: "all" } } },
+      { "stack-up": "true", "stack-e2e": "true", "stack-down": "true" });
+    beforeStep = (name) => {
+      if (name === `${stage}-${n}-1`) commit("moved", "changed since heads");
+    };
+    await assert.rejects(check(at), /Expected a clean milestone/);
+    beforeStep = undefined;
+    assert.ok(!steps.has(`shots-${n}-1`));
+    const { stopStands } = await import("./program-stack.mjs");
+    await stopStands(at.c.run.id).run();
+  }
+
   // A moved checkout cannot stand in for the reviewed build.
-  at = run(13, { qa: true }, { "stack-up": "true", "stack-down": "true" });
+  at = run(13, { qa: scenarios }, { "stack-up": "true", "stack-down": "true" });
   commit("after", "unreviewed");
   await assert.rejects(check(at), /Expected a clean milestone/);
   assert.ok(!steps.has("stand-up-13-1"));
 
   // "again" allows owner commits onto the stand. They still need a decision with the exact diff.
-  at = run(14, { qa: true }, { "stack-up": "true", "stack-down": "true" });
+  at = run(14, { qa: scenarios }, { "stack-up": "true", "stack-down": "true" });
   const before = at.stored.repos[0].head;
   const repair = commit("manual", "owner repair");
   end = await checkOf(at.c, { runId: "b" }, at.stored, null, { k: 1, writer: null, reworks: 0 }).run();
@@ -301,7 +319,7 @@ try {
   for (const [n, choice] of [[19, "drop"], [20, "merge"]]) {
     const calls = join(tmp, `calls-${n}`);
     const before = git("rev-parse", "program/p");
-    at = run(n, { qa: true }, { "stack-up": `echo up >> '${calls}'`, "stack-down": `echo down >> '${calls}'; exit 3` });
+    at = run(n, { qa: scenarios }, { "stack-up": `echo up >> '${calls}'`, "stack-down": `echo down >> '${calls}'; exit 3` });
     qa = states("pass");
     end = await check(at);
     const attempt = settle({
@@ -319,7 +337,7 @@ try {
   // The first milestone that falls on its stand is merged unasked; the next one that does goes to the owner.
   const asked = [];
   const settled = async (n, checks) => {
-    at = run(n, { qa: true }, { "stack-up": "true", "stack-down": n === 4 ? `test -e '${tmp}/retry' || { touch '${tmp}/retry'; exit 3; }` : "true" });
+    at = run(n, { qa: scenarios }, { "stack-up": "true", "stack-down": n === 4 ? `test -e '${tmp}/retry' || { touch '${tmp}/retry'; exit 3; }` : "true" });
     if (n === 5) {
       const api = join(tmp, "o", "api");
       git("clone", "-q", "-b", "program/p", root, api);
@@ -369,7 +387,7 @@ try {
 
   // QA sends a build back. Only the new epic changes branches under the test writer.
   for (const [n, epic] of [[21, true], [22, false]]) {
-    at = run(n, { task: "Export orders", qa: true, e2e: { write: "Check CSV", run: { mode: "named", names: ["export"] } } }, {
+    at = run(n, { task: "Export orders", qa: scenarios, e2e: { write: "Check CSV", run: { mode: "named", names: ["export"] } } }, {
       "stack-up": "true", "stack-down": "true",
       "stack-e2e": "test ! -e rebuilt || test -e repaired || { echo 'columns differ'; exit 1; } #",
     });

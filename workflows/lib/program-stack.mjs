@@ -110,7 +110,7 @@ export const prerequisite = (script, result) =>
   result?.code === 75 && !result.timedOut ? { script, tail: result.tail } : null;
 
 // The stand of the build's result `stored`; null when the root has no `stack-up`.
-export const standFor = (c, stored, tag, verify = Effect.void) =>
+export const standFor = (c, stored, tag, verify) =>
   step(`stack-${tag}`, { returns: S.NullOr(Stand), retry: READ_RETRY }, Effect.andThen(verify, standOfEpic(c.setup, stored.branch, tag)));
 // That stand brought up. It is kept for its stop before it starts: a run cancelled midway leaves half a stand. Each
 // stand of a run has its own record, for one that did not stop not to be forgotten with the next.
@@ -124,7 +124,7 @@ export const upOf = (c, stand, tag, verify) =>
 // `{ stand, up }` of a stand brought up, both null when the root has no `stack-up`.
 export const standUp = (c, stored, tag) =>
   Effect.gen(function* () {
-    const verify = stored.disposition === "passed" ? standHeads(c.setup.places, stored, false) : Effect.void;
+    const verify = standHeads(c.setup.places, stored, false);
     const stand = yield* standFor(c, stored, tag, verify);
     const up = stand && (yield* upOf(c, stand, tag, verify));
     return { stand, up, blocker: prerequisite("stack-up", up) };

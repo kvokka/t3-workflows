@@ -257,7 +257,7 @@ export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
 export const delivery = (required, name, returns, body) =>
   required ? Effect.map(step(name, { returns }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns }, body);
 
-const fields = "url,state,isDraft,headRefName,headRefOid,headRepository,baseRefName";
+const fields = "body,url,state,isDraft,headRefName,headRefOid,headRepository,baseRefName";
 const targetOf = (cwd) => json(cwd, "repo", "view", "--json", "id,url,defaultBranchRef");
 const matches = (p, target, branch) =>
   p.state === "OPEN" && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
@@ -279,8 +279,8 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
     return open.url;
   });
 
-// A ready request from a previous attempt costs only a read. No issue enters review on a partial set.
-export const readyPulls = (branch, pulls) =>
+// Reconcile every PR, including any already changed before a pause. A withdrawn goal cannot close its issue.
+export const setPulls = (branch, pulls, backToDraft) =>
   Effect.gen(function* () {
     for (const { path, head, url } of pulls) {
       const target = yield* targetOf(path);
@@ -288,10 +288,14 @@ export const readyPulls = (branch, pulls) =>
       const valid = (p) => p.url === url && matches(p, target, branch) && p.headRefOid === head;
       const open = yield* read();
       if (!valid(open)) return yield* mismatch(url, branch, head);
-      if (!open.isDraft) continue;
-      yield* gh(path, "pr", "ready", url);
-      const ready = yield* read();
-      if (!valid(ready) || ready.isDraft) return yield* mismatch(url, branch, head);
+      const draft = Boolean(backToDraft);
+      if (open.isDraft !== draft) yield* gh(path, "pr", "ready", url, ...(draft ? ["--undo"] : []));
+      const closes = `Closes ${backToDraft}.`;
+      const edit = draft && open.body.includes(closes);
+      if (edit) yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));
+      if (!edit && open.isDraft === draft) continue;
+      const after = yield* read();
+      if (!valid(after) || after.isDraft !== draft || (draft && after.body.includes(closes))) return yield* mismatch(url, branch, head);
     }
   });
 

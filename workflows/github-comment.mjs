@@ -4,7 +4,7 @@
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
 import { versions } from "./lib/versions.mjs";
-import { Comment, commandOf, readAsked, readComment } from "./lib/commands.mjs";
+import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./lib/commands.mjs";
 import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
 import { release } from "./lib/ownership.mjs";
 import { ROOTS } from "./lib/connected.mjs";
@@ -24,14 +24,14 @@ const USAGE =
 
 // What the issue's comments and body say was started on it: a program by its id, else an epic or a review loop by its
 // run's; `part`: the issue is of a milestone of the program, or of a repository of the epic. `live`: its runs that have
-// not ended; `epics` and `passed`: `readAsked`.
+// not ended; `epics` and `outcome`: `readAsked`.
 const Asked = S.Struct({
   goal: S.String,
   saved: S.NullOr(S.String),
   found: S.NullOr(S.Struct({ workflow: S.String, id: S.String, part: S.Boolean })),
   live: S.Array(S.String),
   epics: S.Array(S.String),
-  passed: S.Boolean,
+  outcome: S.NullOr(S.String),
 });
 const askedOf = (root, url) =>
   Effect.gen(function* () {
@@ -42,6 +42,7 @@ const askedOf = (root, url) =>
     // An epic that builds a milestone is its program's: the command is for the program.
     const [, program] = (found.workflow === EPIC && /^([0-9a-f]{8})\/m\d/.exec(run?.key)) || [];
     const of = program ? { workflow: PROGRAM, id: program, part: true } : found;
+    if (of.workflow === EPIC && !found.part) asked.outcome = yield* epicOutcome(found.id, run, asked.outcome);
     if (of.workflow !== PROGRAM) return { ...asked, live: run?.endedAt === null ? [run.id] : [] };
     const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(of.id) });
     // The program id is the prefix of its first run's id, even before that run reaches its tags step.
@@ -94,7 +95,7 @@ export default workflow(
       const reply = (text, mark = marker("command", run.id)) => step("reply", { returns: S.String }, comment(root, said.issue, mark, text));
       if (!command) return yield* reply(USAGE);
 
-      const { goal, saved, found, live, epics, passed } = yield* step("issue", { returns: Asked, retry: READ_RETRY }, askedOf(root, said.issue));
+      const { goal, saved, found, live, epics, outcome } = yield* step("issue", { returns: Asked, retry: READ_RETRY }, askedOf(root, said.issue));
       const ofProgram = found?.workflow === PROGRAM;
       if (command === "stop" || command === "stop!") {
         if (live.length === 0) return yield* reply("Nothing runs on this issue.");
@@ -127,7 +128,9 @@ export default workflow(
         }
         if (found.part) return yield* reply(elsewhere);
         if (found.workflow === LOOP) return yield* reply(`A review loop goes on from T3: a new run with \`"continue": "${found.id}"\`.`);
-        if (passed) return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
+        if (outcome === "conflict")
+          return yield* reply(`Conflicting final records for epic \`${found.id}\`. Check \`t3 workflow show ${found.id}\` and the final comments on ${said.issue}. No replacement started.`);
+        if (outcome === "passed") return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
         if (!saved) return yield* reply(`No verified settings for the ${found.workflow} \`${found.id}\` on ${said.issue}. Start it from T3 with its original input.`);
         const read = yield* step.try("settings", { returns: S.Json }, restore(found, said.issue, saved, changes));
         if (read.outcome === "failed") return yield* reply(`Cannot restore settings for \`${found.id}\`. Check the resume input and the server's fnox identity. See \`t3 workflow show ${run.id}\`.`);

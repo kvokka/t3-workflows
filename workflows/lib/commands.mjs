@@ -1,8 +1,10 @@
 // The commands of the owner on a GitHub issue (github-comment.mjs): what a comment asks for, and what was started on
 // its issue before.
-import { gh, issueComments, marker } from "./github.mjs";
+import { gh, issueComments } from "./github.mjs";
 import { EPIC, PROGRAM } from "./program-keys.mjs";
 import { savedInput } from "./resume-input.mjs";
+import { EpicResult } from "./epic-schema.mjs";
+import { readResult } from "./shell.mjs";
 import { epicsIn } from "./program-told.mjs";
 
 const S = Schema;
@@ -41,11 +43,25 @@ export const foundIn = ({ viewerDidAuthor, body, comments }) => {
   const [, workflow, id] = made ?? comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => MADE.exec(c.body.trimEnd())).findLast(Boolean) ?? [];
   return workflow ? { workflow, id, part: Boolean(made?.[3]) } : null;
 };
-// `epics`: every epic started on the issue, the newest first; `passed`: what was found is an epic that is done.
+// A run can be cancelled between the final comment, its store write and onEnd.
+export const epicOutcome = (id, run, marked) => Effect.gen(function* () {
+  const local = yield* readResult(id, EpicResult);
+  const terminal = { passed: "completed", failed: "completed", stopped: "stopped", cancelled: "cancelled" };
+  if (marked === "conflict" || (local && local.disposition !== marked) ||
+      (run && run.endedAt !== null && (marked ? terminal[marked] !== run.status : run.status === "completed")))
+    return "conflict";
+  return marked;
+});
+
+// Every epic started on the issue, newest first, and its final disposition if recorded.
 export const readAsked = (cwd, url) =>
   Effect.map(issueComments(cwd, url), (issue) => {
     const ours = issue.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body);
     const found = foundIn(issue);
-    const passed = ours.some((body) => body.includes(marker(EPIC, found?.id, "end")) && /^## The epic `\w+` passed:/.test(body));
-    return { goal: `${issue.title}\n\n${issue.body}`.trim(), saved: found ? savedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), passed };
+    const outcomes = new Set(ours.flatMap((body) => {
+      const match = /<!-- t3 epic ([0-9a-f]+) end (passed|failed|stopped|cancelled) -->$/.exec(body.trimEnd());
+      return match && found?.workflow === EPIC && match[1] === found.id ? [match[2]] : [];
+    }));
+    const outcome = outcomes.size > 1 ? "conflict" : [...outcomes][0] ?? null;
+    return { goal: `${issue.title}\n\n${issue.body}`.trim(), saved: found ? savedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), outcome };
   });

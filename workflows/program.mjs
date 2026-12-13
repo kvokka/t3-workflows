@@ -152,7 +152,7 @@ export default workflow(
       const { tell, status, publish, land, end, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
-      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id));
+      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id, issue));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = (ctx.setup = placed.value);
       const where =
@@ -207,7 +207,7 @@ export default workflow(
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
         if (issue) {
-          yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.root, branch, input.base ?? "HEAD"));
+          yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.root, branch, setup.bases.root));
           yield* step.try(
             `gh-plan-${n}`,
             { returns: S.String },
@@ -253,7 +253,7 @@ export default workflow(
         verdict = passed ? "✅ **Done**" : blocked ? "⛔ **Not checked**" : "❌ **Not done**";
         said = stored
           ? `${stored.outcome}${failed ? FAILED + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
-          : `its run ${built.runId} ${built.outcome} with no result`;
+          : `its run ${built.runId} ${built.outcome} without an accepted result`;
         outcome = stored ? `${failed ? "not done: " : blocked ? UNCHECKED : `${stored.disposition}: `}${said}` : said;
         settled = yield* settle({
           ...qa,

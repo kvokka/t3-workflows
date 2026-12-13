@@ -4,7 +4,7 @@ import { readConfig } from "./epic-repos.mjs";
 import { ownComments } from "./github.mjs";
 import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, branchOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
-import { recover, setupOf } from "./program-places.mjs";
+import { basesOf, recover, setupOf } from "./program-places.mjs";
 import { syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
@@ -70,7 +70,7 @@ export const endStuck = (id, self) =>
     for (const { run: r, retired } of pending) {
       const reason = r.retired
         ? `the T3 server restarted without ${r.workflow}@${r.version}, the version the run started on, so it cannot go on ` +
-          `(it was ${r.status}${r.detail ? `: ${r.detail}` : ""})`
+          `(it was ${r.status})`
         : `it waited for ${retired.map((x) => `${x.workflow} ${x.id}`).join(", ")}, which cannot go on`;
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
@@ -105,7 +105,7 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
       else yield* recover(path, [branch]);
     });
     yield* sync("root", root);
-    const { repos } = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : base);
+    const { repos } = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : (yield* basesOf(root, branch, issue)).root ?? base);
     const paths = { root, ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])) };
     for (const [name, path] of Object.entries(paths)) if (name !== "root") yield* sync(name, path);
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
@@ -136,10 +136,10 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`
       : known[0]
-        ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result`
+        ? `its ${by} ${last.id} ended ${last.status} without an accepted result`
         : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
     // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
-    const { places } = yield* setupOf(root, branch, base, self);
+    const { places } = yield* setupOf(root, branch, base, self, issue);
     const left = yield* leftOf(places, branch, builds);
     // The milestone before this one, as the first attempt was told of it.
     const prior = issue ? previous : yield* settledAt(root, issue, id, n - 1);

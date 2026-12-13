@@ -56,7 +56,7 @@ passes when each loop passes and every request has an answer.
   If it is the only repository needed, leave `repos` empty until the owner answers. Keep required PR and release checks.
 - **The root**. Read `engineering/system/` and the relevant `engineering/decisions.md` in `{{root}}` on
   `{{branch}}`. Commit only changes to shared rules, ownership, glossary and lasting owner decisions there.
-  Push nothing. Leave product details to the owning repository's loop, including the root's own code or manual.
+  Leave the root clean on `{{branch}}` before submitting your plan. Push nothing. Leave product details to the owning repository's loop, including the root's own code or manual.
   Leave program inputs and retirement of the PRD to the program architect.
 - **The rules of each task**: every session that builds gets the root's rules for all repositories
   (`engineering/system/rules.md`, `engineering/system/overview.md`) whole. A topic of `engineering/system/rules/` (listed below, each
@@ -121,7 +121,8 @@ Submit it once. A turn that ends while your background work still runs submits n
 - `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a line:
   what it is, what taking it on would cost, what the plan assumes instead. Empty when none.
 - `replies`: after a review, one entry for each of its blocking findings you did not take; empty when you took them
-  all. When no review follows, the owner decides between you and the reviewer from this alone, having read neither the
+  all. Omitting `replies` keeps your earlier objections open through clarifications and draft corrections.
+  When no review follows, the owner decides between you and the reviewer from this alone, having read neither the
   plan nor the code, so write it in plain words and name nothing of the code without saying what it is:
   - `dispute`: what is disputed, in a sentence.
   - `risk`: what goes wrong, and for whom, if the reviewer is right and nothing is changed.

@@ -7,7 +7,7 @@ import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
 import { home } from "./program-places.mjs";
 import { close, gh, marker, push } from "./github.mjs";
-import { bullets, git } from "./shell.mjs";
+import { bullets, git, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -86,7 +86,7 @@ export const settle = (c) =>
       if (issue)
         for (const r of stored.repos) {
           const shown = yield* step.try(`gh-diff-${at}-${r.repo}`, { returns: S.NullOr(S.String) }, compare(r.path, branch, stored.branch, r.head));
-          if (shown.outcome === "failed" || shown.value) diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : shown.reason}`);
+          if (shown.outcome === "failed" || shown.value) diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : publicStep(c.run.id, `gh-diff-${at}-${r.repo}`, "Diff unavailable")}`);
         }
       const drafts = yield* publish(`ask-${at}`);
       yield* status(`gh-review-${at}`, ticket, "In review");

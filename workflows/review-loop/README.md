@@ -243,7 +243,8 @@ including the summary. A busy or unreadable thread pauses the run and keeps its 
 See [worktree ownership](../README.md#worktree-ownership).
 A summarizer then writes, from every report and review of the run, one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
-sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
+sends to `thread` with `t3 thread send`. If the summary session fails, the report names its failure class
+and links the run. The provider error stays in the journal. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
 T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread` and its issue
 that it was cancelled, and why; one that an epic or a program started is told by it. A run that could not be set up
 (it has no task or no CI command, the tree is not clean, it cannot `continue` the run named) ends with that reason and

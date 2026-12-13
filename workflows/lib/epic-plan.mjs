@@ -4,10 +4,10 @@ import { PLAN_REVIEWERS, QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
-import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
+import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
-import { Topics, topicLines, topicsOf } from "./epic-rules.mjs";
+import { Snapshot, snapshotOf, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
@@ -54,32 +54,34 @@ export const planOf = (ctx) =>
     });
     let plan = null;
     let outline = "";
-    const topics = topicLines(known.value) || "(none: the root keeps no topics of rules)";
+    let snapshot;
+    const topics = (list) => topicLines(list) || "(none: the root keeps no topics of rules)";
     let said = "(nothing yet)";
     const reviewers = input.planReviewers ?? PLAN_REVIEWERS;
     const { ciCycles, reviews: loopReviews } = loopLimits(input);
     let reviewed = 0; // the rounds of review the plan had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     let found = UNREVIEWED;
-    let disputed = [];
     const answers = [];
     let expansions = 0;
     for (let n = 1; n <= PLANS + PLAN_REVIEWS + expansions && plan === null; n++) {
       const brief = n > 1
         ? `${said}\n\nGive the plan again, whole, as your result.`
         : fill(prompts.architect, {
-            task, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics,
+            task, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics: topics(known.value),
             timeout: SESSION_TIMEOUT, quiet: QUIET,
           });
       const draft = yield* turn(`plan-${n}`, Plan, brief);
       if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
+      found = answered(found, draft);
       // A draft can ask who owns the work before it has a single task to route.
       const open = draft.question?.trim();
       if (!open) {
         // The architect may add a topic in its commit: the names are checked against the root as it left it.
-        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Topics, retry: READ_RETRY }, topicsOf(places.root.path));
+        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Snapshot, retry: READ_RETRY }, snapshotOf(places.root.path, branch));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
-        const errors = planErrors(draft, names, drafted.value.map((t) => t.name));
+        snapshot = drafted.value;
+        const errors = planErrors(draft, names, snapshot.rules.topics.map((t) => t.name));
         if (errors.length) {
           said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;
           continue;
@@ -101,13 +103,10 @@ export const planOf = (ctx) =>
         (draft.root ? `\n\nChanged in the root: ${draft.root}` : "") +
         (draft.rest?.trim() ? `\n\nNot built by this epic, for a later one: ${draft.rest.trim()}` : "") +
         (draft.decisions?.length ? `\n\nFor the owner, left out of the plan:\n${bullets(draft.decisions)}` : "");
-      // A clarification may come with a refusal. Keep it until a fresh review or an explicit
-      // response to the findings (an empty list means the architect took them all).
-      if (draft.replies) disputed = draft.replies;
       // A plan with an open question waits for the owner's answer before it is reviewed.
       if (!open && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
-        if (disputed.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(disputed)}`;
+        if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
         const review = yield* reviewOf({
           name: `plan-${n}`,
           tell,
@@ -126,7 +125,7 @@ export const planOf = (ctx) =>
             branch,
             ciCycles,
             loopReviews,
-            topics,
+            topics: topics(snapshot.rules.topics),
             timeout: SESSION_TIMEOUT,
             review: reviewed,
             reviews: PLAN_REVIEWS,
@@ -136,7 +135,6 @@ export const planOf = (ctx) =>
         });
         if (review.stop) return review;
         found = review.found;
-        disputed = [];
         if (review.back) {
           ({ earlier, said } = review.back);
           continue;
@@ -160,7 +158,6 @@ export const planOf = (ctx) =>
           }
         : planQuestion({
             found,
-            replies: disputed,
             approve: input.approvePlan,
             about: [`## ${draft.title}`, bullets(draft.repos.map((r) => `\`${r.repo}\`: ${r.done}`)), ...found.missing].join("\n\n"),
             plan: shown,
@@ -173,10 +170,7 @@ export const planOf = (ctx) =>
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         if (open || choice === "answer") {
           if (Option.isSome(answer)) answers.push(`- Asked about ${open || shown}\n  The owner answered: ${answer.value.reason}`);
-          if (!open) {
-            found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
-            disputed = [];
-          }
+          if (!open) found = resolved(found);
           said = Option.isSome(answer)
             ? `The owner answered: ${answer.value.reason}`
             : "The owner left it unanswered: decide it yourself and say what you chose.";
@@ -188,5 +182,5 @@ export const planOf = (ctx) =>
       log.push(`# The plan\n\n${shown}`);
     }
     if (plan === null) return { stop: `no plan after ${PLANS + PLAN_REVIEWS + expansions} planning sessions of the architect: ${said}` };
-    return { plan, outline };
+    return { plan, outline, snapshot };
   });

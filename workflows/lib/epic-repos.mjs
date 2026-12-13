@@ -6,7 +6,7 @@ import { canonical, claim, verifyTree } from "./ownership.mjs";
 import { exec, git, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
 import { gateIn, projectMap } from "./project.mjs";
 
-const commitOf = (repo, base) => Effect.gen(function* () {
+export const commitOf = (repo, base) => Effect.gen(function* () {
   const ref = yield* exec("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], repo);
   if (ref.code === 1) return yield* Effect.fail(new Error(`the base "${base}" names no commit in ${repo}`));
   if (ref.code !== 0) return yield* Effect.fail(new Error(`git rev-parse in ${repo}: ${ref.out.trim()}`));

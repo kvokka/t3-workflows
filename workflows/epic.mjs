@@ -43,7 +43,7 @@ export default workflow(
           (stood ? ` It stood at: ${stood}.` : "") +
           `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
           "The issues it made for its repositories are closed.";
-        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "ended"), madeBy("epic", end.id), text);
+        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), madeBy("epic", end.id), text);
         // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
         if (input.thread) yield* send(input.thread, text);
       }),
@@ -85,21 +85,16 @@ export default workflow(
       const last = {}; // repository -> the last run of its loop
       const tickets = {}; // repository -> its sub-issue of `issue`; none when the root alone has a task
       let plan = null;
+      let snapshot;
       let asked = 0; // the questions the run asked, to name them
 
       const finish = (disposition, outcome) =>
         finishOf(
-          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, last },
+          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, snapshot, last },
           disposition,
           outcome,
         );
       const end = (reason) => Effect.gen(function* () {
-        if (issue && !plan)
-          yield* step.try(
-            "gh-end",
-            { returns: S.String },
-            comment(input.root, issue, marker("epic", run.id, "end"), `The epic \`${id}\` stopped: ${reason}`),
-          );
         yield* finish("stopped", reason);
         return yield* stop(reason);
       });
@@ -134,7 +129,7 @@ export default workflow(
       const planning = yield* planOf({ input, run, branch, task, headline, issue, architect, prompts, places, worktree, inRepo, repos, names, about, owner, log });
       if (planning.stop) return yield* end(planning.stop);
       const working = planning.plan.repos.map((r) => r.repo);
-      plan = planning.plan;
+      ({ plan, snapshot } = planning);
       // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
       const criteria = bullets(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
@@ -181,7 +176,7 @@ export default workflow(
             }),
         ]);
 
-      const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end });
+      const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end });
 
       const seams = yield* seamsOf({ input, run, task, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
       const seamText = (repo) =>

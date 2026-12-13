@@ -46,7 +46,7 @@ try {
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head }
-      : { worktree: path, roadmap: "engineering/roadmap.md", repos: {}, places: { root: path }, loop: true };
+      : { worktree: path, roadmap: "engineering/roadmap.md", repos: {}, places: { root: path }, bases: { root: head }, loop: true };
     assert.deepEqual(await prepare(), result);
     git(root, "worktree", "lock", "--reason", "owner", path);
     assert.deepEqual(await prepare(), result);

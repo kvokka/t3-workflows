@@ -2,7 +2,7 @@
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { homedir } from "node:os";
 import { questions } from "./github.mjs";
-import { confirmStop, exec, idle, stopUnconfirmed } from "./shell.mjs";
+import { confirmStop, exec, idle, publicStep, runLink, stopUnconfirmed } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 export const tooLarge = (reason) => /Message exceeds [\d,]+ characters/.test(reason ?? "");
@@ -19,6 +19,9 @@ const failureOf = ({ reason = "", thread }) => {
   if (missingResult(reason)) return "Result missing or invalid";
   return "Session state unknown";
 };
+
+// The failed agent step retains the provider text. Public reports get only a class and a route to it.
+export const publicFailure = (runId, name, result) => publicStep(runId, name, failureOf(result));
 
 // A successful interrupt can mean only that T3 requested it. Check the thread before
 // giving its checkout to another writer, and journal the decision with the evidence.
@@ -54,7 +57,7 @@ const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, c
       kind: "stuck",
       decide: large ? "Stop and shorten the task before starting a new run." : "Check the session in T3 before deciding whether to retry.",
       why: large ? "T3 refused the brief." : "Retrying without checking could repeat work or start another writer.",
-      facts: [`[Open run ${runId} in T3](http://localhost:3773/workflows?run=${encodeURIComponent(runId)})`],
+      facts: [runLink(runId, `Open run ${runId} in T3`)],
       choices,
     }, `## ${who}\n\n${details}\n\n${where}`);
     return !large && Option.isSome(answer) && answer.value.choice === "again" ? answer.value.reason?.trim() ?? "" : null;
@@ -70,8 +73,9 @@ export const checkTurn = (name, result) => {
 };
 
 // A session with no recovery question still has to leave the checkout idle.
-export const oneShot = (name, options) =>
-  Effect.tap(T3.agent.try(name, options), (result) => checkTurn(name, result));
+export const oneShot = (runId, name, options) =>
+  Effect.map(Effect.tap(T3.agent.try(name, options), (result) => checkTurn(name, result)),
+    (result) => result.outcome === "done" ? result : { outcome: "failed", notice: publicFailure(runId, name, result) });
 
 // A parallel review can supply its first attempt once all reviewers have answered.
 export const persist = (name, start, tell, first) =>

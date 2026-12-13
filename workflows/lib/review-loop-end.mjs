@@ -37,7 +37,7 @@ export const ending = ({ input, run, prompts, budget, keep, workspaceOf, history
           history: history.join("\n\n") || "(none)",
           ci,
         });
-        const summed = yield* oneShot("summary", {
+        const summed = yield* oneShot(run.id, "summary", {
           project: input.project,
           workspace: workspaceOf(setup),
           model: input.summarizer ?? SUMMARIZER,
@@ -45,7 +45,7 @@ export const ending = ({ input, run, prompts, budget, keep, workspaceOf, history
           timeout: SUMMARY_TIMEOUT,
           brief: yield* budget("summary", render(lastCi), () => render(feedback)),
         });
-        summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
+        summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.notice})`;
       }
       // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
       // step once T3 does.
