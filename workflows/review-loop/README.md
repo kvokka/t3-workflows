@@ -34,6 +34,12 @@ an ordinary message for a structured result, so the prompt asks the coder to set
 The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
+The coder prefers `helper` for routine work with large inputs. Both `helper` and [`writer`](#published-text)
+keep their [configured settings](../../README.md#subagents). For other native subagents, the primary coder
+chooses low, medium or high reasoning effort under the rules in `codex-coder/AGENTS.md`. Sharing the full
+conversation carries over the coder's high effort. The coder checks the evidence and resolves any gaps
+even when a subagent reports success.
+
 When a message exceeds [T3’s limit](../README.md#limits), the loop first shortens log output,
 keeping the commit and log paths. If necessary, it links a read-only copy of the wave’s shared rules.
 The task, owner answers and blocking findings stay in the message. If the remaining brief still cannot fit,
