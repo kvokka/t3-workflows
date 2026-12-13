@@ -180,19 +180,36 @@ shared rules. Both modes check any shared files present on either side. A missin
 topic or mismatch in the map, scripts, rules, overview or topics fails handoff, including ignored
 files. Commit the intended inputs and check the launch base again.
 
-For a standalone loop in a member with shared checks, include the root main checkout and full SHA
-from this check as `shared.root` and `shared.head` in the launch instructions.
+Check each warning about a `sharedChecks` path missing at the selected root commit. Correct typos
+and missing commits. A declaration for a future input can stay. [Exercise the actual consumers](#shared-checks)
+even when every declared path exists.
 
 Add equivalent checks to the project's CI using its own test framework. A job with one checkout can
 validate local scripts, map syntax, field types, names and topic conditions. Verify Git paths and member
 scripts where all checkouts are available. Keep machine paths and T3 access out of CI.
+
+## Check a standalone member
+
+For a standalone review loop with shared checks, run this in the system root.
+
+```sh
+node ~/.t3/workflows/lib/project.mjs --member /path/to/worker-feature --base rules-v2
+```
+
+Here `--base` selects only the root commit, by branch or SHA (default `HEAD` in the main checkout).
+Its committed map must list the member's main checkout. The check reads the member's gate at its
+own worktree HEAD and compares it with the working file. For a one-off gate pass the loop's
+`ci` input as `--ci <command>` instead. Verify the returned paths and `memberHead`. Include the returned `shared`
+object with its main root path and full SHA in the launch instructions. Keep the member's review
+base separate. For epic and program use the [selected base check](#check-the-selected-base).
 
 ## Check the launch environment
 
 On the launch machine, call `t3_project_list` for the target environment. Follow `nextCursor` as `cursor`
 until null. Collect the `projects` entries for the mapped paths, including the root, across all pages.
 Keep only `workspaceRoot`, `archivedAt` and `deletedAt` in a temporary JSON array outside the repositories.
-Repeat the selected base check with the same worktrees and pipe that array to `--t3`.
+For a standalone loop check the member's `project` against the array directly.
+For epic or program repeat the selected base check with the same worktrees and pipe that array to `--t3`.
 
 ```sh
 node ~/.t3/workflows/lib/project.mjs --system root,worker --base feature --worktree worker=/path/to/worker-feature --t3 < "$projects"

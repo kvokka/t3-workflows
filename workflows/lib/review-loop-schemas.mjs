@@ -1,6 +1,7 @@
 // What review-loop.mjs runs on: the agents it starts and their time, its input, the results of its sessions
 // and the place it works in.
 import { Model } from "./sessions.mjs";
+import { Proposal, validPair } from "./comparison.mjs";
 import { Waited, loopFields } from "./shell.mjs";
 import { Findings, validFindings } from "./findings.mjs";
 import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./requests.mjs";
@@ -22,6 +23,7 @@ export const Payload = S.Struct({
   shared, // the main checkout and pinned commit from standalone member preflight
   // The wave gives the session its selection of rules and the loop a way to check all of them.
   epic: S.optional(S.Struct({
+    head: S.optional(S.String), // accepted plan or seam commit, until a loop has saved its own checkpoint
     id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String,
     rootHead: S.String, rulesStamp: S.String, gaps: Gaps,
   })),
@@ -51,6 +53,7 @@ const Observations = S.Array(S.Struct({
 
 const coderFields = {
   status: S.Literals(["done", "ci", "blocked"]),
+  comparison: S.optional(Proposal),
   report: S.String,
   question: S.optional(S.String),
   observations: Observations,
@@ -66,10 +69,13 @@ export const coderResult = (epic, shown) =>
   })
     .check(S.makeFilter((value) => {
       if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
+      if (value.comparison && (value.status !== "done" || !validPair(value.comparison)))
+        return "Only done can include a comparison. Give distinct full commit SHAs and a short plain description without paths.";
       return epic ? validDeclaration(epic, shown, value) : true;
     }));
 
 export const ReviewResult = S.Struct({
+  publishComparison: S.optional(S.Boolean),
   score: S.Number,
   findings: Findings,
   review: S.String, // what is no finding: the unverified, what waits for the owner, the next steps

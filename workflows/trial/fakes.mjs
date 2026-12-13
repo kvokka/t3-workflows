@@ -17,7 +17,7 @@ export const dispatch = (workflow, input, options) =>
   }));
 
 export const withCrash = (name, options, body) => T3.step(name, options, Effect.gen(function* () {
-  if (name === "heads-1-2" && existsSync(path("armed"))) {
+  if (name === "stack-1-2" && existsSync(path("armed"))) {
     renameSync(path("armed"), path("answered"));
     yield* Effect.never;
   }

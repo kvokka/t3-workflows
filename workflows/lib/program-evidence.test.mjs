@@ -28,7 +28,7 @@ try {
     "git update-index --chmod=+x capture.txt",
   ]) {
     writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\n" + change + "\n", { mode: 0o755 });
-    await assert.rejects(commitEvidence("run", folder, hashes, "qa/demo/m1").run(), /Git changed QA evidence/, change);
+    await assert.rejects(commitEvidence("run", folder, hashes, "qa/demo/m1").run(), /Git changed evidence/, change);
     assert.equal(readFileSync(join(folder, shot), "utf8"), "seen\n");
   }
 } finally {

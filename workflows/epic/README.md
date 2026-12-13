@@ -46,7 +46,10 @@ An epic needs `epic.json`. [A program](../program/README.md) does not: without i
 Include the root as `root` with path `.`. Each path names a distinct Git root. Names must also be unique
 as stand variables. For example, `api-v2` and `api_v2` both yield `EPIC_REPO_API_V2`. The name `constructor`
 is reserved. The root can take a task in its own loop. Outside a loop the architect commits only shared
-rules, the map, glossary and owner decisions.
+rules, the map, glossary and owner decisions. The [planning check](../lib/plan-changes.mjs) compares the
+accepted snapshot with the original root base. Only regular non-executable Markdown files in
+`engineering/system/`, its `rules/` folder and `engineering/decisions.md` can change without a root task.
+Other changes need a root loop reviewing from that original base, even when recovered before planning.
 
 ### The rules of the system
 
@@ -194,6 +197,10 @@ sequenceDiagram
 The architect names the provider, consumers and behaviour of each seam. The teams read the code in
 each other's worktrees to agree on the shape. The provider commits the interface and stub handlers.
 Each consumer builds its client against that commit and reports gaps to the provider.
+After each writing phase the epic checks that every writer left a clean checkout on the epic branch
+at the previous commit or a descendant. It passes the verified SHA with each contract. The first loop
+checks the handoff again at setup and before its coder starts. Review still covers the full diff from
+the repository's starting commit, including the seams.
 
 The epic reads seams in plan order. Set `afterPrevious` on a seam that needs earlier work to finish first.
 This starts a new batch, as does a repeated provider or a repository switching between serving and using.
@@ -226,10 +233,12 @@ Only a request answered `done` permits a change to the external contract, and ex
 
 Every changed root needs CI at its final commit. The root loop supplies that check when it has a task.
 For an architect's commit without a root loop the epic runs `ci` alone. An unchanged root needs no extra run.
-Each wave journals its root commit before starting loops. A member runs shared checks from a
+Each wave verifies the files and journals its root commit, the rules digest and any change to
+the overview. The full rules stay with the plan. A member runs shared checks from a
 [temporary checkout of that commit](../review-loop/README.md#as-a-part-of-an-epic-or-a-program).
-The loop records the tested pair as `head` and `rootHead`. When the final root differs, the epic
-runs that member's CI again on the reviewed commit with the final root, without a fixer or another
+The loop records the tested pair as `head` and `rootHead`. Before final CI the epic checks the approved
+rules against the final root. Changed rules require a new plan. The overview remains informational.
+When the root differs, the epic runs that member's CI again on the reviewed commit without a fixer or another
 agent session. Independent final checks share the [server CI limit](../README.md#limits).
 A failure blocks a pass. A successful result records the final pair.
 The epic summary uses the latest report of each loop and the outcome and revision of earlier waves.
@@ -287,6 +296,9 @@ branch, base ancestry and expected head. A mismatched checkout stops publication
 For a repository whose loop passed, the epic pushes the commit recorded by the loop. Before a member
 push can trigger hosted CI, the epic publishes the root commit, even when it is an unchanged local base.
 Only repositories with changes need a pull request. The order to merge still follows the seams.
+After a pass the PR and owner report show the repository's [reviewed comparison](../review-loop/README.md#before-and-after)
+with both product revisions and links pinned to the evidence commit. With `push: false`, the pair stays
+private for the caller to publish.
 
 What the workflows share there is in [GitHub](../README.md#github). An epic without `issue` reaches no GitHub: it
 leaves branches. With it:
@@ -325,6 +337,10 @@ with the [saved settings](../README.md#settings-on-resume), including `push: fal
 the original task. The new epic reads the project map at that base and adds the work that every epic
 before it on the issue left: the branches, the stashes of unfinished work in epic-created worktrees, the
 latest reports and saved owner replies, with links to the full loop histories in T3.
+For a clarification the issue links to T3. The question and draft stay there. T3 saves the exchange
+when the owner answers, even before the first commit or loop.
+Only the next epic's architect and plan reviewers receive this exchange, oldest first. It stays off GitHub.
+Without that T3 store, supply the decisions again in `begun.planAnswers` when restarting by hand.
 The architect and plan reviewers see all sections. Each scout sees its own. Builders and their reviewers
 get the common context, their own section and direct providers. A seam review covers its participants.
 Automatic recovery points to the full handoff in the command's `begun` step or the program's `setup` step.

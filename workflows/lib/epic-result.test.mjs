@@ -30,7 +30,7 @@ try {
   for (const cwd of Object.values(worktrees)) {
     mkdirSync(cwd, { recursive: true });
     git(cwd, "init", "-qb", "main");
-    const ci = cwd === root ? 'if grep -qx docs-red outline; then exit 42; fi' : 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
+    const ci = cwd === root ? 'if grep -qx docs-red engineering/decisions.md; then exit 42; fi' : 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
     commit(cwd, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: "exit 23" }] }));
   }
   commit(root, "epic.json", JSON.stringify({ repos }));
@@ -39,7 +39,7 @@ try {
   commit(root, rules, "accepted text");
   commit(root, "check", "exit 0");
   const base = commit(web, "web-only", "yes");
-  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "web-red", "overview", "recover", "board"]) {
+  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "web-red", "overview", "recover", "board", "escaped"]) {
     const rootTask = ["red", "green", "web-red", "overview", "recover"].includes(id);
     const jobs = rootTask ? ["root", "api"] : id === "board" ? ["api", "web"] : ["api"];
     const journal = replay();
@@ -48,7 +48,8 @@ try {
     T3.agent = journal.agent((name, { brief }) => {
       if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
       if (name === "plan-1") {
-        accepted = id === "same" ? head(root) : commit(root, "outline", id);
+        const file = ["escaped", "overview"].includes(id) ? "service.js" : "engineering/decisions.md";
+        accepted = id === "same" ? head(root) : commit(root, file, id);
         return { outcome: "done", value: {
           title: "Build", root: "plan", criteria: ["built"], seams: [], replies: [],
           repos: jobs.map((repo) => ({ repo, task: "build", done: "works", rules: [] })),
@@ -67,6 +68,8 @@ try {
       const retry = key.includes("/build-more-");
       const stopped = id === "recover" && repo === "root" && !retry;
       assert.equal(rootHead, accepted);
+      if (repo === "root" && id === "overview")
+        assert.equal(git(root, "diff", "--name-only", input.base, accepted), "service.js");
       assert.match(input.epic.rules, /accepted text/);
       if (id === "board") {
         const request = { id: "color", to: "web", need: "blue", why: "theme" };
@@ -97,10 +100,19 @@ try {
         disposition: stopped ? "stopped" : "passed", outcome: "checked", head: head(input.worktree),
         branch: "epic/" + id, worktree: input.worktree, score: 9, summary: stopped ? "outdated summary" : "latest " + repo,
         ...(repo !== "root" && { rootHead }),
+        ...(key === "board/build/web" && { comparison: { base: "a".repeat(40), head: base, format: "txt",
+          description: "Paint blue", folder: tmp, before: "b".repeat(64), after: "c".repeat(64) } }),
       });
       return { runId };
     });
     const run = () => journal.run(epic.body({ root, worktrees, task: "Build", planReviewers: [], base: "main" }, { id }));
+    if (id === "escaped") {
+      await assert.rejects(run(), /service\.js.*root review-loop/);
+      assert.equal(records.get("run-results/" + id).disposition, "stopped");
+      assert.equal(runs.length, 0);
+      await epic.onEnd({}, { id, outcome: "stopped" }).run();
+      continue;
+    }
     if (id === "board") await assert.rejects(run(), /interrupted before receipt/);
     if (["moved", "dirty", "switched", "late"].includes(id)) {
       await assert.rejects(run(), /Expected a clean .*web/);
@@ -114,8 +126,14 @@ try {
       const reads = [...journal.journal.keys()].filter((name) => name.startsWith("board-"));
       if (id === "board") {
         assert.deepEqual(reads, ["board-build", "board-build-requests-1", "board-build-answers-1"]);
+        for (const name of reads) {
+          const wave = fromText(journal.journal.get(name.replace("board-", "rules-")).value);
+          assert.deepEqual(Object.keys(wave).sort(), ["head", "stamp"]);
+          assert.equal(wave.head, accepted);
+        }
         assert.deepEqual(fromText(journal.journal.get(reads.at(-1))), []);
         assert.equal(records.get("epic/board/board")[0].seen, true);
+        assert.equal(result.repos.find((r) => r.repo === "web").comparison.description, "Paint blue");
         assert.equal(runs.length, 4);
       } else if (id !== "recover") assert.deepEqual(reads, ["board-build"]);
       assert.equal(result.disposition, ["red", "web-red", "docs-red", "recover"].includes(id) ? "failed" : "passed");
@@ -129,9 +147,11 @@ try {
       assert.deepEqual(Object.fromEntries(result.repos.map((r) => [r.repo, r.head])), {
         root: rootTask ? head(root) : accepted, api: head(api), web: base,
       });
-      assert.equal(result.repos.find((r) => r.repo === "api").rootHead, id === "red" ? accepted : head(root));
-      assert.equal(journal.journal.has("final-ci-api"), rootTask);
-      if (rootTask) assert.equal(fromText(journal.journal.get("final-ci-api")).code, id === "red" ? 9 : 0);
+      assert.equal(result.repos.find((r) => r.repo === "api").rootHead, ["red", "recover"].includes(id) ? accepted : head(root));
+      assert.equal(journal.journal.has("final-rules"), rootTask);
+      const rechecked = rootTask && id !== "recover";
+      assert.equal(journal.journal.has("final-ci-api"), rechecked);
+      if (rechecked) assert.equal(fromText(journal.journal.get("final-ci-api")).code, id === "red" ? 9 : 0);
       if (id === "recover") {
         assert.match(result.outcome, /Shared rules changed/);
         assert.doesNotMatch(summary, /outdated summary/);

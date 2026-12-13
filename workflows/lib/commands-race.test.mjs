@@ -103,6 +103,23 @@ const reset = () => {
   owner = { endedAt: null, status: "paused" };
 };
 
+// A review loop is a leaf. Only the program and epic need a scan of children/.
+const { runTree } = await import("./commands-resume.mjs");
+for (const count of [16, 64]) {
+  reset();
+  const children = mock.method(T3.store, "entries");
+  const add = (parent, workflow, id) => {
+    const link = { parent, workflow, id, key: parent + "/" + id };
+    records.set(`children/${workflow}/${link.key}`, link);
+    runs.push({ ...link, endedAt: null });
+  };
+  add("p", "epic", "e");
+  for (let i = 0; i < count; i++) add("e", "review-loop", "loop-" + i);
+  assert.deepEqual(await runTree(["p"]).run(), ["p", ...runs.map((r) => r.id)]);
+  assert.equal(children.mock.callCount(), 2);
+  children.mock.restore();
+}
+
 // Neither the receipt nor a reservation need exist when a later webhook runs.
 for (const failure of ["comment", "reserve"]) {
   reset();

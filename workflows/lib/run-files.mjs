@@ -11,6 +11,7 @@ export const t3Path = (...parts) => {
 };
 
 export const runFiles = (id) => t3Path("workflow-files", id);
+export const ciLogs = (id) => join(runFiles(id), "ci");
 const scratch = (id) => join(runFiles(id), "scratch");
 
 // The journal may point here until onEnd. Keep original evidence, logs and stand state outside.

@@ -85,6 +85,7 @@ try {
   try {
     Object.assign(REVIEWER, coder);
     await run("roles", { task: "Paint" });
+    assert.match(briefs["coder-1"], /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
     assert.match(briefs["coder-1"], /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
     assert.match(briefs["coder-1"], /before-after.*helper.*both commit IDs/s);
     for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /review record.*new evidence/s);
@@ -92,10 +93,11 @@ try {
     assert.doesNotMatch(briefs["coder-1"], /The root for shared rules and checks/);
     for (const name of ["reviewer-1", "summary"]) {
       assert.doesNotMatch(briefs[name], native);
-      assert.doesNotMatch(briefs[name], /before-after/);
+      assert.doesNotMatch(briefs[name], /before-after|link the exact page/);
     }
     Object.assign(CODER, reviewer);
     await run("swapped", { task: "Paint" });
+    assert.match(briefs["coder-1"], /link the exact page/);
     for (const brief of Object.values(briefs)) assert.doesNotMatch(brief, native);
     assert.match(briefs["coder-1"], /before-after/);
     assert.match(briefs["coder-1"], /Check the evidence and\s+diff yourself/);
@@ -154,6 +156,10 @@ try {
   assert.ok(notification.includes(result.outcome));
   assert.ok(notification.includes("on main, at " + result.head));
   assert.doesNotMatch(notification, /has ended: passed/);
+  // The first coder's slot can open after a clean commit moved the seam handoff.
+  delete briefs["coder-1"];
+  await assert.rejects(run("moved", { task: "Paint", epic: { ...epic, head: base }, waited }), /Expected a clean main.* at /);
+  assert.ok(!briefs["coder-1"]);
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

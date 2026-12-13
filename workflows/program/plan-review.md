@@ -109,11 +109,10 @@ findings of the last review are kept.
 {{task}}
 </task>
 
-What the architect asks of its stand: {{stand}}
+{{execution}}
 
-What it left out for the owner to take on (`decisions`):
-
-{{decisions}}
+Check that `review` reflects whether the owner can try something new. Only the owner can request
+`fresh=true`. Check the program's choices against the task and owner directions. Keep private details out of findings.
 
 ## Issue comments, owner answers and the architect's note
 

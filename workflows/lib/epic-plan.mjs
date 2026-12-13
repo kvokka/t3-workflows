@@ -1,16 +1,17 @@
 // The plan of an epic: the architect's sessions, each draft checked against epic.json and the rules of the system,
 // reviewed, and put to the owner when it asks or is to be approved.
-import { attempt, commitsOf } from "./brief.mjs";
+import { attempt, commitsOf, privateHandoff } from "./brief.mjs";
 import { PLAN_REVIEWERS, QUIET, SESSION_TIMEOUT } from "./sessions.mjs";
 import { planningHints } from "./lessons.mjs";
 import { persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
-import { loopLimits, bullets, fill } from "./shell.mjs";
-import { PLANS, planResult } from "./epic-schema.mjs";
+import { loopLimits, bullets, fill, runLink } from "./shell.mjs";
+import { PLANS, planAnswersOf, planResult } from "./epic-schema.mjs";
 import { Snapshot, snapshotOf, Topics, topicLines, topicsOf } from "./epic-rules.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
+import { epicChanges } from "./plan-changes.mjs";
 import { neighboursOf, seamLines, taskFor } from "./epic-text.mjs";
 import { closureError } from "./program-told.mjs";
 import { EPIC } from "./program-keys.mjs";
@@ -21,6 +22,9 @@ export const planOf = (ctx) =>
   Effect.gen(function* () {
     const { input, run, branch, headline, issue, architect, prompts, places, inRepo, names, about, owner, log } = ctx;
     const task = taskFor(ctx);
+    const milestone = input.milestonePlan
+      ? `${input.milestonePlan}\n\nCheck the plan against these program settings. Keep them out of tasks, questions and public reports.` : "";
+    const prior = input.begun?.planAnswers;
     const inRoot = inRepo("root");
     const tell = {
       runId: run.id,
@@ -39,7 +43,7 @@ export const planOf = (ctx) =>
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns,
-          brief: correction ? more : brief + more,
+          brief: correction ? more : brief + (!planner && prior ? `\n\n${privateHandoff(prior)}` : "") + more,
         }),
         { ...tell, who: "the architect" },
       );
@@ -71,7 +75,7 @@ export const planOf = (ctx) =>
       const brief = n > 1
         ? `${said}\n\nGive the plan again, whole, as your result.`
         : fill(prompts.architect, {
-            task, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics: topics(known.value),
+            task, milestone, hints, repos: about(names), digests: scouts.digests(), root: places.root.path, branch, ciCycles, loopReviews, topics: topics(known.value),
             timeout: SESSION_TIMEOUT, quiet: QUIET, commits: commitsOf(EPIC, run.id, issue),
           }) + (input.begun
             ? "\n\nPlan the work that remains. Apply each owner answer to every affected task without quoting the private handoff. " +
@@ -86,7 +90,8 @@ export const planOf = (ctx) =>
       const open = draft.question?.trim();
       if (!open) {
         // The architect may add a topic in its commit: the names are checked against the root as it left it.
-        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Snapshot, retry: READ_RETRY }, snapshotOf(places.root.path, branch));
+        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Snapshot, retry: READ_RETRY },
+          Effect.tap(snapshotOf(places.root.path, branch), ({ head }) => epicChanges(places.root, head, draft)));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         snapshot = drafted.value;
         const errors = planErrors(draft, names, snapshot.rules.topics.map((t) => t.name));
@@ -126,9 +131,9 @@ export const planOf = (ctx) =>
           found,
           session: { project: input.root, workspace: inRoot, title: `${headline} · plan review ${reviewed}` },
           brief: fill(prompts["plan-review"], {
-            task,
+            task, milestone,
             repos: neighboursOf(ctx, { rootHead: snapshot.head }),
-            answers: answers.join("\n") || "(none)",
+            answers: privateHandoff([prior, ...answers].filter(Boolean).join("\n")) || "(none)",
             digests: scouts.digests(),
             plan: text,
             waits: draft.seams.flatMap((s, i) => s.afterPrevious ? [i + 1] : []).join(", ") || "(none)",
@@ -154,7 +159,7 @@ export const planOf = (ctx) =>
       const shown = [text, remarks, ...found.missing].filter(Boolean).join("\n\n");
       const stopping = "End the run. The root's branch keeps what the architect committed.";
       const question = planQuestion({
-        turn: n, limit, open, subject: "the epic", folded: { "The plan so far": shown },
+        turn: n, limit, subject: "the epic", open: open && runLink(run.id, "Read the question and draft in T3"),
         found,
         approve: input.approvePlan,
         about: [`## ${draft.title}`, bullets(draft.repos.map((r) => `\`${r.repo}\`: ${r.done}`)), ...found.missing].join("\n\n"),
@@ -163,12 +168,18 @@ export const planOf = (ctx) =>
       });
       if (question?.stop) return question;
       if (question) {
-        const answer = yield* owner(question);
+        const details = open ? `${open}\n\n## The plan so far\n\n${shown}` : input.milestonePlan;
+        const answer = yield* owner(question, details);
         // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.
         const choice = Option.getOrNull(answer)?.choice;
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         if (open || choice === "answer") {
-          if (Option.isSome(answer)) answers.push(`- Asked about ${open || shown}\n  The owner answered: ${answer.value.reason}`);
+          if (Option.isSome(answer)) {
+            const asked = open || [question.decide, ...question.facts, details, ...Object.values(question.folded ?? {})].filter(Boolean).join("\n\n");
+            answers.push(`- Asked about ${asked}\n  The owner answered: ${answer.value.reason}`);
+            // Save just this run's exchanges before another turn can stop planning.
+            yield* step(`keep-answer-${n}`, { returns: Schema.Void }, planAnswersOf(run.id).set(answers.join("\n")));
+          }
           if (!open) found = resolved(found);
           said = Option.isSome(answer)
             ? `The owner answered: ${answer.value.reason}`

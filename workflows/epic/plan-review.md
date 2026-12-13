@@ -92,6 +92,8 @@ findings of the last review are kept.
 {{task}}
 </task>
 
+{{milestone}}
+
 ## The owner’s answers during planning
 
 {{answers}}

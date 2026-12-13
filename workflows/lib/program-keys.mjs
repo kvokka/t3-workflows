@@ -4,7 +4,7 @@ import { Model } from "./sessions.mjs";
 import { Begun, EpicResult, epicOptions } from "./epic-schema.mjs";
 import { draftResult } from "./findings.mjs";
 import { programId } from "./program-bases.mjs";
-import { LOOP, LoopResult, childResult } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, childResult } from "./shell.mjs";
 
 const S = Schema;
 
@@ -34,6 +34,13 @@ export const Before = S.Struct({ issue: S.String, rest: S.String });
 const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
 
+// From a successful publication until GitHub accepts the closing record. Recovery resolves paths anew.
+export const Closing = S.Struct({
+  n: S.Number, ticket: S.String, mark: S.String, note: S.String,
+  repos: S.Array(S.Struct({ repo: S.String, head: S.String, issue: S.NullOr(S.String) })),
+});
+export const closingOf = (branch) => T3.store.entry(`${branch}/closing`, Closing);
+
 export const LoopIntent = S.Struct({ parent: S.String, root: S.String });
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
@@ -41,7 +48,11 @@ export const LoopIntent = S.Struct({ parent: S.String, root: S.String });
 export const loopBranch = (key) => `milestone/${key.replace(/\/qa\d+$/, "").replace(/[/.]/g, "-")}`;
 export const branchOf = (run) => (run.workflow === LOOP ? loopBranch(run.key) : `epic/${run.id.slice(0, 8)}`);
 
-export const CompletionReview = S.Struct({ gaps: S.Array(S.String) });
+export const completionReview = (diff) => S.Struct({
+  gaps: S.Array(S.String),
+  ...(diff && { scope: S.optional(S.String) }),
+}).check(S.makeFilter(({ gaps, scope }) =>
+  !diff || gaps.length > 0 || !!scope?.trim() || "Account for the PRD changes and cite the owner's authority for each withdrawn criterion in scope."));
 
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project; its epic.json names its other repositories
@@ -66,6 +77,7 @@ export const Payload = S.Struct({
 // `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
 // `loop`: a review loop builds each milestone when the root is the only repository.
 export const Setup = S.Struct({
+  planning: S.Record(S.String, S.String),
   worktree: S.String,
   roadmap: S.String,
   repos: S.Record(S.String, S.String),
@@ -84,6 +96,22 @@ export const testsToRun = ({ mode, names }) =>
   mode === "named" ? names.map((name) => `\`${name}\``).join(", ") : mode === "all" ? "all tests" : "no tests";
 
 export const scenarios = (qa) => qa?.map(({ id, action }) => `- ${id}: ${action}`).join("\n") ?? "(none)";
+
+export const ownerPreview = ({ autoMerge }, { review }) => autoMerge === false && review !== false;
+
+// Only planning sessions and the private part of a plan approval receive these details.
+export const milestonePlan = (input, draft) => {
+  const { fresh = false, review = true, qa, e2e, decisions } = draft;
+  return [
+    "## How the program will run this milestone",
+    `On a normal pass (\`review=${review}\`, \`autoMerge=${input.autoMerge ?? true}\`) ` +
+      (ownerPreview(input, draft) ? "ask the owner before merging into the program." : "merge automatically into the program."),
+    `With \`fresh=${fresh}\` ` + (fresh ? "withhold the handoff from unfinished attempts." : "pass on any unfinished work."),
+    `QA scenarios\n${scenarios(qa)}`,
+    `E2E to write\n${e2e?.write.trim() || "(none)"}\n\nE2E (\`${e2e?.run.mode ?? "none"}\`) to run: ${e2e ? testsToRun(e2e.run) : "no tests"}`,
+    decisions?.length && `Left for the owner to decide\n${bullets(decisions)}`,
+  ].filter(Boolean).join("\n\n");
+};
 
 export const milestoneResult = (prd, found) => draftResult(found, {
   done: S.Boolean, // the goal is reached: no further milestone
@@ -131,7 +159,8 @@ export const builtOf = (run, root) =>
       disposition: left.disposition,
       outcome: left.outcome,
       branch,
-      repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null }],
+      repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null,
+        ...(left.comparison && { comparison: left.comparison }) }],
       summary: left.summary,
     };
   });

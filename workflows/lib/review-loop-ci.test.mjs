@@ -204,7 +204,9 @@ try {
     fix: 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA"',
     ci: 'sh "$EPIC_ROOT/check"',
   }).run();
-  assert.equal((await shared(firstWave)).code, 8);
+  const firstAttempt = await shared(firstWave);
+  assert.equal(firstAttempt.rootHead, firstWave);
+  assert.equal(firstAttempt.code, 8);
   assert.equal((await shared(secondWave)).code, 0);
 
   // Execute the hosted job example after the root branch moved. Only the queued SHA was red.

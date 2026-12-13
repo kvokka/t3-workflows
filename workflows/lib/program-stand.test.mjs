@@ -287,9 +287,9 @@ try {
       continue;
     }
     if (scenario === "replay") {
-      // On replay the heads step may already be in the journal when stack-up resumes.
+      // On replay the stack step may already be in the journal when stack-up resumes.
       beforeStep = (name) => {
-        if (name === `stand-up-${n}-2`) commit("moved", "changed since heads");
+        if (name === `stand-up-${n}-2`) commit("moved", "changed since stand configuration");
       };
       await assert.rejects(retry(), /Expected a clean milestone/);
       beforeStep = undefined;
@@ -310,12 +310,12 @@ try {
     assert.equal(git("rev-parse", "program/p"), at.stored.repos[0].head);
   }
 
-  // Normal checks, too, can resume after the heads step has been journalled.
+  // Normal checks, too, can resume after the stack step has been journalled.
   for (const [n, stage] of [[31, "stand-build"], [32, "stand-up"], [33, "e2e"], [34, "qa-end"]]) {
     at = run(n, { qa: scenarios, e2e: { write: "", run: { mode: "all" } } },
-      { "stack-up": "true", "stack-e2e": "true", "stack-down": "true" });
+      { "stack-up": "true", "stack-build": "true", "stack-e2e": "true", "stack-down": "true" });
     beforeStep = (name) => {
-      if (name === `${stage}-${n}-1`) commit("moved", "changed since heads");
+      if (name === `${stage}-${n}-1`) commit("moved", "changed since stand configuration");
     };
     await assert.rejects(check(at), /Expected a clean milestone/);
     beforeStep = undefined;
@@ -458,7 +458,7 @@ try {
       if (epic) git("switch", "-qc", branch, stored.branch);
       base = commit("rebuilt", "QA repair");
       qa = states("pass");
-      return { built: { runId: "rebuilt" }, stored: { ...stored, branch, summary: "CSV updated", repos: [{ repo: "root", head: base }] } };
+      return { built: { runId: "rebuilt" }, stored: { ...stored, branch, summary: "CSV updated", repos: [{ ...stored.repos[0], head: base }] } };
     }));
     assert.deepEqual(Object.keys(started), [writer, fix]);
     assert.equal(started[fix].base, base);

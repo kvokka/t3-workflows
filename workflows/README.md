@@ -54,13 +54,13 @@ occupies the expected path, save your work and free that path and branch before 
 A program or epic lends a tree to the child it waits for. The child checks its reservation before setup.
 If the parent loses the start reply, the child waits until a retry records its exact run ID for that
 workflow and key. Another run cannot use the reservation.
-When the child finishes, the parent owns the tree again. A program hands off its trees before starting
-the next milestone. After cancellation, reuse waits for cleanup and any agent stops still pending in T3.
-On cancellation `cancellation/<run id>` records `draining` after closing the handoff and `idle` after
-checking children and agent threads. After T3 exhausts its retries, recovery rechecks both. A submitted
-result alone cannot release a writer's checkout. T3 must show a terminal thread with no active turn
-or background tasks. Recovery can retry stand cleanup even if notification also failed. Each remaining
-stand blocks reuse until its stop succeeds. Inspect `t3 workflow show <run>`.
+The tree returns to the parent when the child finishes. A program hands off its trees before the next milestone.
+On cancellation `cancellation/<run id>` records `draining` after closing the handoff and `idle` after checking
+children and agents. Recovery rechecks both after T3 exhausts its retries. Even after submission, T3 must
+show a terminal thread with no active turn or background tasks. A command can outlive the worker and the
+`idle` record. A new owner waits for the checkout lock. The loop then verifies the repository, branch,
+ancestry and uncommitted paths before starting the coder. Recovery can retry stand cleanup even if notification
+failed. Each stand blocks reuse until its stop succeeds. Inspect `t3 workflow show <run>`.
 
 ## Preparing a project
 
@@ -75,16 +75,11 @@ Record release and migration policy with its decisions. Link to the stable map o
 and writer responsibilities from the project's instructions. Scouts report how the current request affects
 these areas. Keep `.writer-guard` opt-in.
 
-Run `node ~/.t3/workflows/lib/project.mjs` from the prepared root or its linked worktree. It reads the
-working map there and resolves paths from the main checkout. Repeat `--worktree name=/path` to check
-members in their own worktrees. It reports the paths, HEADs and local changes without running scripts.
-For handoff add `--base <ref>` (default launch base `HEAD`) and `--goal <file>` for a file goal.
-Bootstrap compares working inputs, including ignored files, with the selected commits. For continuation
-add `--program <id>` and, on GitHub, `--issue <program issue URL>`. Keep the original base for new members.
-Pass the overview's names (`--system root,worker`) to require the shared documents, exact map and route.
-On the launch host pipe the full JSON array from `t3_project_list` into `--t3`. With `--launch epic` or
-`--launch program` the check uses committed inputs independently of working edits. Each project needs
-an active registration and a nonblank `ci` command in strict JSON `t3.json`. See `~/.agents/skills/project-bootstrap/gates.md`.
+Run `node ~/.t3/workflows/lib/project.mjs` in the root or its linked worktree. Follow
+`~/.agents/skills/project-bootstrap/gates.md` for working copies, handoff, continuation and registration.
+Bootstrap compares working inputs, including ignored files, with the selected commits and warns about
+missing `sharedChecks` paths. `--launch epic` and `--launch program` check committed inputs directly.
+For a [standalone loop](review-loop/README.md#shared-checks) use `--member <worktree> --base <root ref>`.
 
 ## The idea
 
@@ -257,7 +252,8 @@ a comment is carried out once, however often it comes.
 
 ### Questions to the owner
 
-A question appears under "Needs you" and on the run's issue, if any. T3 saves a copy under `watcher`, defaulting to `thread`.
+A question appears under "Needs you" and a notice on the run's issue, if any. An epic's clarification
+links to the private question in T3. T3 saves the notice under `watcher`, defaulting to `thread`.
 Check open questions in T3 before answering. A saved notice can outlive the question. A comment on the issue answers nothing.
 
 Every question is laid out by `questions` of `lib/github.mjs`, for an owner who has followed nothing: what is to be
@@ -351,7 +347,8 @@ For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that sa
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
 | A child awaiting cleanup | T3's store, `children/<workflow>/<key>` with the parent and child run ids |
 | A program's history location | T3's store, `program/<id>/issue` with the issue URL, a pending lookup or local mode |
-| The board of requests | T3's store, `epic/<id>/board` |
+| Commits before planning and a published milestone awaiting closure | T3's store, `program/<id>/planning` and `program/<id>/closing` |
+| An epic's board and private planning answers | T3's store, `epic/<id>/board` and `epic/<full run id>/answers` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | A stop for the current chain of program runs | T3's store, `program-stops/<first run id in chain>` |
@@ -359,8 +356,9 @@ For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that sa
 | An edited comment the architect acknowledged | T3's store, `comment-edits/<node id>` |
 | PRs being marked ready and the changes the run confirmed | T3's store, `pulls/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
-| A loop’s CI and check logs | `$TMPDIR/review-loop-<id>/` |
-| A member's CI on a changed final root | `$TMPDIR/epic-ci-<id>/<repository>/` |
+| A loop’s CI and check logs | `~/.t3/workflow-files/<run>/ci/` |
+| Final CI for an epic or program | `~/.t3/workflow-files/<run>/ci/<repository>/` |
+| [Before and after](review-loop/README.md#before-and-after) | `~/.t3/workflow-files/<run>/comparison/<round>/` |
 | A [large session brief](#limits) or a loop’s shared rules | `~/.t3/workflow-files/<run>/scratch/brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
 | What a stand's scripts printed | `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `~/.t3/workflow-files/<run>/epic-<EPIC_ID>/<stand>[-recapture-<random>]/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
@@ -399,7 +397,8 @@ including context, owner replies and retry diagnostics. A [review loop](review-l
 first shortens log output and can link its shared rules. If the message still exceeds the limit,
 the session gets a path to the full original brief with instructions to read it before acting.
 The files are private and read-only. They survive a pause and are removed by `onEnd` with any remaining
-QA publication copies. Original QA evidence and stand logs stay outside the scratch directory.
+QA publication copies. Original QA evidence, stand logs and CI logs stay outside the scratch directory.
+The server keeps these files after the run ends. A continuation can still refer to them.
 
 T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
 attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread
@@ -492,7 +491,7 @@ when updating them. Runs use these defaults unless the input selects a model. Th
 roles live in the [coder profiles](../README.md#subagents).
 
 The [prompt loader](lib/shell.mjs) expands [publication](lib/publication.md), [submission](lib/submission.md),
-[task size](lib/task-size.md) and [review](lib/review.md) rules only in prompts that request them.
+[questions](lib/question.md), [task size](lib/task-size.md) and [review](lib/review.md) rules only in prompts that request them.
 Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged and never run or commission checks.
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)
 and [observation fields](lib/observations.md). Planners and plan reviewers share the [spending policy](lib/spending.md).

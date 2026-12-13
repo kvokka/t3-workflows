@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fakeAgent, git } from "./test-runtime.mjs";
+import { fakeAgent, git, records } from "./test-runtime.mjs";
 import { checkRoadmap, mapAt } from "./project.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "program-plan-"));
@@ -60,6 +60,51 @@ try {
   await assert.rejects(program.body({ root, program: "custom", goal: "planning/next.txt" }, { id: "next" }).run(), /roadmap/);
   // The same collision introduced by a milestone is refused before merge and at completion.
   await assert.rejects(checkMap({ root, goal }, "HEAD", { places: { root } }).run(), /roadmap/);
+
+  // A planner's code committed before interruption must not become the next build's review base.
+  const planning = commit("planning/next.txt");
+  const plan = { done: false, title: "Export", task: "Export", note: "Planned" };
+  const save = (path, file) => {
+    writeFileSync(join(path, file), "changes");
+    git(path, "add", file);
+    git(path, "commit", "-qm", "work");
+  };
+  let path;
+  T3.agent = fakeAgent((_, { workspace }) => {
+    path = workspace.worktreePath;
+    save(path, "service.js");
+    return { outcome: "done", value: plan };
+  });
+  const violation = /Planning changed service\.js.*root review-loop/;
+  await assert.rejects(run("guard"), violation);
+  await program.onEnd({}, { id: "guard", outcome: "stopped" }).run();
+  assert.deepEqual(records.get("program/guard/planning"), { root: planning });
+  const resume = () => program.body({ root, program: "guard", goal }, { id: "continuation" }).run();
+  T3.agent = fakeAgent(() => ({ outcome: "done", value: plan }));
+  await assert.rejects(resume(), violation);
+  git(path, "revert", "--no-edit", "HEAD");
+  mkdirSync(join(path, "planning"));
+  mkdirSync(join(path, "engineering"));
+  T3.agent = fakeAgent(() => {
+    save(path, "planning/next.txt");
+    save(path, "engineering/decisions.md");
+    return { outcome: "done", value: { done: false, stop: "stop here", note: "" } };
+  });
+  await assert.rejects(resume(), /owner directed the program to stop/);
+  assert.ok(!records.has("program/guard/planning"));
+
+  const { programChanges } = await import("./plan-changes.mjs");
+  const heads = { root: git(path, "rev-parse", "HEAD") };
+  const check = () => programChanges({ planning: heads, places: { root: path }, roadmap: "planning/next.txt" }, "program/guard", false, true).run();
+  mkdirSync(join(path, ".github/workflows"), { recursive: true });
+  for (const file of ["README.md", "docs/usage.md", ".github/workflows/test.yml", "test.sh"]) {
+    save(path, file);
+    await assert.rejects(check(), (error) => error.message.includes(`Planning changed ${file}`));
+    git(path, "revert", "--no-edit", "HEAD");
+  }
+  git(path, "mv", "t3.json", "engineering/assumptions.md");
+  git(path, "commit", "-qm", "rename");
+  await assert.rejects(check(), /Planning changed t3.json/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

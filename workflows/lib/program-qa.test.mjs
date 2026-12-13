@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fromText } from "./step.mjs";
-import { git, projectCommand, records, replay, validate } from "./test-runtime.mjs";
+import { git, projectCommand, records, replay, threadShow, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "qa-"));
 const root = join(tmp, "o", "product");
@@ -20,11 +20,19 @@ Object.assign(process.env, {
 });
 mkdirSync(process.env.TMPDIR);
 const comments = [];
+let statuses = 0;
 let pushes = 0;
 let attempts = 0;
+let saving = true;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "git" && options.cwd === root && args.includes("status")) statuses++;
   if (file === "git" && args[0] === "push") pushes++;
-  if (projectCommand(file, args)) return execFile(file, args, options, done);
+  if (threadShow(file, args) && saving) {
+    assert.equal(args[2], "qa-1-1");
+    const thread = { threadId: args[2], status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "saving" }] };
+    return done(null, JSON.stringify({ thread }), "");
+  }
+  if (threadShow(file, args) || projectCommand(file, args)) return execFile(file, args, options, done);
   assert.equal(file, "gh");
   if (args[0] === "api") {
     const resource = { comments: { nodes: comments, pageInfo: { hasNextPage: false } } };
@@ -85,7 +93,7 @@ try {
   git(root, "branch", "program/demo");
   const scripts = [
     { name: "ci", command: "true" },
-    { name: "stack-up", command: 'test ! -f "$HOME/blocked" || exit 75; mkdir -p "$EPIC_EVIDENCE" && echo up >> "$HOME/events"' },
+    { name: "stack-up", command: 'test ! -f "$HOME/blocked" || exit 75; test -d "$EPIC_STATE" && echo up >> "$HOME/events"' },
     { name: "stack-down", command: 'echo down >> "$HOME/events"' },
   ];
   writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts }) + "\n");
@@ -110,8 +118,19 @@ try {
     assert.ok(sessions.has(`qa-${n}-1`));
   };
 
+  // A valid result can arrive before the last evidence writer finishes.
+  await assert.rejects(check(1), /Agent stop unconfirmed.*qa-1-1/);
+  assert.ok(history.journal.has("qa-1-1"));
+  for (const step of ["qa-end-1-1", "shots-1-1"]) assert.ok(!history.journal.has(step));
+  assert.equal(pushes, 0);
+  assert.equal(readFileSync(join(tmp, "events"), "utf8"), "up\n");
+  saving = false;
   assert.equal((await check(1)).failed, false);
+  assert.ok(history.journal.has("qa-1-1/idle"));
   verify(1);
+  // No repair to accept or images to build. Check configuration, startup and both QA boundaries.
+  assert.equal(statuses, 4);
+  assert.ok(!history.journal.has("heads-1-1") && !history.journal.has("stand-build-1-1"));
   await stopStands("run1").run();
 
   history.journal.clear();
@@ -121,6 +140,7 @@ try {
   assert.equal(existsSync(join(folder(2), "export.txt")), false);
   assert.equal(existsSync(join(folder(2), ".git")), false);
   const fresh = sessions.get("qa-2-1-recapture");
+  assert.ok(history.journal.has("qa-2-1-recapture/idle"));
   assert.notEqual(fresh, folder(2));
   assert.equal(readFileSync(join(fresh, "export.txt"), "utf8"), "exported\n");
   assert.doesNotMatch(comments.at(-1).body, /ENOENT/);
@@ -191,7 +211,7 @@ try {
     history.journal.clear();
     await check(6);
     verify(6);
-    assert.match(history.journal.get("commit-shots-6-1").reason, /Git changed QA evidence|trailing whitespace/i);
+    assert.match(history.journal.get("commit-shots-6-1").reason, /Git changed evidence|trailing whitespace/i);
     assert.equal(readFileSync(join(folder(6), "export.txt"), "utf8"), "export  \n");
     assert.ok(sessions.has("qa-6-1-recapture"));
     await stopStands("run6").run();
@@ -230,14 +250,14 @@ try {
   await assert.rejects(checkOf(c, {}, stored, null, { ...restored.next, pinned: decision.pinned }).run(), /Expected a clean epic/);
   assert.equal(sessions.size, count);
 
-  // Pause after heads. An unreviewed commit must not get as far as the script on replay.
+  // Pause after stand configuration. An unreviewed commit must not get as far as the script on replay.
   history.journal.clear();
   T3.step = Object.assign((name, options, body) =>
     name === "stand-up-4-1" ? Effect.fail(new Error("paused")) : step(name, options, body), { try: step.try });
   const fourth = { ...stored, repos: [{ repo: "root", head: git(root, "rev-parse", "HEAD") }] };
   const again = () => history.run(checkOf(context(4), {}, fourth));
   await assert.rejects(again(), /paused/);
-  assert.ok(history.journal.has("heads-4-1"));
+  assert.ok(history.journal.has("stack-4-1"));
   T3.step = step;
   git(root, "commit", "--allow-empty", "-qm", "test: new commit while paused");
   await assert.rejects(again(), /Expected a clean epic/);

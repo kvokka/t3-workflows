@@ -2,6 +2,7 @@
 import { prepareWorktree, switchTo } from "./epic-repos.mjs";
 import { branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
+import { planningOf } from "./plan-changes.mjs";
 import { basePair, basesFrom, requireMembers } from "./program-bases.mjs";
 import { checkProjects, checkRoadmap, loopOnly, mapAt, selectProjects } from "./project.mjs";
 import { LOOP, git, tree } from "./shell.mjs";
@@ -87,7 +88,10 @@ export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, go
     }
     yield* check(places);
     yield* Effect.tryPromise({ try: () => checkRoadmap(places.root, roadmap, undefined, goal), catch: (cause) => cause });
+    const planning = yield* planningOf(branch).update((prior) =>
+      Option.getOrNull(prior) ?? Object.fromEntries(Object.entries(projects).map(([name, { base }]) => [name, base])));
     return {
+      planning: planning.value,
       worktree: places.root,
       roadmap,
       // Only now have the stopped sessions' uncommitted changes reached their stashes.

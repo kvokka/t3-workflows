@@ -19,7 +19,7 @@ export const answered = (found, draft) => draft.replies === undefined ? found : 
 export const resolved = ({ findings, missing }) => ({ findings: findings.filter((f) => f.weight !== "blocking"), missing });
 
 // Never collect a reply that needs another draft when the architect cannot take another turn.
-export const planQuestion = ({ turn, limit, open, subject, folded, found, approve, about, plan, stop }) => {
+export const planQuestion = ({ turn, limit, open, subject, found, approve, about, plan, stop }) => {
   const canRevise = turn < limit;
   const end = { value: "stop", description: stop };
   if (open) {
@@ -30,7 +30,6 @@ export const planQuestion = ({ turn, limit, open, subject, folded, found, approv
       decide: `The architect of ${subject} needs your decision`,
       why: "the plan depends on it and no repository can settle it. Nothing is built until you answer.",
       facts: [open],
-      folded,
       choices: [
         { value: "answer", description: "Give your answer in the reason. The architect plans again with it.", requireReason: true },
         end,

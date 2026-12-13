@@ -9,8 +9,8 @@
 // gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
 import { capture, checkLine, discard, publish } from "./program-evidence.mjs";
 import { begunFor } from "./brief.mjs";
+import { keepPair } from "./comparison.mjs";
 import { abandon, comment, madeBy, marker } from "./github.mjs";
-import { ruleFailures } from "./epic-rules.mjs";
 import { consumers, recheck } from "./final-ci.mjs";
 import { live } from "./live.mjs";
 import { onBranch } from "./ownership.mjs";
@@ -71,7 +71,8 @@ const loopOf = (c, stored, name, input, about) =>
       stored: {
         ...stored,
         ...(!passed && { disposition: "stopped", outcome: `${name} did not pass. ${said}` }),
-        repos: stored.repos.map((r) => (r.repo === "root" ? { ...r, head } : r)),
+        repos: stored.repos.map((r) => (r.repo === "root"
+          ? { ...r, head, ...(passed && result.comparison && { comparison: result.comparison }) } : r)),
       },
     };
   });
@@ -104,24 +105,24 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
     // An epic rebuilding the milestone can omit an earlier task. That member still needs a checked pair.
     const members = new Map(from.members);
     for (let k = from.k; ; k++) {
+      // A rebuild has its own plan. Retries of its stand still use that plan's root.
+      const approved = k === from.k && from.approved ? from.approved : stored && rootHead(stored);
       for (const r of stored?.repos ?? []) if (r.rootHead && r.repo !== "root") members.set(r.repo, r.rootHead);
       const done = (shown, failed, blocked = null) => ({
-        built, stored, shown, failed, blocked, next: { k: k + 1, writer, reworks, changes, members: [...members] },
+        built, stored, shown, failed, blocked, next: { k: k + 1, writer, reworks, changes, approved, members: [...members] },
       });
       if ((!looked && (!write || writer)) || stored?.disposition !== "passed") return done(null, false);
       const tag = `${n}-${k + 1}`;
-      // Only a product repair admits new commits. The script step may replay after the heads step
-      // was journalled. Check the current accepted commits inside each script step too.
+      // Only a product repair admits new commits. A replay still checks inside each script step.
       const verify = () => standHeads(c.setup.places, stored);
-      const rechecking = !from.pinned && k === from.k && k > 0;
-      const now = yield* step(`heads-${tag}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        standHeads(c.setup.places, stored, rechecking ? `refs/heads/${c.branch}` : undefined));
-      if (rechecking) {
+      if (!from.pinned && k === from.k && k > 0) {
+        const now = yield* step(`heads-${tag}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
+          standHeads(c.setup.places, stored, `refs/heads/${c.branch}`));
         const moved = stored.repos.filter((r) => r.head !== now[r.repo]);
         changes = [...changes, ...moved.map((r) => `${r.repo}: ${r.head} → ${now[r.repo]}`)];
         stored = { ...stored, repos: stored.repos.map((r) => {
           if (r.head === now[r.repo]) return r;
-          const { rootHead, ...changed } = r;
+          const { rootHead, comparison, ...changed } = r;
           return { ...changed, head: now[r.repo] };
         }) };
       }
@@ -348,7 +349,9 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
         `system on its stand showed gaps. The repair covers those gaps and preserves working behaviour.\n\n` +
         `### What was built\n\n${stored.summary ?? "(no summary)"}` +
         `\n\n### What the stand showed\n\n${found.join("\n\n")}`;
+      const previous = new Map(stored.repos.map((r) => [r.repo, r]));
       ({ built, stored } = yield* build(`/qa${k + 1}`, again, { built, stored }));
+      if (stored) stored = { ...stored, repos: stored.repos.map((r) => keepPair(previous.get(r.repo), r)) };
     }
   });
 
@@ -369,12 +372,13 @@ export const checkOf = (c, built, stored, build, from) =>
     const affected = yield* consumers(`build-shared-${c.n}-${checked.next.k}`, root, base, untouched);
     for (const repo of affected) members.set(repo, base);
     const pending = repos.filter((r) => members.has(r.repo) && r.rootHead !== root.head);
-    if (!pending.length) return checked;
-    const failures = yield* recheck(c.run, `build-ci-${c.n}-${checked.next.k}`, result.branch, root, pending);
     const previous = new Set(pending.map((r) => members.get(r.repo)));
-    previous.delete(root.head);
-    if (previous.size) failures.push(...(yield* ruleFailures(c.run, `build-rules-${c.n}-${checked.next.k}`, root,
-      result.branch, [...previous].map((head) => ({ head })))));
+    if (!c.setup.loop && checked.next.approved !== root.head) previous.add(checked.next.approved);
+    if (!previous.size) return checked;
+    const failures = yield* recheck({
+      run: c.run, branch: result.branch, root, pending, tag: `${c.n}-${checked.next.k}`,
+      approved: [...previous].map((head) => ({ head })),
+    });
     if (!failures.length) return { ...checked, stored: { ...result, repos } };
     // A failed build always needs a decision, even on the first stand failure.
     return { ...checked, failed: false, blocked: null,

@@ -6,17 +6,16 @@
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
 import { epicOf, epicPrompts } from "./lib/review-loop-epic.mjs";
 import { versions } from "./lib/versions.mjs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { ciLogs } from "./lib/run-files.mjs";
 import { CODER, REVIEWER, existingWorktree } from "./lib/sessions.mjs";
 import { lessons, finishLessons } from "./lib/lessons.mjs";
 import { weighing } from "./lib/findings.mjs";
 import { Seen, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
-import { missingResult, persist } from "./lib/persist.mjs";
+import { checkTurn, missingResult, persist } from "./lib/persist.mjs";
 import { cancellation, finishWork, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, runLink, pendingNotice, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, failureKey, minutes } from "./lib/review-loop-ci.mjs";
 import { MILESTONE_KEY } from "./lib/program-keys.mjs";
 import { attempt, commitsOf, loopBriefs, privateHandoff, takeOver } from "./lib/brief.mjs";
 import { coderEntry, handoff, reviewEntry } from "./lib/review-loop-history.mjs";
@@ -24,6 +23,7 @@ import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mj
 import { ciSlot, loopSlot } from "./lib/parallel.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
+import { Comparison, folderFor, inspectPair, pairText } from "./lib/comparison.mjs";
 import { awaitHandoff, onBranch, release } from "./lib/ownership.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
@@ -112,7 +112,7 @@ export default workflow(
           ),
         );
       };
-      const logs = join(tmpdir(), `review-loop-${run.id.slice(0, 8)}`); // the whole output of the CI and of those runs
+      const logs = ciLogs(run.id);
       const budget = loopBriefs(run.id);
       // The end of every run (lib/review-loop-end.mjs): a summary of the whole task, for `thread` and the run's result.
       const end = ending({
@@ -178,7 +178,7 @@ export default workflow(
       const { recall, recordBrief, learn } = lessons({ input, run, setup, task, answers, begun });
       let error = "";
       let blocking = [];
-      const session = (name, role, model, timeout, returns, prompt, context, more, correction, reviewedHead) =>
+      const session = (name, role, model, timeout, returns, prompt, context, more, correction, expected) =>
         Effect.gen(function* () {
           const hints = correction ? "" : yield* recall(name, { error, blocking });
           const render = (rules, ciResult) => fill(prompt, {
@@ -197,11 +197,13 @@ export default workflow(
             brief,
           });
           // The queue and a retry after an owner answer can outlive the previous tree check.
-          const checkout = onBranch({ ...setup, clean: returns === ReviewResult }, reviewedHead);
+          const checkout = onBranch({ ...setup, clean: returns === ReviewResult || !!expected }, expected);
           const result = yield* loopSlot(Effect.andThen(
             step(`${name}/checkout`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(checkout)), action));
-          if (returns === ReviewResult && result.outcome === "failed" && missingResult(result.reason))
+          if (returns === ReviewResult && result.outcome === "failed" && missingResult(result.reason)) {
+            yield* checkTurn(name, result);
             return { outcome: "invalid", name };
+          }
           // Quoting a log or the rules is still shared evidence when the session reads them from a file.
           return { ...result, name, lookup: recordBrief(full) };
         });
@@ -222,12 +224,16 @@ export default workflow(
           "Check the task and the owner's answers for follow-ups."
         : "(nothing: this is the first round)";
       let green = null; // CI feedback the next coder can confirm without touching the tested commit
+      let feedbackCycle = 0;
+      let failure;
       let replyCycle = 0; // each green cycle buys at most one extra turn to answer the board
+      let comparisonCycle = 0;
       const progress = () => `CI ${tested}/${ciCycles} · review ${reviewed}/${reviews}${score === null ? "" : ` · ${score}/10`}`;
       const exhausted = (limit) => end(`not passed: ${limit} limit reached (${progress()}). ${returned}`, setup);
+      const stalled = (why) => end(`not passed: no progress. ${why} (${progress()}). Check the logs and correct the cause before continuing`, setup);
       const ciText = (r, full) =>
         `${r.phase} \`${label(r.phase === "ci-fix" ? fix : ci, full)}\` exited ${r.code} after ${elapsed(r)} (command limit ${minutes(budgets.ci)}), at ${r.head}, with ` +
-        `${r.dirty} uncommitted paths.` +
+        `${r.dirty} uncommitted paths.` + (r.rootHead ? ` Root: ${r.rootHead}.` : "") +
         (r.stable ? "" : " No stable clean revision.") +
         (r.phase === "ci-fix" ? " The fix phase failed before full CI." : "") +
         (r.timedOut ? " The workflow stopped it at its budget. Tests it did not reach have no result." : "") +
@@ -266,6 +272,7 @@ export default workflow(
         ...setup,
         history: handoff(history, summarized, !!reviewEvidence),
         checkpoint: keptKey(run.id),
+        comparison: folderFor(run.id, round),
         answers: answers.join("\n\n") || "(none)",
       });
       // Only an explicit stop ends the run at a question.
@@ -305,7 +312,8 @@ export default workflow(
           `coder-${round}`,
           (name, more, correction) =>
             session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic && { ...input.epic, gaps }, board),
-              prompts.coder, { ...told(round, board), codex: prompts.codex?.trim() ?? "", returned }, more, correction),
+              prompts.coder, { ...told(round, board), codex: prompts.codex?.trim() ?? "", returned }, more, correction,
+              round === 1 && !more && !inherited ? input.epic?.head : undefined),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
@@ -330,7 +338,7 @@ export default workflow(
         const gate = input.ci ? ciCommand
           : yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
         let ciRun = null;
-        if (green && c.status === "done") {
+        if (green) {
           const now = yield* step(`confirm-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));
           if (now.branch !== setup.branch) return yield* end(`Expected ${setup.branch}, found ${now.branch || "detached HEAD"}.`, setup);
           if (now.head === green.head && !now.dirty && gate.outcome === "done" && gate.value.ci === ci && gate.value.fix === fix)
@@ -348,6 +356,10 @@ export default workflow(
             error = lastCi = feedback = returned = gate.reason;
             yield* keep(`gate-${round}`);
             if (tested === ciCycles) return yield* exhausted("CI");
+            const at = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
+            const next = JSON.stringify(["gate", at.head, at.dirty, gate.reason]);
+            if (failure === next) return yield* stalled(`The gate could not be read twice at ${at.head}`);
+            failure = next;
             continue;
           }
           ({ ci, fix } = gate.value);
@@ -360,7 +372,13 @@ export default workflow(
           lastCi = ciText(ciRun, true);
           evidence.push(`Round ${round}. ${ciText(ciRun, false)}`);
           error = ciRun.code || ciRun.timedOut || !ciRun.stable ? ciRun.excerpt : "";
-        } else evidence[evidence.length - 1] += `\n\nThis CI result was confirmed in round ${round}.`;
+        } else {
+          if (c.status === "ci") {
+            if (feedbackCycle === tested) return yield* stalled(`Repeated requests for green CI at ${ciRun.head}`);
+            feedbackCycle = tested;
+          }
+          evidence[evidence.length - 1] += `\n\nThis CI result was confirmed in round ${round}.`;
+        }
         feedback = evidence.at(-1);
         if (ciRun.excerpt && !ciRun.unreadable) {
           const excerpt = ciRun.excerpt;
@@ -395,12 +413,21 @@ export default workflow(
             : ciRun.code !== 0 || ciRun.timedOut
               ? "The full CI is red. Fix its cause before review."
               : "CI needs a clean tree on the same commit from start to review. Check the worktree and commit your work.";
+          const next = failureKey(ciRun, ready);
+          if (failure === next) {
+            const why = ciRun.timedOut ? "timeout" : ciRun.code ? `exit ${ciRun.code}` : "unstable tree";
+            return yield* stalled(`Same ${ciRun.phase} failure twice at ${ciRun.head} (${why})`);
+          }
+          failure = next;
           if (tested === ciCycles) return yield* exhausted("CI");
+          returned += " Only one retry is available for the same failure on this candidate.";
           continue;
         }
+        failure = undefined;
         if (c.status !== "done") {
           green = ciRun;
-          returned = "Full CI passed. Finish the task and confirm readiness. The same clean commit on this branch with unchanged CI commands keeps this result.";
+          returned = "Full CI passed. Finish the task and confirm readiness with done. The same clean commit and gate keep this result." +
+            (feedbackCycle === tested ? " Another ci request without changes stops this loop." : "");
           continue;
         }
 
@@ -414,10 +441,20 @@ export default workflow(
           green = ciRun;
           continue;
         }
+        const comparison = c.comparison && (yield* step.try(`comparison-${round}`, { returns: Comparison, retry: READ_RETRY },
+          inspectPair(folderFor(run.id, round), c.comparison, setup.base, ciRun.head)));
+        if (comparison?.outcome === "failed") {
+          if (comparisonCycle === tested) return yield* stalled(`Invalid evidence twice. Inspect comparison-${round} in T3`);
+          comparisonCycle = tested;
+          green = ciRun;
+          returned = `Replace the unusable comparison before review. ${comparison.reason}`;
+          continue;
+        }
         reviewed++;
         yield* title(`${progress()} · ${headline}`);
         const earlier = evidence.slice(0, -1).join("\n\n");
         const context = told(round, asked, evidence.at(-1) + (earlier ? `\n\n## Earlier cycles, each on its own revision\n\n${earlier}` : ""));
+        context.comparison = comparison ? pairText(comparison.value) : "(none)";
         const review = yield* persist(
           `reviewer-${round}`,
           (name, more, correction) =>
@@ -437,13 +474,14 @@ export default workflow(
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         const short = [
           blocking.length > 0 && "the review holds blocking findings",
+          comparison && !r.publishComparison && "the reviewer did not approve this comparison for publication",
           now.branch !== setup.branch && `expected ${setup.branch}, found ${now.branch}`,
           now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
           now.dirty > 0 && `${now.dirty} paths are not committed`,
         ].filter(Boolean);
         yield* title(`${progress()} · ${headline}`);
         if (!short.length) {
-          return yield* end(progress(), setup, { coded, review, ciRun }, { ciCycles: tested, reviews: reviewed });
+          return yield* end(progress(), setup, { coded, review, ciRun, comparison: comparison?.value }, { ciCycles: tested, reviews: reviewed });
         }
         returned = `Review ${reviewed} sent the work back: ${short.join("; ")}. Its blocking items come first.`;
         if (reviewed === reviews) return yield* exhausted("review");

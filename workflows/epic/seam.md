@@ -36,7 +36,8 @@ Use your repository's task for context.
 Return `contracts` with one entry for each listed seam, giving the complete current state after your changes.
 
 - `seam` is the number in the heading. Keep it unchanged.
-- `summary` gives the operations, inputs, answers, errors, authentication and commit the next session needs.
+- `summary` gives the operations, inputs, answers, errors and authentication the next session needs.
+  Leave the checkout clean. The workflow records the commit.
 - `files` lists the files defining your side, relative to your repository.
 - In `checks`, give focused results with the revision tested and log path when available. Mark outstanding
   checks for the loop explicitly.

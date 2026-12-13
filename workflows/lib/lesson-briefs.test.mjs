@@ -113,7 +113,7 @@ try {
   const milestone = async (alone) => {
     const result = await architect({
       run, input: { root: project, goal: task + " with fixtures", epic: { planReviewers: [] } }, branch, prompts, n: 1,
-      setup: { places: { root: project }, repos: {}, loop: alone, worktree: project, roadmap: "plan.md" },
+      setup: { places: { root: project }, planning: { root: git("rev-parse", "HEAD") }, repos: {}, loop: alone, worktree: project, roadmap: "plan.md" },
     }).run();
     assert.doesNotMatch(JSON.stringify(result), /Lost ledger/);
     return section("milestone-1");
@@ -134,7 +134,7 @@ try {
   for (const [i, id] of ["epic", "next", "later"].entries()) await confirm(id, i + 1, epic);
   const log = [];
   const planning = await planOf({
-    run, input: { root: project, planReviewers: [] }, branch, task, names: ["root"], places: { root: { path: project } },
+    run, input: { root: project, planReviewers: [] }, branch, task, names: ["root"], places: { root: { path: project, base } },
     prompts: await readPrompts(new URL("../epic/", import.meta.url), ["scout", "architect"]).run(),
     repos: { root: { path: project, base } }, about: () => "", inRepo: () => ({}), log,
   }).run();
@@ -143,7 +143,8 @@ try {
   assert.doesNotMatch(briefs.get("plan-1"), /Passing failure|Try a targeted filter|select example|coder-1/);
   assert.doesNotMatch(JSON.stringify([briefs.get("scout-root"), log, planning]), /Repeated omission/);
   write("runner.sh", "changed");
-  assert.equal(await milestone(false), "(none)");
+  await assert.rejects(milestone(false), /Expected a clean main/);
+  assert.equal(section("milestone-1"), "(none)");
   write("runner.sh", proof.join("\n"));
   const retract = loop("withdraw", epic);
   const note = (await retract.recall("coder-1").run()).split("\n").map((s) => JSON.parse(s)).find((h) => h.symptom === "Repeated omission");

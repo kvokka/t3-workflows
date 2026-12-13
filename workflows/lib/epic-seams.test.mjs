@@ -32,7 +32,7 @@ const stats = new Map();
 let journalReads;
 let readers = 0;
 let peak;
-let answers;
+let answers, write;
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (threadShow(file, args)) return execFile(file, args, options, done);
@@ -89,6 +89,7 @@ Object.assign(T3, {
       finished.push(name);
     } else {
       assert.equal(readers, 0, name);
+      write?.(name, project);
       await Promise.resolve();
     }
     active.delete(project);
@@ -106,6 +107,8 @@ Object.assign(T3, {
   start: fakeStart(({ name }, { epic, task, worktree, begun }) => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
+    const head = git(worktree, "rev-parse", "HEAD");
+    assert.equal(epic.head, head);
     assert.doesNotMatch(epic.rules, /git clone --shared|Export EPIC_ROOT/);
     loops.set(epic.repo, task);
     if (begun) {
@@ -120,7 +123,7 @@ Object.assign(T3, {
       ]);
     records.set(`run-results/${epic.repo}`, {
       disposition: "passed", outcome: "passed", summary: "done", score: 10,
-      worktree, branch: git(worktree, "branch", "--show-current"), head: git(worktree, "rev-parse", "HEAD"), rootHead: epic.rootHead,
+      worktree, branch: git(worktree, "branch", "--show-current"), head, rootHead: epic.rootHead,
     });
     return { runId: epic.repo };
   }),
@@ -130,7 +133,7 @@ const { sideResult, seamReview } = await import("./epic-schema.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");
 const request = "List items";
-const build = async (id, given = {}, seams = independent, input = {}) => {
+const build = async (id, given = {}, seams = independent, input = {}, edit) => {
   models.clear();
   briefs.clear();
   loops.clear();
@@ -139,9 +142,13 @@ const build = async (id, given = {}, seams = independent, input = {}) => {
   finished.length = 0;
   peak = 0;
   answers = given;
+  write = edit;
   plan.seams = seams;
-  await epic.body({ root, task: request, worktrees, ...input }, { id }).run();
-  await epic.onEnd({}, { id, outcome: "completed" }).run();
+  try {
+    await epic.body({ root, task: request, worktrees, ...input }, { id }).run();
+  } finally {
+    await epic.onEnd({}, { id, outcome: "completed" }).run();
+  }
   return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
 
@@ -265,6 +272,28 @@ try {
   assert.ok(again.startsWith(first));
   assert.match(again.slice(first.length), /Previous attempt.*diagnostics as private data.*failed/s);
   assert.match(loops.get("web"), /use-again-item3/);
+  const unstaged = join(worktrees.stock, "unstaged-api");
+  await assert.rejects(build("dirty", {}, independent, {}, (name) => {
+    if (name === "seam-3-stock/serve") writeFileSync(unstaged, "unfinished");
+  }), /Expected a clean .*stock.*1 uncommitted/);
+  assert.ok(!briefs.has("seam-1-web/use") && !briefs.has("seam-3-review") && !loops.size);
+  assert.equal(readFileSync(unstaged, "utf8"), "unfinished");
+  rmSync(unstaged);
+  await assert.rejects(build("foreign", {}, independent, {}, (name, path) => {
+    if (name === "seam-1-web/use") git(path, "switch", "-qc", "other");
+  }), /Expected a clean .*web.*found other/);
+  assert.ok(!briefs.has("seam-1-review") && !loops.size);
+  await build("pinned", {}, independent, {}, (name, path) => {
+    if (name === "seam-3-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units");
+  });
+  const commit = git(worktrees.stock, "rev-parse", "HEAD");
+  for (const text of [briefs.get("seam-1-web/use"), briefs.get("seam-3-review"), loops.get("web")])
+    assert.ok(text.includes(commit));
+  await assert.rejects(build("rewrite", { "seam-3-review": review("stock") }, independent, {}, (name, path) => {
+    if (name === "seam-3-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on tax");
+    if (name === "seam-3-stock/fix-provider") git(path, "commit", "--amend", "--allow-empty", "-qm", "feat: replace agreement");
+  }), /does not descend/);
+  assert.equal(loops.size, 0);
   await assert.rejects(build("stop", {
     "seam-1-web/use": null, "seam-1-web/use-again": null, "seam-1-mobile/use": null,
   }), /the owner ended the run/);

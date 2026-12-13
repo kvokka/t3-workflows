@@ -18,6 +18,7 @@ const CI_FIXES = "style: apply lint fixes";
 const CI_FIX_RUNS = 2;
 // What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
 const CI_FOUND = 40;
+const RESULT_HEADING = "The lines that name a result or an error:";
 const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
@@ -30,7 +31,7 @@ const found = (text) =>
     .join("\n");
 export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
 const folderOf = (logs, name) => Effect.promise(async () => {
-  await mkdir(logs, { recursive: true });
+  await mkdir(logs, { recursive: true, mode: 0o700 });
   return mkdtemp(join(logs, `${name}-`));
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. `timeout`
@@ -54,7 +55,7 @@ export const budgetsOf = (cwd) =>
 const shown = (log, cwd, end) =>
   Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout }) => {
     if (code !== 0) return { unreadable: true, excerpt: `\n\nReading \`${log}\` with tail exited ${code}: ${(out.slice(stdout.length) || out).trim()}` };
-    return { excerpt: end ? `\n\nThe lines that name a result or an error:\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "" };
+    return { excerpt: end ? `\n\n${RESULT_HEADING}\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "" };
   });
 const CHECKS = 3; // runs per session
 const check = { command: S.String, why: S.String };
@@ -69,12 +70,25 @@ export const Ci = S.Struct({
   ...attempt,
   ci: S.String,
   fix: S.optional(S.String),
+  rootHead: S.optional(S.String),
   previous: S.Array(S.Struct({ ...attempt, head: S.String })),
   phase: S.Literals(["ci", "ci-fix"]),
   ...output,
   stable: S.Boolean,
   ...Tree.fields,
 });
+
+// Compare the diagnostic, never the timing, log path or coder's description.
+// Different faults can share an exit code. A timeout can cut off different tests.
+export const failureKey = (run, ready) => {
+  const { head, rootHead, ci, fix, phase, code, timedOut, stable, dirty, excerpt, unreadable } = run;
+  const lines = excerpt.replace(RESULT_HEADING, "").trim().split("\n");
+  const diagnostic = timedOut || unreadable ? "" :
+    (lines.find((line) => /error|fail|panic|exception|fatal|assert/i.test(line)) ?? lines.at(-1))
+      .replace(/\/t3-snapshot-[a-zA-Z0-9]{6}(?=\/|\b)/g, "/t3-snapshot")
+      .replace(/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b/g, "");
+  return JSON.stringify([head, rootHead, ci, fix, phase, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);
+};
 
 export const Gate = S.Struct({ ci: S.String, fix: S.optional(S.String) });
 // Only finalGate reads this evidence. Fast-forwarding a build changes the branch CI sees.
@@ -119,7 +133,8 @@ const cycle = (round, { ci, fix, project, logs, setup, budgets, prints }, env) =
     let start = yield* onBranch(setup);
     const result = (phase, run, stable, error = "") => Effect.gen(function* () {
       const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
-      return { ...run, ...start, ci, ...(fix ? { fix } : {}), previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
+      return { ...run, ...start, ci, ...(fix ? { fix } : {}), ...(env && { rootHead: env.EPIC_ROOT_SHA }),
+        previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
     });
     if (project) ({ ci, fix } = yield* ciOfProject(worktree, start.head));
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);

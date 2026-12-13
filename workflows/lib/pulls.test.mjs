@@ -1,7 +1,7 @@
 // Program and epic delivery through local origins and a GitHub stand-in. Replay from the failed step.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -10,6 +10,7 @@ import { git, projectCommand, records, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "pulls-"));
 process.env.HOME = process.env.TMPDIR = tmp;
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" });
 const { execFile } = childProcess;
 const history = replay();
 T3.agent = history.agent(() => ({ outcome: "done", value: { done: "built", owner: [], details: "details" } }));
@@ -17,7 +18,9 @@ T3.agent = history.agent(() => ({ outcome: "done", value: { done: "built", owner
 const paths = {}, origins = {};
 const issue = "https://github.com/o/root/issues/1";
 const { closureMark } = await import("./program-told.mjs");
-const proof = closureMark("demo", "m1.2", "merge", false, ["root", "api"].map((repo) => ({ repo, head: "a".repeat(40) })), null, "ce01");
+const { folderFor, inspectPair } = await import("./comparison.mjs");
+const { publishComparisons } = await import("./program-evidence.mjs");
+let proof;
 const part = (n, body, repo = "root") => ({
   url: `https://github.com/o/${repo}/issues/${n}`, state: "CLOSED", stateReason: "COMPLETED", viewerDidAuthor: true, body,
 });
@@ -160,11 +163,26 @@ try {
       setup: { bases: Object.fromEntries(Object.entries(places).map(([name, place]) => [name, place.base])), places: paths, repos: paths, worktree: root },
     };
     const head = last.root.result.head;
+    const folder = folderFor(type, 1);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "before.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==", "base64"));
+    writeFileSync(join(folder, "after.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==", "base64"));
+    writeFileSync(join(folder, "PRIVATE"), "unrelated");
+    const pair = { base: places.api.base, head: last.api.result.head, description: "Export adds headers", format: "png" };
+    const comparison = await inspectPair(folder, pair, pair.base, pair.head).run();
+    last.api.result.comparison = comparison;
+    if (type === "program") {
+      const repos = ["root", "api"].map((repo) => ({ repo, path: paths[repo], ...last[repo].result }));
+      const pairs = await history.run(publishComparisons(type, branch, repos));
+      proof = closureMark("demo", "m1.2", "merge", false, repos, null, "ce01", pairs);
+      assert.ok(!Buffer.from(proof.split(" ").at(-2), "base64").toString().includes(tmp));
+      history.journal.clear();
+    }
     for (const name of ["api", "unchanged"]) last[name].result.rootHead = head;
     pulls = { root: request("root", head) };
     const goal = await checkGoal(ctx, {
       done: true, note: "Built", coverage: [{ repo: "root", file: "guide.md", line: 1, criterion: "Export" }],
-    }).run();
+    }, Object.fromEntries(Object.entries(last).map(([repo, { result }]) => [repo, result.head]))).run();
     const run = () => history.run(type === "program"
       ? reporting(ctx).land(goal, "Built", 1, new Set())
       : finishOf({
@@ -270,6 +288,15 @@ try {
     assert.equal(statuses, 1);
     assert.equal(reports.length, 1);
     assert.ok(reports[0].includes(pulls.root.url) && reports[0].includes(pulls.api.url));
+    const sha = git(origins.api, "rev-parse", `shots/${branch}/${type}`);
+    assert.equal(git(origins.api, "ls-tree", "--name-only", sha), "after.png\nbefore.png");
+    assert.ok(!pulls.root.body.includes(pair.description));
+    for (const text of [pulls.api.body, reports[0]]) {
+      for (const expected of [pair.description, pair.base, pair.head, "before.png", "after.png"])
+        assert.ok(text.includes(expected), expected);
+      assert.ok(text.includes(`https://raw.githubusercontent.com/o/api/${sha}/before.png`));
+      assert.ok(!text.includes(tmp) && !text.includes("PRIVATE"));
+    }
     if (type === "program") {
       // A single PR is already ready and closes the shared issue when the instruction arrives.
       pulls.root = request("root", head);

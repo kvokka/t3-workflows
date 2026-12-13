@@ -20,6 +20,7 @@ const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, callback) => {
   if (threadShow(file, args)) return execFile(file, args, options, callback);
   if (file === "git") {
+    if (args.includes("status")) return callback(null, `# branch.oid ${"a".repeat(40)}\n# branch.head program/p`, "");
     if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
     if (args[0] === "cat-file") return callback(null, "Report", "");
     throw new Error(args.join(" "));
@@ -77,7 +78,7 @@ const run = (input, ...answers) => {
   const root = "/tmp/o/product";
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
-    setup: { loop: input.loop, worktree: root, bases: { root: "a".repeat(40) }, repos: {}, places: { root } },
+    setup: { loop: input.loop, worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, repos: {}, places: { root } },
     land: (_, __, ___, shown, read) => {
       if (pending) messages.push(...pending.comments);
       return Effect.as(pending ? Effect.void : acknowledge(root, read), { pulls: "", pending });
@@ -170,7 +171,9 @@ try {
   const previous = "Report".padEnd(24_000, "r");
   await architect({
     input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,
-    branch: "program/p", previous, setup: { loop: true, worktree: root, roadmap: "roadmap.md", repos: {}, places: { root } },
+    branch: "program/p", previous, setup: {
+      loop: true, worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, roadmap: "roadmap.md", repos: {}, places: { root },
+    },
     prompts,
   }).run();
   assert.ok(plans[0].length < 120_000);

@@ -14,6 +14,7 @@ import { CI_LIMIT } from "./parallel.mjs";
 import { discardCopies, runFiles } from "./run-files.mjs";
 import { step } from "./step.mjs";
 import { versions } from "./versions.mjs";
+import { Comparison } from "./comparison.mjs";
 
 const S = Schema;
 const MAX_OUTPUT = 64 << 20;
@@ -197,7 +198,7 @@ export const readPrompts = (folder, names) =>
   Effect.promise(async () => {
     const shared = {
       publication: "publication", reviewPolicy: "review", hintsPolicy: "hints", observations: "observations",
-      spending: "spending", submission: "submission", taskSize: "task-size",
+      spending: "spending", submission: "submission", taskSize: "task-size", questionFormat: "question",
     };
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
@@ -493,6 +494,7 @@ export const LoopResult = S.Struct({
   branch: S.NullOr(S.String),
   head: S.NullOr(S.String),
   rootHead: S.optional(S.String), // the root commit used by a member that passed
+  comparison: S.optional(Comparison),
   score: S.NullOr(S.Number),
   summary: S.NullOr(S.String),
 });

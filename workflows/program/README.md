@@ -45,13 +45,13 @@ flowchart TD
   and give no authority to expand the goal.
 - **A new product starts with the skeleton**: every repository running together through `stack-up`, on the thinnest
   path through the system.
-- **The current plan** defaults to `engineering/roadmap.md`. Give it a root-relative path separate from
-  `t3.json`, `epic.json`, `PRD.md` and the goal. The file and its parents must be free of symlinks. The architect commits outstanding work,
-  open questions, live constraints and owner directions with their end conditions. It links to the goal and
-  `engineering/decisions.md`. Completed work leaves the plan. Git and issues keep the history.
-- **A PRD is planning input.** Keep it through every milestone, interruption and retry. Each task says how the
-  reader's scenario changes. Missing evidence goes back into the plan. The architect keeps unresolved questions
-  in `engineering/assumptions.md` and clears the program's work from the roadmap at completion.
+- **The roadmap** defaults to `engineering/roadmap.md`. Use a root-relative path without symlinks, separate from
+  `t3.json`, `epic.json`, `PRD.md` and the goal. Link the goal and `engineering/decisions.md`. Keep outstanding work,
+  open questions, constraints and owner directions with their end conditions. Git and issues keep completed work.
+- **Planning commits** may change this file, decisions, `engineering/assumptions.md` and the [PRD and internal links](#finishing-a-goal)
+  at retirement or restoration. The [workflow](../lib/plan-changes.mjs) checks each draft against the tips saved in
+  `program/<id>/planning`, including after interruption. Preserve other changes separately for the owning loop and
+  restore the named paths before retrying. Each build checks its starting commits against the approved plan or previous build.
 - **Compatibility follows project policy.** The architect and reviewers check owner decisions, supported
   versions, actual consumers, data and interfaces. A goal silent about releases leaves these protections in
   place. The architect lists proposed new obligations in `decisions` for the owner.
@@ -67,12 +67,11 @@ The workflow checks that the note and list have content and each entry names a c
 in a file on the owning repository's `program/<id>` branch. It adds the addresses to the note. Keep the mapping
 out of the repository.
 
-When the goal names the root `PRD.md`, the file must be present on the program branch to plan another build.
-The architect retires it only after checking coverage and removing pointers. The workflow checks its absence,
-verifies `prdSource` against the parent of the deletion on the program branch and reads the file at that commit.
-It checks local Markdown links in the root repository, plus references by name in the roadmap, `AGENTS.md` and
-`CLAUDE.md`. A run interrupted after deletion checks the same source again. If work remains, the architect
-restores the input before continuing. Other goals leave the PRD alone.
+For a root `PRD.md` goal, each build needs the file on the program branch. At retirement and on resume the
+workflow checks its absence, verifies `prdSource` as the parent of deletion and gives the reviewer the diff
+from the original root commit. To approve changes, the reviewer must explain them in `scope` and cite owner
+confirmation for each removed or weakened criterion. Local Markdown links and references by name in the roadmap,
+`AGENTS.md` or `CLAUDE.md` block retirement. Restore the input before further work. Other goals leave the PRD alone.
 
 Before completion review, the program checks the map, root, changed members and consumers of
 changed [shared checks](../epic/README.md#what-the-root-repository-provides).
@@ -111,7 +110,9 @@ With only the root, [the program](../lib/program-build.mjs) starts a review loop
 - The rules of the system (`engineering/system/`) reach the loop's sessions by the repository's own pointer, not in
   their prompt: only an epic puts them there.
 
-In both:
+In both cases the plan reviewer and the owner approving in T3 see how `review` and `autoMerge` control preview,
+whether `fresh` withholds unfinished work, the QA scenarios and E2E selection. These details stay out of the
+public question and the build task. The epic receives them separately for planning.
 
 - **The program's branches.** Every repository has `program/<id>`, and each milestone's build starts from it.
   The program checks all gates and shared rules at the selected commits, using current program heads
@@ -158,10 +159,10 @@ In both:
   The milestone issue links the result in T3. A loop that does not pass fails the milestone, and what it
   changed runs on no stand before another loop that passed has had it reviewed. A project of one repository is the
   same case: its root is the whole product.
-- **Shared checks after writing or repairs.** Before merge the program checks each reviewed member
-  whose epic used a different root commit. It runs that member's `ci` once against the final root,
-  including when tests were only written. A failure or a change to binding rules since the member's
-  review counts as a failed build and needs your decision.
+- **Shared checks after writing or repairs.** Before merge the program compares binding rules at each
+  reviewed root commit with the final root. A change stops the build before further checks. Otherwise
+  each member reviewed against a different root runs `ci` with the final root, even when tests were
+  only written. A rules change or failed check counts as a failed build and needs your decision.
 - **QA uses what was built as its user would, and the milestone is built again until it holds.** When the architect
   listed user actions in the milestone plan’s `qa`, its build
   passed and the requested end-to-end tests ran green, QA looks at the same stand. Each QA session goes once through
@@ -174,7 +175,8 @@ In both:
   no timer: the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without
   looking for why. Each planned id needs exactly one result, including a separate `blocked` for each action
   that lacks an address or login. Each performed check needs its own readable nonempty evidence file even for a
-  local program. QA masks credentials and measures the file before submission.
+  local program. QA masks credentials and measures the file before submission. The workflow checks
+  the QA thread and its background tasks have stopped before verifying each capture.
   For GitHub, QA keeps each submitted capture within 500 KiB, retaining larger originals separately.
   The workflow records SHA-256 hashes and commits disposable copies under the normal Git hooks.
   Before push the entire commit must contain exactly the declared regular files with their original
@@ -317,7 +319,7 @@ including after a partial start. A repeated stop must also succeed when the reso
 gets the server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
 starts outlives it.
 
-- `stack-build` requests missing images by SHA and returns immediately. Skip requests already pending
+- The optional `stack-build` requests missing images by SHA and returns immediately. Skip requests already pending
   or built. The program orders ahead while tests are written and repeats the order when the writer
   or a startup repair moves the root. It also orders before an owner preview. Only this script can push.
   `stack-up` waits for those images. A build request failure other than exit 75 is reported and startup proceeds.
@@ -363,6 +365,8 @@ With a GitHub origin and no explicit `issue`, it finds or opens its issue by mar
 the step. Resuming looks for the same marker even if the response to creation was lost. A supplied or
 discovered issue remains the program's issue across milestones and restarts. Without either a GitHub
 origin or an explicit issue the program keeps its history in T3, even if an origin is added later.
+The closing record of a merged milestone keeps each [reviewed comparison](../review-loop/README.md#before-and-after).
+The report and PR show the latest pair per repository at its exact revisions. QA captures only the live stand.
 
 - **The program's issue** uses the first heading of a file goal at the selected root commit. The path
   can be relative to the root or absolute inside it. The program saves the name and commit in
@@ -433,11 +437,10 @@ To start by hand, give `"program": "<id>"`, the same `root`, `goal` and `issue` 
 cancelled or lost a run to a restart of T3. The id is in the program's issue: the name of its branch, `program/<id>`,
 and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 
-- **GitHub says where the program stands** (`lib/program-told.mjs`). Recovery checks the sequence of
-  milestone sub-issues and the workflow's closing comments. A manual close as not planned counts as a drop.
-  A completed milestone needs the workflow account's unedited closing record and the full list of accepted
-  commits. The unedited closing marker records merge or drop, the stand failure flag, the accepted
-  revisions and the exact remaining task. Owner prose cannot change that record. A gap, missing proof or missing commit stops recovery. Check the named issue and branch.
+- **GitHub says where the program stands** (`lib/program-told.mjs`). Recovery checks each milestone and its last comment,
+  reading the full thread for a missing, edited or foreign record. A manual close as not planned counts as a drop.
+  Completion needs the workflow account's unedited closing marker with the decision, stand failure flag,
+  accepted revisions and exact remaining task. A gap, missing proof or missing commit stops recovery.
   Restore the published history or reopen a manually completed milestone to plan it again.
 - **A new clone** fetches the program branches from origin. A stale local branch advances only by fast-forward.
   A divergent checkout needs the owner to reconcile it. Every accepted SHA must be reachable from the
@@ -452,16 +455,16 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   revisions and rereads the starting records. If one changed, start a new recovery to read the current history. Setup
   returns each checkout to its program branch before listing unfinished work so the architect and
   the build see the same branches and stashes.
-- **It goes on after the last milestone that was merged or dropped.** One that was neither is planned again, under its
-  number and on its issue, whose title and body become the new plan's; a comment there says how the attempt before
-  ended, and the issues that attempt made are closed as not planned. Either way its architect gets the report of the
-  last one merged or dropped that the run which settled it wrote, the owner's reason in it. If a run ends
-  between merging the work and closing the issue, the next run plans the open milestone again.
+- **After publication** T3 keeps the pending close at `program/<id>/closing`. A replacement verifies the
+  accepted commits, finishes closing that issue and reads the result from GitHub before planning the next milestone.
+  Without that record it replans any open milestone on its issue, updates its title and body and closes the previous
+  attempt's tasks as not planned. The architect sees the last settled milestone and the owner's reason.
+  An open milestone permits previews but blocks completion. Delivery rechecks all closing records before marking PRs ready.
 - **Its build goes on with the work begun:** the branches of all its attempts, the owner's commits on them too, the
   local and remote tips by SHA (including divergence without moving the local attempt),
   the stash of uncommitted work, each loop's latest report and saved owner replies, with links to the history in T3.
-  The architect gets the full [private handoff](../epic/README.md#going-on-after-an-epic). Root-only builds,
-  E2E and stand repairs get the common and root sections separately from the published task.
+  The program architect gets every repository's [private handoff](../epic/README.md#going-on-after-an-epic).
+  Root-only builds, E2E and stand repairs get the common and root sections separately from the published task.
   The first session that writes code in a repository merges the commits into the branch it works on.
   The loop then reviews the whole. The architect starts anew only on the owner's word on the issue (`fresh`). What a
   stop costs is the plan made again and the session it cut off.

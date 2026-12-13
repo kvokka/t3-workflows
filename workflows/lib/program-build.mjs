@@ -4,7 +4,7 @@
 import { EpicResult } from "./epic-schema.mjs";
 import { begunFor } from "./brief.mjs";
 import { onBranch, verifyTree } from "./ownership.mjs";
-import { EPIC, LoopIntent, builtOf, loopBranch, tagOf } from "./program-keys.mjs";
+import { EPIC, LoopIntent, builtOf, loopBranch, milestonePlan, tagOf } from "./program-keys.mjs";
 import { LOOP, loopLimits, child, fill, git, hasBranch, tree } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -15,7 +15,7 @@ const S = Schema;
 // again as it was left. A run whose loop could not be started leaves it behind, and the owner may have worked on it
 // since: it takes in what `base` got meanwhile (the roadmap), so the milestone still joins the program's branch
 // forward. What it holds over `base`, for the private handoff; empty for a branch just made.
-const branchFor = ({ setup: { worktree: path }, branch: base, m, input: { root }, run: { id: parent } }, key) =>
+const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, input: { root }, run: { id: parent } }, key) =>
   Effect.gen(function* () {
     const name = loopBranch(key);
     yield* verifyTree(root, path);
@@ -25,6 +25,8 @@ const branchFor = ({ setup: { worktree: path }, branch: base, m, input: { root }
     if (owner ? owner.parent !== parent || owner.root !== root : exists)
       return yield* Effect.fail(new Error(`Cannot take over ${name} in ${path} without a matching build reservation`));
     const from = yield* git(path, "rev-parse", `refs/heads/${base}`);
+    if (from !== milestone.heads.root)
+      return yield* Effect.fail(new Error(`Expected ${base} at the planned root ${milestone.heads.root}, found ${from}.`));
     const current = yield* tree(path);
     if (current.dirty || (current.branch !== base && !(owner && current.branch === name)))
       return yield* Effect.fail(new Error(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`));
@@ -77,7 +79,11 @@ export const buildOf = (c) => (suffix, more, before) =>
               ...(before ? { continue: before.built.runId, task: more } : { base: here.from, task: fill(prompts.task, { title: milestone.title, n, task }) }),
               ...(ticket ? { issue: ticket } : {}),
             }
-          : { ...(input.epic ?? {}), root: input.root, task, base: before?.stored.branch ?? branch, worktrees: setup.places, ...(ticket ? { issue: ticket, push: false } : {}) }),
+          : {
+              ...(input.epic ?? {}), root: input.root, task, milestonePlan: milestonePlan(input, milestone),
+              plannedHeads: before ? Object.fromEntries(before.stored.repos.map(({ repo, head }) => [repo, head])) : milestone.heads,
+              base: before?.stored.branch ?? branch, worktrees: setup.places, ...(ticket ? { issue: ticket, push: false } : {}),
+            }),
         ...(begun && { begun }),
         ...(input.thread ? { watcher: input.thread } : {}),
       },

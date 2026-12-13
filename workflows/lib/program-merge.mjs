@@ -1,7 +1,8 @@
 // What becomes of a milestone's work (program.mjs) once its stand was checked (lib/program-stand.mjs): the owner's look
 // at it on that stand when they are to see it, then its merge into the program's branches or its drop, and its issues
 // closed with what became of it.
-import { settledOf } from "./program-keys.mjs";
+import { closingOf, ownerPreview, settledOf } from "./program-keys.mjs";
+import { publishComparisons } from "./program-evidence.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
 import { addresses, printed, quoted, standDown, standHeads, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
@@ -108,6 +109,23 @@ const homeAll = ({ input, setup, branch, stored }) =>
 
 export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 
+// A retry or a new run can find a publication long after the push. Check both branches inside the close.
+export const closeAll = (root, branch, { ticket, mark, note, repos, confirmed }, merge, name = "gh-close") =>
+  Effect.gen(function* () {
+    const reason = merge ? "completed" : "not planned";
+    const body = (members) => merge
+      ? `Merged into \`${branch}\`:\n\n${bullets(members.map((r) => `\`${r.repo}\` at ${r.head}`))}\n\n${note}`
+      : note;
+    yield* step(name, { returns: S.String }, Effect.gen(function* () {
+      if (merge) yield* verifyHeads(branch, repos);
+      const said = confirmed ? ticket : yield* close(root, ticket, mark, body(repos), reason);
+      if (merge) yield* closingOf(branch).delete;
+      return said;
+    }));
+    for (const r of repos.filter((r) => r.issue))
+      yield* step.try(`${name}-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, body([r]), reason));
+  });
+
 const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch, run }, { script }, diffs, drafts) => ({
   title: `Milestone ${n} needs your help · ${headline}`,
   kind: "work",
@@ -143,7 +161,7 @@ export const settle = (c) =>
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed when they asked to see it or the branch changed after review.
     const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.root, issue, id, n - 1), (last) => last?.fell === true)));
-    const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || (input.autoMerge === false && milestone.review !== false)));
+    const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || ownerPreview(input, milestone)));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
     const bases = look ? yield* step(`diff-${at}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
@@ -238,23 +256,14 @@ export const settle = (c) =>
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     const rest = stored.rest ?? null;
-    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest, c.epic);
+    let pairs;
+    if (ticket && choice === "merge" && stored.repos.some((r) => r.comparison)) {
+      yield* step("comparison-trees", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(candidates(setup.places, branch, stored, false)));
+      pairs = yield* publishComparisons(c.run.id, branch, stored.repos);
+    }
+    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest, c.epic, pairs);
     if (mark && !fitsMarker(mark))
       return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task and replan before merging. ${where}`, "");
-    // The milestone's issue and those of its repositories, closed with what became of the work. Its own is what a run
-    // that goes on with the program reads (lib/program-told.mjs): the program does not go on before it is closed.
-    const closeAll = (reason, note) =>
-      Effect.gen(function* () {
-        if (ticket === null) return;
-        const merge = reason === "completed";
-        // A failed close may be retried long after publication. Verify again inside the closing step.
-        yield* step("gh-close", { returns: S.String }, Effect.gen(function* () {
-          if (merge) yield* verifyHeads(branch, stored.repos);
-          return yield* close(input.root, ticket, mark, note(stored.repos), reason);
-        }));
-        for (const r of stored.repos.filter((r) => r.issue))
-          yield* step.try(`gh-close-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, note([r]), reason));
-      });
     // For the architect of the next milestone: the whole summary of the build.
     const report =
       `Milestone ${n}, "${milestone.title}": ${outcome}. ` +
@@ -271,16 +280,18 @@ export const settle = (c) =>
     const settled = () => (issue ? Effect.void : settledOf(id, n).set({ fell, report, before }));
     if (choice === "merge") {
       yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(input, setup, branch, stored), settled));
-      if (issue) yield* step(`publish-${n}`, { returns: S.Void }, publishHeads(branch, stored.repos, setup.places));
-      yield* closeAll(
-        "completed",
-        (repos) =>
-          `Merged into \`${branch}\`:\n\n${bullets(repos.map((r) => `\`${r.repo}\` at ${r.head}`))}\n\n${outcome}${word}` +
-          (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
-      );
+      if (issue) {
+        const note = outcome + word + (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : "");
+        const repos = stored.repos.map(({ repo, head, issue }) => ({ repo, head, issue: issue ?? null }));
+        yield* step(`publish-${n}`, { returns: S.Void }, Effect.andThen(
+          publishHeads(branch, stored.repos, setup.places), closingOf(branch).set({ n, ticket, mark, note, repos }),
+        ));
+        yield* closeAll(input.root, branch, { ticket, mark, note, repos: stored.repos }, true);
+      }
     } else {
       yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(c), settled));
-      yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`);
+      const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
+      if (ticket) yield* closeAll(input.root, branch, { ticket, mark, note, repos: stored.repos }, false);
     }
     return { choice, report, before };
   });

@@ -42,3 +42,21 @@ try {
 } finally {
   rmSync(home, { recursive: true, force: true });
 }
+
+const { handoff } = await import("./review-loop-history.mjs");
+const { tooLarge } = await import("./persist.mjs");
+
+const history = [
+  "### Round 1, coder: done\nr1",
+  "### Round 1, review: 8/10, continue\nfix x",
+  "### Round 2, coder: ci\nr2",
+  "### Round 3, coder: done\nr3",
+];
+assert.equal(handoff(history), [history[1], history[3]].join("\n\n"));
+assert.equal(handoff(history, undefined, true), history.slice(1).join("\n\n"));
+assert.equal(handoff(history.slice(0, 2)), history[1]);
+assert.equal(handoff([]), "(none yet)");
+
+assert.ok(tooLarge("the agent could not be started: Could not start the thread: Message exceeds 120,000 characters after expanding quotes (it has 120,446). Shorten it and try again."));
+assert.ok(!tooLarge("the agent timed out"));
+assert.ok(!tooLarge(undefined));

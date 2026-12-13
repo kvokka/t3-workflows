@@ -134,7 +134,7 @@ try {
   await build();
   writeFileSync(file, "seam");
   parent("feature", "loop");
-  const child = { epic, waited: { run: "feature", key: "feature" } };
+  const child = { epic: { ...epic, head: base }, base, waited: { run: "feature", key: "feature" } };
   const { awaitHandoff } = await import("./ownership.mjs");
   const slot = records.get("children/review-loop/feature");
   slot.id = null;
@@ -149,17 +149,26 @@ try {
   await handoff("loop");
   assert.equal(waits, 5);
   await assert.rejects(handoff("intruder"), /No reservation/);
-  assert.equal((await place("loop", child)).branch, "epic/feature");
+  await assert.rejects(place("loop", child), /uncommitted/);
+  git(worktree, "add", "uncommitted");
+  git(worktree, "commit", "-qm", "feat: commit seam");
+  await assert.rejects(place("loop", child), /Expected epic\/feature.* at /);
+  child.epic.head = git(worktree, "rev-parse", "HEAD");
+  const checkpoint = await place("loop", child);
+  assert.equal(checkpoint.branch, "epic/feature");
+  assert.equal(checkpoint.base, base);
+  writeFileSync(file, "unfinished loop");
   runs.set("loop", { run: { status: "waiting", endedAt: null }, steps: [] });
   await assert.rejects(place("other", child), /belongs to run loop/);
   runs.set("loop", cancelled([{ name: "onEnd", status: "completed" }]));
   parent("feature", "more");
-  await place("more", child);
+  await place("more", { epic, waited: child.waited }, checkpoint);
+  assert.equal(readFileSync(file, "utf8"), "unfinished loop");
   await release("more").run();
   await release("feature").run();
   await assert.rejects(place("outsider"), /belongs to run program/);
   await release("program").run();
-  rmSync(file);
+  git(worktree, "restore", "uncommitted");
 
   // A process can restart after cancellation but before T3 starts cleanup.
   const now = new Date(0).toISOString();
