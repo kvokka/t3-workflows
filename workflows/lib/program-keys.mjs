@@ -10,8 +10,8 @@ const S = Schema;
 export const EPIC = "epic"; // the workflow that builds a milestone in a root of several repositories
 export const PROGRAM = "program"; // this workflow, as the next run is started
 export const tagOf = (id) => `program-${id}`; // every run of a program carries it
-// The key of the run that builds a milestone (an epic, or a review loop of the root), and of the program run that
-// plans it: <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
+// The key of the run that builds a milestone (an epic, or a review loop of the root):
+// <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
 // that builds it again after QA.
 export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?(?:\/qa(\d+))?$/;
 export const attemptOf = (key) => {
@@ -32,8 +32,6 @@ export const Before = S.Struct({ issue: S.String, rest: S.String });
 // what the next milestone gets of it, from the run that settled it and from one that goes on with the program alike.
 const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before) });
 export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
-// The comment by which the owner asked the run of a program to be its last (`/t3 stop`, github-comment.mjs).
-export const stopOf = (runId) => T3.store.entry(`program-stops/${runId}`, S.String);
 
 export const LoopIntent = S.Struct({ parent: S.String, root: S.String });
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
@@ -58,6 +56,7 @@ export const Payload = S.Struct({
   qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
   // What a run gives the run of the next milestone:
   program: S.optional(S.String), // the program's id: its branches are program/<id>
+  chain: S.optional(S.String), // full id of the first run since the last explicit start
   milestone: S.optional(S.Number), // the number of this run's milestone
   report: S.optional(S.String), // how the milestone before ended
   before: S.optional(S.NullOr(Before)), // what its epic left out

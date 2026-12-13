@@ -1,7 +1,7 @@
 // What GitHub holds of a program: its milestones are the sub-issues of its issue, and what became of each is in the
 // comments its runs wrote there. A run that goes on with the program reads it here and not from T3, whose memory goes
 // with its data. Only a program that is not on GitHub is kept in T3's store (`settledOf` of lib/program-keys.mjs).
-import { marker, ownComments, partsOf } from "./github.mjs";
+import { fitsMarker, marker, ownComments, partsOf } from "./github.mjs";
 import { verifyHeads } from "./program-publish.mjs";
 import { settledOf } from "./program-keys.mjs";
 
@@ -27,6 +27,14 @@ export const closureMark = (id, m, choice, fell, repos, rest) => {
   const heads = choice === "merge" ? repos.map(({ repo, head }) => ({ repo, head })) : [];
   const proof = { choice, fell, heads, rest: choice === "merge" ? rest : null };
   return marker("program", id, m, "closed", Buffer.from(JSON.stringify(proof)).toString("base64"));
+};
+
+// The epic plans before its commit IDs exist. Their encoded size is fixed.
+export const closureError = (waited, names, rest) => {
+  const [id, m] = waited.key.split("/");
+  const repos = names.map((repo) => ({ repo, head: "0".repeat(40) }));
+  return fitsMarker(closureMark(id, m, "merge", false, repos, rest?.trim() || null)) ? null :
+    "The milestone record exceeds the GitHub comment limit. Shorten rest or link the remaining task in the roadmap.";
 };
 
 const closure = (cwd, id, milestone) =>
@@ -75,7 +83,7 @@ export const settledAt = (cwd, issue, id, n) =>
     if (matches.length !== 1 || matches[0].state !== "CLOSED")
       return yield* Effect.fail(new Error(`Cannot verify the verdict of milestone ${n} on ${issue}`));
     const closed = yield* closure(cwd, id, matches[0]);
-    return reportOf(id, matches[0], closed, yield* ownComments(cwd, issue));
+    return { fell: closed.fell };
   });
 
 export const historyOf = (root, issue, id, milestones, paths, origins, latestBuild) =>
@@ -91,7 +99,7 @@ export const historyOf = (root, issue, id, milestones, paths, origins, latestBui
       if (milestone.state !== "CLOSED") break;
       const closed = yield* closure(root, id, milestone);
       yield* verifyHeads(`program/${id}`, closed.heads.map((r) => ({ ...r, path: paths[r.repo] })), origins);
-      previous = reportOf(id, milestone, closed, reports);
+      previous = { milestone, closed };
     }
-    return previous;
+    return previous && reportOf(id, previous.milestone, previous.closed, reports);
   });

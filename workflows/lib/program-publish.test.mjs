@@ -74,10 +74,18 @@ try {
     git(path, "tag", "-a", "demo", "-m", "local release");
     git(path, "commit", "--allow-empty", "-qm", "unreviewed");
   }
-  const run = () => history.run(settle({
+  const run = (rest) => history.run(settle({
     input: { root: paths.root }, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
-    setup: { places: paths }, stored: { repos, branch: "epic/bbbb" }, milestone: { title: "Export" }, outcome: "passed", passed: true, fell: false, shows: [],
+    end: (reason) => Effect.fail(new Error(reason)),
+    setup: { places: paths }, stored: { repos, rest, branch: "epic/bbbb" }, milestone: { title: "Export" }, outcome: "passed", passed: true, fell: false, shows: [],
   }));
+  await assert.rejects(run("я".repeat(30_000)), /closing record.*exceeds/);
+  for (const [repo, path] of Object.entries(paths)) {
+    assert.equal(git(path, "rev-parse", branch), initial.bases[repo]);
+    assert.equal(git(origins[repo], "branch", "--list", branch), "");
+  }
+  assert.equal(comments.length, 0);
+  history.journal.clear();
   const hook = join(origins.api, "hooks", "pre-receive");
   git(origins.api, "config", "core.hooksPath", join(origins.api, "hooks"));
   writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });

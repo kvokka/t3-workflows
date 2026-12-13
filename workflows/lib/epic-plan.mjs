@@ -12,6 +12,7 @@ import { Snapshot, snapshotOf, Topics, topicLines, topicsOf } from "./epic-rules
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
+import { closureError } from "./program-told.mjs";
 import { EPIC } from "./program-keys.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -82,6 +83,8 @@ export const planOf = (ctx) =>
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         snapshot = drafted.value;
         const errors = planErrors(draft, names, snapshot.rules.topics.map((t) => t.name));
+        const oversized = issue && input.waited && closureError(input.waited, names, draft.rest);
+        if (oversized) errors.push(oversized);
         if (errors.length) {
           said = `(the workflow, not the owner) the plan cannot be run: ${errors.join("; ")}`;
           continue;

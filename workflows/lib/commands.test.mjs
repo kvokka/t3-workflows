@@ -68,6 +68,7 @@ const root = join(home, "o", "shop");
 ROOTS.clear();
 ROOTS.set("o/shop", root);
 const { remember } = await import("./resume-input.mjs");
+const { successorKey } = await import("./program-stop.mjs");
 const { default: program } = await import("../program.mjs");
 
 const URL = "https://github.com/o/shop/issues/1";
@@ -205,23 +206,30 @@ assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "a1b2c3d4abc"]]);
 
 runs = [
   run("program", "old", { tags: ["program-a1b2c3d4"], endedAt: "then" }),
-  run("program", "new", { key: "a1b2c3d4/m2", status: "paused" }),
+  run("program", "new", { key: successorKey("a1b2c3d4", 2, "old"), status: "paused" }),
   run("program", "other", { key: "a1b2c3d4/m2-other" }),
 ];
 await on("/t3 stop");
-assert.equal(records.get("program-stops/new"), URL + "#issuecomment-7");
+assert.deepEqual(records.get("program-stops/old"), { url: URL + "#issuecomment-7", hard: false });
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "new"]]);
 assert.deepEqual((await on("/t3 resume"))[1], ["wake", "new"]);
+
+// An explicit restart has an unrelated key. Even newer program comments and
+// a program marker in the issue body must leave its full start id discoverable.
+issue.comments.nodes.push(made("<!-- t3 program a1b2c3d4 started feed123456789 -->"), made("<!-- t3 program a1b2c3d4 m4 plan -->"));
+runs = [runs[0], run("program", "feed123456789", { key: "github/N8" })];
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "feed123456789"]]);
+issue.comments.nodes.splice(-2);
 
 // A stop waits for the milestone; a shouted one does not. Both find the run by the program's tag, ended runs left out.
 runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1", { tags: ["program-a1b2c3d4"], endedAt: "then" }), run("program", "other")];
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
   assert.deepEqual((await on(soft)).map(([what]) => what), ["seen", "reply"]);
-  assert.deepEqual([...records], [["program-stops/r2", `${URL}#issuecomment-7`]]);
+  assert.deepEqual([...records], [["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false }]]);
 }
 for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
   assert.deepEqual(await on(hard), [["seen"], ["cancel", "r2"]]);
-  assert.equal(records.size, 0);
+  assert.deepEqual(records.get("program-stops/r2"), { url: `${URL}#issuecomment-7`, hard: true });
 }
 // A resume wakes what a failed step holds, however deep, and nothing of another program; with nothing failed it only
 // takes a stop back. A run without its version is left to the program's new run.

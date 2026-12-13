@@ -3,10 +3,10 @@
 // closed with what became of it.
 import { settledOf } from "./program-keys.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
-import { doorsOf, printed, standDown, standUp } from "./program-stack.mjs";
+import { doorsOf, printed, standDown, standHeads, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
 import { checkMap, home } from "./program-places.mjs";
-import { close, gh } from "./github.mjs";
+import { close, fitsMarker, gh } from "./github.mjs";
 import { bullets, exec, git, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -94,7 +94,11 @@ export const settle = (c) =>
       changesOf(branch, stored.repos)) : {};
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
     // The owner tries the work on its stand instead of reading its code: the one the checks left up, else one brought up now.
-    const { stand, up, blocker } = shown ?? (changed.length ? yield* standUp(c, stored, at) : { stand: null, up: null });
+    const preview = !shown && changed.length
+      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(standHeads(setup.places, stored, false)))
+      : null;
+    const unavailable = preview?.outcome === "failed";
+    const { stand, up, blocker } = shown ?? (preview && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
     const needsOwner = blocker && stored.disposition === "passed";
     if (needsOwner || (up && up.code !== 0)) yield* standDown(c, `${at}-before-question`);
     if (look) {
@@ -114,6 +118,7 @@ export const settle = (c) =>
         kind: "work",
         // The question names the choices it gives: a build that left no commit has no merge.
         decide:
+          unavailable ? "Drop this milestone or stop the program to keep working on it?" :
           (fell ? `Check milestone ${n} again once ${blocked ? "what was missing is there" : "you repaired the cause"}, ` : "") +
           (changed.length ? `${fell ? "merge" : "Merge"} ${fell ? "it" : `milestone ${n}`} into ${branch}, drop it` : "It left no changes to merge. Drop it") +
           ", or stop the program?",
@@ -129,9 +134,10 @@ export const settle = (c) =>
           " The program waits for your answer.",
         facts: [
           `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
+          unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits"),
           changes.length && `## Changed since review\n\n${bullets(changes)}`,
           shows.length && `## What its stand showed\n\n${fell ? seen() : bullets(heads)}`,
-          fell && `The cause is repaired on this machine, or by your commits on ${stored.branch}. After \`again\` the work is checked, and nothing is built anew before that.`,
+          fell && !unavailable && `The cause is repaired on this machine, or by your commits on ${stored.branch}. After \`again\` the work is checked, and nothing is built anew before that.`,
           stored.rest && `## What its epic left out of the milestone\n\n${stored.rest}`,
           stored.brief?.owner.length && `## What it needs of you\n\n${bullets(stored.brief.owner)}`,
           `## Look at it yourself\n\n` +
@@ -155,15 +161,16 @@ export const settle = (c) =>
             (issue ? `The program on GitHub: ${issue}${drafts}` : "The program keeps its history in T3."),
         },
         choices: [
-          ...(fell ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] : []),
+          ...(fell && !unavailable ? [{ value: "again", description: "The cause is repaired: bring the stand up and check the work once more." }] : []),
           // A build that ended before it had a commit (its outcome says why) has nothing to take in.
-          ...(changed.length ? [{ value: "merge", description: "Take it as it is. A reason goes to the next milestone's architect." }] : []),
+          ...(changed.length && !unavailable ? [{ value: "merge", description: "Take it as it is. A reason goes to the next milestone's architect." }] : []),
           { value: "drop", description: "The next milestone starts without it. A reason goes to its architect." },
           { value: "stop", description: "End the program. The branch keeps the work; a new run goes on with it." },
         ],
-      }, doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
+      }, unavailable ? `## Preview unavailable\n\n${preview.reason}` : doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
       // A question withdrawn unanswered ends the program: merging is the owner's word.
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
+      if (unavailable && choice !== "drop") choice = "stop";
       if (!changed.length && choice === "merge") choice = "stop";
       if (needsOwner && choice !== "again") choice = "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
@@ -173,13 +180,16 @@ export const settle = (c) =>
     if (choice === "again") return { choice, pinned: !!needsOwner };
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
+    const rest = stored.rest ?? null;
+    const mark = ticket && closureMark(id, m, choice, fell, stored.repos, rest);
+    if (mark && !fitsMarker(mark))
+      return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task and replan before merging. ${where}`, "");
     // The milestone's issue and those of its repositories, closed with what became of the work. Its own is what a run
     // that goes on with the program reads (lib/program-told.mjs): the program does not go on before it is closed.
     const closeAll = (reason, note) =>
       Effect.gen(function* () {
         if (ticket === null) return;
         const merge = reason === "completed";
-        const mark = closureMark(id, m, choice, fell, stored.repos, rest);
         // A failed close may be retried long after publication. Verify again inside the closing step.
         yield* step("gh-close", { returns: S.String }, Effect.gen(function* () {
           if (merge) yield* verifyHeads(branch, stored.repos);
@@ -188,7 +198,6 @@ export const settle = (c) =>
         for (const r of stored.repos.filter((r) => r.issue))
           yield* step.try(`gh-close-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, note([r]), reason));
       });
-    const rest = stored.rest ?? null;
     // For the architect of the next milestone: the whole summary of the build.
     const report =
       `Milestone ${n}, "${milestone.title}": ${outcome}. ` +

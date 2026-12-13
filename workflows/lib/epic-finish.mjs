@@ -95,7 +95,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       }
       if (required && pulls.size) {
         const ready = landing.filter((r) => r.pull).map((r) => ({ path: r.worktree, head: r.head, url: r.pull }));
-        yield* step("gh-ready", { returns: S.Void }, setPulls(branch, ready));
+        yield* step("gh-ready", { returns: S.Void }, setPulls(run.id, branch, ready));
       }
     }
     if (issue) {

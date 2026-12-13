@@ -72,7 +72,7 @@ echo '{"run":{"status":"cancelled","endedAt":"now"},"steps":[{"name":"onEnd","st
     const repos = [{ repo: "api", path: setup2.repos.api, head: git(places.api, "rev-parse", "HEAD") }, { repo: "root", path: main, head }];
     return settle({ input: { root: main }, setup: setup2, id: "multi", n: 1, m: "m1", branch: "program/multi",
       run: { id: "owner" }, issue: null, ticket: null, milestone: { title: "Ship" }, stored: { branch: "epic/build", repos },
-      passed: true, round: 0, shows: [], heads: [] }).run();
+      passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [] }).run();
   };
   for (const change of [{}, { service: api }]) {
     await assert.rejects(build(change), /Restore api in epic.json/);
