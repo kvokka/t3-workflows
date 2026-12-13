@@ -10,7 +10,7 @@ import { discardCopies } from "./lib/run-files.mjs";
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
-import { Board, board, unseen } from "./lib/requests.mjs";
+import { unseen } from "./lib/requests.mjs";
 import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, cancellation, pendingNotice } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { awaitHandoff, release } from "./lib/ownership.mjs";
@@ -206,9 +206,7 @@ export default workflow(
         { gaps: Object.fromEntries(working.map((repo) => [repo, gapsOf(seams, repo)])) },
       );
       if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
-      yield* reconcile("build");
-
-      const rows = yield* step("board-end", { returns: Board, retry: READ_RETRY }, board(id));
+      const rows = yield* reconcile("build");
       const stray = rows.filter((q) => !q.answer);
       if (stray.length > 0)
         log.push(`# Requests left without an answer\n\n${bullets(stray.map((q) => `\`${q.from}\` to \`${q.to}\`: ${q.need} (${q.why})`))}`);

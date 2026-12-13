@@ -3,16 +3,9 @@
 // the run that goes on and to the build that takes it over.
 import { PROGRAM, branchOf, tagOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
-import { sinceReview } from "./review-loop-history.mjs";
+import { handoff } from "./review-loop-history.mjs";
 import { ancestor, recover } from "./program-publish.mjs";
 import { LOOP, git, hasBranch, runLink, runsOf } from "./shell.mjs";
-
-// Bound the earlier context while keeping the latest report and each decision intact.
-const latest = (history) => {
-  const text = sinceReview(history);
-  const last = history.at(-1);
-  return text.length - last.length > 6000 ? `${text.slice(0, 6000)}\n[Earlier context shortened]\n${last}` : text;
-};
 
 // The stand's loops work on the build's branch. Their keys belong to the program run,
 // while their tags identify the milestone attempt and are shared across programs.
@@ -79,7 +72,7 @@ export const leftOf = (places, branch, epics) =>
       const kept = Option.getOrNull(yield* T3.store.entry(keptKey(id), Kept).get);
       if (!kept || (!kept.history.length && !kept.answers.length)) continue;
       const state = stood.get(repo) ?? { answers: new Set(), links: [] };
-      if (kept.history.length) state.report ??= latest(kept.history);
+      if (kept.history.length) state.report ??= handoff(kept.history, kept.summarized);
       // A continuation copies the answers. A new attempt can stop before applying them.
       for (const answer of kept.answers.toReversed()) state.answers.add(answer);
       state.links.push(runLink(id, keptKey(id)));

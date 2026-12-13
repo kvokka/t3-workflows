@@ -26,8 +26,10 @@ flowchart TD
 ## A round
 
 A round begins with a fresh GPT 6.3 Astra session on `codex-coder` at high reasoning effort. It gets the task,
-the last review and subsequent reports, the owner's answers, [hints](#temporary-hints), CI feedback and the
-reason for the return. The coder uses Codex's `create_goal` for the work up to the next handoff. T3 requires
+the last review in full, the latest handoff since that review, the owner's answers, [hints](#temporary-hints),
+CI feedback and the reason for the return. A reviewer gets every new report since that review. On continuation,
+a saved summary covers earlier rounds up to the next review. Both roles can look up missing details in the
+[checkpoint](#continue). The coder uses Codex's `create_goal` for the work up to the next handoff. T3 requires
 an ordinary message for a structured result, so the prompt asks the coder to set the goal inside the session.
 The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
@@ -270,7 +272,12 @@ A run ends when review passes, the owner stops it or the next required check wou
 If an interrupt is unconfirmed, the run checks the previous thread before starting another session,
 including the summary. A busy or unreadable thread pauses the run and keeps its checkout reserved.
 See [worktree ownership](../README.md#worktree-ownership).
-A summarizer then uses the previous summary, outstanding review, evidence links, owner answers and
+For a short first pass under an epic, the epic's own summarizer gets the coder and reviewer reports
+directly with the tested commits and a link to the run. The loop keeps the full checkpoint. This path
+requires a single round without retries, owner input, recovery, board exchanges, extra checks or process
+concerns. A report over 3,000 characters goes to the loop's summarizer in full.
+
+Otherwise a summarizer uses the previous summary, outstanding review, evidence links, owner answers and
 rounds since that summary to report what is done, what stays open, what the owner decided and what comes next.
 T3 [saves the report](../README.md#start-and-follow-a-run) under the starting thread id when supplied.
 If the summary session fails, the report names its failure class

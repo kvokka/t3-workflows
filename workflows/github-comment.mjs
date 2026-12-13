@@ -93,7 +93,7 @@ export default workflow(
       const { command, changes } = commandOf(said.body);
       yield* title(`${changes ? "/t3 resume" : said.body.trim().slice(0, 40)} · ${said.issue}`);
       yield* subject(said.issue);
-      yield* step("seen", { returns: S.Number }, markRead(root, [said.node]));
+      yield* step("seen", { returns: S.Number }, markRead(root, [{ id: said.node }]));
       const reply = (text) => step("reply", { returns: S.String }, comment(root, said.issue, marker("command", run.id), text));
       if (!command) return yield* reply(USAGE);
 

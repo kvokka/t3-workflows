@@ -1,4 +1,5 @@
 // Each repository gets one scout. A later draft can expand the selection without repeating earlier sessions.
+import { FAN_OUT } from "./parallel.mjs";
 import { oneShot } from "./persist.mjs";
 import { SCOUT, QUIET } from "./sessions.mjs";
 import { Digest, PLANS, SCOUT_TIMEOUT } from "./epic-schema.mjs";
@@ -38,7 +39,7 @@ export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, na
             brief: fill(prompts.scout, { task, repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, quiet: QUIET }),
           }),
         ),
-        { concurrency: "unbounded" },
+        { concurrency: FAN_OUT },
       );
       results.forEach((result, i) => {
         const name = fresh[i];

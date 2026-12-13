@@ -39,6 +39,12 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   github.push(...args);
   switch (args.slice(0, 2).join(" ")) {
     case "api graphql":
+      if (args[3].includes("pullRequests(")) {
+        pullLists++;
+        const nodes = [{ url: url + "/pull/3", headRefOid: accepted, headRefName: branch, baseRefName: "main",
+          state: "OPEN", isDraft: true, headRepository: { id: "shop" } }];
+        return send([{ data: { repository: { id: "shop", url, defaultBranchRef: { name: "main" }, pullRequests: { nodes } } } }]);
+      }
       return send({ data: { resource: {
         title: "Export", body: "", viewerDidAuthor: false, url: issue,
         repository: { planningStatuses: { nodes: [{ id: "1", name: "In progress" }] } },
@@ -53,11 +59,6 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
       return send("");
     case "issue comment": reports.push(args.at(-1)); return send(issue);
     case "issue edit": return send("");
-    case "repo view": return send({ id: "shop", url, defaultBranchRef: { name: "main" } });
-    case "pr list":
-      pullLists++;
-      return send([{ url: url + "/pull/3", headRefOid: accepted, headRefName: branch, baseRefName: "main",
-        state: "OPEN", isDraft: true, headRepository: { id: "shop" } }]);
     case "pr edit": edits++; return send("");
     default: throw Error(args.join(" "));
   }

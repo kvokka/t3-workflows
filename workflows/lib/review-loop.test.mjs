@@ -32,12 +32,25 @@ const clean = { branch: "main", head: "h", dirty: 0 };
 const green = { ...clean, ci: "check", phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
-T3.ask = () => Effect.sync(() => owner.shift());
+let slot;
+T3.within = (pool, { limit }, body) => Effect.gen(function* () {
+  assert.equal(slot, undefined);
+  assert.equal(limit, pool === "project-ci" ? 2 : 4);
+  slot = pool;
+  return yield* Effect.ensuring(body, Effect.sync(() => { slot = undefined; }));
+});
+T3.ask = () => Effect.sync(() => {
+  assert.equal(slot, undefined);
+  return owner.shift();
+});
 T3.stop = (reason) => Effect.succeed(reason);
 
 let owner, briefs, sessions, steps, calls, corrections;
 T3.step = fakeStep((name, options, body) => {
-  if (/^(ci|checks)-\d+$/.test(name)) calls.push(name);
+  if (/^(ci|checks)-\d+$/.test(name)) {
+    assert.equal(slot, "project-ci");
+    calls.push(name);
+  }
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name in steps) return Effect.succeed(steps[name]);
@@ -47,6 +60,7 @@ T3.step = fakeStep((name, options, body) => {
   return step(name, options, body);
 });
 T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
+  assert.equal(slot, "loop-session");
   calls.push(name);
   assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
   briefs[name] = brief;
@@ -241,9 +255,26 @@ try {
   const reds = Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`ci-${i + 1}`, red]));
   assert.match(await run(coders, reds), /CI limit reached.*15\/15.*0\/3/);
   assert.match(briefs["coder-2"], /targeted tests only.*bad brush/s);
+  const repeated = Object.entries(briefs).filter(([name]) => name.startsWith("coder-"))
+    .map(([, brief]) => brief.match(/### Round \d+, coder: done/g)?.length ?? 0);
+  assert.deepEqual(repeated, [0, ...Array(14).fill(1)]);
+  assert.match(briefs["coder-15"], /review-loop\/runs\/loop-test.*Round 14, coder: done.*bad brush/s);
+  assert.equal((await saved.get.run()).value.history.length, 15);
+  assert.equal(briefs.summary.match(/### Round \d+, coder: done/g).length, 15);
   assert.match(await run({ "coder-1": done, "reviewer-1": bug, "coder-2": done }, { "ci-2": red }, { ciCycles: 2 }),
     /CI limit reached.*1\/3/);
   assert.match(briefs["coder-2"], /wrong colour/);
+
+  // CI retries leave outstanding review items and the owner's instructions in every handoff.
+  owner = [{ value: { choice: "answer", reason: "avoid cyan" } }];
+  await run({
+    "coder-1": blocked, "coder-2": done,
+    "reviewer-2": { ...bug, findings: [...bug.findings, { weight: "blocking", text: "missing label" }] },
+    "coder-3": { ...done, report: "older patch" }, "coder-4": feedback, "coder-5": done, "reviewer-5": pass,
+  }, { "ci-3": red, "ci-4": red });
+  assert.match(briefs["coder-5"], /wrong colour.*missing label.*check the palette.*avoid cyan.*bad brush/s);
+  assert.doesNotMatch(briefs["coder-5"], /older patch/);
+  assert.match(briefs["reviewer-5"], /wrong colour.*missing label.*older patch.*check the palette.*avoid cyan/s);
 
   const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
   const one = { ciCycles: 1, reviews: 1 };
@@ -297,6 +328,27 @@ try {
   const pending = { to: "paint", id: "swatches", need: "list", why: "selector" };
   const late = { "board-1": { said: "empty", rows: [] } };
   const handoffDone = { ...done, requests: [] };
+  // Only a clean first pass under an epic can hand the reports straight to its final author.
+  const child = { epic, waited: { run: "parent", key: "child", tag: "art" } };
+  const linked = { "handoff/0": true };
+  const simple = {
+    "coder-1": { ...handoffDone, report: "For the owner: chose cyan. Verified shades in test.log" },
+    "reviewer-1": { ...suggestion, review: "Unverified: printing" },
+  };
+  const direct = await run(simple, linked, child);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1"]);
+  assert.match(direct.summary, /run=loop-test.*at h with root root-sha.*chose cyan.*test.log.*8\/10.*name the palette.*Unverified: printing/s);
+  assert.equal((await saved.get.run()).value.summarized, undefined);
+  assert.match(await run(simple, { ...linked, "end-tree": moved }, child), /tree changed/);
+  assert.equal(records.get("run-results/loop-test").summary, null);
+  for (const change of [{ process: ["missing evidence"] }, { report: "long".repeat(750) }]) {
+    await run({ ...simple, "coder-1": { ...handoffDone, ...change } }, linked, child);
+    assert.ok(calls.includes("summary"));
+  }
+  owner = [{ value: { choice: "answer", reason: "keep blue" } }];
+  await run({ "coder-1": { ...blocked, requests: [] }, "coder-2": handoffDone, "reviewer-2": pass }, linked, child);
+  assert.match(briefs.summary, /keep blue/);
+
   const refused = { ...handoffDone, answers: [{ from: "client", id: "swatches", status: "refused", note: "Use the palette" }] };
   const reply = async (results = {}, ciCycles = 1, answer = refused) => {
     records.delete("epic/art/board");
@@ -415,7 +467,7 @@ try {
   rmSync(root, { recursive: true, force: true });
 }
 
-const { sinceReview } = await import("./review-loop-history.mjs");
+const { handoff } = await import("./review-loop-history.mjs");
 const { tooLarge } = await import("./persist.mjs");
 
 const history = [
@@ -424,10 +476,10 @@ const history = [
   "### Round 2, coder: ci\nr2",
   "### Round 3, coder: done\nr3",
 ];
-assert.equal(sinceReview(history), history.slice(1).join("\n\n"));
-assert.equal(sinceReview(history.slice(0, 2)), history[1]);
-assert.equal(sinceReview(history.slice(0, 1)), history[0]);
-assert.equal(sinceReview([]), "(none yet)");
+assert.equal(handoff(history), [history[1], history[3]].join("\n\n"));
+assert.equal(handoff(history, undefined, true), history.slice(1).join("\n\n"));
+assert.equal(handoff(history.slice(0, 2)), history[1]);
+assert.equal(handoff([]), "(none yet)");
 
 assert.ok(tooLarge("the agent could not be started: Could not start the thread: Message exceeds 120,000 characters after expanding quotes (it has 120,446). Shorten it and try again."));
 assert.ok(!tooLarge("the agent timed out"));

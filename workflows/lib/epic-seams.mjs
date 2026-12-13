@@ -1,9 +1,10 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
+import { FAN_OUT } from "./parallel.mjs";
 import { attempt, commitsOf } from "./brief.mjs";
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
 import { EPIC } from "./program-keys.mjs";
-import { oneShot, persist } from "./persist.mjs";
+import { checkTurn, oneShot, persist } from "./persist.mjs";
 import { bullets, fill, showRun } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 import { seamReview, sideResult } from "./epic-schema.mjs";
@@ -72,40 +73,39 @@ export const seamsOf = (ctx) =>
       const numbers = [...previous.keys()];
       const serves = group[0].provider === repo;
       const label = `${numbers.length === 1 ? "seam" : "seams"} ${numbers.join(", ")}`;
-      return persist(
-        `seam-${numbers[0]}-${repo}/${phase}`,
-        (step, more, correction) =>
-          attempt(run.id, step, {
-            ...(correction ? { thread: correction } : {
-              project: repos[repo].path,
-              workspace: inRepo(repo),
-              model: repos[repo].coder ?? input.seam ?? SEAM,
-              title: `${headline} · ${label} ${repo}`,
-            }),
-            timeout: SESSION_TIMEOUT,
-            quiet: QUIET,
-            returns: sideResult(previous, serves),
-            brief: correction ? more : fill(prompts.seam, {
-              task, criteria, repo, branch,
-              role: serves ? "serves" : "uses",
-              contracts: group.map((s) => contract(s, repo)).join("\n\n"),
-              worktree: places[repo].path,
-              own: plan.repos.find((r) => r.repo === repo).task,
-              neighbours: neighbours(repo),
-              rules: rulesFor(repo),
-              quiet: QUIET,
-              commits: commitsOf(EPIC, run.id, issue),
-            }) + more,
+      const name = `seam-${numbers[0]}-${repo}/${phase}`;
+      const start = (step, more, correction) =>
+        attempt(run.id, step, {
+          ...(correction ? { thread: correction } : {
+            project: repos[repo].path,
+            workspace: inRepo(repo),
+            model: repos[repo].coder ?? input.seam ?? SEAM,
+            title: `${headline} · ${label} ${repo}`,
           }),
-        {
-          runId: run.id,
-          who: `the session of \`${repo}\` on ${label}`,
-          cwd: input.root,
-          issue,
-          thread: input.watcher ?? input.thread,
-          where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
-        },
-      );
+          timeout: SESSION_TIMEOUT,
+          quiet: QUIET,
+          returns: sideResult(previous, serves),
+          brief: correction ? more : fill(prompts.seam, {
+            task, criteria, repo, branch,
+            role: serves ? "serves" : "uses",
+            contracts: group.map((s) => contract(s, repo)).join("\n\n"),
+            worktree: places[repo].path,
+            own: plan.repos.find((r) => r.repo === repo).task,
+            neighbours: neighbours(repo),
+            rules: rulesFor(repo),
+            quiet: QUIET,
+            commits: commitsOf(EPIC, run.id, issue),
+          }) + more,
+        });
+      const recover = (first) => persist(name, start, {
+        runId: run.id,
+        who: `the session of \`${repo}\` on ${label}`,
+        cwd: input.root,
+        issue,
+        thread: input.watcher ?? input.thread,
+        where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
+      }, first);
+      return { name, first: start(name, ""), recover };
     };
     // One writer per repository. Wait for all writers before stopping or exposing the results to the next phase.
     const turn = (batch, phase, assigned) => Effect.gen(function* () {
@@ -117,8 +117,18 @@ export const seamsOf = (ctx) =>
         }
       }
       const jobs = [...groups];
-      const results = yield* Effect.all(jobs.map(([repo, group]) => side(phase, repo, group)), { concurrency: "unbounded" });
-      if (results.includes(null)) return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
+      // An owner question on a failed turn must not occupy a slot needed by a fresh writer.
+      const turns = jobs.map(([repo, group]) => side(phase, repo, group));
+      const results = yield* Effect.all(turns.map((turn) => turn.first), { concurrency: FAN_OUT });
+      for (const [i, turn] of turns.entries()) {
+        const first = results[i];
+        if (first.outcome === "done") continue;
+        results[i] = yield* turn.recover(first);
+        if (!results[i]) {
+          for (let j = i + 1; j < turns.length; j++) yield* checkTurn(turns[j].name, results[j]);
+          return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
+        }
+      }
       for (const [i, [repo, group]] of jobs.entries()) {
         const { contracts } = results[i].value;
         for (const s of group) {

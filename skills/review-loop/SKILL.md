@@ -78,7 +78,8 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 ## More rounds
 
 A new run with `"continue": "<run id>"` takes over the ended run's task, reports, reviews, owner answers and base.
-The coder gets the previous CI diagnostics. The new run has fresh limits and must run its own CI.
+The coder gets the previous CI diagnostics, the last review and the latest handoff. The full history stays in
+`review-loop/runs/<run id>` in the T3 store. The new run has fresh limits and must run its own CI.
 If setup failed before `keep-setup` succeeded, continue the last run that saved a checkpoint.
 If none did, start the original task again with its base. In either case, include any follow-up from the
 owner that the checkpoint lacks.

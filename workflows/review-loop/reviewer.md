@@ -25,8 +25,9 @@ to a fresh coder with your score and review if the run has budget left.
   why a reader would fail, act unsafely or get the wrong result. Missing guidance can have the same effect.
   Preferences about wording, layout or tone never lower the score.
 - Check that the coder's report is true, and that each blocking item of the last review is closed. Below are the
-  last review and the reports after it; the reviews before it are not shown: what they asked is in it.
-- When an earlier review exists, review what changed since it (all commits in the reports since then) and check its items.
+  last review, any applicable summary and the subsequent reports. For missing evidence, consult the
+  relevant entries in `t3 workflow store list "{{checkpoint}}" --json`.
+- When an earlier review exists, review what changed since it and check its items.
   Code an earlier review already saw is reopened only for an item that blocks by the rules below, never for one
   more edge case of something that works.
 
@@ -142,7 +143,7 @@ While background work still runs, end the turn without submitting. The workflow 
 {{ciResult}}
 </ci>
 
-## The last review and the reports after it, oldest first
+## Previous summary, last review and subsequent reports
 
 <history>
 {{history}}

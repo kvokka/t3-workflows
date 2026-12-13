@@ -1,6 +1,8 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { mkdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize } from "node:path";
+import { CI_LIMIT } from "./parallel.mjs";
+import { step } from "./step.mjs";
 import { rootAt } from "./epic-rules.mjs";
 import { finalCI, passedCI } from "./final-ci.mjs";
 import { checkedGate, ciOfProject } from "./review-loop-ci.mjs";
@@ -95,13 +97,12 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
   });
 
 // Include members changed in earlier milestones. Their shared checks can change up to retirement.
-export const finalGate = ({ branch, input, setup, run }, { heads }) =>
+export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
   Effect.gen(function* () {
     const root = { head: heads.root, worktree: setup.worktree };
-    yield* checkMap(input.root, root.head, setup);
-    const logs = [];
-    const members = Object.keys(heads).filter((repo) => repo !== "root" && heads[repo] !== setup.bases[repo]);
-    for (const repo of ["root", ...members]) {
+    const stepName = (repo) => repo === "root" ? name : `${name}/${repo}`;
+    const check = (repo) => step.try(stepName(repo), { returns: Schema.String }, Effect.gen(function* () {
+      if (repo === "root") yield* checkMap(input.root, root.head, setup);
       const head = heads[repo];
       const worktree = setup.places[repo];
       const rootHead = repo === "root" ? undefined : root.head;
@@ -111,8 +112,7 @@ export const finalGate = ({ branch, input, setup, run }, { heads }) =>
       const checked = Option.getOrNull(yield* proof.get);
       if (checked?.head === head && checked.rootHead === rootHead &&
           checked.ci === gate.ci && checked.fix === gate.fix) {
-        logs.push(checked.log);
-        continue;
+        return checked.log;
       }
       yield* Effect.promise(() => mkdir(runFiles(run.id), { recursive: true, mode: 0o700 }));
       yield* proof.delete;
@@ -120,7 +120,14 @@ export const finalGate = ({ branch, input, setup, run }, { heads }) =>
       if (!passedCI(result, head))
         return yield* refuse(`${repo === "root" ? "Root" : repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
       yield* proof.set({ ...gate, head, ...(rootHead && { rootHead }), log: result.log });
-      logs.push(result.log);
-    }
-    return logs.join("\n");
+      return result.log;
+    }));
+    const first = yield* check("root");
+    if (first.outcome === "failed") return { ...first, step: name };
+    const members = Object.keys(heads).filter((repo) => repo !== "root" && heads[repo] !== setup.bases[repo]);
+    const results = yield* Effect.all(members.map(check), { concurrency: CI_LIMIT });
+    const failed = members.filter((_, i) => results[i].outcome === "failed").map(stepName);
+    if (!failed.length) return first;
+    const { reason } = results.find((r) => r.outcome === "failed");
+    return { outcome: "failed", step: failed.join(", "), reason: `Failed steps: ${failed.join(", ")}. ${reason}` };
   });

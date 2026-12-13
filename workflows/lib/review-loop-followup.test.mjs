@@ -85,6 +85,10 @@ try {
       assert.ok(briefs[name].includes(task));
       assert.doesNotMatch(briefs[name], /owner's follow-up/);
     }
+    for (const name of ["coder-5", "reviewer-5"]) {
+      assert.match(briefs[name], /previous summary.*fix blue.*unsummarized.*Keep pink/s);
+      assert.doesNotMatch(briefs[name], /large old report/);
+    }
     assert.match(briefs.summary, /Keep pink.*previous summary.*unsummarized.*new work/s);
     assert.doesNotMatch(briefs.summary, /large old report/);
     assert.equal(records.get("review-loop/runs/auto").history[0], "large old report");

@@ -22,10 +22,10 @@ const worker = `
   import { prepareWorktree } from "${new URL("./epic-repos.mjs", import.meta.url)}";
   const cwd = process.cwd();
   if (process.argv[1] === "setup") await prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run();
-  else await runScript(process.argv[1], cwd, { seconds: Number(process.argv[2]) }).run();
+  else await runScript(process.argv[1], cwd, { seconds: Number(process.argv[2]), log: process.argv[3] }).run();
 `;
-const crash = async (script, seconds = 10) => {
-  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", worker, script, String(seconds)], { cwd, stdio: "inherit" });
+const crash = async (script, seconds = 10, log = "") => {
+  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", worker, script, String(seconds), log], { cwd, stdio: "inherit" });
   const exited = once(wrapper, "exit");
   try {
     for (let i = 0; i < 500 && !existsSync(order) && wrapper.exitCode === null; i++) await delay(10);
@@ -36,9 +36,9 @@ const crash = async (script, seconds = 10) => {
   }
 };
 const hold = 'echo start >> "$HOME/order"; while ! test -e "$HOME/release"; do sleep .02; done; echo finish >> "$HOME/order"';
-const testCrash = async (retry, script = hold) => {
+const testCrash = async (retry, script = hold, log) => {
   const release = join(tmp, "release");
-  await crash(script);
+  await crash(script, 10, log);
   try {
     // Release the orphan only after the replacement has had a chance to run.
     const releaseLater = delay(300).then(() => writeFileSync(release, ""));
@@ -60,6 +60,24 @@ try {
     const result = await runScript(retry, alias, { log: join(tmp, "ci.log") }).run();
     assert.equal(result.code, 0);
   });
+
+  // A server slot can be reassigned while the old CI is still running. One other checkout
+  // can start immediately. A third must wait even though it has its own checkout lock.
+  const ci = (repo, command) => {
+    const path = join(tmp, "o", repo);
+    mkdirSync(path);
+    return runScript(command, path, { seconds: 10, log: join(tmp, `${repo}.log`) }).run();
+  };
+  const busy = join(tmp, "busy");
+  const peer = ci("peer", 'touch "$HOME/busy"; while test -e "$HOME/busy"; do sleep .02; done');
+  try {
+    for (let i = 0; i < 500 && !existsSync(busy); i++) await delay(10);
+    assert.ok(existsSync(busy));
+    await testCrash(async () => assert.equal((await ci("next", retry)).code, 0), hold, join(tmp, "orphan.log"));
+  } finally {
+    rmSync(busy, { force: true });
+    assert.equal((await peer).code, 0);
+  }
 
   git(cwd, "config", "core.hooksPath", tmp);
   writeFileSync(join(tmp, "post-checkout"), `#!/bin/sh\n${retry}\n`, { mode: 0o755 });

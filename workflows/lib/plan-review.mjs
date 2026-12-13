@@ -1,4 +1,5 @@
 // An epic's plan and a milestone built directly by a loop share the same review rounds.
+import { FAN_OUT } from "./parallel.mjs";
 import { attempt } from "./brief.mjs";
 import { QUIET, REVIEW_TIMEOUT } from "./sessions.mjs";
 import { publicFailure, checkTurn, persist } from "./persist.mjs";
@@ -88,7 +89,7 @@ export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, sessi
         brief: correction ? more : brief + more,
       });
     const key = (i) => `${name}-review-${i + 1}`;
-    const reviews = yield* Effect.all(reviewers.map((_, i) => start(key(i), i)), { concurrency: "unbounded" });
+    const reviews = yield* Effect.all(reviewers.map((_, i) => start(key(i), i)), { concurrency: FAN_OUT });
     const recover = !reviews.some((r) => r.outcome === "done");
     for (let i = recover ? 1 : 0; i < reviews.length; i++) yield* checkTurn(key(i), reviews[i]);
     if (recover) {

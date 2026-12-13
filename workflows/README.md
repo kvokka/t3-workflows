@@ -30,21 +30,16 @@ flowchart TD
   loop -.->|"its end and result"| program
 ```
 
-A workflow starts another by name with `T3.start`. A program starts its next milestone independently. When it
-waits for a build, or an epic waits for a loop, `child` in `lib/shell.mjs` keeps the run id for continuation,
-accounting and the full result in the store, even when the child stops. A child passes only when its run
-completed and the stored disposition is `passed`. A cancelled build ends its program without merging or
-starting another milestone, even if the build wrote a result before cancellation. Each child has its own searchable row in
-**All runs**. The waiting step checks for parent cancellation every five seconds. It reads the
-child at the same interval until it sees the same pause twice. It then checks the child every 30 seconds
-or immediately on parent cancellation. A change restores the short interval. After a child is cancelled it waits for
-the child's steps to settle before returning the worktree. The parent reserves the workflow and exact key
-before dispatch and records the returned run id. Cancellation also checks this record when the waiting step
-never began. A lost start reply can be recovered by the reserved pair.
+A program starts its next milestone independently. For a build or loop, the parent reserves the workflow
+and exact key before `T3.start`, then saves the run id. A lost reply can be recovered by that pair.
+Each child has a row in **All runs**. It passes only when its run completed and its stored disposition
+is `passed`. A cancelled build ends the program even if it already saved a result.
 
-`T3.invoke` groups a child's questions under its parent. Its result gives the value on completion and a reason
-on stop or cancellation. The caller also needs the child id and a way to wait for cleanup after cancellation.
-A cancellation can reach the caller while the child's scripts still run.
+The wait checks parent cancellation every five seconds. Sibling loops share one check and one lookup by
+wave key prefix per interval, following all pages. A single child with the same pause twice is checked every
+30 seconds until a change or parent cancellation. Progress goes directly to the journal observer.
+Cancellation also checks reservations for children whose wait never began. The parent waits for cleanup
+before reusing a checkout. `T3.invoke` alone cannot provide the child id for this check.
 
 ## Worktree ownership
 
@@ -389,6 +384,11 @@ remove any remaining worktrees and branches you no longer need.
 
 ## Limits
 
+[Parallel work](lib/parallel.mjs) uses separate limits. T3 admits four loop sessions and two loop CI
+steps across the server. Owner questions and child waits hold neither slot. CI, fixers and requested checks
+also hold a file lock in `$T3CODE_HOME/workflow-files/project-ci` (default home `~/.t3`) until the command
+exits. This includes parallel final checks and commands still finishing after T3 releases a cancelled slot.
+
 Supply positive integers for `milestones`, `ciCycles` and `reviews`. A program takes the loop limits
 under `epic`. The workflows check them before planning. `/t3 resume` checks the restored settings
 with your changes before starting another run.
@@ -496,5 +496,4 @@ Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)
 and [observation fields](lib/observations.md). Planners and plan reviewers share the [spending policy](lib/spending.md).
 
-To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
-workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.
+For scheduler trials use a temporary HOME and T3CODE_HOME, loopback, synthetic projects and fake external services.

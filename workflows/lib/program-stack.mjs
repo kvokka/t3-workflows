@@ -2,7 +2,7 @@
 // the milestone was built in, brought up by the root's `stack-up`, its other scripts run on it, all they print kept on
 // this machine, and its stop, the same for a run that goes on, one that is cancelled and one that cannot go on.
 // What is looked at on the stand, and what follows, is lib/program-stand.mjs.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runFiles } from "./run-files.mjs";
 import { comment, marker } from "./github.mjs";
@@ -51,32 +51,26 @@ const standOfEpic = ({ setup, run }, epic, tag) =>
 const printedIn = (stand) => join(stand.env.EPIC_EVIDENCE, "../..", `stand-${stand.env.EPIC_ID}`, basename(stand.env.EPIC_EVIDENCE));
 export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
-// A stack script run on the stand: its exit code and the end of what it printed. Of `stack-up` only the end of the
-// log: its output holds the logins, and stays in its file. Files that could not be written are said there, and fail
-// nothing: the script has run, and its stand may be up.
-// `prints` (lib/live.mjs) gets the same: of `stack-up` the log alone.
+// A retry of a failed stop appends to its files. Only its new output goes into this step.
+// The stdout of stack-up holds logins and stays out of both the result and the live output.
 const ran = (stand, name, command, prints) =>
-  Effect.flatMap(onStand(stand, command, prints && ((out, log) => (name === "stack-up" ? [log] : [out, log]).forEach(prints))), (r) => {
-    const log = r.out.slice(r.stdout.length);
-    const shown = name === "stack-up" ? log : r.out;
-    // A successful retry must leave the diagnostics of the failed stop intact.
-    const options = { mode: 0o600, flag: name === "stack-down" ? "a" : "w" };
-    return Effect.map(
-      Effect.promise(() =>
-        mkdir(printedIn(stand), { recursive: true, mode: 0o700 })
-          .then(() => writeFile(join(printedIn(stand), `${name}.out`), r.stdout, options))
-          .then(() => writeFile(join(printedIn(stand), `${name}.log`), log, options))
-          .then(() => "", (cause) => `\n\nWhat it printed could not be kept in ${printedIn(stand)}: ${cause.message}`),
-      ),
-      (lost) => ({ said: `exited ${r.code}: ${shown.trim().split("\n").at(-1)}`, code: r.code, timedOut: r.timedOut, tail: shown.slice(-3000) + lost }),
-    );
+  Effect.gen(function* () {
+    const folder = printedIn(stand);
+    const { code, timedOut, out, unsaved, warning } = yield* onStand(stand, command, prints && ((...files) => files.forEach(prints)), {
+      folder, name, append: name === "stack-down", private: name === "stack-up",
+    });
+    const tail = out.slice(-3000);
+    return {
+      said: `exited ${code}: ${tail.trim().split("\n").at(-1)}`, code, timedOut, tail,
+      ...(name === "stack-up" && unsaved && { addresses: unsaved }),
+      ...(name === "stack-down" && warning && { warning }),
+    };
   });
-// What `stack-up` printed, the addresses and the logins: for the owner's question in T3, which no one else reads.
-export const doorsOf = (stand) => Effect.promise(() => readFile(join(printedIn(stand), "stack-up.out"), "utf8").catch(() => ""));
+export const addresses = (stand) => stand.addresses ?? join(printedIn(stand), "stack-up.out");
 // What a session is told of a stand that is up, in place of what its start printed.
 export const doors = (stand) =>
   `The stand is up: \`${stand.up}\` exited 0. What it printed, the addresses and the logins, is the file ` +
-  `\`${join(printedIn(stand), "stack-up.out")}\`: read it whole first. Its log, for when something does not answer: ` +
+  `\`${addresses(stand)}\`: read it whole first. Its log, for when something does not answer: ` +
   `\`${join(printedIn(stand), "stack-up.log")}\`.`;
 // A word of a `sh -c` line: a name the architect gave reaches the shell as one argument, whatever it holds.
 export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
@@ -154,16 +148,18 @@ const tryDown = (runId, prints) =>
     const stands = yield* T3.store.entries(`stands/${runId}/`, Stand);
     if (stands.length === 0) return null;
     const left = [];
+    const warnings = [];
     for (const { key, value: stand } of stands) {
       const named = `the stand \`${stand.env.EPIC_ID}\``;
       const down = yield* withSnapshot(stand.cwd, stand.head, (cwd) => {
         const env = { ...stand.env, EPIC_ROOT: cwd, EPIC_REPO_ROOT: cwd };
         return ran({ ...stand, lock: stand.cwd, cwd, env }, "stack-down", stand.down, prints);
       });
+      if (down.warning) warnings.push(down.warning);
       if (down.code === 0) yield* T3.store.entry(key, Stand).delete;
       else left.push(`${named} did not stop: \`${stand.down}\` exited ${down.code}: ${down.tail.slice(-500).trim()}\n\n${printed(stand, "stack-down")}`);
     }
-    return { stopped: left.length === 0, said: left.join("\n\n") || "its stand is stopped" };
+    return { stopped: left.length === 0, said: [...left, ...warnings].join("\n\n") || "its stand is stopped" };
   });
 // A cancelled run cannot resume a failed step. Retry the saved commands here and leave
 // any remaining stands to block both a new program run and a direct claim on its checkout.

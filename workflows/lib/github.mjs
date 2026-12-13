@@ -77,8 +77,11 @@ export const ownComments = (cwd, issue) =>
 const DONE =
   "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url stateReason subIssues(first: 100) { nodes { url stateReason } } } } } } }";
 export const completed = (nodes) => nodes.filter((n) => n.stateReason === "COMPLETED").flatMap((n) => [n.url, ...completed(n.subIssues?.nodes ?? [])]);
-export const doneUnder = (cwd, issue) =>
-  Effect.map(json(cwd, "api", "graphql", "-f", `query=${DONE}`, "-f", `url=${issue}`), (r) => completed(r.data.resource.subIssues.nodes));
+export const milestonesOf = (cwd, issue) =>
+  Effect.map(json(cwd, "api", "graphql", "-f", `query=${DONE}`, "-f", `url=${issue}`), (r) => {
+    const nodes = r.data.resource.subIssues.nodes;
+    return { urls: nodes.map((n) => n.url), done: completed(nodes) };
+  });
 
 // What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
 // "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository
@@ -170,33 +173,48 @@ export const unread = (cwd, issue, shown) =>
     return fresh(comments.nodes, seen);
   });
 
-const EDIT = "query($id: ID!) { node(id: $id) { ... on IssueComment { id lastEditedAt } } }";
+const EDITS = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on IssueComment { id lastEditedAt } } }";
 export const acknowledge = (cwd, messages) =>
   Effect.gen(function* () {
+    const latest = [...new Map(messages.map(({ id, lastEditedAt }) => [id, { id, lastEditedAt }])).values()];
     let made = 0;
-    for (const message of new Map(messages.map((c) => [c.id, c])).values()) {
-      const { id, lastEditedAt } = message;
-      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${EDIT}`, "-f", `id=${id}`);
-      if (!data.node || revision(data.node) !== revision(message)) continue;
-      if (yield* markRead(cwd, [id])) {
-        if (lastEditedAt) yield* receipt(id).set(lastEditedAt);
-        made++;
-      }
+    for (let i = 0; i < latest.length; i += COMMENT_BATCH) {
+      const batch = latest.slice(i, i + COMMENT_BATCH);
+      const ids = batch.flatMap(({ id }) => ["-f", `ids[]=${id}`]);
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${EDITS}`, ...ids);
+      const current = new Set(data.nodes.filter(Boolean).map(revision));
+      made += yield* markRead(cwd, batch.filter((c) => current.has(revision(c))));
     }
     return made;
   });
-// 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
-// fails costs only that: the comment is read once more. How many were made.
-export const markRead = (cwd, ids) =>
+
+// GraphQL can return successful reactions alongside errors, even when gh exits nonzero.
+// Check each alias and the revision GitHub returned before recording its receipt.
+export const markRead = (cwd, batch) =>
   Effect.gen(function* () {
+    if (!batch.length) return 0;
+    const variables = batch.map((_, i) => `$id${i}: ID!`).join(", ");
+    const writes = batch.map((_, i) =>
+      `r${i}: addReaction(input: {subjectId: $id${i}, content: EYES}) { reaction { content } subject { id ... on IssueComment { lastEditedAt } } }`).join(" ");
+    const ids = batch.flatMap(({ id }, i) => ["-f", `id${i}=${id}`]);
+    const result = yield* exec("gh", ["api", "graphql", "-f", `query=mutation(${variables}) { ${writes} }`, ...ids], cwd);
+    let response;
+    try {
+      response = JSON.parse(result.stdout);
+    } catch (error) {
+      if (result.code) return 0; // A transport failure left no receipts to check.
+      throw error;
+    }
+    const { data, errors = [] } = response;
+    if (!data || (result.code && !errors.length) || errors.some((e) => !e.path?.length)) return 0;
     let made = 0;
-    for (const id of ids) {
-      const reacted = yield* exec(
-        "gh",
-        ["api", "graphql", "-f", "query=mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { clientMutationId } }", "-f", `id=${id}`],
-        cwd,
-      );
-      if (reacted.code === 0) made++;
+    for (const [i, message] of batch.entries()) {
+      const key = `r${i}`;
+      const row = data[key];
+      if (errors.some((e) => e.path[0] === key) || row?.reaction?.content !== "EYES" ||
+          !row.subject || revision(row.subject) !== revision(message)) continue;
+      if (message.lastEditedAt) yield* receipt(message.id).set(message.lastEditedAt);
+      made++;
     }
     return made;
   });
@@ -216,7 +234,7 @@ export const ASKS = { question: "An agent asks", plan: "Plan to approve", work: 
 // own; `why` the run does not decide it, as a sentence; `facts`, what speaks for and against each choice; and `folded`,
 // by its heading, what they may look up (a plan, a summary, folders). An empty one is left out. Of the `data` of a
 // question T3 shows `body` alone, and of a choice's description two lines, about 80 characters. `kind` is one of `ASKS`.
-// The issue and pending notice get the public question. Only the T3 ask gets `private_`, the stand's addresses and logins.
+// The issue and pending notice get the public question. Only the T3 ask gets `private_`, the private details.
 export const questions = (cwd, issue, runId, { watcher, thread }) => (name, { title, kind, choices, decide, why, facts = [], folded = {} }, private_ = "") =>
   Effect.gen(function* () {
     const join = (...parts) => parts.filter(Boolean).join("\n\n");
@@ -307,8 +325,23 @@ export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
 export const delivery = (required, name, returns, body) =>
   required ? Effect.map(step(name, { returns }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns }, body);
 
-const fields = "body,url,state,isDraft,headRefName,headRefOid,headRepository,baseRefName";
-const targetOf = (cwd) => json(cwd, "repo", "view", "--json", "id,url,defaultBranchRef");
+const fields = "url state isDraft headRefName headRefOid headRepository { id } baseRefName body";
+const targetFields = "id url defaultBranchRef { name }";
+const LIST = `query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    ${targetFields}
+    pullRequests(first: 100, after: $endCursor, headRefName: $branch, states: [OPEN]) {
+      nodes { ${fields} title } pageInfo { hasNextPage endCursor }
+    }
+  }
+}`;
+const VIEW = `query($owner: String!, $name: String!, $url: URI!) {
+  repository(owner: $owner, name: $name) { ${targetFields} }
+  resource(url: $url) { ... on PullRequest { ${fields} } }
+}`;
+// gh resolves the target from the checkout independently of the supplied PR URL.
+const queryPulls = (cwd, query, variable, ...flags) =>
+  json(cwd, "api", "graphql", "-f", `query=${query}`, "-F", "owner={owner}", "-F", "name={repo}", "-f", variable, ...flags);
 const matches = (p, target, branch) =>
   p.state === "OPEN" && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
   target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
@@ -317,15 +350,16 @@ const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be op
 // Create as draft. The ready step reads GitHub again after the last edit, including on replay.
 export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
-    const target = yield* targetOf(cwd);
+    const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
+    const target = pages[0].data.repository;
     const base = target.defaultBranchRef.name;
     const text = ["--title", title.slice(0, 200), "--body", body(target.url).slice(0, BODY_LIMIT)];
-    const list = yield* json(cwd, "pr", "list", "--head", branch, "--base", base, "--state", "open", "--json", fields);
+    const list = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
     const open = list.find((p) => matches(p, target, branch));
     if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
     if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
     if (draft && !open.isDraft) return yield* Effect.fail(new Error(`${open.url} is already ready for review`));
-    yield* gh(cwd, "pr", "edit", open.url, ...text);
+    if (open.title !== text[1] || open.body !== text[3]) yield* gh(cwd, "pr", "edit", open.url, ...text);
     return open.url;
   });
 
@@ -333,7 +367,7 @@ const publication = (run) => T3.store.entry(`pulls/${run}`, S.Array(S.Struct({
   url: S.String, head: S.String, changed: S.Boolean,
 })));
 export const forgetPulls = (run) => publication(run).delete;
-const viewPull = (path, url) => json(path, "pr", "view", url, "--json", fields);
+const viewPull = (path, url) => json(path, "pr", "view", url, "--json", "state,isDraft,headRefOid");
 export const cancelledPulls = (root, run) => Effect.gen(function* () {
   const lines = [];
   for (const { url, head } of Option.getOrNull(yield* publication(run).get) ?? []) {
@@ -356,9 +390,8 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
     }));
     yield* entry.set(tracked);
     const read = ({ path, head, url }) => Effect.gen(function* () {
-      const target = yield* targetOf(path);
-      const open = yield* viewPull(path, url);
-      if (open.url !== url || !matches(open, target, branch) || open.headRefOid !== head)
+      const { data: { repository: target, resource: open } } = yield* queryPulls(path, VIEW, `url=${url}`);
+      if (!target || open?.url !== url || !matches(open, target, branch) || open.headRefOid !== head)
         return yield* mismatch(url, branch, head);
       return open;
     });
@@ -367,11 +400,12 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
     for (const pull of pulls) yield* read(pull);
     for (const [i, pull] of pulls.entries()) {
       const { path, url } = pull;
-      const open = yield* read(pull);
+      let open = yield* read(pull);
       if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
         yield* gh(path, "pr", "ready", url, ...(draft ? ["--undo"] : []));
         tracked[i].changed = !draft;
         yield* entry.set(tracked);
+        if (draft && open.body.includes(closes)) open = yield* read(pull);
       }
       if (draft && open.body.includes(closes))
         yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));

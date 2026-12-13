@@ -1,7 +1,8 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
+import { LOOP, LoopResult, bullets, launch, wavePoll, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
+import { FAN_OUT } from "./parallel.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
 import { CHANGED_RULES, Snapshot, snapshotOf, rootAt, rulesStamp, rulesText, manualChecks } from "./epic-rules.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
@@ -57,7 +58,9 @@ export const loopsOf = (ctx) =>
         if (stamp !== rulesStamp(snapshot.rules)) return yield* end(CHANGED_RULES);
         const rootHead = accepted.head;
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
-        yield* Effect.all(
+        const parent = { run: run.id, tag: input.waited?.tag ?? branch };
+        const prefix = `${run.id}/${tag}/`;
+        const started = yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
             Effect.gen(function* () {
               // A loop cut off before setup never saved its task. Replay that input, including
@@ -74,7 +77,7 @@ export const loopsOf = (ctx) =>
                 ...source, followUps: [...(source.followUps ?? []), { source: more ? "owner" : "epic", text: task }],
               } : source;
               const pending = kept ? [] : gaps[repo] ?? before?.gaps ?? [];
-              const ran = yield* child({ run: run.id, tag: input.waited?.tag ?? branch }, path, LOOP, `${run.id}/${tag}/${repo}`, {
+              const wait = yield* launch(parent, path, LOOP, prefix + repo, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
                 epic: { id, repo, working, rules: rulesFor(repo), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending },
@@ -84,16 +87,17 @@ export const loopsOf = (ctx) =>
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
               });
-              const stored = yield* step(
-                `${path}/result`,
-                { returns: S.NullOr(LoopResult), retry: READ_RETRY },
-                childResult(ran, LoopResult),
-              );
-              last[repo] = { ...ran, result: stored, source: next, gaps: pending };
+              return { repo, path, wait, source: next, gaps: pending };
             }),
           ),
-          { concurrency: "unbounded" },
+          { concurrency: FAN_OUT },
         );
+        const poll = started.length > 1 ? yield* wavePoll(parent, prefix) : null;
+        yield* Effect.all(started.map(({ repo, path, wait, source, gaps }) => Effect.gen(function* () {
+          const ran = yield* wait(poll);
+          const result = yield* step(`${path}/result`, { returns: S.NullOr(LoopResult), retry: READ_RETRY }, childResult(ran, LoopResult));
+          last[repo] = { ...ran, result, source, gaps };
+        })), { concurrency: "unbounded" });
         const lines = Object.keys(tasks).map((repo) => {
           const { result, outcome, runId } = last[repo];
           return `- \`${repo}\` (${runId}): ${result?.disposition ?? outcome} ${result?.head ?? "without a revision"}`;
@@ -136,35 +140,30 @@ export const loopsOf = (ctx) =>
     // The board of requests, settled: the loops that owe an answer first, then those with an answer to act on.
     const reconcile = (tag) =>
       Effect.gen(function* () {
+        // Only loops change the board. Journal what remains after each wave and reuse it for the verdict.
+        const after = (name) => step(`board-${name}`, { returns: Board, retry: READ_RETRY },
+          Effect.map(board(id), (rows) => rows.filter((q) => !q.answer || !q.seen)));
+        const follow = (name, repos, task) =>
+          Effect.andThen(wave(name, Object.fromEntries(repos.map((repo) => [repo, task]))), after(name));
+        let rows = yield* after(tag);
         for (let k = 1; k <= RECONCILES; k++) {
-          const owed = yield* step(`board-${tag}-${k}-asked`, { returns: Board, retry: READ_RETRY }, board(id));
-          const owing = working.filter((repo) => unanswered(owed, repo).length > 0);
+          const owing = working.filter((repo) => unanswered(rows, repo).length > 0);
           if (owing.length > 0)
-            yield* wave(
-              `${tag}-requests-${k}`,
-              Object.fromEntries(
-                owing.map((repo) => [
-                  repo,
-                  `Other repositories of the epic wait for this repository's answer to their requests, listed each ` +
-                    `round under "The epic": build each or refuse it with the reason, and answer it.`,
-                ]),
-              ),
+            rows = yield* follow(
+              `${tag}-requests-${k}`, owing,
+              `Other repositories of the epic wait for this repository's answer to their requests, listed each ` +
+                `round under "The epic": build each or refuse it with the reason, and answer it.`,
             );
-          const given = yield* step(`board-${tag}-${k}-answered`, { returns: Board, retry: READ_RETRY }, board(id));
-          const acting = working.filter((repo) => unseen(given, repo).length > 0);
+          const acting = working.filter((repo) => unseen(rows, repo).length > 0);
           if (acting.length > 0)
-            yield* wave(
-              `${tag}-answers-${k}`,
-              Object.fromEntries(
-                acting.map((repo) => [
-                  repo,
-                  `Other repositories answered this repository's requests, listed each round under "The epic": ` +
-                    `build on what each \`done\` gives, and do without what was \`refused\`.`,
-                ]),
-              ),
+            rows = yield* follow(
+              `${tag}-answers-${k}`, acting,
+              `Other repositories answered this repository's requests, listed each round under "The epic": ` +
+                `build on what each \`done\` gives, and do without what was \`refused\`.`,
             );
-          if (owing.length === 0 && acting.length === 0) return;
+          if (owing.length === 0 && acting.length === 0) break;
         }
+        return rows;
       });
     return { rulesFor, wave, settle, reconcile };
   });

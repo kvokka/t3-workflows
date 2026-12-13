@@ -24,6 +24,7 @@ T3.stop = (reason) => Effect.fail(new Error(reason));
 T3.ask = () => Effect.succeed({ value: { choice: "more", reason: "keep my work" } });
 const { default: epic } = await import("../epic.mjs");
 const { fromText } = await import("./step.mjs");
+const { declare, seenBy } = await import("./requests.mjs");
 
 try {
   for (const cwd of Object.values(worktrees)) {
@@ -38,9 +39,9 @@ try {
   commit(root, rules, "accepted text");
   commit(root, "check", "exit 0");
   const base = head(web);
-  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "overview", "recover"]) {
+  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "overview", "recover", "board"]) {
     const rootTask = ["red", "green", "overview", "recover"].includes(id);
-    const jobs = rootTask ? ["root", "api"] : ["api"];
+    const jobs = rootTask ? ["root", "api"] : id === "board" ? ["api", "web"] : ["api"];
     const journal = replay();
     const runs = [];
     let accepted, summary;
@@ -59,14 +60,25 @@ try {
       return { outcome: "done", value: { done: "built", owner: [], details: "" } };
     });
     T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
-    T3.start = ({ name }, input, { key }) => Effect.sync(() => {
+    let pause = true;
+    T3.start = ({ name }, input, { key }) => Effect.gen(function* () {
       const { repo, rootHead } = input.epic;
       const runId = key.replaceAll("/", "-");
       const retry = key.includes("/build-more-");
       const stopped = id === "recover" && repo === "root" && !retry;
       assert.equal(rootHead, accepted);
       assert.match(input.epic.rules, /accepted text/);
-      if (repo === "root") {
+      if (id === "board") {
+        const request = { id: "color", to: "web", need: "blue", why: "theme" };
+        const answer = { id: "color", from: "api", status: "done", note: "ready" };
+        const { rows } = yield* seenBy(id, repo);
+        if (key.includes("/build-answers-") && pause) {
+          pause = false;
+          throw new Error("interrupted before receipt");
+        }
+        if (repo === "api") yield* declare(id, repo, [request], [], rows);
+        else if (key.includes("/build-requests-")) yield* declare(id, repo, [], [answer], rows);
+      } else if (repo === "root") {
         if (stopped) writeFileSync(join(root, rules), "unfinished");
         else if (retry) {
           assert.deepEqual(input.followUps, [{ source: "owner", text: "keep my work" }]);
@@ -84,11 +96,12 @@ try {
       records.set("run-results/" + runId, {
         disposition: stopped ? "stopped" : "passed", outcome: "checked", head: head(input.worktree),
         branch: "epic/" + id, worktree: input.worktree, score: 9, summary: stopped ? "outdated summary" : "latest " + repo,
-        ...(repo === "api" && { rootHead }),
+        ...(repo !== "root" && { rootHead }),
       });
       return { runId };
     });
     const run = () => journal.run(epic.body({ root, worktrees, task: "Build", planReviewers: [], base: "main" }, { id }));
+    if (id === "board") await assert.rejects(run(), /interrupted before receipt/);
     if (["moved", "dirty", "switched", "late"].includes(id)) {
       await assert.rejects(run(), /Expected a clean .*web/);
       assert.ok(!records.has("run-results/" + id));
@@ -98,6 +111,13 @@ try {
     const result = records.get("run-results/" + id);
     assert.equal(Boolean(result), !["moved", "dirty", "switched"].includes(id));
     if (result) {
+      const reads = [...journal.journal.keys()].filter((name) => name.startsWith("board-"));
+      if (id === "board") {
+        assert.deepEqual(reads, ["board-build", "board-build-requests-1", "board-build-answers-1"]);
+        assert.deepEqual(fromText(journal.journal.get(reads.at(-1))), []);
+        assert.equal(records.get("epic/board/board")[0].seen, true);
+        assert.equal(runs.length, 4);
+      } else if (id !== "recover") assert.deepEqual(reads, ["board-build"]);
       assert.equal(result.disposition, ["red", "docs-red", "recover"].includes(id) ? "failed" : "passed");
       assert.equal(journal.journal.has("final-ci-root"), !rootTask && id !== "same");
       if (id === "docs-red") {

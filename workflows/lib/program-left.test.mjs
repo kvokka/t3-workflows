@@ -88,11 +88,11 @@ try {
   const earlier = "Use the existing file";
   records.get(keptKey(three.id)).answers = [earlier];
   records.set(keptKey(resumed.id), { ...kept, answers: [earlier, "Write CSV"], history: [
-    "### Round 2, review: 7/10\n" + "x".repeat(7000), "### Round 3, coder: blocked\nready for the format",
+    "### Round 2, review: 7/10\n" + "x".repeat(7000) + "last blocker", "### Round 3, coder: blocked\nready for the format",
   ] });
   records.set(keptKey(later.id), { ...kept, answers: ["Use UTF-8"], history: [] });
   const handoff = await leftOf(places, "program/p", [later, resumed, three]).run();
-  assert.match(handoff, /7\/10.*ready for the format.*Use the existing file.*Write CSV.*Use UTF-8/s);
+  assert.match(handoff, /7\/10.*last blocker.*ready for the format.*Use the existing file.*Write CSV.*Use UTF-8/s);
   assert.equal(handoff.split(earlier).length, 2);
   for (const { id } of [later, resumed, three]) assert.ok(handoff.includes(keptKey(id)));
 

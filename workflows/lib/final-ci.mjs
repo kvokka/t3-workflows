@@ -2,6 +2,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rootAt } from "./epic-rules.mjs";
+import { CI_LIMIT } from "./parallel.mjs";
 import { live } from "./live.mjs";
 import { Ci, budgetsOf, ciOf, ciOfProject } from "./review-loop-ci.mjs";
 import { publicStep } from "./shell.mjs";
@@ -20,18 +21,22 @@ export const passedCI = (result, head) =>
 // Only the copies assembled for this result acquire the new root on success.
 export const recheck = (run, prefix, branch, root, pending) =>
   Effect.gen(function* () {
-    const failures = [];
-    for (const project of pending) {
+    const checks = yield* Effect.all(pending.map((project) => {
       const { repo, worktree, head } = project;
       const name = `${prefix}-${repo}`;
-      const check = yield* live(name, { returns: Ci }, (prints) => Effect.gen(function* () {
+      return live(name, { returns: Ci }, (prints) => Effect.gen(function* () {
         yield* rootAt(worktree, branch, head);
         const { ci } = yield* ciOfProject(worktree, head);
         return yield* finalCI(project, root, branch, ci, join(tmpdir(), `epic-ci-${run.id.slice(0, 8)}`), prints);
       }));
+    }), { concurrency: CI_LIMIT });
+    const failures = [];
+    for (const [i, project] of pending.entries()) {
+      const { repo, head } = project;
+      const check = checks[i];
       if (!passedCI(check, head)) {
         const pair = repo === "root" ? "" : ` with root ${root.head}`;
-        failures.push(publicStep(run.id, name, `${repo} at ${head} failed CI${pair} (exit ${check.code})`));
+        failures.push(publicStep(run.id, `${prefix}-${repo}`, `${repo} at ${head} failed CI${pair} (exit ${check.code})`));
       } else if (repo !== "root") project.rootHead = root.head;
     }
     return failures;

@@ -1,4 +1,6 @@
 // Summarize the revision the agents saw. Only the final tree check decides the run's status.
+import { lastReview } from "./review-loop-history.mjs";
+import { loopSlot } from "./parallel.mjs";
 import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
@@ -11,7 +13,7 @@ const S = Schema;
 const rounds = (history, previous, continued) => {
   if (!continued) return history.join("\n\n") || "(none)";
   const through = previous?.through ?? 0;
-  const review = history.findLastIndex((line) => /^### Round \d+, review:/.test(line));
+  const review = lastReview(history);
   return [
     runLink(continued, "Previous run and original evidence"),
     previous && previous.run !== continued && runLink(previous.run, "Latest summary"), previous?.text,
@@ -20,13 +22,28 @@ const rounds = (history, previous, continued) => {
   ].filter(Boolean).join("\n\n");
 };
 
+// Only an epic writes its own final summary. Give it the complete short reports in private,
+// or let the loop's summarizer handle a longer or more involved history.
+const directReport = (input, id, history, { coded, review, ciRun }) => {
+  const c = coded.value;
+  if (!input.epic || !input.waited || input.continue || input.begun || input.followUps?.length || input.summarizer ||
+      coded.name !== "coder-1" || review.name !== "reviewer-1" || ciRun.unreadable ||
+      c.question || c.checks?.length || c.requests.length || c.answers?.length || c.resolved?.length ||
+      c.process?.length || review.value.process?.length) return null;
+  const root = input.epic.repo === "root" ? "" : ` with root ${input.epic.rootHead}`;
+  const text = `${runLink(id, "CI and review")} at ${ciRun.head}${root}\n\n${history.join("\n\n")}`;
+  return text.length <= 3000 ? text : null;
+};
+
 export const ending = ({ input, run, prompts, budget, workspaceOf, history, answers, state }) =>
-  (reason, setup, reviewedHead, counts) =>
+  (reason, setup, approved, counts) =>
     Effect.gen(function* () {
       const { task, program, headline, lastCi, feedback, score, summarized } = state();
+      const reviewedHead = approved?.ciRun.head;
+      const direct = approved && directReport(input, run.id, history, approved);
       let summary = null;
       let checkpoint;
-      if (setup) {
+      if (setup && !direct) {
         const head = reviewedHead ?? (yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head)));
         const render = (ci) => fill(prompts.summary, {
           outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,
@@ -35,14 +52,14 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
           history: rounds(history, summarized, input.continue),
           ci,
         });
-        const summed = yield* oneShot(run.id, "summary", {
+        const summed = yield* loopSlot(oneShot(run.id, "summary", {
           project: input.project,
           workspace: workspaceOf(setup),
           model: input.summarizer ?? SUMMARIZER,
           title: `${headline} · summary`,
           timeout: SUMMARY_TIMEOUT,
           brief: yield* budget(render(lastCi), () => render(feedback)),
-        });
+        }));
         summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.notice})`;
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
@@ -57,7 +74,8 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
             `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
           worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null,
           ...(passed && rootHead && { rootHead }),
-          score, summary,
+          // A stopped loop can appear verbatim in a public question. Keep raw reports out.
+          score, summary: passed && direct ? direct : summary,
         };
         yield* resultOf(run.id, LoopResult).set(verdict);
         return verdict;

@@ -20,12 +20,14 @@ export const live = (name, options, body, every = EVERY) =>
   Effect.gen(function* () {
     const read = new Map(); // a file -> the bytes of it already shown
     const over = Promise.withResolvers();
+    let titles = "";
     // The whole lines printed since the last look, once there are some; null when the step is over and all is shown. A
     // log that outlives its script is read to its end; of one that does not, the step's own result holds the end.
     const printed = async () => {
       for (;;) {
         const last = await Promise.race([over.promise, delay(every, false, { ref: false })]);
-        let text = "";
+        let text = titles;
+        titles = "";
         for (const [path, from] of read) {
           let start = from;
           let bytes;
@@ -54,7 +56,8 @@ export const live = (name, options, body, every = EVERY) =>
       for (let n = 1, text; (text = yield* Effect.promise(printed)) !== null; )
         while ((yield* step(`${name}/out-${n++}`, { returns: S.String }, Effect.succeed(text))) !== text);
     });
-    const ran = Effect.ensuring(step(name, options, body((path) => read.set(path, 0))), Effect.sync(() => over.resolve(true)));
+    const report = (line) => { titles = (titles + line + "\n").slice(-READ); };
+    const ran = Effect.ensuring(step(name, options, body((path) => read.set(path, 0), report)), Effect.sync(() => over.resolve(true)));
     const [result] = yield* Effect.all([ran, follow], { concurrency: "unbounded" });
     return result;
   });

@@ -49,7 +49,7 @@ const entry = (epic) => T3.store.entry(`epic/${epic}/board`, Board);
 const rowsOf = (saved) => Option.getOrNull(saved) ?? [];
 export const board = (epic) => Effect.map(entry(epic).get, rowsOf);
 
-// Inside a step of `repo`'s loop: the board, and in a line what it holds for `repo`, for whoever follows the run.
+// Journal only the requests this repository can act on.
 export const Seen = S.Struct({ said: S.String, rows: Board });
 export const seenBy = (epic, repo) =>
   Effect.map(board(epic), (rows) => ({
@@ -58,28 +58,34 @@ export const seenBy = (epic, repo) =>
         ? "the board of the epic is empty"
         : `${rows.length} on the board; to \`${repo}\`, unanswered: ${unanswered(rows, repo).length}; ` +
           `of \`${repo}\`, answered and not yet shown: ${unseen(rows, repo).length}`,
-    rows,
+    rows: rows.filter((q) => q.from === repo || q.to === repo),
   }));
 
 // Merge into the current board. Never copy answers or receipts back from the coder's snapshot.
 export const declare = (epic, repo, requests, answers, shown) =>
-  entry(epic).update((saved) => {
-    const current = rowsOf(saved);
-    const saw = (q) => shown.some((row) => row.revision === q.revision);
-    const others = current.filter((q) => q.from !== repo).map((q) => {
-      if (q.to !== repo || !saw(q)) return q;
-      const a = answers.find((a) => a.from === q.from && a.id === q.id);
-      if (!a || (q.answer?.status === a.status && q.answer.note === a.note)) return q;
-      return { ...q, revision: randomUUID(), answer: { status: a.status, note: a.note }, seen: false };
-    });
-    const own = requests.map((request) => {
-      const q = current.find((q) => q.from === repo && q.id === request.id);
-      if (!q || q.to !== request.to || q.need !== request.need || q.why !== request.why)
-        return { from: repo, ...request, revision: randomUUID(), answer: null, seen: false };
-      return q.answer && saw(q) ? { ...q, seen: true } : q;
-    });
-    return [...others, ...own];
-  });
+  T3.store.transaction(Effect.gen(function* () {
+    const store = entry(epic);
+    const current = rowsOf(yield* store.get);
+    const revisions = new Set(shown.map((q) => q.revision));
+    const fresh = new Map(requests.map((q) => [q.id, q]));
+    const next = [];
+    for (const q of current) {
+      const saw = revisions.has(q.revision);
+      if (q.from === repo) {
+        const kept = fresh.get(q.id);
+        if (!kept || q.to !== kept.to || q.need !== kept.need || q.why !== kept.why) continue;
+        fresh.delete(q.id);
+        next.push(q.answer && saw && !q.seen ? { ...q, seen: true } : q);
+      } else {
+        const a = q.to === repo && saw && answers.find((a) => a.from === q.from && a.id === q.id);
+        if (!a || (q.answer?.status === a.status && q.answer.note === a.note)) next.push(q);
+        else next.push({ ...q, revision: randomUUID(), answer: { status: a.status, note: a.note }, seen: false });
+      }
+    }
+    for (const request of fresh.values())
+      next.push({ from: repo, ...request, revision: randomUUID(), answer: null, seen: false });
+    if (next.length !== current.length || next.some((q, i) => q !== current[i])) yield* store.set(next);
+  }));
 
 export const unanswered = (rows, repo) => rows.filter((q) => q.to === repo && !q.answer);
 export const unseen = (rows, repo) => rows.filter((q) => q.from === repo && q.answer && !q.seen);

@@ -38,7 +38,11 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   }
   if (line.startsWith("issue close")) return calls.push(["close", args[2]]), done(null, "", "");
   if (line.startsWith("api repos/")) return done(null, JSON.stringify(said), "");
-  if (line.includes("addReaction")) return calls.push(["seen"]), done(null, "{}", "");
+  if (line.includes("addReaction")) {
+    assert.ok(args.includes("id0=" + said.node_id));
+    calls.push(["seen"]);
+    return done(null, JSON.stringify({ data: { r0: { subject: { id: said.node_id }, reaction: { content: "EYES" } } } }), "");
+  }
   if (line.startsWith("api graphql")) return done(null, JSON.stringify({ data: { resource: { ...issue, url: URL } } }), "");
   if (line.startsWith("issue comment")) return calls.push(["reply", args.at(-1)]), done(null, "https://reply", "");
   return done({ code: 1 }, "", `unexpected: gh ${line}`);

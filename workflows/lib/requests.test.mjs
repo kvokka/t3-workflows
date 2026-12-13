@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validate } from "./test-runtime.mjs";
+import { records, validate } from "./test-runtime.mjs";
 
-const { board, declare, unseen, Requests } = await import("./requests.mjs");
+const { board, declare, seenBy, unseen, Requests } = await import("./requests.mjs");
 const { coderResult } = await import("./review-loop-schemas.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const epic = (repo) => ({ repo, working: ["client", "server", "other", "proxy"] });
@@ -18,6 +18,36 @@ const setup = async () => {
   await answer(await read(), ready);
   return read();
 };
+
+test("parallel declarations merge unseen rows and replay leaves an unchanged board unwritten", async () => {
+  const id = "parallel";
+  const view = async (repo) => (await seenBy(id, repo).run()).rows;
+  const save = (repo, requests, shown = [], answers = []) => declare(id, repo, requests, answers, shown).run();
+  await save("client", []);
+  assert.ok(!records.has("epic/parallel/board"));
+  await Promise.all([
+    save("client", [csv]),
+    save("other", [{ ...csv, to: "proxy" }]),
+    save("server", [{ ...csv, to: "client" }]),
+  ]);
+  const client = await view("client"), server = await view("server");
+  assert.deepEqual(client.map((q) => q.from).sort(), ["client", "server"]);
+  assert.deepEqual(server, client);
+  const answer = () => save("server", [], server, [ready]);
+  await answer();
+  const saved = records.get("epic/parallel/board");
+  await answer();
+  await save("client", [csv], client);
+  assert.equal(records.get("epic/parallel/board"), saved);
+  assert.equal((await view("other")).length, 1);
+  const latest = await view("client");
+  assert.deepEqual(unseen(latest, "client").map((q) => q.answer.note), [ready.note]);
+  await save("client", [csv], latest);
+  const received = records.get("epic/parallel/board");
+  await save("client", [csv], latest);
+  assert.equal(records.get("epic/parallel/board"), received);
+  assert.equal(unseen(await view("client"), "client").length, 0);
+});
 
 test("a reused id cannot pass with a previous answer", async () => {
   for (const change of [{ need: "JSON" }, { why: "reports" }, { to: "proxy" }]) {
