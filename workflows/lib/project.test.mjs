@@ -1,13 +1,14 @@
 // The bootstrap CLI checks working files. An epic and a program read the same map at a commit.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import "./test-runtime.mjs";
+import { records } from "./test-runtime.mjs";
 import { configOf } from "./epic-repos.mjs";
 import { setupOf } from "./program-places.mjs";
+import { resumeOf } from "./program-resume.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "bootstrap-"));
 process.env.HOME = tmp;
@@ -73,7 +74,7 @@ try {
   assert.match(ok(check(args)), /local changes/);
 
   const launch = [...args, "--base", "feature"];
-  fails(check(launch), /differ.*worker\/t3.json/);
+  fails(check(launch), /worker at .*differ.*worker\/feature\/t3.json/);
   git(member, "restore", "t3.json");
   const selected = ok(check([...launch, "--t3"], [{ workspaceRoot: root }, { workspaceRoot: worker }]));
   assert.match(selected, /registered in T3/);
@@ -84,7 +85,7 @@ try {
   assert.match(mismatch.stdout, /HEAD: review-loop/);
   const topics = "engineering/system/rules";
   mkdirSync(join(feature, topics), { recursive: true });
-  const system = [...launch, "--system"];
+  const system = [...launch, "--system", "root,worker"];
   fails(check(system), /rules\.md/);
   const shared = join(feature, "engineering/system/rules.md");
   const overview = join(feature, "engineering/system/overview.md");
@@ -150,6 +151,77 @@ try {
     await assert.rejects(setupOf(root, "program/invalid", undefined, "invalid").run(), message);
     assert.equal(git(root, "branch", "--list", "program/invalid"), "");
   }
+
+  // Exercise the published examples through handoff, with no project commands or live registration.
+  const template = (file) => readFileSync(new URL(`../../../dot_claude/skills/project-bootstrap/${file}`, import.meta.url), "utf8");
+  const example = (file) => /^```json\n([^]*?)^```$/m.exec(template(file))[1];
+  writeFileSync(join(feature, "epic.json"), example("SKILL.md"));
+  for (const cwd of [feature, member]) writeFileSync(join(cwd, "t3.json"), example("gates.md"));
+  writeFileSync(shared, template("rules-system.md"));
+  writeFileSync(overview, "# The repositories\n\nroot and worker\n");
+  const sections = template("rules-system-topics.md").split(/^## /m).slice(1);
+  assert.ok(sections.length);
+  for (const section of sections) {
+    const [, file, body] = /^`([\w-]+\.md)`\n\n```markdown\n([^]*?)^```$/m.exec(section);
+    assert.doesNotMatch(body, /^When:.*<[^>]+>/m);
+    writeFileSync(join(feature, topics, file), body);
+  }
+  const bases = { root: commit(feature), worker: commit(member) };
+  const handoff = ok(check([...system, "--t3"], [project(root), project(worker)]));
+  assert.match(handoff, /Program route at feature: epic/);
+  assert.match(handoff, /registered in T3/);
+  for (const path of [feature, member]) assert.ok(handoff.includes(`checking ${path}`));
+  assert.equal((await configOf(root, "feature").run()).repos.worker.base, bases.worker);
+  fails(check([...system, "--t3"], [project(root)]), /No active T3 project at .*worker/);
+  fails(check([...launch, "--system", "root,worker,api"]), /Expected --system api,root,worker, got root,worker/);
+  rmSync(join(feature, "epic.json"));
+  commit(feature);
+  fails(check(system), /Expected --system root,worker, got root \(review-loop\)/);
+  assert.match(ok(check(["--base", "feature", "--system", "root"])), /feature: review-loop/);
+
+  // Reject even the last member before saving a ledger, creating worktrees or running setup.
+  const branch = "program/preflight";
+  const worktrees = () => [root, worker].map((path) => git(path, "worktree", "list", "--porcelain"));
+  const marker = join(tmp, "setup");
+  writeFileSync(join(feature, "epic.json"), example("SKILL.md"));
+  write(feature, "t3.json", { scripts: [...gate.scripts, { name: "setup", runOnWorktreeCreate: true, command: 'touch "$HOME/setup"' }] });
+  const heads = { root: commit(feature) };
+  write(member, "t3.json", {});
+  heads.worker = commit(member);
+  let before = worktrees();
+  const prepare = (resume) => setupOf(root, branch, "feature", "preflight", resume).run();
+  const missingGate = /worker at .*has no script named ci/;
+  await assert.rejects(prepare(), missingGate);
+  assert.deepEqual(worktrees(), before);
+  writeFileSync(join(feature, topics, "gate.md"), "When:   ");
+  commit(feature);
+  before = worktrees();
+  await assert.rejects(prepare(), /gate.md has no line/);
+  assert.deepEqual(worktrees(), before);
+  git(feature, "mv", topics, "engineering/system/archive");
+  symlinkSync("archive", join(feature, topics));
+  commit(feature);
+  before = worktrees();
+  await assert.rejects(prepare(), /engineering\/system\/rules must be a directory/);
+  assert.equal(records.has(`${branch}/bases`), false);
+  for (const path of [root, worker]) assert.equal(git(path, "branch", "--list", branch), "");
+  assert.deepEqual(worktrees(), before);
+  assert.equal(existsSync(marker), false);
+
+  // Recovery checks the program heads even when the recorded bases have valid scripts.
+  records.set(`${branch}/bases`, bases);
+  git(root, "branch", branch, heads.root);
+  git(worker, "branch", branch, heads.worker);
+  await assert.rejects(prepare({ repos: { root, worker }, heads }), missingGate);
+  assert.deepEqual(worktrees(), before);
+  assert.equal(existsSync(marker), false);
+
+  // In fresh clones a bad remote head also blocks restoration of the earlier branches.
+  const fresh = join(tmp, "resume", "o");
+  for (const [name, path] of Object.entries({ root, worker }))
+    git(tmp, "clone", "-q", "--single-branch", path, join(fresh, name));
+  await assert.rejects(resumeOf("preflight", branch, join(fresh, "root"), "main", null, [], "resume").run(), missingGate);
+  for (const name of ["root", "worker"]) assert.equal(git(join(fresh, name), "branch", "--list", branch), "");
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

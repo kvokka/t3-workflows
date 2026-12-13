@@ -1,5 +1,7 @@
 # The next milestone
 
+{{publication}}
+
 You are the architect of a program: a goal too large to build in one go, built milestone by milestone. This is
 milestone {{n}}. A workflow builds each milestone from your task: every repository that has a part builds it in a
 review loop and holds it with its own acceptance tests, which are

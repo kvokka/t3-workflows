@@ -29,7 +29,7 @@ try {
   for (const cwd of Object.values(worktrees)) {
     mkdirSync(cwd, { recursive: true });
     git(cwd, "init", "-qb", "main");
-    const ci = 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
+    const ci = cwd === root ? 'if grep -qx docs-red outline; then exit 42; fi' : 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
     commit(cwd, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: "exit 23" }] }));
   }
   commit(root, "epic.json", JSON.stringify({ repos }));
@@ -38,8 +38,8 @@ try {
   commit(root, rules, "accepted text");
   commit(root, "check", "exit 0");
   const base = head(web);
-  for (const id of ["moved", "dirty", "switched", "late", "ok", "red", "green", "recover"]) {
-    const rootTask = ["red", "green", "recover"].includes(id);
+  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "overview", "recover"]) {
+    const rootTask = ["red", "green", "overview", "recover"].includes(id);
     const jobs = rootTask ? ["root", "api"] : ["api"];
     const journal = replay();
     const runs = [];
@@ -47,7 +47,7 @@ try {
     T3.agent = journal.agent((name, { brief }) => {
       if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
       if (name === "plan-1") {
-        accepted = commit(root, "outline", id);
+        accepted = id === "same" ? head(root) : commit(root, "outline", id);
         return { outcome: "done", value: {
           title: "Build", root: "plan", criteria: ["built"], seams: [], replies: [],
           repos: jobs.map((repo) => ({ repo, task: "build", done: "works", rules: [] })),
@@ -72,7 +72,8 @@ try {
           assert.deepEqual(input.followUps, [{ source: "owner", text: "keep my work" }]);
           assert.equal(readFileSync(join(root, rules), "utf8"), "unfinished");
           commit(root, rules, "finished");
-        } else commit(root, "check", id === "red" ? "exit 9" : "exit 0\n# new check");
+        } else if (id === "overview") commit(root, "engineering/system/overview.md", "Reference");
+        else commit(root, "check", id === "red" ? "exit 9" : "exit 0\n# new check");
       } else {
         commit(api, "feature", id);
         if (id === "moved") commit(web, "extra", "unreviewed");
@@ -97,7 +98,12 @@ try {
     const result = records.get("run-results/" + id);
     assert.equal(Boolean(result), !["moved", "dirty", "switched"].includes(id));
     if (result) {
-      assert.equal(result.disposition, id === "red" ? "failed" : "passed");
+      assert.equal(result.disposition, ["red", "docs-red", "recover"].includes(id) ? "failed" : "passed");
+      assert.equal(journal.journal.has("final-ci-root"), !rootTask && id !== "same");
+      if (id === "docs-red") {
+        assert.match(result.outcome, /root .*failed CI .*exit 42/);
+        assert.equal(fromText(journal.journal.get("final-ci-root")).head, accepted);
+      }
       assert.deepEqual(Object.fromEntries(result.repos.map((r) => [r.repo, r.head])), {
         root: rootTask ? head(root) : accepted, api: head(api), web: base,
       });
@@ -105,6 +111,7 @@ try {
       assert.equal(journal.journal.has("final-ci-api"), rootTask);
       if (rootTask) assert.equal(fromText(journal.journal.get("final-ci-api")).code, id === "red" ? 9 : 0);
       if (id === "recover") {
+        assert.match(result.outcome, /Shared rules changed/);
         assert.doesNotMatch(summary, /outdated summary/);
         assert.match(summary, /latest root/);
         const readme = readFileSync(new URL("../epic/README.md", import.meta.url), "utf8");

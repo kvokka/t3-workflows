@@ -1,32 +1,17 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
-// for the run that waits for it, the worktrees it no longer needs, and the thread told.
+// for the run that waits for it, the worktrees it no longer needs, and the final notice.
 import { oneShot } from "./persist.mjs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { live } from "./live.mjs";
-import { Ci, budgetsOf, ciOf, ciOfProject } from "./review-loop-ci.mjs";
+import { recheck } from "./final-ci.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
-import { comment, delivery, marker, mergeOrder, pullRequest, push, setPulls, sign } from "./github.mjs";
+import { comment, delivery, hasCommits, marker, mergeOrder, pullRequest, pushCommit, rootFirst, setPulls, sign } from "./github.mjs";
 import { bullets, fill, git, loopPassed, notify, numbered, publicStep, resultOf } from "./shell.mjs";
-import { rootAt } from "./epic-rules.mjs";
+import { rootAt, ruleFailures } from "./epic-rules.mjs";
 import { removeWorktree } from "./epic-repos.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
 import { step, toText } from "./step.mjs";
 
 const S = Schema;
-
-// Only CI can certify a new pairing. A fixer would invalidate the member's review.
-const recheck = (member, root, branch, id) => live(`final-ci-${member.repo}`, { returns: Ci }, (prints) =>
-  Effect.gen(function* () {
-    const { repo, worktree, head } = member;
-    yield* rootAt(worktree, branch, head);
-    const { ci } = yield* ciOfProject(worktree);
-    return yield* ciOf("final", {
-      ci, prints, setup: { worktree, branch }, budgets: yield* budgetsOf(worktree),
-      logs: join(tmpdir(), `epic-ci-${id}`, repo), epic: { repo, rulesRoot: root.worktree, rootHead: root.head },
-    });
-  }));
 
 // `ctx` holds the run's values as they are when it ends.
 export const finishOf = (ctx, disposition, outcome) =>
@@ -59,20 +44,18 @@ export const finishOf = (ctx, disposition, outcome) =>
     if (disposition === "passed") {
       yield* step("accepted-trees", { returns: S.Void }, verify());
       const root = repos.find((r) => r.repo === "root");
-      const failures = [];
-      for (const member of repos) {
-        if (member === root || !tasked.has(member.repo) || member.rootHead === root.head) continue;
-        const check = yield* recheck(member, root, branch, id);
-        if (check.code || check.timedOut || !check.stable || check.head !== member.head)
-          failures.push(publicStep(run.id, `final-ci-${member.repo}`,
-            `${member.repo} at ${member.head} failed CI with root ${root.head} (exit ${check.code})`));
-        else member.rootHead = root.head;
-      }
+      const pending = repos.filter((r) => r === root
+        ? !tasked.has("root") && root.head !== places.root.base
+        : tasked.has(r.repo) && r.rootHead !== root.head);
+      const failures = yield* recheck(run, "final-ci", branch, root, pending);
+      if (root.head !== ctx.snapshot.head)
+        failures.push(...(yield* ruleFailures(run, "final-rules", root, branch, [ctx.snapshot])));
       if (failures.length) {
         disposition = "failed";
         outcome = failures.join("; ");
       }
     }
+    const notice = disposition === "stopped" ? publicStep(run.id, "result", "Epic stopped") : outcome;
     let summary = null;
     let brief = null;
     const rest = plan?.rest?.trim() || null;
@@ -85,7 +68,7 @@ export const finishOf = (ctx, disposition, outcome) =>
         timeout: SUMMARY_TIMEOUT,
         returns: Summary,
         brief: fill(prompts.summary, {
-          outcome,
+          outcome: notice,
           task,
           branch,
           places: bullets(repos.map((r) => `\`${r.repo}\`: \`${r.worktree}\`, at ${r.head}`)),
@@ -112,14 +95,14 @@ export const finishOf = (ctx, disposition, outcome) =>
           : mergeOrder(plan.repos.map((r) => r.repo), plan.seams).flatMap((name) => repos.filter((r) => r.repo === name));
       if (required && landing.length) yield* step("publish-trees", { returns: S.Void }, verify());
       // A member push can start hosted CI. Publish even an unchanged local root base it needs.
-      const publish = landing.toSorted((a, b) => Number(b.repo === "root") - Number(a.repo === "root"));
+      const publish = rootFirst(landing);
       for (const repo of publish) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
         const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.gen(function* () {
-          const changed = yield* push(repo.worktree, branch, places[name].base, repo.head);
-          if (!changed && name === "root" && landing.some((r) => r.head !== places[r.repo].base))
-            yield* git(repo.worktree, "push", "--no-follow-tags", "origin", `${repo.head}:refs/heads/${branch}`);
+          const changed = yield* hasCommits(repo.worktree, repo.head, places[name].base);
+          if (changed || (name === "root" && landing.some((r) => r.head !== places[r.repo].base)))
+            yield* pushCommit(repo.worktree, branch, repo.head, name === "root" ? null : publish[0]);
           return changed;
         }));
         if (pushed.outcome === "done" && !pushed.value) continue;
@@ -136,7 +119,7 @@ export const finishOf = (ctx, disposition, outcome) =>
                     (part
                       ? `${part.task}\n\nDone when: ${part.done}\n\nCloses ${tickets[name] ?? issue}`
                       : `What the repositories share, as the epic changed it: ${plan.root}`) +
-                    `\n\nPart of ${issue}, built by the epic \`${id}\`: ${outcome}.`,
+                    `\n\nPart of ${issue}, built by the epic \`${id}\`: ${notice}.`,
                 }),
               );
         if (opened.outcome === "done") repo.pull = opened.value;
@@ -160,8 +143,8 @@ export const finishOf = (ctx, disposition, outcome) =>
           input.root,
           issue,
           marker("epic", run.id, "end", disposition),
-          !plan ? `The epic \`${id}\` stopped: ${outcome}` :
-          `## The epic \`${id}\` ${disposition}: ${outcome}\n\n${disposition === "passed" ? "✅" : "⚠️"} ${summary ?? ""}\n\n` +
+          !plan ? `The epic \`${id}\` stopped: ${notice}` :
+          `## The epic \`${id}\` ${disposition}: ${notice}\n\n${disposition === "passed" ? "✅" : "⚠️"} ${summary ?? ""}\n\n` +
             (rest ? `🧩 **Not built here, for a later epic**\n\n${rest}\n\n` : "") +
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
@@ -191,11 +174,10 @@ export const finishOf = (ctx, disposition, outcome) =>
         if (removed.outcome === "done") gone.add(r.repo);
       }
     }
-    // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
-    // step once T3 does.
     yield* notify(
       "notify",
       input.thread,
+      run.id,
       `The epic run ${run.id} (${headline}) has ended: ${outcome}. Its work is on the branch ${branch} of each repository:\n` +
         bullets(repos.map((r) => `${r.repo}: ${[!gone.has(r.repo) && r.worktree, pulls.get(r.repo)].filter(Boolean).join(", ") || "no commits"}`)) +
         `\n\n${summary ?? ""}`,

@@ -47,7 +47,7 @@ export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* 
   const reason = sizeAdvice(workflow);
   if (issue) yield* step("gh-input-size", { returns: Schema.String },
     comment(input.root, issue, marker("input-size", run), reason));
-  yield* notify("notify", input.thread, issue ? `${issue} — ${reason}` : reason);
+  yield* notify("notify", input.thread, run, issue ? `${issue} — ${reason}` : reason);
   return yield* T3.stop(reason);
 });
 

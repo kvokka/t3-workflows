@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, git, records, replay } from "./test-runtime.mjs";
+import { fakeAge, git, projectCommand, records, replay } from "./test-runtime.mjs";
 
 const tmp = process.env.HOME = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "program-end-"));
 process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
@@ -19,15 +19,24 @@ const branch = "program/abcd1234";
 const { execFile } = childProcess;
 let accepted, worktree, pullLists, edits, pushes, runs;
 const reports = [];
+const github = [];
+let lost;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git") {
+  if (projectCommand(file, args)) {
     if (args[0] === "push") pushes++;
     return execFile(file, args, options, done);
   }
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
   const send = (data) => done(null, typeof data === "string" ? data : JSON.stringify(data), "");
   if (file === "node") return send("Usage");
+  if (file === "t3") {
+    assert.deepEqual(args, ["workflow", "show", "abcd1234", "--json"]);
+    return send({ steps: [] });
+  }
+  if (file === "mise") return send({});
+  if (file === "tail") return execFile(file, args, options, done);
   assert.equal(file, "gh");
+  github.push(...args);
   switch (args.slice(0, 2).join(" ")) {
     case "api graphql":
       return send({ data: { resource: {
@@ -58,6 +67,12 @@ Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   runs: () => Effect.succeed(runs),
   start: ({ name }, input, { key }) => Effect.sync(() => {
+    if (name === "program") {
+      assert.equal(key, "abcd1234/m2/abcd1234");
+      runs.push({ id: "next", workflow: name, status: "running", key, endedAt: null });
+      if (lost) throw new Error("lost reply");
+      return { runId: "next" };
+    }
     assert.equal(name, "review-loop");
     worktree = input.worktree;
     git(worktree, "commit", "--allow-empty", "-qm", "reviewed");
@@ -69,7 +84,10 @@ Object.assign(T3, {
   }),
 });
 const { default: program } = await import("../program.mjs");
-for (const milestones of [1, 2]) {
+const { successorKey } = await import("./program-stop.mjs");
+const input = { root, issue, goal: "Export", epic: { planReviewers: [] } };
+const run = { id: "abcd1234" };
+const setup = (command) => {
   records.clear();
   runs = [];
   reports.length = pullLists = edits = pushes = 0;
@@ -77,19 +95,63 @@ for (const milestones of [1, 2]) {
   git(tmp, "clone", "-q", origin, root);
   git(root, "config", "user.name", "t");
   git(root, "config", "user.email", "t@example.org");
-  writeFileSync(join(root, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
+  writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
   git(root, "add", ".");
   git(root, "commit", "-qm", "start");
-  const history = replay();
+  return replay();
+};
+for (const ending of ["limit", "stop", "handoff", "lost"]) {
+  const history = setup("true");
   T3.agent = history.agent(() => ({ outcome: "done", thread: "plan", value: {
     done: false, title: "Export", task: "Export", note: "",
   } }));
-  if (milestones > 1) records.set("program-stops/abcd1234", { url: issue, hard: false });
-  const input = { root, issue, goal: "Export", milestones, epic: { planReviewers: [] } };
-  await assert.rejects(history.run(program.body(input, { id: "abcd1234" })), milestones === 1 ? /limit of milestones/ : /owner stopped/);
+  if (ending === "stop") records.set("program-stops/abcd1234", { url: issue, hard: false });
+  lost = ending === "lost";
+  const body = program.body({ ...input, milestones: ending === "limit" ? 1 : 2 }, run);
+  if (ending === "handoff") assert.equal((await history.run(body)).next, "next");
+  else await assert.rejects(history.run(body), { limit: /limit of milestones/, stop: /owner stopped/, lost: /lost reply/ }[ending]);
+  assert.ok(reports.at(-1).includes(url + "/pull/3"));
+  if (ending === "limit" || ending === "stop") {
+    assert.match(reports.at(-1), ending === "limit" ? /limit of milestones/ : /owner stopped/);
+    assert.match(reports.at(-1), /\/t3 resume/);
+    assert.ok(!reports.at(-1).includes(tmp));
+  }
+  if (ending === "handoff" || lost) {
+    const other = { workflow: "program", status: "running", endedAt: null };
+    runs.push({ ...other, id: "restart", key: successorKey(run.id, 2, "other") },
+      { ...other, id: run.id, key: successorKey(run.id, 1, run.id) });
+    const cancelled = [];
+    T3.cancel = (id) => Effect.sync(() => {
+      assert.equal(records.get("program-stops/abcd1234").hard, true);
+      cancelled.push(id);
+      runs.find((r) => r.id === id).endedAt = "now";
+    });
+    const cancel = () => program.onEnd(input, { ...run, outcome: "cancelled", reason: "PRIVATE-cancel" }).run();
+    await cancel();
+    await cancel();
+    assert.deepEqual(cancelled, ["next"]);
+    assert.ok(!github.join("\n").includes("PRIVATE-cancel"));
+    assert.ok(!records.has("program-stops/other"));
+    await assert.rejects(replay().run(program.body({ ...input, chain: run.id, program: run.id, milestone: 2 }, { id: "late" })), /stopped the program/);
+  }
   assert.notEqual(git(root, "rev-parse", branch), accepted);
   assert.equal(git(origin, "rev-parse", branch), accepted);
   assert.deepEqual([pushes, pullLists, edits], [1, 1, 1]);
-  assert.ok(reports.at(-1).includes(url + "/pull/3"));
   for (const path of [root, origin, worktree]) rmSync(path, { recursive: true });
 }
+
+// The last failed gate must stay actionable without leaking the log to any GitHub call.
+github.length = 0;
+const history = setup("echo PRIVATE-diagnostic; exit 42");
+const briefs = [];
+T3.agent = history.agent((_, { brief }) => {
+  briefs.push(brief);
+  return { outcome: "done", thread: "plan", value: {
+    done: true, note: "Export", coverage: [{ criterion: "gate", repo: "root", file: "t3.json", line: 1 }],
+  } };
+});
+await assert.rejects(history.run(program.body(input, run)), /PRIVATE-diagnostic/);
+assert.match(briefs[1], /PRIVATE-diagnostic/);
+assert.match(history.journal.get("goal-ci-3").reason, /PRIVATE-diagnostic/);
+assert.match(reports.at(-1), /Final CI failed.*goal-ci-3.*run=abcd1234/);
+assert.ok(!github.some((arg) => arg.includes(tmp) || arg.includes("PRIVATE-diagnostic")));

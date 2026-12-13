@@ -13,10 +13,12 @@ export const REVIEWER_TIMEOUT = "1 hour";
 // How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
 export const LOOP_QUIET = "30 minutes";
 
+const shared = S.optional(S.Struct({ root: S.String, head: S.String }));
 export const Payload = S.Struct({
   project: S.String, // the root checkout of a repository registered as a T3 project
-  thread: S.optional(S.String), // the thread that starts the run: the run works in its place and reports to it
+  thread: S.optional(S.String), // the starting thread identifies the workspace and the report
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
+  shared, // the main checkout and pinned commit from standalone member preflight
   // The wave gives the session its selection of rules and the loop a way to check all of them.
   epic: S.optional(S.Struct({
     id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String,
@@ -24,8 +26,9 @@ export const Payload = S.Struct({
   })),
   waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
-  watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
+  watcher: S.optional(S.String), // the parent thread under which T3 keeps question notices
   task: S.optional(S.String), // a task, a standalone follow-up or the program's stand report
+  begun: S.optional(S.String), // private handoff from a restarted epic or program
   followUps: S.optional(S.Array(S.Struct({ source: S.Literals(["owner", "epic"]), text: S.String }))),
   continue: S.optional(S.String), // an ended run of review-loop to go on from
   ci: S.optional(S.String), // one-off command for a standalone run. Projects define the full gate in t3.json
@@ -72,5 +75,5 @@ export const ReviewResult = S.Struct({
 }));
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
-export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String };
+export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String, shared };
 export const Setup = S.Struct({ ...locationFields, project: S.String });

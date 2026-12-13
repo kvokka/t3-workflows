@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { rulesOf, rulesStamp } from "./epic-rules.mjs";
 import { changesIn, exec, git } from "./shell.mjs";
-import { gateIn } from "./project.mjs";
+import { gateIn, OVERVIEW } from "./project.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -115,8 +115,24 @@ const rules = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
   "engineering/system/rules.md", "engineering/system/rules/**",
   "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-  "engineering/development.md", "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
+  "engineering/decisions.md", ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
+
+// A project can keep its own guide anywhere in the checkout. Without a known guide,
+// a change to any Markdown file except the system overview can change the rules.
+const policyFiles = (cwd) => Effect.gen(function* () {
+  // Ignore global attributes and keep every byte of each path, including leading spaces.
+  const list = (...patterns) => Effect.gen(function* () {
+    const args = ["-c", "core.attributesFile=/dev/null", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns];
+    const result = yield* exec("git", args, cwd, { ...process.env, GIT_ATTR_NOSYSTEM: "1" });
+    if (result.code) return yield* Effect.fail(new Error(`git ls-files: ${result.out}`));
+    return result.stdout;
+  });
+  const guides = yield* list("engineering/development.md", ":(attr:t3-rule)");
+  const extra = guides ? [] : [":(glob,icase)**/*.md", `:(exclude,literal)${OVERVIEW}`];
+  const local = yield* list(...rules, ...extra);
+  return [...new Set((guides + local).split("\0").filter(Boolean))].sort();
+});
 
 // A base commit alone carries nothing to another branch. Later commits carry evidence and withdrawals
 // only to their descendants. A clone missing a possible withdrawal must not revive the hint.
@@ -158,12 +174,11 @@ const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   return head;
 });
 
-const inspect = ({ setup, input, answers }, head, visible, reports = []) => Effect.gen(function* () {
+const inspect = ({ setup, input, answers, begun }, head, visible, reports = []) => Effect.gen(function* () {
   const cwd = setup.worktree;
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
   const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
-  const paths = (yield* git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...rules))
-    .split("\0").filter(Boolean).sort();
+  const paths = yield* policyFiles(cwd);
   const evidence = new Set(reports.map((r) => r.evidence.trim()));
   const hashes = yield* Effect.tryPromise({
     try: async () => {
@@ -176,11 +191,11 @@ const inspect = ({ setup, input, answers }, head, visible, reports = []) => Effe
     catch: (error) => error,
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
-  const shared = input.epic?.rulesStamp;
+  const shared = input.epic?.rulesStamp ?? setup.shared?.head;
   if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== shared)
     return yield* Effect.fail(new Error("The shared rules changed during this wave"));
-  const ci = input.ci ?? (yield* Effect.tryPromise({ try: () => gateIn(cwd), catch: (cause) => cause })).ci;
-  const policy = digest(JSON.stringify([shared, answers, ci, paths.map((f) => [f, hashes.get(f).hash])]));
+  const ci = input.ci ?? (yield* Effect.tryPromise({ try: () => gateIn(cwd, head, true), catch: (cause) => cause })).ci;
+  const policy = digest(JSON.stringify([shared, answers, begun, ci, paths.map((f) => [f, hashes.get(f).hash])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
     ? digest(JSON.stringify(files.map((f) => [f, hashes.get(f).hash]))) : "";
   if ((yield* git(cwd, "rev-parse", "HEAD")) !== head)

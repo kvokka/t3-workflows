@@ -15,18 +15,30 @@ import { versions } from "./versions.mjs";
 const S = Schema;
 const MAX_OUTPUT = 64 << 20;
 
-const execute = (file, args, options) => {
-  const { promise, resolve } = Promise.withResolvers();
-  const child = execFile(file, args, { maxBuffer: MAX_OUTPUT, ...options }, (error, stdout, stderr) =>
+const execute = (file, args, options) => new Promise((resolve) => {
+  execFile(file, args, { maxBuffer: MAX_OUTPUT, ...options }, (error, stdout, stderr) =>
     resolve({ error, stdout, stderr }));
-  return { child, done: promise };
-};
+});
 const exitCode = (error) => error ? (typeof error.code === "number" ? error.code : 124) : 0;
 const failure = (error) => error ? `Command failed (${error.signal ?? error.code})` : "";
 
+// A worker can die while its command still runs. Lock the checkout directory (also through
+// aliases) before starting the budget. exec keeps timeout as the process group leader and
+// lock holder. Close its descriptor before a hook or a service can inherit it.
+// If the script exits on TERM, timeout would finish before kill-after reaches a child
+// ignoring TERM. The waiting shell finishes that group even if the worker is gone.
+const writer = (lock, seconds, script, args, options) => execute("sh", [
+  "-c", 'exec 3<"$0" && flock 3 && exec timeout --verbose --kill-after=10 "$@"',
+  lock, String(seconds), "sh", "-c", `exec 3<&-; trap 'test "$PPID" -gt 1 && kill -KILL "-$PPID"' TERM; ${script}`, ...args,
+], options);
+
 // A short command of the workflow itself.
-export const exec = (file, args, cwd, env) => Effect.promise(async () => {
-  const { error, stdout, stderr } = await execute(file, args, { cwd, env, timeout: 60_000 }).done;
+export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
+  const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) ||
+    (args[0] === "stash" && args[1] === "push"));
+  const command = lock || writes ? writer(lock ?? cwd, 60, '"$0" "$@"', [file, ...args], { cwd, env })
+    : execute(file, args, { cwd, env, timeout: 60_000 });
+  const { error, stdout, stderr } = await command;
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
 
@@ -34,26 +46,17 @@ export const exec = (file, args, cwd, env) => Effect.promise(async () => {
 // leaves running can inherit stdout and stderr without holding the workflow's pipes open.
 const SCRIPT_SECONDS = 60 * 60;
 // `prints` hears which files those are before it starts: its log, or its output and its errors apart (lib/live.mjs).
-export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, prints } = {}) => Effect.promise(async () => {
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, prints, lock = cwd } = {}) => Effect.promise(async () => {
   const folder = log ? null : await mkdtemp(join(tmpdir(), "t3-script-"));
   try {
     const outputPath = log ?? join(folder, "out");
-    const script = log ? 'exec sh -c "$1" "$0" >"$0" 2>&1' : 'exec sh -c "$1" >"$0" 2>"$2"';
-    const args = ["--verbose", "--kill-after=10", String(seconds), "sh", "-c", script, outputPath, command];
+    const script = log ? 'sh -c "$1" "$0" >"$0" 2>&1' : 'sh -c "$1" >"$0" 2>"$2"';
+    const args = [outputPath, command];
     if (folder) args.push(join(folder, "err"));
     prints?.(...(folder ? [outputPath, join(folder, "err")] : [log]));
-    const { child, done } = execute("timeout", args, { cwd, env });
-    const { error, stderr } = await done;
+    const { error, stderr } = await writer(lock, seconds, script, args, { cwd, env });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
-    // timeout can finish as soon as the shell dies, before its kill-after reaches a child that ignored TERM.
-    if (timedOut) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch (cause) {
-        if (cause.code !== "ESRCH") throw cause;
-      }
-    }
     if (log) return { code, timedOut };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
     const read = (name) => buffer(createReadStream(join(folder, name), { end: MAX_OUTPUT })).catch((cause) => {
@@ -75,18 +78,26 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
 export const runLink = (runId, label) => `[${label}](http://localhost:3773/workflows?run=${encodeURIComponent(runId)})`;
 export const publicStep = (runId, name, kind) => `${kind}. Inspect ${runLink(runId, name)} in T3.`;
 
-// onEnd propagates a send failure. A body step journals it and lets the run go on.
-export const send = (thread, text) =>
-  Effect.flatMap(exec("t3", ["thread", "send", thread, `${text}\n\nGive the owner this in the language you speak with them. Do nothing else.`], homedir()), (r) =>
-    r.code === 0 ? Effect.void : Effect.fail(new Error(`t3 thread send ${thread} exited ${r.code}: ${r.out.trim()}`)),
-  );
-export const notify = (name, thread, text) =>
-  thread ? step.try(name, { returns: S.Void }, send(thread, text)) : Effect.void;
+export const cancellation = (end, private_) => private_
+  ? end.reason ?? "No reason was given."
+  : publicStep(end.id, "onEnd", "Cancellation recorded");
 
-export const git = (cwd, ...args) =>
-  Effect.flatMap(exec("git", args, cwd), (r) =>
+// A chat message can answer an unrelated question, even after an idle check.
+// Keep the notice in T3 under a stable key so retries leave one copy.
+export const pendingNotice = (name, thread, runId, text) => Effect.gen(function* () {
+  const key = ["notifications", thread, runId, name].map(encodeURIComponent).join("/");
+  yield* T3.store.entry(key, S.String).set(text);
+  return `Pending for the owner in T3 at ${key}`;
+});
+export const notify = (name, thread, runId, text) =>
+  thread ? step(name, { returns: S.String }, pendingNotice(name, thread, runId, text)) : Effect.void;
+
+// Git can create or remove a different checkout than the one it runs in.
+export const gitFor = (worktree, cwd, ...args) =>
+  Effect.flatMap(exec("git", args, cwd, undefined, worktree), (r) =>
     r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`git ${args.join(" ")}: ${r.out.trim()}`)),
   );
+export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number });
@@ -106,7 +117,7 @@ export const withSnapshot = (repo, head, use) => Effect.gen(function* () {
   }), Effect.promise(() => rm(path, { recursive: true, force: true })));
 });
 
-export const scriptsOf = (cwd) => Effect.tryPromise({ try: () => scriptsIn(cwd), catch: (cause) => cause });
+export const scriptsOf = (cwd, commit) => Effect.tryPromise({ try: () => scriptsIn(cwd, commit, !!commit), catch: (cause) => cause });
 
 // `{{name}}` of a prompt becomes its value. A value is not read again, so a task may hold braces of its own.
 export const fill = (prompt, values) =>
@@ -119,7 +130,7 @@ export const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).j
 // The prompts of a workflow: the files `<name>.md` of its folder, read at the start of a run.
 export const readPrompts = (folder, names) =>
   Effect.promise(async () => {
-    const shared = { reviewPolicy: "review", hintsPolicy: "hints", observations: "observations", spending: "spending" };
+    const shared = { publication: "publication", reviewPolicy: "review", hintsPolicy: "hints", observations: "observations", spending: "spending" };
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
       let prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
@@ -252,12 +263,14 @@ const checkAgents = (steps) => Effect.gen(function* () {
   return true;
 });
 
-// The remaining work in onEnd is delivery. A failed send still fails the step and T3 retries it.
+// The remaining work in onEnd is delivery. T3 retries any failure of that step.
 export const confirmCleanup = (id) => Effect.gen(function* () {
   if (!(yield* checkAgents((yield* showRun(id)).steps)))
     return yield* Effect.fail(new Error(`Agents still running: t3 workflow show ${id}`));
   yield* cleaned(id).set(true);
 });
+
+export const retiredWithoutCleanup = (run, end) => !end && run.version < versions[run.workflow];
 
 // A restart can precede the cancelled run's first onEnd. Its definition is gone
 // only if the server has replaced it. Leave a long cleanup to the next resume.
@@ -272,7 +285,7 @@ export const settled = (runId, { every = LOOK, shown } = {}) =>
       const end = steps.find((s) => s.name === "onEnd");
       const confirmed = cancelled && end?.status === "failed" && Option.getOrNull(yield* cleaned(runId).get);
       if (end?.status === "failed" && !confirmed) return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${runId}`));
-      const retired = !end && run.version < versions[run.workflow];
+      const retired = retiredWithoutCleanup(run, end);
       if ((!cancelled || retired || confirmed || end?.status === "completed") && (yield* checkAgents(steps))) return;
       if (n >= 60) return yield* Effect.fail(new Error(`Cleanup pending: t3 workflow show ${runId}`));
       yield* Effect.promise(() => delay(every));
@@ -312,13 +325,15 @@ export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
 export const Stand = S.Struct({ head: S.String, cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.String });
 export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
-export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints });
+export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints, lock: stand.lock });
 
 export const LOOP = "review-loop";
 // The store is written before onEnd. A cancelled run can leave a complete-looking report.
 export const childResult = ({ runId, outcome }, schema) => Effect.map(readResult(runId, schema), (result) => {
-  if (outcome === "completed") return result;
-  return outcome === "stopped" && result?.disposition === "stopped" ? result : null;
+  // Parent reports and questions may be public. Keep raw step errors in the child's journal.
+  if (result?.disposition === "stopped" && (outcome === "stopped" || outcome === "completed"))
+    return { ...result, outcome: publicStep(runId, "result", "Child run stopped") };
+  return outcome === "completed" ? result : null;
 });
 export const loopPassed = (result) => result?.disposition === "passed";
 export const loopFields = {

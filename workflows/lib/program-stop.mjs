@@ -1,7 +1,7 @@
 // The first run or an explicit restart owns the chain. A successor's key identifies
 // that chain even before the run has a tag or its predecessor has a start reply.
 import { PROGRAM, tagOf } from "./program-keys.mjs";
-import { findRun, runsOf } from "./shell.mjs";
+import { findRun, runLink, runsOf } from "./shell.mjs";
 
 export const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct({
   url: Schema.String, hard: Schema.Boolean,
@@ -43,4 +43,11 @@ export const includeSuccessors = (id, chains, live) => Effect.gen(function* () {
   for (const run of next)
     if (run.endedAt === null && chains.includes(successorChain(id, run.key))) targets.add(run.id);
   return [...targets];
+});
+
+// next may have been accepted even if its reply never reached this run.
+export const cancelHandoff = (id, chain, self) => Effect.gen(function* () {
+  yield* stopProgram([chain], runLink(self, "Cancelled run"), true);
+  for (const successor of yield* includeSuccessors(id, [chain], []))
+    if (successor !== self) yield* T3.cancel(successor, `Program run ${self} was cancelled during handoff`);
 });

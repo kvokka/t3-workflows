@@ -2,25 +2,34 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { homedir } from "node:os";
 import { mock } from "node:test";
-import { fakeStep } from "./test-runtime.mjs";
+import { fakeStep, records } from "./test-runtime.mjs";
 
 const calls = [];
 let ghCode = 0;
-let t3Code = 0;
+let waiting = true;
+const answers = [];
 let state = { threadId: "lost", status: "failed", activeRunId: null };
 mock.method(childProcess, "execFile", (file, args, { cwd }, done) => {
   calls.push({ file, args, cwd });
+  if (file === "t3" && args[1] === "send") {
+    answers.push([waiting ? "answer" : "turn", args[3]]);
+    return done(null, "", "");
+  }
+  if (file === "t3" && args[1] === "show" && args[2] === "origin") {
+    const status = waiting ? "waiting" : "idle";
+    waiting = true; // An unrelated question opens before the caller can act on the read.
+    return done(null, JSON.stringify({ thread: { status } }), "");
+  }
   if (file === "t3" && args[1] === "show") return done(null, JSON.stringify({ thread: state, error: "PRIVATE-provider", messages: [{ role: "assistant", text: "PRIVATE-answer" }] }), "");
-  const code = file === "gh" ? ghCode : t3Code;
+  const code = file === "gh" ? ghCode : 0;
   done(code ? { code } : null, '{"data":{"resource":{"comments":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}', code ? "offline" : "");
 });
 syncBuiltinESMExports();
 
 const journal = [];
 T3.step = fakeStep((name, _options, body) => Effect.map(body, (result) => {
-  journal.push(result?.outcome === "failed" ? [name, "failed", result.reason] : [name, "done"]);
+  journal.push(result?.outcome === "failed" ? [name, "failed", result.reason] : [name, "done", result]);
   return result;
 }));
 T3.ask = (name, spec) => {
@@ -34,13 +43,13 @@ const spec = { title: "Choose", kind: "work", decide: "Which branch?", why: "two
 const ask = (issue, threads, private_) => questions("/repo", issue, "run", threads)("owner", spec, private_).run();
 
 await ask("issue", { watcher: "watch", thread: "origin" }, "stand login");
-const [view, comment, send] = calls.splice(0);
+const [view, comment] = calls.splice(0);
+const notice = records.get("notifications/watch/run/notify-owner");
 assert.equal(view.file, "gh");
 assert.match(comment.args.at(-1), /Which branch\?/);
-assert.deepEqual(send.args.slice(0, 3), ["thread", "send", "watch"]);
-assert.equal(send.cwd, homedir());
-assert.match(send.args[3], /Which branch\?/);
-assert.doesNotMatch(JSON.stringify([view, comment, send]), /stand login/);
+assert.match(notice, /Which branch\?/);
+assert.deepEqual(answers, []);
+assert.doesNotMatch(JSON.stringify([view, comment, notice]), /stand login/);
 assert.match(comment.args.at(-1), /Which branch\?.*two fit.*main is old.*`stop`: End it.*<summary>Plan<.*the plan/s);
 // T3 shows `data.body` of a question, and nothing else of its data.
 const shown = journal.at(-1)[2];
@@ -49,27 +58,38 @@ assert.match(shown.data.body, /^\*\*Which branch\?\*\*\n\nWhy you are asked: two
 assert.ok(shown.kind in ASKS);
 
 journal.length = 0;
-t3Code = 7;
+const { exec, notify } = await import("./shell.mjs");
+waiting = false;
+const shownThread = await exec("t3", ["thread", "show", "origin", "--json"], "/repo").run();
+assert.equal(JSON.parse(shownThread.stdout).thread.status, "idle");
+assert.ok(waiting);
+await notify("notify", "origin", "run", "Report").run();
 await ask(null, { thread: "origin" });
-assert.deepEqual(calls.splice(0).map((c) => c.args.slice(0, 3)), [["thread", "send", "origin"]]);
-assert.deepEqual(journal.map(([name, outcome]) => [name, outcome]), [["notify-owner", "failed"], ["owner", "ask"]]);
-assert.match(journal[0][2], /origin exited 7: .*offline/);
+assert.deepEqual(answers, []);
+assert.deepEqual(calls.splice(0).map((c) => c.args.slice(0, 3)), [["thread", "show", "origin"]]);
+assert.deepEqual(journal.map(([name]) => name), ["notify", "notify-owner", "owner"]);
+assert.match(journal[0][2], /Pending.*notifications\/origin\/run\/notify/);
+assert.equal(records.get("notifications/origin/run/notify"), "Report");
+assert.match(records.get("notifications/origin/run/notify-owner"), /Which branch\?/);
+waiting = false;
+await notify("notify", "origin/other", "run", "Other").run();
+assert.equal(records.get("notifications/origin%2Fother/run/notify"), "Other");
 
 journal.length = 0;
 await ask(null, {});
 assert.deepEqual(calls, []);
 assert.deepEqual(journal.map(([name, outcome]) => [name, outcome]), [["owner", "ask"]]);
 
-// Even when its issue is unavailable, a stuck session tells its watcher and asks the owner.
+// Even when its issue is unavailable, a stuck session leaves a notice and asks the owner.
 journal.length = 0;
 ghCode = 1;
-t3Code = 0;
 const failed = () => Effect.succeed({ outcome: "failed", reason: "Message exceeds 100 characters PRIVATE-brief" });
 const tell = { runId: "run", who: "coder", cwd: "/repo", issue: "issue", thread: "watch", where: "/repo" };
 assert.equal(await persist("build", failed, tell).run(), null);
 assert.deepEqual(journal.map(([, outcome]) => outcome), ["done", "failed", "done", "ask"]);
-assert.match(calls.at(-1).args[3], /Brief too large/);
-assert.doesNotMatch(JSON.stringify(calls.splice(0)), /PRIVATE|Message exceeds/);
+const stuck = records.get("notifications/watch/run/notify-build%2Fstuck-1");
+assert.match(stuck, /Brief too large/);
+assert.doesNotMatch(JSON.stringify([calls.splice(0), stuck]), /PRIVATE|Message exceeds/);
 assert.match(journal.at(-1)[2].data.body, /PRIVATE-brief/);
 
 ghCode = 0;
@@ -90,10 +110,11 @@ const attempt = async (reason, answer, expected, previous = thread) => {
     await assert.rejects(result, /Agent stop unconfirmed/);
   else assert.equal(await result, null);
   assert.deepEqual(started.map((s) => s.name), expected);
-  const publicCalls = calls.splice(0).filter(({ args }) => ["send", "comment"].includes(args[1]));
-  assert.equal(publicCalls.length, 2);
-  for (const { args } of publicCalls) assert.match(args.join(" "), /workflows\?run=run/);
-  assert.doesNotMatch(JSON.stringify([publicCalls, asked.title, asked.choices]), /PRIVATE/);
+  const publicCalls = calls.splice(0).filter(({ args }) => args[1] === "comment");
+  assert.equal(publicCalls.length, 1);
+  const saved = records.get(`notifications/watch/run/notify-coder-1%2Fstuck-${expected.length}`);
+  for (const text of [publicCalls[0].args.at(-1), saved]) assert.match(text, /workflows\?run=run/);
+  assert.doesNotMatch(JSON.stringify([publicCalls, saved, asked.title, asked.choices]), /PRIVATE/);
   assert.match(asked.data.body, /PRIVATE-detail.*PRIVATE-path/s);
   if (previous) assert.match(asked.data.body, /PRIVATE-provider.*PRIVATE-answer/s);
   return started;
@@ -126,3 +147,4 @@ for (const [reason, correction] of [["the agent's result did not fit: bad score"
   assert.equal(asks, 1);
   assert.equal(result.outcome, "done");
 }
+assert.deepEqual(answers, []);

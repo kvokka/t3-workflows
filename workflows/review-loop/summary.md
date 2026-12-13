@@ -1,5 +1,7 @@
 # The summary of a review loop
 
+{{publication}}
+
 Describe the work at the revision below. {{outcome}}. The workflow checks the tree after your report
 and decides the final status. Leave that verdict to it. Write the summary of the whole task for the owner. Change
 nothing: no file, no commit, no push.

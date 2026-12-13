@@ -1,6 +1,6 @@
 // Run the program body through the real worktree, child result, stand and fast-forward steps.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, replay, fakeStep, assertReviewBrief, records } from "./test-runtime.mjs";
@@ -115,18 +115,48 @@ cat "$HOME/cleanup"
     // the architect and the replacement loop read the work that remains.
     const worktree = records.get("run-results/build").worktree;
     git(worktree, "switch", "-qc", "milestone/parent-m2");
-    writeFileSync(join(worktree, "unfinished"), "pending");
+    const { default: loop } = await import("../review-loop.mjs");
+    writeFileSync(join(dir, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
+    writeFileSync(join(dir, "t3"), `#!/bin/sh
+case "$*" in
+  "workflow show interrupted --json") echo '{"run":{"status":"cancelled","endedAt":"then"},"steps":[{"name":"onEnd","status":"completed"}]}' ;;
+  "workflow show recovery --json") echo '{"run":{"endedAt":null}}' ;;
+  *) exit 1 ;;
+esac`);
+    T3.step = fakeStep((name, _, body) => name === "keep-answer-1" ? Effect.andThen(body, Effect.fail(new Error("cancel after answer"))) : body);
+    T3.agent.try = () => {
+      writeFileSync(join(worktree, "unfinished"), "pending");
+      return Effect.succeed({ outcome: "done", value: {
+        status: "blocked", question: "Which file?", report: "x".repeat(6100) + "last detail", observations: [],
+      } });
+    };
+    T3.ask = () => Effect.succeed({ value: { choice: "answer", reason: "private-csv" } });
+    await assert.rejects(loop.body({ project: root, worktree, task: "Export orders" }, { id: "interrupted" }).run(), /cancel after answer/);
     const steps = [];
-    T3.step = fakeStep((name, _, body) => (steps.push(name), body));
-    T3.runs = ({ workflow, keyPrefix }) => Effect.succeed(workflow === "review-loop" && keyPrefix === "parent/m"
-      ? [{ workflow, key: "parent/m2", id: "interrupted", status: "cancelled", endedAt: "then" }] : []);
-    let stash;
+    T3.step = fakeStep((name, _, body) => {
+      steps.push(name);
+      return name === "loop-2" ? Effect.fail(new Error("cut at replacement build")) : body;
+    });
+    const prior = records.get("review-loop/runs/interrupted");
+    const stand = ["owner/e2e-write-2", "owner/e2e-fix-2-1", "owner/stand-fix-2-1", "owner/e2e-write-20", "other/e2e-write-2"]
+      .map((key, i) => {
+        const id = "stand" + i;
+        records.set("review-loop/runs/" + id, { ...prior, history: ["stand detail"], answers: ["private-" + id] });
+        return { key, id };
+      });
+    T3.runs = ({ workflow, keyPrefix, tag }) => Effect.succeed(
+      workflow === "program" && tag === "program-parent" ? [{ id: "owner", endedAt: "then" }]
+        : workflow === "review-loop" && tag === "m2" ? stand
+        : workflow === "review-loop" && keyPrefix === "parent/m"
+          ? [{ workflow, key: "parent/m2", id: "interrupted", status: "cancelled", endedAt: "then" }] : []);
+    let stash, next;
     T3.agent.try = (name, { brief }) => {
       assert.equal(name, "milestone-1");
       assert.equal(git(worktree, "branch", "--show-current"), "program/parent");
       stash = git(worktree, "rev-parse", "stash");
       assert.match(brief, /Milestone 2 did not end/);
       assert.ok(brief.includes(stash));
+      assert.match(brief, /last detail.*Which file\?.*private-csv.*review-loop\/runs\/interrupted/s);
       return Effect.succeed({ outcome: "done", thread: "planner", value: {
         done: false, title: "Finish", task: "Finish the export", note: "",
       } });
@@ -135,12 +165,38 @@ cat "$HOME/cleanup"
       assert.equal(name, "review-loop");
       assert.equal(key, "parent/m2.2");
       assert.equal(input.worktree, worktree);
-      assert.ok(input.task.includes(stash));
-      return Effect.fail(new Error("cut at replacement build"));
+      assert.ok(input.begun.includes(stash));
+      for (const i of [0, 1, 2]) assert.ok(input.begun.includes("private-stand" + i));
+      assert.doesNotMatch(input.begun, /private-stand[34]/);
+      assert.doesNotMatch(input.task, /private-/);
+      next = input;
+      return Effect.succeed({ runId: "replacement" });
     };
     await assert.rejects(program.body({ root, goal: "Export orders", program: "parent", epic: { planReviewers: [] } },
       { id: "recovery" }).run(), /cut at replacement build/);
     assert.deepEqual(steps.filter((n) => ["resume", "setup"].includes(n)), ["resume", "setup"]);
+    writeFileSync(join(dir, "gh"), `#!/bin/sh
+echo "$*" >> "$HOME/public"
+echo '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}'`);
+    T3.ask = (_, { data }) => {
+      assert.ok(data.body.includes(worktree) && data.body.includes("format ready"));
+      return Effect.succeed({ value: { choice: "answer", reason: "French" } });
+    };
+    T3.agent.try = (name, { brief }) => {
+      if (name === "summary") {
+        assert.doesNotMatch(brief, /private-stand|private-csv|last detail/);
+        return Effect.succeed({ outcome: "done", value: "Exported" });
+      }
+      assert.match(brief, /Finish the export.*last detail.*private-csv/s);
+      const value = name === "coder-1" ? { status: "blocked", report: "format ready", question: "Which language?" }
+        : name === "coder-2" ? { status: "done", report: "built" } : { score: 10, findings: [], review: "verified" };
+      return Effect.succeed({ outcome: "done", value: { ...value, observations: [] } });
+    };
+    assert.equal((await loop.body({ ...next, issue: "https://github.com/o/product/issues/2" }, { id: "replacement" }).run()).disposition, "passed");
+    const publicText = readFileSync(join(dir, "public"), "utf8");
+    assert.match(publicText, /issue comment.*Which language\?/s);
+    assert.doesNotMatch(publicText, /private-stand|private-csv|last detail|format ready/);
+    assert.ok(!publicText.includes(worktree));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

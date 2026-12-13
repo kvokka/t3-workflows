@@ -51,10 +51,12 @@ function* batches(seams) {
 const fixesFor = (s, repo) => s.fixes.filter((f) => f.repo === repo).map((f) => f.fix);
 const contract = (s, repo) => {
   const fixes = fixesFor(s, repo);
+  const client = repo !== s.provider && s.sides.get(repo);
   return [
     `### Seam ${s.number} · \`${s.provider}\` serves ${s.consumers.join(", ")}\n${s.need}`,
     s.sides.has(s.provider) && `Serving side in \`${s.provider}\`\n${sideText(s.sides.get(s.provider))}`,
-    repo !== s.provider && s.sides.has(repo) && `Your client so far\n${sideText(s.sides.get(repo))}`,
+    client && `Your client so far\n${sideText(client)}`,
+    client && client.gaps.length && `Your open gaps\n${bullets(client.gaps)}`,
     repo === s.provider && s.gaps.length && `Initial gaps\n${bullets(s.gaps)}`,
     fixes.length && `Review fixes for you\n${bullets(fixes)}`,
   ].filter(Boolean).join("\n\n");
@@ -66,7 +68,8 @@ export const seamsOf = (ctx) =>
     yield* title(`seams · ${headline}`);
     const seams = [];
     const side = (phase, repo, group) => {
-      const numbers = group.map((s) => s.number);
+      const previous = new Map(group.map((s) => [s.number, s.sides.get(repo)?.gaps]));
+      const numbers = [...previous.keys()];
       const serves = group[0].provider === repo;
       const label = `${numbers.length === 1 ? "seam" : "seams"} ${numbers.join(", ")}`;
       return persist(
@@ -81,7 +84,7 @@ export const seamsOf = (ctx) =>
             }),
             timeout: SESSION_TIMEOUT,
             quiet: QUIET,
-            returns: sideResult(numbers, serves),
+            returns: sideResult(previous, serves),
             brief: correction ? more : fill(prompts.seam, {
               task, criteria, repo, branch,
               role: serves ? "serves" : "uses",

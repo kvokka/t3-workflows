@@ -17,15 +17,30 @@ export const UNREVIEWED = { findings: [], missing: [] };
 export const answered = (found, draft) => draft.replies === undefined ? found : { ...found, replies: draft.replies };
 export const resolved = ({ findings, missing }) => ({ findings: findings.filter((f) => f.weight !== "blocking"), missing });
 
-// The question to the owner about a plan whose reviews are spent, for `questions` of lib/github.mjs; null when there is
-// none. It is asked when the architect refuses a blocking finding in `replies`, or else to `approve` each plan; a plan
-// whose architect took every finding, one found before too, is not reviewed again, and leaves nothing to decide.
-// `about`: what the plan is, in short; `plan`: the whole of it; `stop`: what ending the run leaves.
-export const planQuestion = ({ found, approve, about, plan, stop }) => {
+// Never collect a reply that needs another draft when the architect cannot take another turn.
+export const planQuestion = ({ turn, limit, open, subject, folded, found, approve, about, plan, stop }) => {
+  const canRevise = turn < limit;
+  const end = { value: "stop", description: stop };
+  if (open) {
+    if (!canRevise) return { stop: "The architect needs a decision but has no planning turn left. See the last draft in T3." };
+    return {
+      title: "Question of the architect",
+      kind: "question",
+      decide: `The architect of ${subject} needs your decision`,
+      why: "the plan depends on it and no repository can settle it. Nothing is built until you answer.",
+      facts: [open],
+      folded,
+      choices: [
+        { value: "answer", description: "Give your answer in the reason. The architect plans again with it.", requireReason: true },
+        end,
+      ],
+    };
+  }
   const { replies } = found;
   const blocking = weighing(found.findings, "blocking");
   const disputed = blocking.length > 0 && replies?.length > 0;
   if (!disputed && !approve) return null;
+  const last = canRevise ? [] : ["This is the last planning turn. To change the plan, stop and restart with your directions."];
   return {
     kind: "plan",
     ...(disputed
@@ -35,19 +50,22 @@ export const planQuestion = ({ found, approve, about, plan, stop }) => {
           why:
             "the reviewers hold that the work would be wrong, unsafe or impossible as it is planned. The architect refuses " +
             "to change that, and the plan gets no further review. Nothing is built until you answer.",
-          facts: [about, `## What is disputed, as the architect puts it\n\n${repliesText(replies)}`],
+          facts: [about, `## What is disputed, as the architect puts it\n\n${repliesText(replies)}`, ...last],
           folded: { "The blocking findings in the reviewers' words, those the architect took among them": bullets(blocking), "The whole plan": plan },
         }
       : {
           title: "A plan to approve",
           decide: "Is this what is to be built?",
           why: "the run was started to have each plan approved (`approvePlan`). Nothing is built until you answer.",
-          facts: [about, `## The whole plan\n\n${plan}`],
+          facts: [about, `## The whole plan\n\n${plan}`, ...last],
         }),
     choices: [
       { value: "approve", description: disputed ? "The architect is right: build it as planned." : "Build it as planned." },
-      { value: "answer", description: `${disputed ? "The reviewers are right" : "Change it"}: say in the reason what to change; it is planned again.`, requireReason: true },
-      { value: "stop", description: stop },
+      ...(canRevise ? [{
+        value: "answer", requireReason: true,
+        description: `${disputed ? "Side with the reviewers" : "Request a revision"}. Say what the architect should change.`,
+      }] : []),
+      end,
     ],
   };
 };

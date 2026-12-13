@@ -6,14 +6,22 @@ import { mock } from "node:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertReviewBrief, fakeStep, records, validate } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, git, records, validate } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const tmp = process.env.TMPDIR;
 process.env.HOME = process.env.TMPDIR = root;
 const project = join(root, "o", "paint");
 mkdirSync(project, { recursive: true });
-const writeGate = (command) => writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
+git(project, "init", "-qb", "main");
+let previous;
+const writeGate = (command) => {
+  if (command === previous) return;
+  writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
+  git(project, "add", "t3.json");
+  git(project, "commit", "-qm", "test: update gate");
+  previous = command;
+};
 const blocked = { status: "blocked", question: "Which colour?", report: "", observations: [] };
 const done = { status: "done", report: "ready", observations: [] };
 const feedback = { ...done, status: "ci", report: "check the palette" };

@@ -1,0 +1,38 @@
+// The final gate checks a reviewed commit as it stands. A fixer would invalidate the review.
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rootAt } from "./epic-rules.mjs";
+import { live } from "./live.mjs";
+import { Ci, budgetsOf, ciOf, ciOfProject } from "./review-loop-ci.mjs";
+import { publicStep } from "./shell.mjs";
+
+export const finalCI = ({ repo, worktree }, root, branch, ci, logs, prints) =>
+  Effect.gen(function* () {
+    const shared = repo === "root" ? undefined : { root: root.worktree, head: root.head };
+    return yield* ciOf("final", {
+      ci, prints, setup: { worktree, branch, shared }, budgets: yield* budgetsOf(worktree), logs: join(logs, repo),
+    });
+  });
+
+export const passedCI = (result, head) =>
+  result.head === head && result.stable && !result.code && !result.timedOut;
+
+// Only the copies assembled for this result acquire the new root on success.
+export const recheck = (run, prefix, branch, root, pending) =>
+  Effect.gen(function* () {
+    const failures = [];
+    for (const project of pending) {
+      const { repo, worktree, head } = project;
+      const name = `${prefix}-${repo}`;
+      const check = yield* live(name, { returns: Ci }, (prints) => Effect.gen(function* () {
+        yield* rootAt(worktree, branch, head);
+        const { ci } = yield* ciOfProject(worktree, head);
+        return yield* finalCI(project, root, branch, ci, join(tmpdir(), `epic-ci-${run.id.slice(0, 8)}`), prints);
+      }));
+      if (!passedCI(check, head)) {
+        const pair = repo === "root" ? "" : ` with root ${root.head}`;
+        failures.push(publicStep(run.id, name, `${repo} at ${head} failed CI${pair} (exit ${check.code})`));
+      } else if (repo !== "root") project.rootHead = root.head;
+    }
+    return failures;
+  });

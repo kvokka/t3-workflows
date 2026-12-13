@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fromText } from "./step.mjs";
-import { assertReviewBrief, fakeStep, git, records, validate } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
 const previousTemp = process.env.TMPDIR;
@@ -32,7 +32,7 @@ let peak;
 let answers;
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   assert.equal(file, "t3");
   assert.deepEqual(args, ["workflow", "show", args[2], "--json"]);
   assert.equal(readers, 0);
@@ -98,7 +98,10 @@ Object.assign(T3, {
     assert.equal(active.size, 0);
     loops.set(epic.repo, task);
     if (epic.id === "repairs" && epic.repo === "web")
-      assert.deepEqual(epic.gaps, [{ id: "seam-3-1", to: "stock", need: "unit" }]);
+      assert.deepEqual(epic.gaps, [
+        { id: "seam-3-1", to: "stock", need: "quantity" },
+        { id: "seam-3-2", to: "stock", need: "unit" },
+      ]);
     records.set(`run-results/${epic.repo}`, {
       disposition: "passed", outcome: "passed", summary: "done", score: 10,
       worktree, branch: git(worktree, "branch", "--show-current"), head: git(worktree, "rev-parse", "HEAD"), rootHead: epic.rootHead,
@@ -170,7 +173,10 @@ try {
     "seam-1-web/use": { contracts: [row(3, "list", ["quantity"]), row(1, "ids"), row(2, "old", ["currency"])] },
     "seam-2-review": review("prices", "web"),
     "seam-3-review": review("mobile", "web"),
-    "seam-2-web/fix-consumer": { contracts: [row(3, "counts", ["unit"]), row(2, "money")] },
+    "seam-2-web/fix-consumer": { contracts: [
+      row(3, "counts", ["quantity", "unit"]),
+      { ...row(2, "money"), resolved: [{ gap: "currency", reason: "price.ts now returns ISO codes" }] },
+    ] },
   }, independent, input);
   assert.match(briefs.get("summary"), /review of the seam 1\s+\(no review: .*review of the seam 2.*repair prices/s);
   assert.match(stats.get("seam-1-reviews").reason, /invalid interval for seam-2-review/);
@@ -182,10 +188,10 @@ try {
   assert.match(briefs.get("seam-2-prices/gaps"), /web.*currency/s);
   assert.doesNotMatch(briefs.get("seam-2-prices/gaps"), /quantity/);
   assert.match(briefs.get("seam-3-stock/gaps"), /quantity/);
-  assert.match(briefs.get("seam-2-web/fix-consumer"), /prices\/fix-provider.*repair web.*Seam 3/s);
+  assert.match(briefs.get("seam-2-web/fix-consumer"), /prices\/fix-provider.*currency.*repair web.*Seam 3.*quantity/s);
   assert.doesNotMatch(briefs.get("seam-2-web/fix-consumer"), /repair mobile|repair prices|Seam 1/);
-  assert.doesNotMatch(briefs.get("seam-3-mobile/fix-consumer"), /Seam 2/);
-  assert.match(loops.get("web"), /money\.ts.*verify money.*counts\.ts.*verify counts.*unit/s);
+  assert.doesNotMatch(briefs.get("seam-3-mobile/fix-consumer"), /Seam 2|quantity/);
+  assert.match(loops.get("web"), /money\.ts.*verify money.*currency: price\.ts now returns ISO codes.*counts\.ts.*verify counts.*quantity.*unit/s);
   assert.doesNotMatch(loops.get("web"), /old\.ts|list\.ts/);
   assert.match(loops.get("stock"), /unit/);
   assert.doesNotMatch(loops.get("prices"), /unit/);
@@ -221,9 +227,15 @@ try {
 }
 
 for (const numbers of [[1], [1, 1], [1, 3], [1, 2, 3]]) {
-  assert.match(validate(sideResult([1, 2], false), { contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
+  assert.match(validate(sideResult(new Map([[1], [2]]), false), { contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
 }
-assert.match(validate(sideResult([1], true), { contracts: [row(1, "built", ["unknown"])] }), /Only consumers/);
+assert.match(validate(sideResult(new Map([[1]]), true), { contracts: [row(1, "built", ["unknown"])] }), /Only consumers/);
+const repair = sideResult(new Map([[2, ["currency", "tax"]]]), false);
+const response = (resolved) => validate(repair, { contracts: [{ ...row(2, "money", ["tax"]), resolved }] });
+assert.match(response([]), /currency/);
+assert.match(response([{ gap: "currency", reason: " " }]), /explain/);
+assert.match(response([{ gap: "tax", reason: "included" }]), /explain/);
+assert.equal(response([{ gap: "currency", reason: "included" }]), true);
 assert.match(validate(seamReview(["web"]), { note: "", fixes: [{ repo: "outside", fix: "check" }] }), /side/);
 
 // The root goes first only while it has no task; with one, a seam it uses holds it back like any other.

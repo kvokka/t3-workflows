@@ -36,17 +36,22 @@ export const readComment = (cwd, repo, id) =>
   });
 
 // What was started on an issue, by the markers the runs leave: its body says it for good (an issue a run made), else
-// the newest comment that has one. Only what our own login wrote counts: anyone may write a marker.
+// the newest start or saved input. A late terminal marker belongs only to its own attempt.
 const MADE = /<!-- t3 (program|epic|review-loop) ([0-9a-f]+)(?: (\w\S*)[^\n]*)? -->$/;
+const START = /<!-- t3 (program|epic|review-loop) ([0-9a-f]+) (?:started|input)(?: ([\w-]+))? -->$/;
 export const foundIn = ({ viewerDidAuthor, body, comments }) => {
   const made = viewerDidAuthor ? MADE.exec(body.trimEnd()) : null;
-  const ours = comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body.trimEnd());
-  const [, workflow, id] = made ?? ours.map((body) => MADE.exec(body)).findLast(Boolean) ?? [];
+  const starts = new Map();
+  for (const c of comments.nodes) {
+    if (!c.viewerDidAuthor || c.lastEditedAt) continue;
+    const match = START.exec(c.body.trimEnd());
+    if (!match || (made && (made[1] !== match[1] || made[2] !== match[2]))) continue;
+    // A delayed second marker for the same attempt does not move it ahead of the next one.
+    starts.set(match[3] ?? match[2], match);
+  }
+  const [, workflow, id, started] = [...starts.values()].at(-1) ?? made?.slice(0, 3) ?? [];
   if (!workflow) return null;
-  if (workflow !== PROGRAM) return { workflow, id, part: Boolean(made?.[3]) };
-  const start = new RegExp(`<!-- t3 ${workflow} ${id} started ([\\w-]+) -->$`);
-  const started = start.exec(ours.findLast((body) => start.test(body)))?.[1];
-  return { workflow, id, part: Boolean(made?.[3]), ...(started ? { started } : {}) };
+  return { workflow, id, part: Boolean(made?.[3]), ...(workflow === PROGRAM && started ? { started } : {}) };
 };
 // A run can be cancelled between the final comment, its store write and onEnd.
 export const epicOutcome = (id, run, marked) => Effect.gen(function* () {

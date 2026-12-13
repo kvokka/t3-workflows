@@ -17,7 +17,6 @@ try {
   writeFileSync(join(dir, "t3"), `#!/bin/sh
 case "$*" in
   "workflow show owner --json") cat "$HOME/journal" ;;
-  "thread send "*) echo "$*" > "$HOME/notice"; test ! -f "$HOME/offline" ;;
   *) exit 1 ;;
 esac
 `, { mode: 0o755 });
@@ -42,7 +41,8 @@ esac
   records.set(key, stand);
   writeFileSync(join(root, "stop"), "exit 0");
   await cancel();
-  assert.match(readFileSync(join(dir, "notice"), "utf8"), /did not stop[^]*worktrees remain reserved/);
+  const notice = "notifications/notice/owner/cancelled";
+  assert.match(records.get(notice), /did not stop[^]*worktrees remain reserved/);
   const output = join(dir, "stand-p-m1", "1-2", "stack-down.out");
   assert.equal(readFileSync(output, "utf8"), "down\ndown\n");
   assert.ok(records.has(key));
@@ -66,12 +66,14 @@ esac
     run: { ...row, version: program.version }, steps: [{ name: "onEnd", status }],
   }));
   journal("running");
-  writeFileSync(join(dir, "offline"), "");
-  await assert.rejects(cancel(), /thread send/);
+  const { entry } = T3.store;
+  T3.store.entry = (key, schema) => key === notice
+    ? { set: () => Effect.fail(new Error("Cannot save notice")) } : entry(key, schema);
+  await assert.rejects(cancel(), /Cannot save notice/);
   journal("failed");
   await endStuck("p", "next").run();
   await claim(root, { id: "next" }).run();
-  rmSync(join(dir, "offline"));
+  T3.store.entry = entry;
   await cancel();
   assert.deepEqual(records.get(`worktrees${root}`), ["next"]);
 } finally {

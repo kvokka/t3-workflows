@@ -50,12 +50,13 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));
         const at = setup ? yield* tree(setup.worktree) : null;
         const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
+        const rootHead = input.epic && input.epic.repo !== "root" ? input.epic.rootHead : setup?.shared?.head;
         const verdict = {
           disposition: passed ? "passed" : "stopped",
           outcome: passed ? `passed: ${reason}` : !reviewedHead ? reason :
             `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
           worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null,
-          ...(passed && input.epic && input.epic.repo !== "root" && { rootHead: input.epic.rootHead }),
+          ...(passed && rootHead && { rootHead }),
           score, summary,
         };
         yield* resultOf(run.id, LoopResult).set(verdict);
@@ -63,7 +64,7 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
       }));
       const where = setup ? ` The work is in ${result.worktree}, on ${result.branch}, at ${result.head}.` : "";
       const message = result.outcome + "." + where;
-      yield* notify("notify", input.thread, `The review-loop run ${run.id} (${headline}) has ended: ${message}\n\n${result.summary ?? ""}`);
+      yield* notify("notify", input.thread, run.id, `The review-loop run ${run.id} (${headline}) has ended: ${message}\n\n${result.summary ?? ""}`);
       if (result.disposition === "stopped") return yield* stop(message);
       return { ...result, ...counts };
     });

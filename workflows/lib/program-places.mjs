@@ -29,9 +29,6 @@ export const home = (path, branch, builds) =>
     yield* git(path, "switch", "--no-overwrite-ignore", branch);
   });
 
-const sourceOf = (path, branch, base) => Effect.map(hasBranch(path, branch),
-  (exists) => exists ? `refs/heads/${branch}` : base ?? "HEAD");
-
 // A program publishes and verifies every repository it has taken into its ledger.
 export const checkMembers = (members, repos) => {
   const missing = Object.keys(members).filter((name) => name !== "root" && !Object.hasOwn(repos, name));
@@ -48,13 +45,10 @@ export const checkMap = (root, head, setup) => Effect.gen(function* () {
       return yield* Effect.fail(new Error(`Restore the path for ${name} in epic.json. Expected ${path}.`));
 });
 
-export const programMap = (root, branch, base) => Effect.gen(function* () {
-  const { commit, roadmap, repos } = yield* readConfig(root, false, yield* sourceOf(root, branch, base));
+export const programMap = (root, source) => Effect.gen(function* () {
+  const { commit, roadmap, repos } = yield* readConfig(root, false, source);
   return { commit, roadmap, repos: Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])) };
 });
-
-export const programHead = (path, branch, base) =>
-  Effect.flatMap(sourceOf(path, branch, base), (source) => resolveCommit(path, source));
 
 // Record the starting commits before creating any branch. A new clone can recover
 // them even when the owner has moved the named base or switched the main checkout.
@@ -83,27 +77,33 @@ export const basesOf = (root, branch, issue) => Effect.gen(function* () {
 export const setupOf = (root, branch, base, id, resume, issue) =>
   Effect.gen(function* () {
     const bases = yield* basesOf(root, branch, issue);
-    const { repos, roadmap, commit } = resume ?? (yield* programMap(root, branch, bases.root ?? base));
+    const source = !resume && (yield* hasBranch(root, branch)) ? `refs/heads/${branch}` : bases.root ?? base;
+    const { repos, roadmap, commit } = resume ?? (yield* programMap(root, source));
     // A journalled history read can precede a long pause. Check every synchronized
     // revision before preparing a checkout, including the one that supplied the map.
     const paths = Object.entries({ ...repos, root });
-    if (resume) {
-      for (const [name, path] of paths)
-        if ((yield* programHead(path, branch, bases[name] ?? base)) !== resume.heads[name])
-          return yield* Effect.fail(new Error(`${name} changed during recovery. Start a new run to read the program history again.`));
-    }
     yield* checkMembers(bases, repos);
+    const projects = {};
     const added = [];
     for (const [name, path] of paths) {
+      const exists = yield* hasBranch(path, branch);
+      const head = exists ? yield* resolveCommit(path, `refs/heads/${branch}`)
+        : bases[name] ?? (name === "root" && !resume ? commit : yield* resolveCommit(path, base ?? "HEAD"));
+      if (resume && head !== resume.heads[name])
+        return yield* Effect.fail(new Error(`${name} changed during recovery. Start a new run to read the program history again.`));
+      if (!resume && name === "root" && head !== commit)
+        return yield* Effect.fail(new Error(`The root changed while reading ${branch}. Retry setup.`));
+      projects[name] = { path, base: head };
       if (!Object.hasOwn(bases, name)) {
-        if (yield* hasBranch(path, branch))
-          return yield* Effect.fail(new Error(`Missing starting commit for existing ${branch} in ${path}`));
-        bases[name] = resume ? resume.heads[name] : name === "root" ? commit : yield* resolveCommit(path, base ?? "HEAD");
-        added.push(`${name}=${bases[name]}`);
-      } else if (yield* hasBranch(path, branch)) {
-        yield* git(path, "merge-base", "--is-ancestor", bases[name], `refs/heads/${branch}`);
+        if (exists) return yield* Effect.fail(new Error(`Missing starting commit for existing ${branch} in ${path}`));
+        bases[name] = head;
+        added.push(`${name}=${head}`);
+      } else if (exists) {
+        yield* git(path, "merge-base", "--is-ancestor", bases[name], head);
       }
     }
+    const check = (places) => Effect.tryPromise({ try: () => checkProjects(projects, places), catch: (cause) => cause });
+    yield* check();
     if (added.length) {
       if (issue) yield* comment(root, issue, marker(...branch.split("/"), "bases", ...added),
         `Starting commits for \`${branch}\`\n\n${added.map((pair) => "- " + pair).join("\n")}`);
@@ -111,13 +111,13 @@ export const setupOf = (root, branch, base, id, resume, issue) =>
     }
     const places = {};
     for (const [name, path] of paths) {
-      places[name] = yield* prepareWorktree(path, branch, bases[name], undefined, { id });
+      places[name] = yield* prepareWorktree(path, branch, projects[name].base, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === "root")) ?? [];
       yield* home(places[name], branch, builds.map(branchOf));
-      if (resume && (yield* git(places[name], "rev-parse", "HEAD")) !== resume.heads[name])
+      if ((yield* git(places[name], "rev-parse", "HEAD")) !== projects[name].base)
         return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
     }
-    yield* Effect.tryPromise({ try: () => checkProjects(places.root, places), catch: (cause) => cause });
+    yield* check(places);
     return {
       worktree: places.root,
       roadmap,

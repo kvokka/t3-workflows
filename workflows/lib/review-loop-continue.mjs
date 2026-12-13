@@ -9,6 +9,7 @@ const S = Schema;
 // What a run keeps in the store for a run that continues it.
 const keptFields = {
   task: S.String,
+  begun: S.optional(S.String),
   program: S.optional(S.String),
   ...locationFields,
   history: S.Array(S.String),

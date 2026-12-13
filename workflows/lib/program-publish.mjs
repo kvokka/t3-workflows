@@ -1,4 +1,5 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
+import { pushCommit, rootFirst } from "./github.mjs";
 import { madeFor, worktreePath } from "./epic-repos.mjs";
 import { claim, verifyTree, worktrees } from "./ownership.mjs";
 import { changesIn, exec, git, hasBranch } from "./shell.mjs";
@@ -51,28 +52,32 @@ export const publishHeads = (branch, repos) =>
   Effect.gen(function* () {
     if (!repos.some((r) => r.repo === "root") || repos.some((r) => !/^[0-9a-f]{40}$/.test(r.head)))
       return yield* Effect.fail(new Error(`Cannot publish ${branch} without the accepted commits`));
-    for (const { path, head } of repos) {
+    for (const { path, head } of rootFirst(repos)) {
       const tip = yield* remoteTip(path, branch);
       if (!tip || !(yield* ancestor(path, head, tip)))
-        yield* git(path, "push", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`);
+        yield* pushCommit(path, branch, head);
     }
   });
 
-// Reconcile only by fast-forward. Never move a branch under another checkout or switch the
-// owner's checkout. A program can have local work after the last published milestone.
-export const syncProgram = (path, branch, self) =>
+// Select a revision without creating or moving a branch until the whole map passes.
+export const planSync = (path, branch, self, issue) =>
   Effect.gen(function* () {
+    const local = (yield* hasBranch(path, branch)) ? yield* git(path, "rev-parse", `refs/heads/${branch}`) : null;
+    if (!issue && (yield* exec("git", ["remote", "get-url", "origin"], path)).code !== 0)
+      return { head: local };
     const tip = yield* remoteTip(path, branch);
-    if (!tip) return null;
-    if (!(yield* hasBranch(path, branch))) {
-      yield* git(path, "branch", branch, tip);
-      return tip;
-    }
-    const ref = `refs/heads/${branch}`;
-    const local = yield* git(path, "rev-parse", ref);
-    if (yield* ancestor(path, tip, local)) return tip;
+    if (!tip || (!issue && local)) return { head: local, tip };
+    if (!local) return { head: tip, tip, write: git(path, "branch", branch, tip) };
+    if (yield* ancestor(path, tip, local)) return { head: local, tip };
     if (!(yield* ancestor(path, local, tip)))
       return yield* Effect.fail(new Error(`${branch} in ${path} diverged from origin (${tip})`));
+    return { head: tip, tip, write: advance(path, branch, self, tip, local) };
+  });
+
+// Never move a branch under another checkout or switch the owner's checkout.
+const advance = (path, branch, self, tip, local) =>
+  Effect.gen(function* () {
+    const ref = `refs/heads/${branch}`;
     const tree = (yield* worktrees(path)).find((entry) => entry.branch === branch);
     if (!tree) yield* git(path, "update-ref", ref, tip, local);
     else {
@@ -81,11 +86,11 @@ export const syncProgram = (path, branch, self) =>
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* verifyTree(path, cwd);
       yield* claim(cwd, { id: self });
-      if (!(yield* madeFor(cwd, branch)) || (yield* git(cwd, "branch", "--show-current")) !== branch || (yield* changesIn(cwd)))
+      if (!(yield* madeFor(cwd, branch)) || (yield* git(cwd, "branch", "--show-current")) !== branch ||
+          (yield* git(cwd, "rev-parse", "HEAD")) !== local || (yield* changesIn(cwd)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }
-    return tip;
   });
 
 export const verifyHeads = (branch, repos, origins) =>

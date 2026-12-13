@@ -3,8 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
-import { git, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
-import { commitOf, gateIn, mapAt } from "./project.mjs";
+import { git, gitFor, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
+import { checkProjects, commitOf, mapAt, selectBases } from "./project.mjs";
 
 export const resolveCommit = (repo, base) =>
   Effect.tryPromise({ try: () => commitOf(repo, base), catch: (cause) => cause });
@@ -14,22 +14,21 @@ export const readConfig = (root, required, base) =>
   Effect.tryPromise({ try: () => mapAt(root, required, base), catch: (cause) => cause });
 
 // Journal the commits before setup or planning. A later draft can add any project to the scouts.
-export const configOf = (root, base = "HEAD") => Effect.gen(function* () {
-  const { repos, commit } = yield* readConfig(root, true, base);
-  for (const [name, repo] of Object.entries(repos)) {
-    repo.base = name === "root" ? commit : yield* resolveCommit(repo.path, base);
-    yield* Effect.tryPromise({
-      try: () => gateIn(repo.path, repo.base),
-      catch: (cause) => new Error(`${name} at ${repo.base} in ${repo.path}: ${cause.message}`),
-    });
-  }
-  return { repos };
+export const configOf = (root, base = "HEAD") => Effect.tryPromise({
+  try: async () => {
+    const { repos, commit } = await mapAt(root, true, base);
+    await selectBases(repos, commit, base);
+    await checkProjects(repos);
+    return { repos };
+  },
+  catch: (cause) => cause,
 });
 
 // A claim allows a writer in a borrowed tree too. Keep proof of creation in Git's private
 // directory for this checkout. Removing and recreating the checkout loses that proof.
 export const madeFor = (path, creator, mark = false) => Effect.gen(function* () {
-  const file = join(yield* git(path, "rev-parse", "--absolute-git-dir"), "t3-workflow");
+  // A replay can find the registration while the post-checkout hook still runs.
+  const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-workflow");
   const tag = `${creator}\n${path}`;
   return yield* Effect.tryPromise({
     try: async () => {
@@ -71,14 +70,15 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     if (!place && listed && !(yield* madeFor(path, creator, pending)))
       return yield* Effect.fail(new Error(`${path} was not created by ${creator}. Save your work, then free the directory and branch ${branch} before retrying.`));
     if (!(yield* hasBranch(repo, branch))) yield* git(repo, "branch", branch, `${base ?? "HEAD"}^{commit}`);
-    else if (epic && (yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
+    else if ((yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
       return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
     if (!listed) {
-      yield* git(repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
+      yield* Effect.promise(() => mkdir(path, { recursive: true }));
+      yield* gitFor(path, repo, "worktree", "add", "--lock", "--reason", setupLock, path, branch);
       if (!(yield* madeFor(path, creator, true))) return yield* Effect.fail(new Error(`Cannot record ownership of ${path}`));
     }
     if (!place && pending) {
-      for (const script of (yield* scriptsOf(path)).filter((s) => s.runOnWorktreeCreate)) {
+      for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
         const ran = yield* runScript(script.command, path);
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
@@ -108,5 +108,5 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
     const current = yield* tree(worktree);
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
-    return yield* git(path, "worktree", "remove", worktree);
+    return yield* gitFor(worktree, path, "worktree", "remove", worktree);
   });

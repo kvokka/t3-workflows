@@ -61,6 +61,9 @@ The parser trims surrounding whitespace and leaves later lines in the body.
 Each draft without a question needs a clean root on the epic branch. Validation and review use the topics
 from the same snapshot. Seams receive its rules. Each wave checks the root again for committed changes.
 Shared files must be regular files with the same content in the checkout and the commit.
+The accepted plan fixes `rules.md` and every topic. If they change before another wave or at the end,
+the epic cannot pass. Start a new epic to review the new rules and their effect on the work.
+Changes to `overview.md` alone do not require a new plan.
 When the root has no loop, the accepted plan commit remains required through publication. In a root without `engineering/system/` the sessions are told that it keeps no
 shared rules. What is the root's alone stays in its own `engineering/` and goes to no other repository. Since
 `rules.md` and `overview.md` go whole into every session, the prompts keep them small: the architect, the plan's
@@ -88,8 +91,8 @@ flowchart TD
 ```
 
 The `config` step records a commit for every repository before creating any worktree. It resolves `base`
-or each checkout's `HEAD` once. The root commit supplies `epic.json`, and each commit supplies that project's
-`t3.json` for the CI check. Commit changes to those files before starting. A local edit or a later change
+or each checkout's `HEAD` once. It checks `epic.json` and the shared rules at the root commit and
+each project's `t3.json` at its own commit. Commit changes to those files before starting. A local edit or a later change
 of branch in a checkout stays out of the epic.
 
 1. **Scouts.** With up to five repositories the epic scouts each one. For larger systems the architect selects
@@ -126,7 +129,9 @@ of branch in a checkout stays out of the epic.
    take and why; the next review sees both. Two reviews at most (`PLAN_REVIEWS`); one without a blocking finding ends
    them, and the draft after the last one is not reviewed again. A blocking finding the architect refuses with no
    review to follow stands: the owner is asked, with what is disputed, the risk, the reason and the cost as the
-   architect gives them, and approves, answers or stops. A separate clarification leaves the dispute open.
+   architect gives them, and approves, requests a revision or stops. A separate clarification leaves the dispute open.
+   On the last planning turn the owner can approve or stop. An open question then ends planning
+   without asking for an answer the architect could no longer use.
    The next proposal still needs that decision if the refusal stands. Reviewers see the owner's answers
    alongside the original request. A finding the architect took asks no one. The
    desirable findings of the last review ask no one: they stand under each repository's task and under the plan on
@@ -151,9 +156,9 @@ task keeps the accepted plan commit and other repositories without a task keep t
 The workflow checks these revisions again when storing a pass. If a checkout moved, restore the
 expected revision and preserve any other work before retrying the paused step.
 
-A run that ends without cancellation leaves its result
-in the store and tells `thread`, with a summary of the whole epic that a summarizer writes once the root has its
-worktree. Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
+A run that ends without cancellation records its result in T3. Once the root has a worktree,
+the result includes a summary of the whole epic. With `thread`, T3 also [saves the report](../README.md#start-and-follow-a-run).
+Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
 ### Seams
 
@@ -198,15 +203,18 @@ to the last finish and the peak number of simultaneous reviews. Missing timing d
 measurement in the journal. The epic collects all results in plan order before starting repairs.
 
 Providers fix their defects first. Consumers then fix theirs together per
-repository. A repair replaces the previous answer for that side of that seam. The loop gets the latest
+repository. Each client gets its own open gaps per seam. Before a repair can replace the previous answer,
+the client must repeat each gap unchanged or explain its closure in `resolved`. The loop gets the explanations, the latest
 provider result and its own client result, including files and checks. The summary gets each contract
 once with all its clients. Each gap in the latest client report gets a seam and item id.
 The first coder response must request it from that provider under that id or explain in `resolved`
 why it is already covered. The reviewer sees the explanations in the report.
 
-The files of a seam are frozen for the loops: they change only for a request that their repository answered
-`done`, and then compatibly.
+Loops replace the stubs and can edit the implementation in the same file as the interface.
+Only a request answered `done` permits a change to the external contract, and existing clients must keep working.
 
+Every changed root needs CI at its final commit. The root loop supplies that check when it has a task.
+For an architect's commit without a root loop the epic runs `ci` alone. An unchanged root needs no extra run.
 Each wave journals its root commit before starting loops. A member runs shared checks from a
 [temporary checkout of that commit](../review-loop/README.md#as-a-part-of-an-epic-or-a-program).
 The loop records the tested pair as `head` and `rootHead`. When the final root differs, the epic
@@ -264,7 +272,7 @@ What the workflows share there is in [GitHub](../README.md#github). An epic with
 leaves branches. With it:
 
 - **The task** is the issue's title and body, when the input has no `task`.
-- If the epic stops before it posts a plan, it gives the reason on the issue it could read and in its `thread`.
+- If the epic stops before it posts a plan, T3 keeps the reason. The epic reports the stop on any issue it could read.
 - **Once the plan stands**, it is a comment on the issue, and each repository with a task gets an issue of its own
   as a sub-issue of the epic's, typed "Task": its task, its "done when", the seams it shares. A repository's issue
   is blocked by the issues of the repositories that serve it. When the root alone has a task, there is no
@@ -295,12 +303,13 @@ What an epic built stays on `epic/<id>` in each repository, whatever ended it. `
 with the [saved settings](../README.md#settings-on-resume), including `push: false`, an explicit base and
 the original task. The new epic reads the project map at that base and adds the work that every epic
 before it on the issue left: the branches, the stashes of unfinished work in epic-created worktrees, the
-last review of each loop as far as T3 still has it (`leftOf` of `lib/program-left.mjs`). A retired epic is cancelled first, with its loops; the
+latest reports and saved owner replies, with links to the full loop histories in T3. The private handoff
+stays separate from the task on GitHub and the summary brief. A retired epic is cancelled first, with its loops; the
 sub-issues of the epic before are closed, and its pull requests stay for you to close. The rest of this section is the
 way by hand: for an epic without an issue, for other input, or to go on with one repository alone. The epic of a
 program's milestone is not gone on from here: [its program does](../program/README.md#going-on-with-a-program).
 
-- **A cancelled epic** ends its loops, says on its issue and to `thread` why and where it stood, closes as not planned
+- **A cancelled epic** ends its loops, records its reason and progress in T3, reports the stop on its issue, closes as not planned
   the open sub-issues it made and leaves any published commits and PRs in place. If cancellation interrupts
   the ready step, the notice lists the PR states and heads. The issue it was given stays open.
 - **One that T3 [retired](../README.md#changing-the-workflows)** does none of that: cancel it and each of its loops, or
@@ -321,8 +330,10 @@ the place of.
 **The part of one repository is left** (its loop did not pass, the others are done): a run of
 [`review-loop`](../review-loop/README.md#the-input) on the same branch. It is given:
 
-- `project`, the repository's checkout; `worktree`, its worktree of the epic, clean and on `epic/<id>`; `thread`, to
-  report to;
+- `project`, the repository's checkout, and `worktree`, its clean worktree on `epic/<id>`. Pass `thread`
+  to keep the report under that thread's id in T3.
+- For a member with [shared checks](../review-loop/README.md#shared-checks), pass `shared` with the root's
+  main checkout and full SHA selected for the remaining work, including when continuing an epic's loop.
 - `continue`, the latest loop of that repository with a successful `keep-setup` step. It brings the task, the reports and
   reviews, the owner's answers and the base;
 - any custom `ciCycles` or `reviews`, and in `task` as a follow-up,
@@ -364,8 +375,8 @@ it what is begun (a program writes that for its own milestones, in `lib/program-
 | `task` | the title and body of `issue` | the feature and the state the owner wants, whole |
 | `issue` | | the address of the epic's issue in the root repository: the run reports to it on [GitHub](#github) |
 | `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
-| `thread` | | the thread that gets the summary: `$T3CODE_THREAD_ID` |
-| `watcher` | `thread` | the thread that hears each question for the owner. A program passes its `thread`, and the epic passes it on to its loops |
+| `thread` | | the starting thread id (`$T3CODE_THREAD_ID`) for finding the run and its report |
+| `watcher` | `thread` | the thread id for saved question notices. The program passes its `thread` down through the epic to its loops |
 | `base` | each checkout's `HEAD` | the branch or commit the epic starts from in the root and every repository of `epic.json`. If one lacks it, the epic stops and names the base and repository |
 | `worktrees` | worktrees of its own | supply a clean registered worktree for any repository (`root` for the root). The epic keeps supplied directories and creates its own for omitted names. Each `worktree-<repository>` step records `created`. The epic checks [ownership](../README.md#worktree-ownership) and uncommitted paths before creating or switching branches. A program lends its own worktrees |
 | `approvePlan` | `false` | put the architect's plan before the owner |

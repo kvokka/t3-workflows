@@ -58,11 +58,13 @@ export const mapAt = async (root, required, base = "HEAD") => {
 };
 export const loopOnly = (repos) => Object.keys(repos).every((name) => name === "root");
 
-export const scriptsIn = async (cwd, commit) => {
+export const scriptsIn = async (cwd, commit, compare = false) => {
   const file = commit ? `${cwd}@${commit}:t3.json` : join(cwd, "t3.json");
   const source = commit
     ? await blob(cwd, commit, "t3.json")
     : await readFile(file, "utf8").catch(optional);
+  if (compare && source !== await readFile(join(cwd, "t3.json"), "utf8").catch(optional))
+    throw new Error(`Working files differ from ${commit}: ${cwd}/t3.json`);
   if (source === undefined) return [];
   const { scripts = [] } = parse(source, file);
   if (!Array.isArray(scripts)) throw new Error(`${file}: scripts must be an array`);
@@ -82,8 +84,8 @@ export const scriptsIn = async (cwd, commit) => {
   return scripts;
 };
 
-export const gateIn = async (cwd, commit) => {
-  const scripts = await scriptsIn(cwd, commit);
+export const gateIn = async (cwd, commit, compare = false) => {
+  const scripts = await scriptsIn(cwd, commit, compare);
   const command = (name) => scripts.find((s) => s.name === name)?.command;
   const ci = command("ci");
   if (!ci) throw new Error(`${cwd}/t3.json has no script named ci`);
@@ -159,11 +161,15 @@ export const TOPICS = "engineering/system/rules";
 // otherwise point to the right text on one machine and disappear in the next checkout.
 export const systemIn = async (root, commit, required = false) => {
   const files = new Map();
+  const dirs = ["engineering", "engineering/system", TOPICS];
   if (commit) {
-    const { stdout } = await git("git", ["ls-tree", "-rz", commit, "--", ...ALWAYS, TOPICS], { cwd: root });
+    // Include each parent itself and descend only as far as the topic files.
+    const { stdout } = await git("git", ["ls-tree", "-tz", commit, "--", ...dirs, `${TOPICS}/`], { cwd: root });
     for (const row of stdout.split("\0").filter(Boolean)) files.set(row.slice(row.indexOf("\t") + 1), row.slice(0, 6));
+    for (const dir of dirs)
+      if (files.has(dir) && files.get(dir) !== "040000") throw new Error(`${dir} must be a directory in ${root}`);
   } else {
-    for (const dir of ["engineering", "engineering/system", TOPICS]) {
+    for (const dir of dirs) {
       const stat = await lstat(join(root, dir)).catch(optional);
       if (stat && !stat.isDirectory()) throw new Error(`${dir} must be a directory in ${root}`);
     }
@@ -204,26 +210,48 @@ export const checkedSystem = async (root, commit, required) => {
   return selected;
 };
 
-export const checkProjects = async (root, places, required) => {
-  for (const path of new Set([root, ...Object.values(places)])) await gateIn(path);
-  await systemIn(root, undefined, required);
+// The map pins the root. Resolve the same ref independently in each member.
+export const selectBases = async (projects, commit, base) => {
+  for (const [name, repo] of Object.entries(projects))
+    repo.base = name === "root" ? commit : await commitOf(repo.path, base);
+};
+
+// Before setup read the selected commits alone. When checkouts are supplied, verify
+// their working files against those same revisions, including ignored inputs.
+export const checkProjects = async (projects, places, required = false) => {
+  const { path, base } = projects.root;
+  if (places && base) await checkedSystem(places.root, base, required);
+  else await systemIn(places?.root ?? path, base, required);
+  for (const [name, repo] of Object.entries(projects)) {
+    try {
+      await gateIn(places?.[name] ?? repo.path, repo.base, !!places && !!repo.base);
+    } catch (cause) {
+      throw new Error(`${name}${repo.base ? " at " + repo.base : ""}: ${cause.message}`);
+    }
+  }
 };
 
 // Read the map and root files here. Resolve its paths from the main checkout, just as a run will.
 const check = async () => {
-  const { values } = parseArgs({ options: { system: { type: "boolean" }, base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { system: { type: "string" }, base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
   const root = process.cwd();
   const [{ path: main }] = await worktreesIn(root);
   const local = await mapSource(root);
   const selected = values.base === undefined ? null : await mapAt(main, false, values.base);
   const { repos } = selected ?? await projectMap(main, local);
-  const differences = [];
-  if (selected) {
-    console.log(`Program route at ${values.base}: ${loopOnly(repos) ? "review-loop" : "epic"}`);
-    if (local !== await mapSource(main, selected.commit)) differences.push("root/epic.json");
-    await checkedSystem(root, selected.commit, values.system);
-  }
   const projects = { root: { path: main }, ...repos };
+  const route = loopOnly(repos) ? "review-loop" : "epic";
+  if (selected) console.log(`Program route at ${values.base}: ${route}`);
+  if (values.system !== undefined) {
+    const expected = values.system.split(",").sort().join(",");
+    const actual = Object.keys(projects).sort().join(",");
+    if (expected !== actual)
+      throw new Error(`Expected --system ${expected}, got ${actual} (${route}). Check epic.json against the system overview.`);
+  }
+  if (selected) {
+    if (local !== await mapSource(main, selected.commit)) throw new Error(`Working files differ from ${values.base}: root/epic.json`);
+    await selectBases(projects, selected.commit, values.base);
+  }
   const places = { root };
   for (const entry of values.worktree ?? []) {
     const [, name, path] = /^([^=]+)=(.+)$/.exec(entry) ?? [];
@@ -238,16 +266,10 @@ const check = async () => {
     const { head, dirty } = stateOf((await git("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
     const changes = dirty ? " + local changes" : "";
     console.log(`${name}  ${path}${cwd === path ? "" : `\n  checking ${cwd}`}\n  ${head}${changes}`);
-    if (selected) {
-      const commit = name === "root" ? selected.commit : await commitOf(path, values.base);
-      console.log(`  starts at ${commit}${commit === head ? "" : " (different from working HEAD)"}`);
-      await gateIn(path, commit);
-      if (await blob(path, commit, "t3.json") !== await readFile(join(cwd, "t3.json"), "utf8").catch(optional))
-        differences.push(`${name}/t3.json`);
-    }
+    const commit = projects[name].base;
+    if (commit) console.log(`  starts at ${commit}${commit === head ? "" : " (different from working HEAD)"}`);
   }
-  if (differences.length) throw new Error(`Working files differ from ${values.base}: ${differences.join(", ")}`);
-  if (!selected) await checkProjects(root, places, values.system);
+  await checkProjects(projects, places, values.system !== undefined);
   if (!values.t3) return;
   if (process.stdin.isTTY) throw new Error("Pipe the T3 project list as a JSON array to --t3");
   const listed = await json(process.stdin);

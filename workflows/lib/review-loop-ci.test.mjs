@@ -28,27 +28,27 @@ try {
   tool("mise", "echo malformed");
   await assert.rejects(budgetsOf(worktree).run(), /mise env --json:.*JSON/s);
 
-  await assert.rejects(ciOfProject(worktree).run(), /no script named ci.*pass "ci"/);
-  const scriptFile = join(worktree, "t3.json");
-  writeFileSync(scriptFile, "{");
-  await assert.rejects(ciOfProject(worktree).run(), /No CI command.*JSON.*pass "ci"/);
-  writeFileSync(scriptFile, JSON.stringify({ scripts: [{ name: "ci", command: "make check" }] }));
-  assert.deepEqual(await ciOfProject(worktree).run(), { ci: "make check" });
-  const gate = { name: "ci", command: "make check" };
-  for (const scripts of [
-    [gate, gate], [{ ...gate, command: "  " }], [gate, { name: "ci-fix", command: "" }],
-    [{ ...gate, runOnWorktreeCreate: true }], [{ ...gate, runOnWorktreeCreate: "false" }],
-  ]) {
-    writeFileSync(scriptFile, JSON.stringify({ scripts }));
-    await assert.rejects(ciOfProject(worktree).run(), /duplicate script|nonblank command|worktree creation|boolean/);
-  }
-  writeFileSync(scriptFile, JSON.stringify({ scripts: [gate, { name: "ci-fix", command: "fix" }] }));
-  assert.deepEqual(await ciOfProject(worktree).run(), { ci: "make check", fix: "fix" });
-
   git("init", "-q");
   git("config", "user.email", "test@example.org");
   git("config", "user.name", "Test");
   git("config", "core.hooksPath", "/dev/null");
+  const scriptFile = join(worktree, "t3.json");
+  const projectGate = (source) => {
+    writeFileSync(scriptFile, typeof source === "string" ? source : JSON.stringify({ scripts: source }));
+    git("add", "t3.json");
+    git("commit", "-qm", "test: configure scripts");
+    return ciOfProject(worktree).run();
+  };
+  await assert.rejects(projectGate([]), /no script named ci.*pass "ci"/);
+  await assert.rejects(projectGate("{"), /No CI command.*JSON.*pass "ci"/);
+  const gate = { name: "ci", command: "make check" };
+  assert.deepEqual(await projectGate([gate]), { ci: "make check" });
+  for (const scripts of [
+    [gate, gate], [{ ...gate, command: "  " }], [gate, { name: "ci-fix", command: "" }],
+    [{ ...gate, runOnWorktreeCreate: true }], [{ ...gate, runOnWorktreeCreate: "false" }],
+  ]) await assert.rejects(projectGate(scripts), /duplicate script|nonblank command|worktree creation|boolean/);
+  assert.deepEqual(await projectGate([gate, { name: "ci-fix", command: "fix" }]), { ci: "make check", fix: "fix" });
+
   writeFileSync(join(worktree, "tracked"), "needs formatting\n");
   git("add", ".");
   git("commit", "-qm", "base");
@@ -70,6 +70,10 @@ try {
   assert.notEqual(result.head, original);
   assert.deepEqual(result.previous.map((p) => p.head), [original, result.head]);
   assert.equal(readFileSync(result.log, "utf8"), "test passed\n");
+
+  writeFileSync(scriptFile, JSON.stringify({ scripts: [{ name: "ci", command: "true" }] }));
+  await assert.rejects(ciOfProject(worktree, result.head).run(), /Working files differ.*t3.json/);
+  git("restore", "t3.json");
 
   // A test may partially overwrite a fixture or even stage it. No exit status authorizes a commit.
   for (const command of ["printf partial >fixture; exit 9", "printf partial >fixture; git add fixture", "printf partial >fixture"]) {
@@ -152,6 +156,23 @@ try {
   const switched = await ciOf(12, { ...options, ci: "git switch -qc same-head" }).run();
   assert.equal(switched.stable, false);
   assert.equal(switched.head, updated.head);
+  git("switch", branch);
+
+  // One worktree can switch branches without moving HEAD. A green milestone proves only that branch.
+  const { finalGate } = await import("./program-completion.mjs");
+  tool("mise", "echo '{}'");
+  const program = "program/a";
+  const milestone = "milestone/a-m1";
+  git("switch", "-qc", milestone);
+  writeFileSync(scriptFile, JSON.stringify({ scripts: [{ name: "ci", command: `test "$(git branch --show-current)" = "${milestone}"` }] }));
+  git("commit", "-qam", "test: branch-specific CI");
+  const checked = await ciOf(13, { ...options, project: true, setup: { worktree, branch: milestone } }).run();
+  assert.equal(checked.code, 0);
+  git("switch", "-qc", program);
+  const heads = { root: checked.head };
+  await assert.rejects(finalGate({
+    branch: program, input: { root: worktree }, run: { id: "final" }, setup: { worktree, places: { root: worktree }, bases: heads },
+  }, { heads }).run(), /Root CI.*failed .*exit 1/);
   git("switch", branch);
 
   // Both phases see the root of their wave, even when a parallel loop has replaced its gate.

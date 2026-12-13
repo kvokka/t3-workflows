@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { versions } from "./versions.mjs";
-import { git, records } from "./test-runtime.mjs";
+import { git, projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "owner-"));
 const project = join(tmp, "o", "paint");
@@ -18,7 +18,7 @@ const runs = new Map();
 let threadPath, writer;
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   assert.equal(file, "t3");
   if (args[0] === "thread" && args[2] === "writer") return done(null, JSON.stringify({ thread: writer }), "");
   if (args[0] === "thread") return done(null, JSON.stringify({ thread: { worktreePath: threadPath } }), "");
@@ -66,6 +66,9 @@ try {
     if (trace === undefined) delete process.env.GIT_TRACE;
     else process.env.GIT_TRACE = trace;
   }
+  // A skill that selected a linked worktree must keep it even if the thread now has none.
+  assert.equal((await place("linked", { thread: "thread" })).worktree, worktree);
+  await release("linked").run();
   threadPath = other;
   await assert.rejects(place("wrong", { thread: "thread", worktree: undefined }), /not a worktree/);
   mkdirSync(join(worktree, "sub"));

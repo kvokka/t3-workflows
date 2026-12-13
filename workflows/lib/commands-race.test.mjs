@@ -7,22 +7,38 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fakeStep, records, replay } from "./test-runtime.mjs";
+import { versions } from "./versions.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "commands-"));
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const root = join(dir, "o", "shop");
 mkdirSync(root, { recursive: true });
 const url = "https://github.com/o/shop/issues/1";
-let body, issue, runs, starts, fail;
-const replies = [], cancelled = [];
+let body, issue, runs, starts, fail, owner;
+const replies = [], cancelled = [], wakes = [];
 mock.method(childProcess, "execFile", (file, args, _, done) => {
-  assert.equal(file, "gh");
   const send = (data) => done(null, JSON.stringify(data), "");
+  if (file === "t3") {
+    const id = args[2];
+    if (args[1] === "resume") {
+      wakes.push(id);
+      return send({});
+    }
+    assert.equal(args[1], "show");
+    const run = id === "command1" ? owner : runs.find((r) => r.id === id);
+    assert.ok(run);
+    if (fail === "raced") records.set([...records.keys()][0], { owner: "other", key: "github/N9" });
+    return send({ run: { ...run, runId: id }, steps: run.steps ?? [] });
+  }
+  assert.equal(file, "gh");
   if (args[1].startsWith("repos/")) {
     const id = args[1].split("/").at(-1);
     return send({ node_id: "N" + id, html_url: url + "#issuecomment-" + id, body, user: { login: "kvokka" } });
   }
-  if (args[1] === "graphql") return send({ data: { resource: issue } });
+  if (args[1] === "graphql") {
+    if (fail === "read" && args.join(" ").includes("comments(first:")) return done({ code: 1 }, "", "offline");
+    return send({ data: { resource: issue } });
+  }
   assert.equal(args[1], "comment");
   if (fail === "reply") return done({ code: 1 }, "", "reply lost");
   replies.push(args.at(-1));
@@ -34,13 +50,17 @@ Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   runs: ({ workflow, keyPrefix = "", tag }) => Effect.sync(() =>
     runs.filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix) && (!tag || r.tags?.includes(tag)))),
-  cancel: (id) => Effect.sync(() => cancelled.push(id)),
+  cancel: (id) => Effect.sync(() => {
+    cancelled.push(id);
+    Object.assign(runs.find((r) => r.id === id), { endedAt: "now", status: "cancelled" });
+  }),
   start: ({ name: workflow }, _, { key }) => Effect.sync(() => {
     starts++;
     if (fail === "before") throw Error("before start");
-    runs.push({ workflow, key, id: "beef0000", endedAt: null });
+    const id = key === "github/N1" ? "beef0000" : "cafe0000";
+    runs.push({ workflow, key, id, endedAt: null });
     if (fail === "after") throw Error("after start");
-    return { runId: "beef0000" };
+    return { runId: id };
   }),
 });
 const { ROOTS } = await import("./connected.mjs");
@@ -66,7 +86,8 @@ const reset = () => {
   records.clear();
   issue = { title: "Buy", body: "", viewerDidAuthor: false, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
   runs = [];
-  starts = cancelled.length = replies.length = 0;
+  starts = cancelled.length = replies.length = wakes.length = 0;
+  owner = { endedAt: null, status: "paused" };
 };
 for (const failure of ["before", "after", "reply"]) {
   reset();
@@ -78,15 +99,136 @@ for (const failure of ["before", "after", "reply"]) {
   await webhook(2, "/t3 epic")();
   assert.match(replies[0], /command1/);
   assert.equal(starts, 1);
-  if (failure !== "before") {
-    await webhook(3, "/t3 stop!")();
-    assert.deepEqual(cancelled, ["beef0000"]);
-  }
+  await webhook(3, "/t3 stop!")();
+  assert.deepEqual(cancelled, failure === "before" ? [] : ["beef0000"]);
+  if (failure === "before") assert.match(replies.at(-1), /Stopped the pending command/);
+  // A new explicit command can run before the old command's next automatic retry.
+  await webhook(4, "/t3 epic")();
+  assert.match(replies.at(-1), /epic cafe0000 started cafe0000/);
+  const count = replies.length;
   await first();
-  assert.equal(starts, failure === "before" ? 2 : 1);
-  assert.match(replies.at(-1), /epic beef0000 started beef0000/);
+  assert.equal(starts, 2);
+  assert.equal(replies.length, count);
+  assert.deepEqual(runs.filter((r) => !r.endedAt).map((r) => r.key), ["github/N10", "github/N4"]);
   await command.onEnd({}, { id: "command1", outcome: "completed" }).run();
+  assert.deepEqual([...records.values()], [{ owner: "command4", key: "github/N4", workflow: "epic" }]);
+  await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
   assert.equal(records.size, 0);
+}
+
+// A pause on GitHub before or after dispatch must not redirect an earlier
+// stop to the next explicit start.
+for (const failure of ["read", "before"]) {
+  reset();
+  fail = failure;
+  const first = webhook(1, "/t3 epic");
+  await assert.rejects(first(), /before start|offline/);
+  fail = "read";
+  const stop = webhook(2, "/t3 stop!");
+  await assert.rejects(stop(), /offline/);
+  fail = null;
+  await webhook(3, "/t3 epic")();
+  issue.comments.nodes.push({ viewerDidAuthor: true, body: replies.at(-1) });
+  await stop();
+  assert.deepEqual(cancelled, []);
+  assert.match(replies.at(-1), /Stopped the pending command/);
+  await first();
+  assert.deepEqual(runs.map((r) => r.key), ["github/N3"]);
+}
+
+for (const state of ["paused", "cancelled", "retired"]) {
+  reset();
+  fail = "after";
+  const first = webhook(1, "/t3 epic");
+  await assert.rejects(first(), /after start/);
+  fail = null;
+  if (state === "cancelled") await command.onEnd({}, { id: "command1", outcome: "cancelled" }).run();
+  if (state === "retired") owner = { endedAt: "then", status: "cancelled" }; // no onEnd
+  runs[0].status = "paused";
+  runs.unshift({ workflow: "epic", key: "github/N10", id: "unrelated", endedAt: null });
+  await webhook(2, "/t3 resume")();
+  assert.deepEqual(wakes, ["beef0000"]);
+  await webhook(3, "/t3 epic")();
+  assert.equal(starts, 1);
+  if (state === "paused") {
+    await first();
+    assert.match(replies.at(-1), /epic beef0000 started beef0000/);
+    assert.equal(starts, 1);
+  }
+}
+
+// The exact key names a chain even when the first milestone already ended.
+reset();
+fail = "after";
+await assert.rejects(webhook(1, "/t3 program")(), /after start/);
+fail = null;
+runs[0].endedAt = "then";
+runs.push({ workflow: "program", key: "beef0000/m2/beef0000", id: "m2", endedAt: null, status: "paused" },
+  { workflow: "program", key: "beef0000/m2/other", id: "other", endedAt: null, status: "paused" });
+await webhook(2, "/t3 resume")();
+await webhook(3, "/t3 stop!")();
+assert.deepEqual(wakes, ["m2"]);
+assert.deepEqual(cancelled, ["m2"]);
+assert.equal(records.get("program-stops/beef0000").hard, true);
+
+// T3 may release the cancelled command's slot while its start is still running.
+for (const lost of [false, true]) {
+  reset();
+  const waiting = Promise.withResolvers(), accepted = Promise.withResolvers();
+  const start = T3.start;
+  T3.start = (...args) => Effect.promise(async () => {
+    waiting.resolve();
+    await accepted.promise;
+    const answer = await start(...args).run();
+    if (lost) throw Error("reply lost");
+    return answer;
+  });
+  const first = webhook(1, "/t3 epic")();
+  await waiting.promise;
+  const firstSteps = T3.step;
+  owner = { endedAt: "now", status: "cancelled", steps: [{ name: "start", status: "running" }] };
+  await webhook(2, "/t3 stop!")();
+  await webhook(3, "/t3 epic")();
+  assert.match(replies.at(-1), /Start still in progress/);
+  T3.step = firstSteps;
+  accepted.resolve();
+  if (lost) await assert.rejects(first, /reply lost/);
+  else await first;
+  T3.start = start;
+  await command.onEnd({}, { id: "command1", outcome: "cancelled" }).run();
+  assert.deepEqual(cancelled, ["beef0000"]);
+  assert.equal(starts, 1);
+  assert.ok(!replies.some((text) => text.includes("started beef0000")));
+}
+
+// A cancelled owner without onEnd can no longer dispatch. Only its own claim can be reclaimed.
+reset();
+fail = "before";
+await assert.rejects(webhook(1, "/t3 epic")(), /before start/);
+owner = { endedAt: "then", status: "cancelled", workflow: "github-comment",
+  version: versions["github-comment"] - 1, steps: [{ name: "start", status: "running" }] };
+const [slot, stale] = [...records][0];
+fail = "raced";
+await assert.rejects(webhook(2, "/t3 epic")(), /reservation changed/);
+assert.equal(records.get(slot).owner, "other");
+assert.equal(runs.length, 0);
+fail = null;
+records.set(slot, stale);
+await webhook(3, "/t3 epic")();
+assert.deepEqual(runs.map((r) => r.key), ["github/N3"]);
+
+// A late terminal comment cannot redirect a command from the next attempt.
+for (const marker of ["started", "input"]) {
+  reset();
+  for (const mark of ["a1 started a1", "b2 " + marker + " b2", "a1 input a1", "a1 end cancelled"])
+    issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 epic " + mark + " -->" });
+  runs = [{ workflow: "epic", id: "a1", endedAt: "then", key: "old" },
+    { workflow: "epic", id: "b2", status: "paused", endedAt: null, key: "new" }];
+  await webhook(1, "/t3 resume")();
+  assert.deepEqual(wakes, ["b2"]);
+  await webhook(2, "/t3 stop!")();
+  assert.deepEqual(cancelled, ["b2"]);
+  assert.equal(starts, 0);
 }
 
 reset();

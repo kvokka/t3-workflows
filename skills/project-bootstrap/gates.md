@@ -119,11 +119,14 @@ it. For a continuing program check its program branch. The command resolves the 
 checkout of each mapped repository. A linked worktree supplies the working files for comparison.
 
 ```sh
-node ~/.t3/workflows/lib/project.mjs --system --base feature --worktree worker=/path/to/worker-feature
+node ~/.t3/workflows/lib/project.mjs --system root,worker --base feature --worktree worker=/path/to/worker-feature
 ```
 
 Check the reported program route (`review-loop` or `epic`) and each starting SHA. A different working
-HEAD is reported. Use `--system` for a prepared system to require nonempty regular files
+HEAD is reported. For a system pass the exact comma-separated repository names from the agreed
+overview to `--system`, including `root`. Take this list independently of `epic.json`. Any member
+requires the epic route and a matching map. For a single repository with shared documents,
+`--system root` allows the review-loop route without a map. The option requires nonempty regular files
 `engineering/system/rules.md` and `engineering/system/overview.md`. Omit it for a project without
 shared rules. Both modes check any shared files present on either side. A missing gate, invalid
 topic or mismatch in the map, scripts, rules, overview or topics fails handoff, including ignored
@@ -141,7 +144,7 @@ Keep only `workspaceRoot`, `archivedAt` and `deletedAt` in a temporary JSON arra
 Repeat the selected base check with the same worktrees and pipe that array to `--t3`.
 
 ```sh
-node ~/.t3/workflows/lib/project.mjs --system --base feature --worktree worker=/path/to/worker-feature --t3 < "$projects"
+node ~/.t3/workflows/lib/project.mjs --system root,worker --base feature --worktree worker=/path/to/worker-feature --t3 < "$projects"
 ```
 
 Each project needs an active registration at the mapped absolute path. A matching title, tracked folder

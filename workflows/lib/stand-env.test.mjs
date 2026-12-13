@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
 import "./test-runtime.mjs";
 
 process.env.SERVER_ONLY = "server";
-const stand = { cwd: process.cwd(), env: { GITHUB_TOKEN: "stand-test-value" } };
+const tmp = mkdtempSync(join(tmpdir(), "stand-env-"));
+process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
+const cwd = join(tmp, "o", "root");
+mkdirSync(cwd, { recursive: true });
+const stand = { cwd, env: { GITHUB_TOKEN: "stand-test-value" } };
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
   assert.ok(!args.some((arg) => arg.includes(stand.env.GITHUB_TOKEN)));

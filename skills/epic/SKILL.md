@@ -90,9 +90,10 @@ they are then shown each one that passed and gives them something to see or try,
 The other fields of both inputs (`approvePlan`, `ciCycles`, `reviews`, `base`, the models) are in their READMEs: pass what the user
 asks for.
 
-Give the user the run id. The run, the loops it starts and their questions are on the Workflows page of T3 ("Needs
-you"); `t3 workflow show <run>` prints its steps. Do not wait for the run: it writes to this thread when it ends, a
-program after every milestone.
+Give the user the run id and point them to Workflows in T3. Open questions appear under "Needs you".
+Do not wait for the run. Explain that reports stay in T3 and never start a chat turn.
+When following up, read `t3 workflow show <run>` and `t3 workflow store list "notifications/$T3CODE_THREAD_ID/" --json`.
+Check `t3 workflow questions` for current decisions. Saved notices can include questions already answered.
 
 ## The end
 
@@ -107,12 +108,12 @@ to take commands, run `node ~/.t3/workflows/lib/connect-hooks.mjs`: it makes thi
 webhooks of the repositories in `lib/connected.mjs` there, whatever server did before, and says what is missing.
 The architect takes each word for what it is: a decision is recorded and holds from then on, a direction to the
 program ("this first", "QA once more", "stop") is carried out and ends with it, and its note says which it took.
-The summary the run sends names what is done, what stays open and the order to merge in: give it to the user.
+When asked for the result, give the user the saved summary of what is done, what stays open and the order to merge in.
 
 An epic without `issue` pushes nothing either. With an issue, which a program always has where its root is on
 GitHub, the branches that have commits are pushed and each has a pull
 request (a draft unless the epic passed, or the program reached its goal), listed in a comment on the issue and in
-the message the run sends. Merging them and closing the issue are the user's; only the one pull request of a
+the report saved in T3. Merging them and closing the issue are the user's; only the one pull request of a
 program that opened its issue itself and reached its goal closes that issue when merged.
 
 On a connected issue, use `/t3 resume` for a stopped or retired program or standalone epic. A new run restores
@@ -130,7 +131,9 @@ To go on by hand, give `"program": "<id>"`, the same `root` and `goal`, the prog
 owner's settings. The user names a
 program by its id or by its branch `program/<id>`; the id is not a run id, so `t3 workflow show` does not know it. A milestone that
 was neither merged nor dropped is planned again by it, on its issue, and its build goes on with the work begun: the
-commits of every attempt, the user's own on those branches too, and what a session had not committed. Use a new key and supply the complete input. A manual start sets the settings for future resumes.
+commits of every attempt, the user's own on those branches too, and what a session had not committed.
+The workflow passes saved loop answers and reports privately. Keep them out of issue comments.
+Use a new key and supply the complete input. A manual start sets the settings for future resumes.
 Do not substitute the issue body for an unknown goal. If the saved input cannot be recovered, tell the user
 which settings are missing before starting.
 
@@ -142,7 +145,7 @@ there what a question withdrawn unanswered leaves to the run. Read them, tell th
 
 - **Without asking**: list what waits for the user (`t3 workflow questions`) and give it to them; resume a `paused` run
   once its cause is fixed (`t3 workflow resume <run>`). Never cancel a run to make it go on.
-- **Only on the user's word**: answer a question, with the command in the message the run sent, or withdraw it; `again`
+- **Only on the user's word**: answer a question, with the signal command in the saved notice, or withdraw it; `again`
   about a milestone means that the user repaired the cause. For a stuck session, keep diagnostics in T3.
   Verify the previous session has ended before a retry. Withdrawal stops that run.
 - **Only on the user's word**: stop a program midway (a pause, the machine, a change of the workflows). Cancel the run

@@ -1,10 +1,12 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { mkdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize } from "node:path";
-import { budgetsOf, checkedGate, ciOf, ciOfProject } from "./review-loop-ci.mjs";
+import { rootAt } from "./epic-rules.mjs";
+import { finalCI, passedCI } from "./final-ci.mjs";
+import { checkedGate, ciOfProject } from "./review-loop-ci.mjs";
 import { checkMap } from "./program-places.mjs";
 import { runFiles } from "./run-files.mjs";
-import { bullets, exec, git, tree } from "./shell.mjs";
+import { bullets, exec, git } from "./shell.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
 
@@ -92,26 +94,33 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
     return { coverage: bullets(evidence), heads };
   });
 
-// Run only the check command. A fixer or a commit here would invalidate the architect's citations.
+// Include members changed in earlier milestones. Their shared checks can change up to retirement.
 export const finalGate = ({ branch, input, setup, run }, { heads }) =>
   Effect.gen(function* () {
-    const { worktree } = setup;
-    const current = yield* tree(worktree);
-    const head = heads.root;
-    if (current.branch !== branch || current.head !== head || current.dirty)
-      return yield* refuse(`Final CI needs a clean ${branch} at ${head} in ${worktree}.`);
-    yield* checkMap(input.root, head, setup);
-    const gate = yield* ciOfProject(worktree);
-    const proof = checkedGate(worktree);
-    const checked = Option.getOrNull(yield* proof.get);
-    if (checked?.head === head && checked.ci === gate.ci && checked.fix === gate.fix) return checked.log;
-    const budgets = yield* budgetsOf(worktree);
-    yield* Effect.promise(() => mkdir(runFiles(run.id), { recursive: true, mode: 0o700 }));
-    const result = yield* ciOf("final", {
-      ci: gate.ci, logs: join(runFiles(run.id), "ci"), setup: { branch, worktree }, budgets,
-    });
-    if (result.head !== head || !result.stable || result.code || result.timedOut)
-      return yield* refuse(`Root CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
-    yield* proof.set({ ...gate, head, log: result.log });
-    return result.log;
+    const root = { head: heads.root, worktree: setup.worktree };
+    yield* checkMap(input.root, root.head, setup);
+    const logs = [];
+    const members = Object.keys(heads).filter((repo) => repo !== "root" && heads[repo] !== setup.bases[repo]);
+    for (const repo of ["root", ...members]) {
+      const head = heads[repo];
+      const worktree = setup.places[repo];
+      const rootHead = repo === "root" ? undefined : root.head;
+      yield* rootAt(worktree, branch, head);
+      const gate = yield* ciOfProject(worktree, head);
+      const proof = checkedGate(worktree, branch);
+      const checked = Option.getOrNull(yield* proof.get);
+      if (checked?.head === head && checked.rootHead === rootHead &&
+          checked.ci === gate.ci && checked.fix === gate.fix) {
+        logs.push(checked.log);
+        continue;
+      }
+      yield* Effect.promise(() => mkdir(runFiles(run.id), { recursive: true, mode: 0o700 }));
+      yield* proof.delete;
+      const result = yield* finalCI({ repo, worktree }, root, branch, gate.ci, join(runFiles(run.id), "ci"));
+      if (!passedCI(result, head))
+        return yield* refuse(`${repo === "root" ? "Root" : repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
+      yield* proof.set({ ...gate, head, ...(rootHead && { rootHead }), log: result.log });
+      logs.push(result.log);
+    }
+    return logs.join("\n");
   });

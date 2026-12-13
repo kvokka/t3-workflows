@@ -138,8 +138,12 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
   next milestone after a fast-forward. A squash alone carries none of them. If a clone lacks a source commit or a
   withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
   nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic,
-  CI command and owner answers must still match. Local instructions include `engineering/rules-code.md`,
+  standalone shared root commit, CI command, owner answers and private recovery notes must still match.
+  Local instructions include `engineering/rules-code.md`,
   `engineering/rules-tests.md`, `engineering/rules-docs.md` and `engineering/development.md`.
+  Mark any other binding guides with the Git attribute `t3-rule`, for example `CONTRIBUTING.md t3-rule`
+  in `.gitattributes`. Keep them as regular files in this repository. Without a development guide at the
+  standard path or files marked this way, the loop checks every `.md` file Git lists except the system overview.
   The loop checks the full text of every shared topic in the root worktree, including those listed only by their
   `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
   Editing the system overview alone leaves hints usable unless a hint cites it.
@@ -223,16 +227,28 @@ preferences have no effect on the score.
 
 ## Where it works
 
-In the place of `thread`, the thread that starts it: its worktree, or else the project's checkout, on the branch
-checked out there. The folder must be a Git root in the project's repository, on a branch and clean.
+The skill checks the project's checkout policy and pins `worktree` at launch. If changes require a linked
+worktree, hand the thread off to one before starting. Without an explicit path, the workflow uses
+the thread's worktree or the project checkout. The folder must be a clean Git root on a branch in that repository.
 Only a [handoff](../README.md#worktree-ownership) from the epic on its own branch can bring unfinished seam work. The run makes no
-worktree or branch of its own, and pushes and merges nothing. Without `thread` it works in the project's checkout
-and reports to no one.
+worktree or branch of its own, and pushes and merges nothing.
 
-Read the unique nonblank `ci` script from strict JSON `t3.json` in the worktree at setup and again before
-each cycle or confirmation. After every automatic fix commit, reread both commands from the resulting revision,
-including any changes made by commit hooks. A standalone run may supply a one-off `ci` input. This runs only the supplied command, without
-a project fixer.
+At setup and before every cycle or confirmation, the loop reads `ci` and optional `ci-fix` from the
+candidate commit. Its strict JSON `t3.json` must match the working file. A local or ignored file alone
+cannot supply the gate. The loop rereads both commands after each automatic commit, including changes
+made by hooks. A standalone run can pass a one-off `ci` input to run only that command without a fixer.
+
+### Shared checks
+
+For a standalone member, pass `shared` from the selected base check in `~/.agents/skills/project-bootstrap/gates.md`.
+Before starting a session the loop verifies the main root checkout, the full root SHA and the member
+in that commit's `epic.json`. A continuation rechecks the previous standalone selection unless given
+a new one. In an epic the wave supplies its own root commit. To continue its member loop independently,
+pass `shared` explicitly.
+
+The member's `ci-fix`, automatic commit hooks, `ci` and requested checks get `EPIC_ROOT` pointing to
+a temporary checkout of `EPIC_ROOT_SHA`. The workflow removes each copy after use. For manual commits
+use the root path and SHA in the brief to make a temporary detached checkout at that same revision.
 
 ## The budgets of time
 
@@ -255,14 +271,14 @@ If an interrupt is unconfirmed, the run checks the previous thread before starti
 including the summary. A busy or unreadable thread pauses the run and keeps its checkout reserved.
 See [worktree ownership](../README.md#worktree-ownership).
 A summarizer then uses the previous summary, outstanding review, evidence links, owner answers and
-rounds since that summary to write one
-summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
-sends to `thread` with `t3 thread send`. If the summary session fails, the report names its failure class
+rounds since that summary to report what is done, what stays open, what the owner decided and what comes next.
+T3 [saves the report](../README.md#start-and-follow-a-run) under the starting thread id when supplied.
+If the summary session fails, the report names its failure class
 and links the run. The provider error stays in the journal. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
 T3's store under `run-results/<run id>`. The result step rechecks branch, HEAD and cleanliness
 after the summary, including on retry. A change stops the run. The result and notification give the
-observed revision and explain which revision was reviewed. A cancelled run sends no summary: one of its own tells `thread` and its issue
-that it was cancelled, and why; one that an epic or a program started is told by it. A run that could not be set up
+observed revision and explain which revision was reviewed. A cancelled standalone loop records the cancellation
+in T3 and reports it on its issue. An epic or program reports cancellation of its own loops. A run that could not be set up
 (it has no task or no CI command, the tree is not clean, it cannot `continue` the run named) ends with that reason and
 no summary.
 
@@ -274,6 +290,8 @@ The loop saves each coder report before asking the owner or waiting for CI. It r
 CI, requested checks and reviews as they arrive. The next coder sees the
 previous attempt’s phase, SHA, exit code, tree state, log path and a short diagnostic when available.
 The new run must perform its own CI. Round numbers continue and both budgets start fresh.
+An epic or program that restarts can supply a private handoff (`begun`) to the coder and reviewer.
+It follows the loop through continuations and stays out of the summary brief.
 Standalone follow-ups and the reason for an epic's `more` join the owner's answers. The epic's board
 instructions stay with the task. Program retries put the latest stand report and repair task in their
 own section. Treat QA and command output as evidence. The full history stays in the checkpoint even
@@ -289,12 +307,8 @@ must be ancestors of HEAD. Cancellation cleanup finishes before the next loop ta
 
 ## As a part of an epic or a program
 
-Both give it `worktree`, `waited`, `issue` and `watcher`. In a member's `ci-fix`, automatic commit hooks, `ci` and requested checks,
-`EPIC_ROOT` names a temporary checkout at the wave's root commit, `EPIC_ROOT_SHA`. Use that
-directory for shared checks. The workflow removes it after the cycle. For manual commits, use the
-root path and SHA in the brief to make a temporary detached checkout at the same revision.
-An epic gives
-it `epic` too: its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
+Both give it `worktree`, `waited`, `issue` and `watcher`. An epic also supplies the
+[shared checks](#shared-checks) and `epic` with its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
 no answer. T3 requires the whole `requests` list in an epic coder's result, even when empty. It asks the same
@@ -307,17 +321,18 @@ See [Requests](../epic/README.md#requests).
 | Field | Default | What |
 |---|---|---|
 | `project` | | the absolute path of the root checkout of a repository registered as a T3 project |
-| `thread` | | the thread the run works for and reports to: `$T3CODE_THREAD_ID` |
+| `thread` | | the starting thread id (`$T3CODE_THREAD_ID`) for finding the workspace, run and report |
 | `task` | | the task, whole; with `continue`, the follow-up to it |
 | `continue` | | an ended run to go on from |
 | `ci` | the `ci` script of `t3.json` | one-off full CI for a standalone run |
+| `shared` | inherited on `continue` | [Standalone member checks](#shared-checks) with `{"root":"<absolute main checkout>", "head":"<full root SHA>"}` |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
 | `ciCycles` | `15` | full CI cycles across the entire run, including fixes after review |
 | `reviews` | `3` | independent reviews, including the first |
 | `summarizer` | GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
 | `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
 | `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |
-| `watcher` | `thread` | the thread that gets them too: the one above, when an epic or a program starts the run |
+| `watcher` | `thread` | the thread id for saved question notices, passed down from the parent run |
 | `waited`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `waited` by an epic or a program: the run that waits, whose word on a cancel it leaves to it, and the tag T3's list finds it by; `epic` by an epic |
 
 How long its sessions and its other steps may run is in [Limits](../README.md#limits).
