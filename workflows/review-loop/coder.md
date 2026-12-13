@@ -47,6 +47,10 @@ the last review, the latest handoff and the owner's answers. Only finished work 
   diff yourself even when the agent reports success. If evidence is missing, checks fail or the work exceeds
   its brief, take over the unresolved part yourself. Only you commit. Give each subagent your limits on what
   to run, including no full CI, no whole suite and no command limit longer than your prompt cache lives.
+- When a visual comparison helps, use the `before-after:before-after` skill on the base and committed candidate with
+  synthetic data. Keep the current branch in place. If delegating capture, give that helper the skill name,
+  both commit IDs and the scenario. Inspect both PNGs. Keep them outside the change and put their paths
+  and the observed results in your private `report`.
 - Run targeted tests only, through the project's test tasks with a filter. Never run a whole suite, full CI
   (`{{ci}}`), formatters or lint yourself or through a subagent. Never wait for them. The workflow runs CI
   between sessions. Commit hooks and the workflow's dedicated fix step apply mechanical edits. Address
