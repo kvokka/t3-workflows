@@ -80,14 +80,6 @@ export const scriptOn = (stand, name, args = [], prints, output = name) =>
     const command = scripts.find((s) => s.name === name)?.command;
     return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints) : Effect.succeed(null);
   });
-// The builds of the stand asked for, ahead of its start; null when the root has no `stack-build`.
-export const buildsOf = (stand, tag, verify) =>
-  step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, Effect.gen(function* () {
-    yield* verify;
-    yield* Effect.promise(() => mkdir(stand.env.EPIC_STATE, { recursive: true, mode: 0o700 }));
-    return yield* scriptOn({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build");
-  }));
-
 // A stand uses the worktrees, so they must still hold the commits its build returned.
 export const standHeads = (places, stored, base) =>
   Effect.gen(function* () {
@@ -105,9 +97,20 @@ export const standHeads = (places, stored, base) =>
 export const prerequisite = (script, result, output = script) =>
   result?.code === 75 && !result.timedOut ? { script, output, tail: result.tail } : null;
 
-// The stand of the build's result `stored`; null when the root has no `stack-up`.
-export const standFor = (c, stored, tag, verify) =>
-  step(`stack-${tag}`, { returns: S.NullOr(Stand), retry: READ_RETRY }, Effect.andThen(verify, standOfEpic(c, stored.branch, tag)));
+// QA and owner previews order images for the current commits. Only exit 75 blocks startup.
+export const prepareStand = (c, stored, tag, order = true) =>
+  Effect.gen(function* () {
+    const verify = standHeads(c.setup.places, stored);
+    const stand = yield* step(`stack-${tag}`, { returns: S.NullOr(Stand), retry: READ_RETRY },
+      Effect.andThen(verify, standOfEpic(c, stored.branch, tag)));
+    if (!stand || !order) return { stand };
+    const build = yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, Effect.gen(function* () {
+      yield* verify;
+      yield* Effect.promise(() => mkdir(stand.env.EPIC_STATE, { recursive: true, mode: 0o700 }));
+      return yield* scriptOn({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build");
+    }));
+    return { stand, build, blocker: prerequisite("stack-build", build) };
+  });
 // That stand brought up. It is kept for its stop before it starts: a run cancelled midway leaves half a stand. Each
 // stand of a run has its own record, for one that did not stop not to be forgotten with the next.
 export const upOf = (c, stand, tag, verify) =>
@@ -121,16 +124,13 @@ export const upOf = (c, stand, tag, verify) =>
 // `{ stand, up }` of a stand brought up, both null when the root has no `stack-up`.
 export const standUp = (c, stored, tag) =>
   Effect.gen(function* () {
-    const verify = standHeads(c.setup.places, stored);
-    const stand = yield* standFor(c, stored, tag, verify);
-    const build = stand && (yield* buildsOf(stand, tag, verify));
-    const blocker = prerequisite("stack-build", build);
+    const { stand, build, blocker } = yield* prepareStand(c, stored, tag);
     if (blocker) return { stand, up: null, blocker };
     if (build?.code) {
       c.heads.push(`Preview build exited ${build.code}`);
       c.shows.push(`${c.heads.at(-1)}. ${build.tail}\n\n${printed(stand, "stack-build")}`);
     }
-    const up = stand && (yield* upOf(c, stand, tag, verify));
+    const up = stand && (yield* upOf(c, stand, tag, standHeads(c.setup.places, stored)));
     return { stand, up, blocker: prerequisite("stack-up", up) };
   });
 

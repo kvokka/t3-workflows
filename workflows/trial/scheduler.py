@@ -14,7 +14,7 @@ import time
 
 source = Path(__file__).resolve().parents[1]
 home = Path(tempfile.mkdtemp(prefix="scheduler-"))
-base = home / ".t3"
+base = home / "server-data"
 workflows = base / "workflows"
 root = home / "o/root"
 worker = home / "o/worker"
@@ -232,6 +232,10 @@ def after_restart(parent):
             assert {"@pool:loop-session", "@pool:project-ci"} <= queued, queued
     for repo in [root, worker]:
         assert run("git", "show", f"program/{parent[:8]}:orders", cwd=repo) == repo.name
+        assert (base / "worktrees" / repo.name / f"program-{parent[:8]}" / "orders").read_text().strip() == repo.name
+    files = base / "workflow-files"
+    assert (files / "project-ci/0").is_file()
+    assert any((files / parent).glob("stand-*/*/stack-up.log"))
     calls = (home / "calls").read_text().splitlines()
     assert len(calls) == len(set(calls)), calls
     # Each (member, root) pair has exactly one CI run, including the final recheck.

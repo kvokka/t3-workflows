@@ -21,7 +21,7 @@ const execAsync = promisify(execFile);
 childProcess.execFile = (file, args, options, done) => {
   if (projectCommand(file, args)) {
     if (args[0] === "ls-tree" && args.at(-1) === "epic.json") maps++;
-    if (args.join(" ") === "rev-parse --abbrev-ref HEAD") homes++;
+    if (file === "sh" && args.at(-3) === "checkout") homes++;
     return done ? execFile(file, args, options, done) : execAsync(file, args, options);
   }
   assert.equal(file, "gh");
@@ -29,7 +29,11 @@ childProcess.execFile = (file, args, options, done) => {
     const issue = args.find((a) => a.startsWith("url=")).slice(4);
     if (issue === ISSUE) parentReads++;
     else duringClosure?.();
-    return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: comments[issue] ?? [] } } } }), "");
+    const all = comments[issue] ?? [];
+    const first = issue === ISSUE && !args.includes("cursor=next");
+    const nodes = issue !== ISSUE ? all : first ? all.slice(0, 1) : all.slice(1);
+    const pageInfo = { hasNextPage: first, endCursor: first ? "next" : null };
+    return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo, nodes } } } }), "");
   }
   return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
 };
@@ -129,11 +133,15 @@ try {
   milestones[1] = milestone(2, "OPEN", null);
   comments[`${ISSUE}2`] = [ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"), ours("<!-- t3 epic e2 plan -->")];
   const prepare = (resume) => setupOf(root, "program/aaaa", undefined, "resume", resume, ISSUE).run();
-  maps = homes = 0;
+  maps = homes = parentReads = 0;
   const again = await goesOn();
-  assert.deepEqual([maps, homes], [1, 0]);
+  assert.deepEqual([maps, homes, parentReads], [1, 0, 2]);
+  comments[ISSUE].push(bases("../other"));
+  await assert.rejects(prepare(again), /conflicting starting records/);
+  assert.equal(parentReads, 4);
+  comments[ISSUE].pop();
   assert.deepEqual([again.milestone, again.attempt, again.again.ticket, again.again.epic], [2, 3, `${ISSUE}2`, "e2"]);
-  assert.match((await prepare(again)).left, /the branch `epic\/e2`: 1 commits/);
+  assert.match((await prepare(again)).left.repos.root, /the branch `epic\/e2`: 1 commits/);
   assert.deepEqual([maps, homes], [1, 1]);
   assert.match(again.report, /T3 no longer holds the run[^]*## The milestone before it\n\nMilestone 1/);
   // A temporarily missing checkout needs attention before recovery can proceed.

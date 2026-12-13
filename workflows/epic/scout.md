@@ -14,8 +14,7 @@ The main checkout may show another state.
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+{{submission}}
 
 - `involved`: whether this repository has to change for the feature.
 - `digest`, at most 40 lines, in the language of the request, for an architect who will not open this repository:

@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import "./test-runtime.mjs";
 
-const { completed, fresh, marker, mergeOrder } = await import("./github.mjs");
+const { fresh, marker, mergeOrder } = await import("./github.mjs");
 
-assert.deepEqual(mergeOrder(["web", "a", "b", "base"], [
+assert.deepEqual(mergeOrder(["root", "web", "a", "b", "base"], [
   { provider: "a", consumers: ["b", "web"] },
   { provider: "b", consumers: ["a"] },
   { provider: "base", consumers: ["b"] },
@@ -35,18 +35,6 @@ const { comments: read } = fresh(
 );
 assert.deepEqual(read.map((r) => r.id), [4, 5]);
 assert.equal(read[0].body, "new, from the owner");
-// A long one is cut, and says so and how to read it whole.
-assert.match(read[1].body, /^x{4000}\n\n\(.* 4000 of its 9000 characters.*gh issue view 'https:\/\/github\.com\/o\/r\/issues\/1#issuecomment-5'/);
-// The issues a program's pull request closes: merged milestones and their repositories' issues, nothing dropped or open.
-const i = (url, stateReason, subs = []) => ({ url, stateReason, subIssues: { nodes: subs } });
-assert.deepEqual(
-  completed([
-    i("m1", "COMPLETED", [i("m1-api", "COMPLETED"), i("m1-old", "NOT_PLANNED")]),
-    i("m2", "NOT_PLANNED", [i("m2-api", "NOT_PLANNED")]),
-    i("m3", null, [i("m3-api", null)]),
-  ]),
-  ["m1", "m1-api"],
-);
 
 // Pages and marker authors are checked as GitHub reports them.
 const childProcess = (await import("node:child_process")).default;
@@ -85,7 +73,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
 syncBuiltinESMExports();
 assert.equal((await issueComments("/tmp/o/r", "issue").run()).comments.nodes.length, 102);
 assert.equal((await readAsked("/tmp/o/r", "issue").run()).found.id, "abc");
-const batch = await unread("/tmp/o/r", "issue").run();
+const batch = await unread("/tmp/o/r", "issue", "run").run();
 assert.equal(batch.remaining, 81);
 assert.deepEqual(batch.comments.map((x) => x.id), pages[0].slice(1, 21).map((x) => x.id));
 assert.equal(await comment("/tmp/o/r", "issue", "<!-- t3 epic abc end -->", "report").run(), "posted-1");

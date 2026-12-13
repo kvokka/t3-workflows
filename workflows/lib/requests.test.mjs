@@ -113,6 +113,18 @@ test("only an epic requires an explicit list, including an intentional withdrawa
   assert.deepEqual(await read(), []);
 });
 
+test("requests and both kinds of answer require explanations before they reach the board", async () => {
+  const shown = await setup();
+  const client = coderResult(epic("client"), shown);
+  const server = coderResult(epic("server"), shown);
+  for (const blank of ["", " \t\n"]) {
+    for (const field of ["need", "why"])
+      assert.match(validate(client, { ...done, requests: [{ ...csv, [field]: blank }] }), /need and why/);
+    for (const status of ["done", "refused"])
+      assert.match(validate(server, { ...done, requests: [], answers: [{ ...ready, status, note: blank }] }), /note/);
+  }
+});
+
 test("ids are unique per asker and answers must identify one incoming request", async () => {
   const shown = await setup();
   const valid = (requests, answers) => validate(coderResult(epic("server"), shown), { ...done, requests, answers });

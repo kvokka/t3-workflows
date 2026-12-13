@@ -4,28 +4,28 @@ import { branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { basePair, basesFrom, requireMembers } from "./program-bases.mjs";
 import { checkProjects, checkRoadmap, loopOnly, mapAt, selectProjects } from "./project.mjs";
-import { LOOP, changesIn, git } from "./shell.mjs";
+import { LOOP, git, tree } from "./shell.mjs";
 import { comment, marker, ownComments } from "./github.mjs";
 
-// What is uncommitted in `path`, on the branch `on`, in a stash named after it, where `leftOf` of lib/program-left.mjs
-// finds it. Added first: git stashes no conflict a stopped session left open.
-export const shelve = (path, on) =>
+// Keep unfinished work in a stash named for its branch so leftOf can find it.
+// Stage first because Git cannot stash an unresolved conflict.
+export const shelve = (path, { branch, dirty }) =>
   Effect.gen(function* () {
-    if (!(yield* changesIn(path))) return;
+    if (!dirty) return;
     yield* git(path, "add", "--all");
-    yield* git(path, "stash", "push", "--message", `left on ${on}`);
+    yield* git(path, "stash", "push", "--message", `left on ${branch}`);
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one.
 export const home = (path, branch, builds) =>
   Effect.gen(function* () {
-    const on = yield* git(path, "rev-parse", "--abbrev-ref", "HEAD");
-    if (on !== branch) {
-      if (!builds.includes(on))
-        return yield* Effect.fail(new Error(`Unexpected branch ${on} in ${path}, expected ${branch} or its build`));
-      yield* shelve(path, on);
-    } else if (yield* changesIn(path)) return yield* Effect.fail(new Error(`Uncommitted changes on ${branch} in ${path}`));
-    yield* switchTo(path, branch, on);
+    const current = yield* tree(path);
+    if (current.branch !== branch) {
+      if (!builds.includes(current.branch))
+        return yield* Effect.fail(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build`));
+      yield* shelve(path, current);
+    } else if (current.dirty) return yield* Effect.fail(new Error(`Uncommitted changes on ${branch} in ${path}`));
+    return yield* switchTo(path, branch, current.branch);
   });
 
 export const checkMap = ({ root, goal }, head, setup) => Effect.tryPromise({
@@ -50,7 +50,7 @@ export const sourcesOf = (root, branch, issue, base, options) => Effect.gen(func
     try: () => selectProjects(root, branch, issue, records, base, options), catch: (cause) => cause,
   });
   const repos = Object.fromEntries(Object.entries(plan.repos).map(([name, repo]) => [name, repo.path ?? repo]));
-  return { ...plan, records, repos };
+  return { ...plan, records, repos, bodies };
 });
 
 // The program's branch in the root and in every repository of epic.json, and a worktree of it in each: the root's is
@@ -81,8 +81,8 @@ export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, go
     for (const [name, { path }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, projects[name].base, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === "root")) ?? [];
-      yield* home(places[name], branch, builds.map(branchOf));
-      if ((yield* git(places[name], "rev-parse", "HEAD")) !== projects[name].base)
+      const current = yield* home(places[name], branch, builds.map(branchOf));
+      if (current.head !== projects[name].base)
         return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
     }
     yield* check(places);
@@ -91,7 +91,7 @@ export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, go
       worktree: places.root,
       roadmap,
       // Only now have the stopped sessions' uncommitted changes reached their stashes.
-      left: resume?.builds ? yield* leftOf(places, branch, resume.builds) : null,
+      left: resume?.builds ? yield* leftOf(places, branch, resume.builds, id, "setup") : null,
       repos,
       places,
       bases: Object.fromEntries(Object.entries(records).map(([name, { head }]) => [name, head])),

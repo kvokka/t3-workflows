@@ -10,7 +10,8 @@ Use Linux on x86-64 or ARM64 with Landlock TCP rules, Python, the workflow test 
 and the T3 binary on PATH. The trial refuses to start if the kernel cannot restrict TCP.
 It starts its own server on a free loopback port with empty settings except for workflows.
 The printed temporary directory contains HOME, T3CODE_HOME, the server log and local
-Git projects under `o/`. The trial stops its server on exit and keeps the directory
+Git projects under `o/`. With `T3CODE_HOME` outside `~/.t3`, it checks where worktrees, CI locks
+and stand logs land. The trial stops its server on exit and keeps the directory
 on failure. Treat the server log as private.
 
 Only the temporary workflow copy imports [the doubles](fakes.mjs). They return synthetic

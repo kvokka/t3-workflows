@@ -22,7 +22,7 @@ const standLoops = (builds) => Effect.gen(function* () {
     const match = new RegExp(`^([^/]+)/(e2e-write-${n}|(?:e2e|stand)-fix-${n}-\\d+)$`);
     for (const { id, key } of yield* runsOf({ workflow: LOOP, tag })) {
       const [, parent, role] = match.exec(key) ?? [];
-      if (role && parents.has(parent)) found.push({ id, repo: role.startsWith("stand") ? "stand repair in root" : "E2E in root" });
+      if (role && parents.has(parent)) found.push({ id, repo: "root", label: role.startsWith("stand") ? "stand repair in root" : "E2E in root" });
     }
   }
   return found;
@@ -33,9 +33,9 @@ const standLoops = (builds) => Effect.gen(function* () {
 // names them after the branch), and where the last loop of each repository stood. As a private handoff, null when
 // they left neither work nor a review. A branch that a newer one of them holds is not named again. A stash always is: no commit says
 // whether it was taken over.
-export const leftOf = (places, branch, epics) =>
+export const leftOf = (places, branch, epics, run, step) =>
   Effect.gen(function* () {
-    const found = [];
+    const found = new Map();
     const stood = new Map();
     for (const [repo, path] of Object.entries(places)) {
       const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n");
@@ -61,7 +61,7 @@ export const leftOf = (places, branch, epics) =>
         for (const stash of stashes.filter((s) => s.endsWith(`: left on ${name}`)))
           lines.push(`  - the stash \`${stash.split(" ")[0]}\`: what was not committed on \`${name}\``);
       }
-      if (lines.length > 0) found.push(`- \`${repo}\`, in \`${path}\`:\n${lines.join("\n")}`);
+      if (lines.length > 0) found.set(repo, `In \`${path}\`:\n${lines.join("\n")}`);
     }
     const loops = yield* standLoops(epics);
     for (const epic of epics.filter((r) => r.id))
@@ -69,27 +69,29 @@ export const leftOf = (places, branch, epics) =>
         const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
         loops.push({ id: loop.id, repo });
       }
-    for (const { repo, id } of loops) {
+    for (const { repo, label = repo, id } of loops) {
       const kept = Option.getOrNull(yield* T3.store.entry(keptKey(id), Kept).get);
       if (!kept || (!kept.history.length && !kept.answers.length)) continue;
-      const state = stood.get(repo) ?? { answers: new Set(), links: [] };
+      const state = stood.get(label) ?? { repo, answers: new Set(), links: [] };
       if (kept.history.length) state.report ??= handoff(kept.history, kept.summarized);
       // A continuation copies the answers. A new attempt can stop before applying them.
       for (const answer of kept.answers.toReversed()) state.answers.add(answer);
       state.links.push(runLink(id, keptKey(id)));
-      stood.set(repo, state);
+      stood.set(label, state);
     }
-    const reviews = [...stood].map(([repo, { report, answers, links }]) => [
-      `\n\n### Where the loop of \`${repo}\` stood`,
-      report && `<stood>\n${report}\n</stood>`,
-      answers.size && `Owner answers, oldest first\n<answers>\n${[...answers].reverse().join("\n\n")}\n</answers>`,
-      `Full history in T3, newest first\n${links.join("\n")}`,
-    ].filter(Boolean).join("\n\n")).join("");
-    if (!found.length && !reviews) return null;
-    const work = found.length
+    if (!found.size && !stood.size) return null;
+    const work = found.size
       ? `The earlier work has no review as a whole. Owner commits are binding. The worktrees may lack these changes. ` +
-        `The original work is visible with \`git log ${branch}..<commit>\`, \`git show <commit>:<file>\` and \`git show <stash>\`.\n\n` +
-        found.join("\n")
+        `The original work is visible with \`git log ${branch}..<commit>\`, \`git show <commit>:<file>\` and \`git show <stash>\`.`
       : "The earlier attempt left no change in a repository.";
-    return `## The work already begun\n\n${work}${reviews}`;
+    for (const [label, { repo, report, answers, links }] of stood)
+      found.set(repo, [
+        found.get(repo),
+        `#### Where the loop of \`${label}\` stood`,
+        report && `<stood>\n${report}\n</stood>`,
+        answers.size && `Owner answers, oldest first\n<answers>\n${[...answers].reverse().join("\n\n")}\n</answers>`,
+        `Full history in T3, newest first\n${links.join("\n")}`,
+      ].filter(Boolean).join("\n\n"));
+    const common = `## The work already begun\n\n${work}\n\nFor missing details only, see step \`${step}\` in \`t3 workflow show ${run} --json\`.`;
+    return { common, repos: Object.fromEntries(found) };
   });

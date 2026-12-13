@@ -28,7 +28,9 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
     const { id: runId, key, ...rest } = row;
     const status = cleanup.get(runId) ?? (cancelled.has(runId) || row.status === "cancelled" ? "completed" : null);
     if (cleanup.has(runId)) calls.push(["cleanup", runId, status]);
-    return done(null, JSON.stringify({ run: { runId, status: "waiting", ...rest, ...(cancelled.has(runId) ? { status: "cancelled", endedAt: "now" } : {}) }, steps: status ? [{ name: "onEnd", status }] : [] }), "");
+    const run = { runId, status: "waiting", pauses: 1, updatedAt: "2025-01-01T00:59:59Z", ...rest };
+    if (cancelled.has(runId)) Object.assign(run, { status: "cancelled", endedAt: "now" });
+    return done(null, JSON.stringify({ run, steps: status ? [{ name: "onEnd", status }] : [] }), "");
   }
   if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
   assert.equal(file, "gh");
@@ -67,7 +69,8 @@ Object.assign(T3, {
 });
 
 const { default: command } = await import("../github-comment.mjs");
-const { ROOTS } = await import("./connected.mjs");
+const { OWNERS, ROOTS } = await import("./connected.mjs");
+OWNERS.splice(0, OWNERS.length, "owner");
 const root = join(home, "o", "shop");
 ROOTS.clear();
 ROOTS.set("o/shop", root);
@@ -76,7 +79,7 @@ const { successorKey } = await import("./program-stop.mjs");
 const { default: program } = await import("../program.mjs");
 
 const URL = "https://github.com/o/shop/issues/1";
-const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } = {}) => ({
+const asked = (body, { login = "owner", action = "created", repo = "o/shop" } = {}) => ({
   headers: { "x-github-event": "issue_comment" },
   body: JSON.stringify({ action, comment: { id: 7, body, user: { login } }, repository: { full_name: repo } }),
 });
@@ -88,7 +91,7 @@ const on = async (body, { truth = {}, result, ...request } = {}) => {
   records.clear();
   if (result) records.set("run-results/e1", result);
   runs.filter((r) => r.parent).forEach(link);
-  said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" },
+  said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "owner" },
     created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z", ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
   return calls;
@@ -384,7 +387,7 @@ runs[0].endedAt = "then";
 const chosen = { push: false, task: "private task", base: "stable", architect: model, planReviewers: [model],
   approvePlan: true, reviews: 1, ciCycles: 5, seamReviewer: null };
 issue.comments.nodes.push(await save("epic", "e1", { ...chosen, watcher: "gone", thread: "gone",
-  waited: {}, worktrees: { api }, begun: "old state", token: "private" }));
+  waited: {}, worktrees: { api }, begun: { common: "old state", repos: {} }, token: "private" }));
 await on('/t3 resume {"ciCycles":0}');
 assert.match(replies()[0], /Cannot restore settings/);
 assert.ok(!calls.some(([what]) => what === "start"));
@@ -414,14 +417,15 @@ const went = await on("/t3 resume");
 const [, [, again, { begun, ...rest }]] = went;
 assert.equal(again, "epic");
 assert.deepEqual(rest, { root, issue: URL, ...chosen });
-assert.match(begun, /^## The work already begun/);
-assert.match(begun, /- `api`[^]*`epic\/e1`: 1 commits[^]*what was not committed on `epic\/e1`[^]*- `root`[^]*`epic\/e0`: 1 commits/);
+assert.match(begun.common, /^## The work already begun.*step `begun`.*t3 workflow show run --json/s);
+assert.match(begun.repos.api, /`epic\/e1`: 1 commits.*what was not committed on `epic\/e1`/s);
+assert.match(begun.repos.root, /`epic\/e0`: 1 commits/);
 assert.equal(git(api, "status", "--porcelain"), "");
 assert.match(replies()[0], /goes on with the work of the epic `e1`[^]*<!-- t3 epic abcdef0123456789 started/);
 assert.deepEqual(went.at(-1), ["close", "part"]);
 // So it does in a new T3, which knows none of the runs.
 runs = [];
-assert.match((await on("/t3 resume"))[1][2].begun, /`epic\/e1`: 1 commits[^]*`epic\/e0`: 1 commits/);
+assert.deepEqual((await on("/t3 resume"))[1][2].begun, begun);
 runs = [run("epic", "e1"), run("epic", "e0", { endedAt: "then" })];
 // One T3 has no version of is ended first.
 Object.assign(runs[0], { endedAt: null, retired: true });

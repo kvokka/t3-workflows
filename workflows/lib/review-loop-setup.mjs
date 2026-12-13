@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 import { mapAt } from "./project.mjs";
 import { LOOP, exec, git } from "./shell.mjs";
@@ -18,7 +17,7 @@ export const placeOf = (input, inherited, id) =>
   Effect.gen(function* () {
     let path = input.worktree ?? input.project;
     if (!input.worktree && input.thread) {
-      const shown = yield* exec("t3", ["thread", "show", input.thread, "--json"], homedir());
+      const shown = yield* exec("t3", ["thread", "show", input.thread, "--json"]);
       if (shown.code !== 0)
         return yield* Effect.fail(new Error(`t3 thread show ${input.thread}: ${shown.out.trim()}`));
       path = JSON.parse(shown.stdout).thread.worktreePath ?? input.project;

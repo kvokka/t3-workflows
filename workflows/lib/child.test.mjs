@@ -66,13 +66,14 @@ test("a cancel without a reason identifies the run that waited", async () => {
   assert.deepEqual(cancels, [["c1", "the run w1, which waited for it, was cancelled"]]);
 });
 
-test("only an unchanged pause slows child reads, and running restores the normal interval", async () => {
-  const paused = { title: "r", status: "paused", detail: "one" };
-  const changed = { ...paused, detail: "two" };
+test("only unchanged waits and pauses slow child reads, and running restores the normal interval", async () => {
+  const waiting = { title: "r", status: "waiting", detail: "one" };
+  const changed = { ...waiting, detail: "two" };
+  const paused = { ...changed, status: "paused" };
   const running = { title: "r", status: "running" };
-  begin(paused, paused, changed, running, running, { title: "r", status: "completed", endedAt: "then" });
+  begin(waiting, waiting, changed, paused, paused, running, running, { title: "r", status: "completed", endedAt: "then" });
   await wait(2);
-  assert.deepEqual([parents, children], [10, 6]);
+  assert.deepEqual([parents, children], [17, 8]);
 });
 
 test("a parent cancel between child reads interrupts the pause and checks the child before cancelling", async () => {
@@ -86,32 +87,36 @@ test("a parent cancel between child reads interrupts the pause and checks the ch
   }
 });
 
-test("a wave shares each poll and cancels only unfinished children by id, even on a later page", async () => {
+test("a wave slows only once all children wait, then rechecks every page on cancellation", async () => {
   const { launch, wavePoll } = await import("./shell.mjs");
   const prefix = "epic/build/";
   const parent = { run: "epic", tag: "m1" };
   const rows = [];
   const stopped = [];
-  let scans = 0, checks = 0;
+  const scans = [];
+  let checks = 0;
   T3.start = fakeStart(({ name }, _, { key }) => {
     const id = key.slice(prefix.length);
-    rows.push({ workflow: name, id, title: id, key, status: "running", endedAt: null });
+    const status = { root: "running", app: "waiting", api: "paused" }[id];
+    rows.push({ workflow: name, id, title: id, key, status, endedAt: null });
     return { runId: id };
   });
   T3.runs = ({ workflow, status, keyPrefix, tag, limit, before }) => Effect.sync(() => {
     if (status) {
       assert.deepEqual([status, tag], ["cancelled", parent.tag]);
       checks++;
-      return [{ id: "another" }, ...(checks > 1 ? [{ id: parent.run, detail: "owner" }] : [])];
+      return [{ id: "another" }, ...(checks >= 13 ? [{ id: parent.run, detail: "owner" }] : [])];
     }
     assert.equal(workflow, "review-loop");
     if (keyPrefix !== prefix) return rows.filter((r) => r.key.startsWith(keyPrefix));
     if (!before) {
-      scans++;
+      scans.push(checks);
       return Array.from({ length: limit }, (_, i) => ({ id: `other-${i}` }));
     }
     assert.equal(before, "other-499");
-    if (scans === 2) Object.assign(rows[0], { status: "completed", endedAt: "now" });
+    if (checks === 3) rows[0].status = "waiting";
+    if (checks === 10) rows[1].detail = "new question";
+    if (checks >= 13) Object.assign(rows[0], { status: "completed", endedAt: "now" });
     return structuredClone(rows);
   });
   T3.cancel = (id, reason) => Effect.sync(() => {
@@ -124,5 +129,5 @@ test("a wave shares each poll and cancels only unfinished children by id, even o
   const outcomes = await Effect.all(waits.map((wait) => wait(poll))).run();
   assert.deepEqual(outcomes.map((r) => r.outcome), ["completed", "stopped", "stopped"]);
   assert.deepEqual(stopped, [["app", "owner"], ["api", "owner"]]);
-  assert.deepEqual([checks, scans], [3, 3]);
+  assert.deepEqual(scans, [1, 2, 3, 4, 10, 11, 13, 14]);
 });

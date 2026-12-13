@@ -1,6 +1,6 @@
 // Project checks shared by bootstrap (node project.mjs in the root) and the workflows.
 // Never run a project's commands to validate its configuration.
-import { basesFrom, checkMembers } from "./program-bases.mjs";
+import { basesFrom, checkMembers, programId } from "./program-bases.mjs";
 import { commitOf, selectSource } from "./project-revisions.mjs";
 import { execFile } from "node:child_process";
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
@@ -314,8 +314,8 @@ export const checkProjects = async (projects, places, required = false) => {
   }
 };
 
-const readEntry = async (cwd, key) => {
-  const { stdout } = await run("t3", ["workflow", "store", "list", key, "--json"], { cwd, timeout: 60_000 });
+const readEntry = async (key) => {
+  const { stdout } = await run("t3", ["workflow", "store", "list", key, "--json"], { timeout: 60_000 });
   return JSON.parse(stdout).find((entry) => entry.key === key)?.value;
 };
 
@@ -323,7 +323,7 @@ const readEntry = async (cwd, key) => {
 // written by the authenticated account can supply a GitHub program's ledger.
 const ledgerOf = async (cwd, branch, issue) => {
   if (!issue) {
-    const records = await readEntry(cwd, `${branch}/bases`) ?? {};
+    const records = await readEntry(`${branch}/bases`) ?? {};
     if (!object(records) || Object.values(records).some((r) => !text(r?.path) || !/^[0-9a-f]{40}$/.test(r.head)))
       throw new Error(`Invalid starting records in ${branch}/bases`);
     return records;
@@ -350,7 +350,7 @@ const check = async () => {
   const { launch, program, issue } = values;
   if (launch !== undefined && (!["epic", "program"].includes(launch) || !values.t3 || values.worktree))
     throw new Error("Use --launch epic or --launch program with --t3 and no --worktree");
-  if (program !== undefined && (launch === "epic" || !/^[\w-]+$/.test(program)))
+  if (program !== undefined && (launch === "epic" || !programId.test(program)))
     throw new Error("--program needs the id of a continuing program");
   if (issue !== undefined && (!program || !text(issue))) throw new Error("--issue needs --program and its issue URL");
   const root = process.cwd();
@@ -363,7 +363,7 @@ const check = async () => {
   if (branch) {
     const records = await ledgerOf(main, branch, issue);
     // A run can stop after saving its name but before recording the starting commits.
-    const saved = records.root ? null : await readEntry(main, `${branch}/name`);
+    const saved = records.root ? null : await readEntry(`${branch}/name`);
     selected = await selectProjects(main, branch, issue, records, base, { goal: goal ?? saved?.file, initialRoot: saved?.initialRoot });
   } else if (base !== undefined) selected = await mapAt(main, launch === "epic", base, goal);
   else selected = await projectMap(main, local, undefined, root, goal);

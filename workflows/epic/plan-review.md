@@ -20,7 +20,7 @@ Use the commits listed below. Read the architect's commit on `{{branch}}` in the
 shared rules and applicable topic files. Where a digest leaves a doubt, read the member's code at
 its listed commit with `git -C <path> show <commit>:<file>`. A checkout may have moved.
 
-- **Size**: each task is at most about 12,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
+- **Size**: each task is {{taskSize}}, listed in the order to build it. A plan that asks for everything at once is the
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the
   request holds more is a defect too: name what to take in.
 - **Criteria**. Numbered outcomes cover the request or the plan identifies what remains for a later epic.
@@ -69,8 +69,7 @@ nobody: it goes with the plan to its builders and to the owner.
 
 ## Your result
 
-Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
-{{quiet}} of silence.
+{{submission}}
 
 - `findings`: one entry per defect, most costly first; empty when there is none:
   - `weight`: `blocking` or `desirable`, as said above.

@@ -47,7 +47,8 @@ const session = (id, { cwd = project, branch = "main", base = "start", epic, sha
   lessons({ input: { project: cwd, epic, ci }, run: { id }, setup: { worktree, branch, base, shared }, task: query, answers, begun });
 const recall = (who, name = "reviewer-1") => who.recall(name).run();
 const learn = async (who, items = [report], name = "coder-1", brief) => {
-  await who.learn(name, items, brief).run();
+  if (brief) who.recordBrief(brief);
+  await who.learn(name, items).run();
   return journal.get(`lessons-${name}`);
 };
 const book = () => [...records.values()].find((v) => v.notes);
@@ -78,6 +79,9 @@ try {
   write("untracked", "dirty");
   assert.match((await learn(session("dirty"))).reason, /uncommitted/);
   rmSync(join(project, "untracked"));
+  git(project, "switch", "--detach");
+  assert.match((await learn(session("changed-branch"))).reason, /branch changed/);
+  git(project, "switch", "main");
   assert.equal(book(), undefined);
 
   const multiple = session("multiple");
@@ -409,7 +413,9 @@ try {
   // Every agent call of a round, including the retries and the summary. Both successful results have observations.
   records.clear();
   const head = git(project, "rev-parse", "HEAD").toString().trim();
+  const lookups = [];
   T3.step = fakeStep((name, options, body) => {
+    if (name.startsWith("hints-")) lookups.push(name);
     if (name.endsWith("/diagnosis-1")) return Effect.succeed({ dead: true, details: "the previous attempt failed" });
     if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
     if (name === "ci-1") return Effect.succeed({
@@ -438,6 +444,7 @@ try {
   const input = { project, task, ci: "check", reviews: 1, summarizer };
   await loop.body(input, { id: "retry" }).run();
   assert.deepEqual(calls, ["coder-1", "coder-1-again", "reviewer-1", "reviewer-1-again", "summary"]);
+  assert.deepEqual(lookups, ["hints-coder-1", "hints-coder-1-again", "hints-reviewer-1", "hints-reviewer-1-again"]);
   assert.equal(journal.get("lessons-reviewer-1-again").rejected, 1);
   assert.match(await recall(session("reader")), /retry\/coder-1-again\/1@/);
   assert.ok(book().notes.some((n) => n.source.includes("retry/reviewer-1-again/2@")));

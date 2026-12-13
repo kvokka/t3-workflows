@@ -132,8 +132,9 @@ of branch in a checkout stays out of the epic.
    parallel. They check the size of each task against its loop, the criteria, the tasks, a
    spend that a free tool would spare, the seams, and the scope against the request and project policy.
    Each finding is `blocking` (what is built would be wrong, unsafe or not finished) or `desirable`. On a blocking one
-   the architect's thread gets the findings and plans again, and `replies` says which of the blocking ones it did not
-   take and why; the next review sees both. Two reviews at most (`PLAN_REVIEWS`); one without a blocking finding ends
+   the architect must answer that review before submitting a work plan. In `replies`, give `[]` to accept all
+   blocking findings or explain each refusal. A clarification may omit the field and keeps any answer already given.
+   A new review sees the previous answer and requires its own if it finds blockers. Two reviews at most (`PLAN_REVIEWS`). One without blockers ends
    them, and the draft after the last one is not reviewed again. A blocking finding the architect refuses with no
    review to follow stands: the owner is asked, with what is disputed, the risk, the reason and the cost as the
    architect gives them, and approves, requests a revision or stops. A separate clarification leaves the dispute open.
@@ -207,7 +208,8 @@ Only clients report gaps. T3 asks for a corrected answer if any number is missin
 
 A provider addresses its own gaps. Each seam gets a read-only review comparing the committed code with
 each side's reports, test results and outstanding checks. Up to two reviews in a batch run at once.
-The journal step `seam-<first seam number>-reviews` shows elapsed milliseconds from the first start
+After all batches, one journal read supplies the timing data for each batch.
+The step `seam-<first seam number>-reviews` shows elapsed milliseconds from the first start
 to the last finish and the peak number of simultaneous reviews. Missing timing data leaves a failed
 measurement in the journal. The epic collects all results in plan order before starting repairs.
 
@@ -257,7 +259,8 @@ stateDiagram-v2
   out withdraws it. An explicit `[]` withdraws them all. T3 asks the same session to correct an omitted list or an
   ambiguous id. The recipient must be another repository with a task in this epic. T3 asks the coder
   to correct an invalid recipient before the board changes. Each asker uses a distinct id per request across all neighbours. A reply names both `from` and
-  `id`. The reviewer checks that each request kept is needed by the code or the reader's task.
+  `id`. Each request needs nonblank `need` and `why`. Both `done` and `refused` require a nonblank `note`.
+  The reviewer checks that each request kept is needed by the code or the reader's task.
 - **A reply belongs to the request shown to the coder.** Changing `to`, `need` or `why` opens a fresh request,
   as does reopening a withdrawn one, even with the same id. A late reply to the old request leaves the new one
   unanswered. A working repository picks it up in its next round.
@@ -305,7 +308,8 @@ leaves branches. With it:
   owner owes, then the details), what the plan left for a later epic, the pull requests in the order to merge (a
   serving repository before those that use it, and first of all a root without a task). The run's result names each
   repository's issue and pull request. Repositories that depend on one another stay together in plan
-  order, after their outside providers and ahead of their consumers.
+  order, after their outside providers and ahead of their consumers. Only published PRs participate in
+  this ordering. Publication failures and skipped repositories appear separately.
 - The final comment of a standalone epic records its disposition in a marker. A failed comment pauses
   delivery before the workflow records the result. On `/t3 resume`, a passed marker prevents a replacement
   even on a new T3. If the markers, local result or terminal state disagree, the command leaves the epic
@@ -320,7 +324,11 @@ What an epic built stays on `epic/<id>` in each repository, whatever ended it. `
 with the [saved settings](../README.md#settings-on-resume), including `push: false`, an explicit base and
 the original task. The new epic reads the project map at that base and adds the work that every epic
 before it on the issue left: the branches, the stashes of unfinished work in epic-created worktrees, the
-latest reports and saved owner replies, with links to the full loop histories in T3. The private handoff
+latest reports and saved owner replies, with links to the full loop histories in T3.
+The architect and plan reviewers see all sections. Each scout sees its own. Builders and their reviewers
+get the common context, their own section and direct providers. A seam review covers its participants.
+Automatic recovery points to the full handoff in the command's `begun` step or the program's `setup` step.
+The private handoff
 stays separate from the task on GitHub and the summary brief. A retired epic is cancelled first, with its loops; the
 sub-issues of the epic before are closed, and its pull requests stay for you to close. The rest of this section is the
 way by hand: for an epic without an issue, for other input, or to go on with one repository alone. The epic of a
@@ -377,7 +385,8 @@ open: the pull request takes the commits in and is yours to mark ready. A cancel
   supplied directory to another branch, Git no longer identifies it as the epic's checkout. Inspect
   that directory yourself before resuming.
 - Give the whole feature in `task`, or reuse the same `issue` if its title and body describe the whole feature.
-  In `begun`, list each repository's `epic/<id>` branch, commit IDs, stash IDs and any owner decisions that still apply.
+  Put shared decisions in `begun.common`. In `begun.repos`, key each text by repository name and list its
+  `epic/<id>` branch, commit IDs, stash IDs and applicable decisions.
   The workflow gives recovery instructions to the architect and the sessions that can integrate that work.
 - Give `push: false` and `base` again where the ended epic had them. The new epic makes its own sub-issues and pull requests.
 
@@ -389,7 +398,7 @@ open: the pull request takes the commits in and is yours to mark ready. A cancel
 |---|---|---|
 | `root` | | the absolute path of the root repository's checkout |
 | `task` | the title and body of `issue` | the feature and the state the owner wants, whole |
-| `begun` | | private text describing [earlier work](#going-on-after-an-epic) to recover |
+| `begun` | | private [earlier work](#going-on-after-an-epic), e.g. `{"common":"Keep CSV","repos":{"api":"Recover export from epic/a1"}}` |
 | `issue` | | the address of the epic's issue in the root repository: the run reports to it on [GitHub](#github) |
 | `push` | `true` | with `issue`: push the branches and open the pull requests at the end |
 | `thread` | | the starting thread id (`$T3CODE_THREAD_ID`) for finding the run and its report |

@@ -22,9 +22,16 @@ export const qaResult = (scenarios, folder, online) => Result.check(S.makeFilter
     return "Return one check per planned id, including blocked actions.";
   if (checks.some((c) => !c.expected.trim() || !c.seen.trim())) return "Describe the expected result and observation or blocker.";
   if (online && checks.some((c) => c.bytes > limit)) return "Keep the original and submit a smaller capture of at most 500 KiB.";
-  return checks.every((c) => (c.state === "blocked" && !c.shot && c.bytes === 0) ||
-    (shotOf(c, folder) && Number.isSafeInteger(c.bytes) && c.bytes > 0)) ||
-    `Name a file under ${folder} for each performed check. Only blocked checks may omit evidence.`;
+  const files = new Set();
+  for (const check of checks) {
+    if (check.state === "blocked" && !check.shot && check.bytes === 0) continue;
+    const file = shotOf(check, folder);
+    if (!file || !Number.isSafeInteger(check.bytes) || check.bytes <= 0)
+      return `Name a file under ${folder} for each performed check. Only blocked checks may omit evidence.`;
+    if (files.has(file)) return `Use a separate evidence file for each check. More than one names ${file}.`;
+    files.add(file);
+  }
+  return true;
 }));
 
 // The evidence file a check names, as its path under `folder`; null when it names none, or one outside the folder

@@ -2,7 +2,7 @@
 import { FAN_OUT } from "./parallel.mjs";
 import { attempt, commitsOf, takeOver } from "./brief.mjs";
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
-import { sideText } from "./epic-text.mjs";
+import { sideText, taskFor, withProviders } from "./epic-text.mjs";
 import { EPIC } from "./program-keys.mjs";
 import { checkTurn, oneShot, persist } from "./persist.mjs";
 import { bullets, fill, showRun } from "./shell.mjs";
@@ -14,11 +14,11 @@ const REVIEW_CONCURRENCY = 2;
 const reviewName = (s) => `seam-${s.number}-review`;
 
 // Read actual intervals from the journal. Timing the wait here would measure replay instead.
-const reviewStats = (id, batch) => Effect.gen(function* () {
-  const { steps } = yield* showRun(id);
+const reviewStats = (journal, batch) => Effect.gen(function* () {
+  const steps = yield* journal;
   const events = [];
   for (const s of batch) {
-    const entry = steps.find((row) => row.name === reviewName(s));
+    const entry = steps.get(reviewName(s));
     const start = Date.parse(entry?.startedAt);
     const end = Date.parse(entry?.endedAt);
     if (!(end > start)) return yield* Effect.fail(new Error(`Missing or invalid interval for ${reviewName(s)}`));
@@ -65,7 +65,7 @@ const contract = (s, repo) => {
 
 export const seamsOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, task, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end } = ctx;
+    const { input, run, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end } = ctx;
     yield* title(`seams · ${headline}`);
     const seams = [];
     const side = (phase, repo, group) => {
@@ -93,7 +93,7 @@ export const seamsOf = (ctx) =>
           quiet: QUIET,
           returns: sideResult(previous, serves),
           brief: correction ? more : fill(prompts.seam, {
-            task, criteria, repo, branch,
+            task: taskFor(ctx, withProviders(repo, group)), criteria, repo, branch,
             role: serves ? "serves" : "uses",
             work: recoverWork ? takeOver + "\n\n" + work : work,
             gaps: serves ? "" : [
@@ -162,7 +162,7 @@ export const seamsOf = (ctx) =>
         quiet: QUIET,
         returns: seamReview(sides),
         brief: fill(prompts["seam-review"], {
-          task, criteria,
+          task: taskFor(ctx, sides), criteria,
           provider: s.provider,
           consumers: s.consumers.join(", "),
           need: s.need,
@@ -175,16 +175,13 @@ export const seamsOf = (ctx) =>
         }),
       });
     };
-    for (const batch of batches(plan.seams)) {
+    const groups = [...batches(plan.seams)];
+    for (const batch of groups) {
       yield* turn(batch, "serve", (s) => [s.provider]);
       yield* turn(batch, "use", (s) => s.consumers);
       yield* turn(batch, "gaps", (s) => s.gaps.length ? [s.provider] : []);
       if (seamReviewer) {
         const reviews = yield* Effect.all(batch.map(review), { concurrency: REVIEW_CONCURRENCY });
-        yield* step.try(`seam-${batch[0].number}-reviews`, {
-          returns: Schema.Struct({ seams: Schema.Array(Schema.Number), elapsedMs: Schema.Number, peak: Schema.Number }),
-          retry: READ_RETRY,
-        }, reviewStats(run.id, batch));
         for (const [i, s] of batch.entries()) {
           const result = reviews[i];
           if (result.outcome === "done") s.fixes = result.value.fixes;
@@ -196,6 +193,17 @@ export const seamsOf = (ctx) =>
         yield* turn(batch, "fix-consumer", (s) => s.consumers.filter((repo) => fixesFor(s, repo).length));
       }
       seams.push(...batch);
+    }
+    // Share only a successful read. Each batch keeps its own measurement or failure on replay.
+    let index;
+    const journal = Effect.gen(function* () {
+      return index ??= new Map((yield* showRun(run.id)).steps.map((row) => [row.name, row]));
+    });
+    if (seamReviewer) for (const batch of groups) {
+      yield* step.try(`seam-${batch[0].number}-reviews`, {
+        returns: Schema.Struct({ seams: Schema.Array(Schema.Number), elapsedMs: Schema.Number, peak: Schema.Number }),
+        retry: READ_RETRY,
+      }, reviewStats(journal, batch));
     }
     return seams;
   });

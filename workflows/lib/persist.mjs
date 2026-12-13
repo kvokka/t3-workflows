@@ -1,6 +1,5 @@
 // T3 retries a cut-short turn after interrupting it, and asks for corrections on the original
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
-import { homedir } from "node:os";
 import { attempt } from "./brief.mjs";
 import { questions } from "./github.mjs";
 import { confirmStop, exec, idle, publicStep, runLink, stopUnconfirmed } from "./shell.mjs";
@@ -31,7 +30,7 @@ const diagnosis = ({ thread, reason }) =>
   Effect.gen(function* () {
     const id = thread?.threadId;
     if (!id) return { details: reason || "No reason recorded.", dead: false };
-    const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "20"], homedir());
+    const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "20"]);
     const details = `${reason}, in the thread ${id}.`;
     if (shown.code !== 0) return { details: `${details} Its thread cannot be read.`, dead: false };
     const { thread: state, error, messages = [] } = JSON.parse(shown.stdout);

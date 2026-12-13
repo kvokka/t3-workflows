@@ -16,9 +16,10 @@ export const Answers = S.Array(
 // The asker names a request once across all neighbours. Different askers can use the same id.
 export const validDeclaration = ({ repo, working, gaps = [] }, shown, { requests, answers = [], resolved = [] }) => {
   const ids = new Set();
-  for (const { id, to } of requests) {
+  for (const { id, to, need, why } of requests) {
     if (!id || id.trim() !== id || ids.has(id)) return "Use a unique, nonempty request id without surrounding spaces.";
     if (to === repo || !working.includes(to)) return "Address each request to another repository with a task in this epic.";
+    if (!need.trim() || !why.trim()) return "Give every request a nonblank need and why.";
     ids.add(id);
   }
   const closed = new Set();
@@ -28,13 +29,14 @@ export const validDeclaration = ({ repo, working, gaps = [] }, shown, { requests
     closed.add(id);
   }
   for (const gap of gaps) {
-    if (!closed.has(gap.id) && !requests.some((q) => q.id === gap.id && q.to === gap.to && q.need.trim() && q.why.trim()))
+    if (!closed.has(gap.id) && !requests.some((q) => q.id === gap.id && q.to === gap.to))
       return `Request ${gap.id} from ${gap.to} with need and why, or explain why it is resolved.`;
   }
   const answered = new Set();
-  for (const { from, id } of answers) {
+  for (const { from, id, note } of answers) {
     const request = shown.find((q) => q.from === from && q.id === id && q.to === repo);
     if (!request || answered.has(request)) return "Answer only requests shown to you, once per (from, id).";
+    if (!note.trim()) return "Give every answer a nonblank note.";
     answered.add(request);
   }
   return true;

@@ -34,6 +34,7 @@ const S = Schema;
 // Keep log references across reviews and continuations. A long command or explanation must leave room for the logs.
 const EVIDENCE_LIMIT = 8000;
 const label = (text, full) => full || text.length <= 200 ? text : `${text.slice(0, 200)}…`;
+const elapsed = ({ seconds }) => `${minutes(seconds)} total including lock waits`;
 
 export default workflow(
   LOOP,
@@ -174,7 +175,7 @@ export default workflow(
       const budgets = budgetRead.value;
 
       const workspace = workspaceOf(setup);
-      const { recall, learn } = lessons({ input, run, setup, task, answers, begun });
+      const { recall, recordBrief, learn } = lessons({ input, run, setup, task, answers, begun });
       let error = "";
       let blocking = [];
       const session = (name, role, model, timeout, returns, prompt, context, more, correction, reviewedHead) =>
@@ -202,7 +203,7 @@ export default workflow(
           if (returns === ReviewResult && result.outcome === "failed" && missingResult(result.reason))
             return { outcome: "invalid", name };
           // Quoting a log or the rules is still shared evidence when the session reads them from a file.
-          return { ...result, name, brief: full };
+          return { ...result, name, lookup: recordBrief(full) };
         });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
       // Who is told when a session needs help, and what they look at.
@@ -225,7 +226,7 @@ export default workflow(
       const progress = () => `CI ${tested}/${ciCycles} · review ${reviewed}/${reviews}${score === null ? "" : ` · ${score}/10`}`;
       const exhausted = (limit) => end(`not passed: ${limit} limit reached (${progress()}). ${returned}`, setup);
       const ciText = (r, full) =>
-        `${r.phase} \`${label(r.phase === "ci-fix" ? fix : ci, full)}\` exited ${r.code} after ${minutes(r.seconds)} of a budget of ${minutes(budgets.ci)}, at ${r.head}, with ` +
+        `${r.phase} \`${label(r.phase === "ci-fix" ? fix : ci, full)}\` exited ${r.code} after ${elapsed(r)} (command limit ${minutes(budgets.ci)}), at ${r.head}, with ` +
         `${r.dirty} uncommitted paths.` +
         (r.stable ? "" : " No stable clean revision.") +
         (r.phase === "ci-fix" ? " The fix phase failed before full CI." : "") +
@@ -233,7 +234,7 @@ export default workflow(
         ` Log in \`${r.log}\`.` +
         (full || r.unreadable ? label(r.excerpt, full) : "") +
         r.previous.map((p) =>
-          `\n\nci-fix at ${p.head} exited ${p.code} after ${minutes(p.seconds)}. Log in \`${p.log}\`.`,
+          `\n\nci-fix at ${p.head} exited ${p.code} after ${elapsed(p)}. Log in \`${p.log}\`.`,
         ).join("");
       const checksText = (round, ran, full) => {
         const skipped = full ? -1 : ran.findIndex((r) => r.skipped);
@@ -242,7 +243,7 @@ export default workflow(
           shown.map((r) =>
             `\n\n### \`${label(r.command, full)}\` — ${label(r.why, full)}\n\n` +
             (r.skipped ? `Skipped: ${r.skipped}.` :
-              `At ${r.head}${r.stable ? "" : " (tree dirty or changed)"}, exit ${r.code} after ${minutes(r.seconds)}` +
+              `At ${r.head}${r.stable ? "" : " (tree dirty or changed)"}, exit ${r.code} after ${elapsed(r)}` +
               `${r.timedOut ? " (stopped at its budget)" : ""}. Log in \`${r.log}\`.` + (full || r.unreadable ? label(r.excerpt, full) : "")),
           ).join("") + (shown.length < ran.length ? ` Another ${ran.length - shown.length} skipped for the same reason.` : "");
       };
@@ -319,7 +320,7 @@ export default workflow(
           );
         gaps = [];
         yield* keep(`coder-${round}`);
-        yield* learn(coded.name, c.observations, coded.brief);
+        yield* learn(coded.name, c.observations, coded.lookup);
         if (c.status === "blocked") {
           if (yield* answered(`owner-coder-${round}`, round, "the coder", c.question)) continue;
           return yield* end("the owner ended the run", setup);
@@ -431,7 +432,7 @@ export default workflow(
         blocking = weighing(r.findings, "blocking");
         history.push(reviewEntry(round, r));
         yield* keep(`review-${round}`);
-        yield* learn(review.name, r.observations, review.brief);
+        yield* learn(review.name, r.observations, review.lookup);
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         const short = [

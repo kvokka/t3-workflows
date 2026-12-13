@@ -1,7 +1,7 @@
 // The repositories of an epic or program and their worktrees.
 import { mkdir, readFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
-import { homedir } from "node:os";
+import { basename, join } from "node:path";
+import { t3Path } from "./run-files.mjs";
 import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 import { exec, git, gitFor, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
 import { checkProjects, mapAt, selectBases } from "./project.mjs";
@@ -63,11 +63,15 @@ export const switchTo = (path, branch, from) => Effect.gen(function* () {
     fi
   `, "checkout", branch, from], path, undefined, path);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
-  yield* onBranch({ worktree: path, branch, clean: true });
+  return yield* onBranch({ worktree: path, branch, clean: true });
 });
 
-// shortcut: the worktrees go under ~/.t3/worktrees, T3's default; read T3's own folder once T3CODE_HOME is set here.
-export const worktreePath = (repo, branch) => join(homedir(), ".t3", "worktrees", basename(repo), branch.replace("/", "-"));
+// The server home may be a symlink. Resolve its parent directories, never the checkout itself.
+export const worktreePath = (repo, branch, create = false) => Effect.gen(function* () {
+  const parent = t3Path("worktrees", basename(repo));
+  if (create) yield* Effect.promise(() => mkdir(parent, { recursive: true }));
+  return join(yield* canonical(parent), branch.replace("/", "-"));
+});
 
 // Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,
 // so even a stop before the first script leaves the setup pending. Only the setup that took this lock releases it.
@@ -77,11 +81,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     if (place !== undefined) {
       path = yield* Effect.catch(canonical(place), (cause) => cause.code === "ENOENT" ? Effect.succeed(null) : Effect.fail(cause));
       if (!path) return null;
-    } else {
-      const target = worktreePath(repo, branch);
-      yield* Effect.promise(() => mkdir(dirname(target), { recursive: true }));
-      path = join(yield* canonical(dirname(target)), basename(target));
-    }
+    } else path = yield* worktreePath(repo, branch, true);
     const registered = yield* worktrees(repo);
     const listed = registered.find((entry) => entry.path === path);
     if (place !== undefined && !listed) return null;
@@ -131,9 +131,10 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
   Effect.gen(function* () {
     yield* claim(worktree, { id });
     yield* verifyTree(path, worktree);
-    if (!(yield* madeFor(worktree, `epic/${id}`)) || (yield* git(worktree, "branch", "--show-current")) !== branch)
-      return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
+    const owned = yield* madeFor(worktree, `epic/${id}`);
     const current = yield* tree(worktree);
+    if (!owned || current.branch !== branch)
+      return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
     return yield* gitFor(worktree, path, "worktree", "remove", worktree);

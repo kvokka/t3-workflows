@@ -10,7 +10,7 @@ The work is on the branch `{{branch}}` of each repository, in these worktrees:
 
 {{places}}
 
-{{landing}}
+Leave publication and merge order to the workflow.
 
 The summary covers the epic, not its last step. It has three parts, since the owner reads the first two on a
 page that holds many epics and opens the third only when they want to know more.
@@ -38,8 +38,7 @@ done or was left for a later epic. No lists, no names of commits or branches.
 - what the process lacked, as the summaries of the loops list it "For the architect", under that same heading: each
   once, with its repository. It is for whoever plans the next work, not for the owner to act on; leave the heading
   out when there is none;
-- what comes next: the order to merge the branches in (a repository that serves an interface before those that
-  use it, and first of all a root without a task), and what you would do about what stays open.
+- what you would do about what stays open.
 
 Keep it short and plain: each part is passed on as you write it. Submit the three parts as your result, once.
 

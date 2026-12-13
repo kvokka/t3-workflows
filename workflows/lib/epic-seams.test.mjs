@@ -29,6 +29,7 @@ const loops = new Map();
 const active = new Set();
 const finished = [];
 const stats = new Map();
+let journalReads;
 let readers = 0;
 let peak;
 let answers;
@@ -39,6 +40,8 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   assert.equal(file, "t3");
   assert.deepEqual(args, ["workflow", "show", args[2], "--json"]);
   assert.equal(readers, 0);
+  journalReads++;
+  assert.equal(finished.length, plan.seams.length);
   const steps = [[0, 31], [1, 10], [10, 20]].map(([start, end], i) => ({
     name: `seam-${i + 1}-review`, startedAt: new Date(start * 1000).toISOString(), endedAt: new Date(end * 1000).toISOString(),
   }));
@@ -100,11 +103,16 @@ Object.assign(T3, {
     assert.equal(validate(returns, value, closed), true, name);
     return { outcome: "done", value };
   }),
-  start: fakeStart(({ name }, { epic, task, worktree }) => {
+  start: fakeStart(({ name }, { epic, task, worktree, begun }) => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     assert.doesNotMatch(epic.rules, /git clone --shared|Export EPIC_ROOT/);
     loops.set(epic.repo, task);
+    if (begun) {
+      const expected = ["mobile", "web"].includes(epic.repo) ? [epic.repo, "root", "prices", "stock"] : [epic.repo];
+      assert.deepEqual(begun.match(/private-\w+/g), expected.map((repo) => "private-" + repo));
+      assert.doesNotMatch(task, /private-/);
+    }
     if (epic.id === "repairs" && epic.repo === "web")
       assert.deepEqual(epic.gaps, [
         { id: "seam-3-1", to: "stock", need: "quantity" },
@@ -127,6 +135,7 @@ const build = async (id, given = {}, seams = independent, input = {}) => {
   briefs.clear();
   loops.clear();
   stats.clear();
+  journalReads = 0;
   finished.length = 0;
   peak = 0;
   answers = given;
@@ -157,6 +166,12 @@ try {
   assert.deepEqual(finished, ["seam-2-review", "seam-3-review", "seam-1-review"]);
   assert.match(briefs.get("summary"), /review of the seam 1.*review of the seam 2.*review of the seam 3/s);
   const summary = briefs.get("summary");
+  assert.match(summary, /Leave publication and merge order to the workflow/);
+  assert.doesNotMatch(summary, /order to merge|background work|12,000/);
+  for (const name of ["scout-web", "seam-1-root/serve", "seam-1-web/use", "seam-1-review"]) {
+    assert.match(briefs.get(name), /background work.*10 minutes of silence/s);
+    assert.doesNotMatch(briefs.get(name), /12,000/);
+  }
   assert.equal(summary.match(/verify seam-1-root\/serve-item1/g).length, 1);
   assert.match(summary, /verify seam-1-web\/use-item1.*verify seam-1-mobile\/use-item1/s);
   assert.deepEqual(fromText(stats.get("seam-1-reviews").value), { seams: [1, 2, 3], elapsedMs: 31000, peak: 2 });
@@ -191,7 +206,13 @@ try {
       row(3, "counts", ["quantity", "unit"]),
       { ...row(2, "money"), resolved: [{ gap: "currency", reason: "price.ts now returns ISO codes" }] },
     ] },
-  }, independent, { ...input, begun: "Private branch history" });
+  }, independent, { ...input, begun: { common: "Private branch history", repos: Object.fromEntries(names.map((name) => [name, "private-" + name])) } });
+  const sections = (name) => briefs.get(name).match(/private-\w+/g);
+  assert.deepEqual(sections("seam-1-root/serve"), ["private-root"]);
+  assert.deepEqual(sections("seam-1-web/use"), ["private-web", "private-root", "private-prices", "private-stock"]);
+  assert.deepEqual(sections("seam-2-web/fix-consumer"), ["private-web", "private-prices", "private-stock"]);
+  assert.deepEqual(sections("seam-2-review"), ["private-prices", "private-web", "private-mobile"]);
+  assert.equal(sections("summary"), null);
   const recipients = (text) => [...briefs].filter(([, brief]) => brief.includes(text)).map(([name]) => name);
   assert.deepEqual(recipients("Give each repository with commits or stashes"), ["plan-1"]);
   assert.deepEqual(recipients("git stash apply"), [
@@ -225,12 +246,15 @@ try {
     const steps = await build("ordered", { "seam-1-review": review("web") }, [link("root"), next]);
     assert.ok(steps.indexOf("seam-1-web/fix-consumer") < steps.indexOf(`seam-2-${next.provider}/serve`));
     assert.equal(steps.at(-1), "seam-2-review");
+    assert.equal(journalReads, 1);
     assert.equal(stats.size, 2);
+    assert.deepEqual(fromText(stats.get("seam-1-reviews").value), { seams: [1], elapsedMs: 31000, peak: 1 });
     assert.deepEqual(fromText(stats.get("seam-2-reviews").value), { seams: [2], elapsedMs: 9000, peak: 1 });
   }
   const unreviewed = await build("plain", {}, independent, { seamReviewer: null });
   assert.ok(!unreviewed.some((name) => name.endsWith("-review")));
   assert.equal(stats.size, 0);
+  assert.equal(journalReads, 0);
   // Equal-length branch names keep the context fixed. Only the retry adds diagnostics.
   const task = request + "x".repeat(120_000 - briefs.get("seam-1-web/use").length);
   const retry = await build("retry", { "seam-1-web/use": null }, independent, { task });
@@ -269,7 +293,7 @@ assert.match(validate(seamReview(["web"]), { note: "", fixes: [{ repo: "outside"
 
 // The root goes first only while it has no task; with one, a seam it uses holds it back like any other.
 const seams = [{ provider: "api", consumers: ["web", "root"] }];
-assert.deepEqual(mergeOrder(["web", "api"], [{ provider: "api", consumers: ["web"] }]), ["root", "api", "web"]);
+assert.deepEqual(mergeOrder(["web", "api"], [{ provider: "api", consumers: ["web"] }]), ["api", "web"]);
 assert.deepEqual(mergeOrder(["root", "web", "api"], seams), ["api", "root", "web"]);
 
 const asked = { from: "web", to: "api", id: "total", answer: null };

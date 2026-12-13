@@ -82,10 +82,11 @@ if (process.env.T3_TEST_EFFECT) {
 
   // Replay the decoded reply or the rejection, never the raw submission.
   const { milestoneResult } = await import("./program-keys.mjs");
+  const { UNREVIEWED } = await import("./plan-review.mjs");
   const plan = { done: false, title: "Export", task: "Export CSV", note: "" };
   const submissions = [{ ...plan, replies: [] }, { done: true, note: "Done", coverage: [] }];
   const agent = history.agent(() => ({ outcome: "done", value: submissions.shift() ?? assert.fail("repeated submission") }));
-  const reply = (name) => history.run(agent.try(name, { returns: milestoneResult(false, false) }));
+  const reply = (name) => history.run(agent.try(name, { returns: milestoneResult(false, UNREVIEWED) }));
   assert.deepEqual((await reply("plan")).value, plan);
   const rejected = await reply("complete");
   assert.equal(rejected.outcome, "failed");

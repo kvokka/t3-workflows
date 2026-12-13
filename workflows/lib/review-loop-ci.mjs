@@ -77,7 +77,7 @@ export const Ci = S.Struct({
 });
 
 export const Gate = S.Struct({ ci: S.String, fix: S.optional(S.String) });
-// A program can reuse a loop's CI only on the same branch, commits and commands.
+// Only finalGate reads this evidence. Fast-forwarding a build changes the branch CI sees.
 export const checkedGate = (worktree, branch) => T3.store.entry(`ci-proof/${encodeURIComponent(branch)}${worktree}`,
   S.Struct({ ...Gate.fields, head: S.String, rootHead: S.optional(S.String), log: S.String }));
 export const ciOfProject = (project, head) => Effect.tryPromise({
@@ -122,7 +122,7 @@ const cycle = (round, { ci, fix, project, logs, setup, budgets, prints }, env) =
       return { ...run, ...start, ci, ...(fix ? { fix } : {}), previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
     });
     if (project) ({ ci, fix } = yield* ciOfProject(worktree, start.head));
-    const proof = project && checkedGate(worktree, start.branch);
+    const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
     if (fix && !start.dirty) {
       for (;;) {

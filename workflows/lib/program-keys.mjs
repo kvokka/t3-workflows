@@ -1,8 +1,9 @@
 // The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
 // architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
 import { Model } from "./sessions.mjs";
-import { EpicResult, epicOptions } from "./epic-schema.mjs";
-import { Replies } from "./findings.mjs";
+import { Begun, EpicResult, epicOptions } from "./epic-schema.mjs";
+import { draftResult } from "./findings.mjs";
+import { programId } from "./program-bases.mjs";
 import { LOOP, LoopResult, childResult } from "./shell.mjs";
 
 const S = Schema;
@@ -60,7 +61,7 @@ export const Payload = S.Struct({
   milestone: S.optional(S.Number), // the number of this run's milestone
   report: S.optional(S.String), // how the milestone before ended
   before: S.optional(S.NullOr(Before)), // what its epic left out
-});
+}).check(S.makeFilter(({ program }) => program === undefined || programId.test(program) || "Invalid program id."));
 
 // `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
 // `loop`: a review loop builds each milestone when the root is the only repository.
@@ -71,7 +72,7 @@ export const Setup = S.Struct({
   bases: S.Record(S.String, S.String),
   places: S.Record(S.String, S.String),
   loop: S.Boolean,
-  left: S.NullOr(S.String),
+  left: S.NullOr(Begun),
 });
 // Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
 export const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
@@ -84,7 +85,7 @@ export const testsToRun = ({ mode, names }) =>
 
 export const scenarios = (qa) => qa?.map(({ id, action }) => `- ${id}: ${action}`).join("\n") ?? "(none)";
 
-export const milestoneResult = (prd, reviewed) => S.Struct({
+export const milestoneResult = (prd, found) => draftResult(found, {
   done: S.Boolean, // the goal is reached: no further milestone
   title: S.optional(S.String),
   task: S.optional(S.String), // the task of the milestone, whole, for the run that builds it
@@ -102,8 +103,7 @@ export const milestoneResult = (prd, reviewed) => S.Struct({
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun
   stop: S.optional(S.String), // the owner's direction to stop the program, in their words: nothing is built
-  ...(reviewed && { replies: Replies }),
-}).check(S.makeFilter(({ done, title, task, question, stop, note, coverage, prdSource, review, qa, e2e, fresh, decisions }) => {
+}, ({ done, title, task, question, stop, note, coverage, prdSource, review, qa, e2e, fresh, decisions }) => {
   const states = [done, question?.trim(), stop?.trim()].filter(Boolean);
   if (states.length > 1) return "Choose one of question, stop or completion.";
   if (!done && (coverage !== undefined || prdSource !== undefined)) return "Only completion carries coverage or prdSource.";
@@ -115,7 +115,7 @@ export const milestoneResult = (prd, reviewed) => S.Struct({
   }
   if (!title?.trim() || Array.from(title).length > 70) return "The title must have 1 to 70 characters.";
   return !!task?.trim() || "Give the milestone a non-empty task.";
-}));
+});
 // How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step.
 export const Ran = S.Struct({
   said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String, addresses: S.optional(S.String),

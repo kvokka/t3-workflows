@@ -1,7 +1,7 @@
 // Two origins, one failed push. Replay the failed step, then resume with no T3 data.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,6 +122,9 @@ try {
   assert.equal(milestone.state, "OPEN");
 
   process.env.HOME = join(tmp, "new");
+  mkdirSync(join(tmp, "data"));
+  process.env.T3CODE_HOME = join(tmp, "link");
+  symlinkSync(join(tmp, "data"), process.env.T3CODE_HOME);
   const fresh = join(tmp, "new", "o", "root");
   for (const repo of ["root", "api"]) git(tmp, "clone", "-q", "--single-branch", origins[repo], join(tmp, "new", "o", repo));
   const resume = (id = "resume") => resumeOf("aaaa", branch, fresh, undefined, issue, [], id).run();

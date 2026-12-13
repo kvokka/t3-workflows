@@ -1,20 +1,24 @@
 // What `/t3 resume` finds on an issue (github-comment.mjs): the runs there that cannot go on by themselves, and the
 // work an ended epic leaves for the epic that goes on with it.
-import { homedir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { madeFor, readConfig } from "./epic-repos.mjs";
 import { STATUS } from "./project.mjs";
 import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { shelve } from "./program-places.mjs";
 import { claim, verifyTree, worktrees } from "./ownership.mjs";
-import { childrenOf, drainChildren, exec, findRun, git, settled, showRun } from "./shell.mjs";
+import { childrenOf, drainChildren, exec, findRun, git, settled, showRun, tree } from "./shell.mjs";
 
 const S = Schema;
 
 // `tree`: the unfinished runs, those of `live` and then all they wait for (a program's builds, an epic's loops), which a
 // run T3 no longer has the version of cancels no more. `paused`: those of them a failed step holds; `retired`: whether
 // T3 no longer has the version of one.
-export const Stuck = S.Struct({ tree: S.Array(S.String), paused: S.Array(S.String), retired: S.Boolean });
+const Pause = S.Struct({
+  id: S.String, pauses: S.Number, updatedAt: S.String,
+  failed: S.Array(S.Struct({ name: S.String, attempts: S.Number })),
+});
+export const Stuck = S.Struct({ tree: S.Array(S.String), paused: S.Array(Pause), retired: S.Boolean });
 export const runTree = (live) =>
   Effect.gen(function* () {
     const tree = new Set(live);
@@ -23,24 +27,36 @@ export const runTree = (live) =>
         if (run?.endedAt === null) tree.add(run.id);
     return [...tree];
   });
+// T3 checks pauses and updatedAt for automatic retries. A successful step resets
+// pauses. Keep every failed attempt, since sibling steps can fail together.
+const pauseOf = ({ run, steps }) => run.status === "paused" && !run.retired ? {
+  id: run.runId, pauses: run.pauses, updatedAt: run.updatedAt,
+  failed: steps.filter((s) => s.status === "failed").map(({ name, attempts }) => ({ name, attempts })),
+} : null;
 export const stuckOf = (live) =>
   Effect.gen(function* () {
     const tree = yield* runTree(live);
-    const known = [];
-    for (const id of tree) known.push((yield* showRun(id)).run);
-    return {
-      tree,
-      paused: known.filter((r) => r.status === "paused").map((r) => r.runId),
-      retired: known.some((r) => r.retired),
-    };
+    const paused = [];
+    let retired = false;
+    for (const id of tree) {
+      const shown = yield* showRun(id);
+      if (shown.run.retired) retired = true;
+      const pause = pauseOf(shown);
+      if (pause) paused.push(pause);
+    }
+    return { tree, paused, retired };
   });
 
-export const wake = (run) =>
-  Effect.flatMap(exec("t3", ["workflow", "resume", run], homedir()), (r) =>
-    r.code === 0 ? Effect.void : Effect.fail(new Error(`t3 workflow resume ${run}: ${r.out.trim()}`)),
-  );
+// The CLI accepts only a run id. Recheck inside the write step, including on
+// replay after a lost response, as close to the call as possible.
+export const wake = (pause) => Effect.gen(function* () {
+  if (!isDeepStrictEqual(pause, pauseOf(yield* showRun(pause.id)))) return false;
+  const r = yield* exec("t3", ["workflow", "resume", pause.id]);
+  if (r.code !== 0) return yield* Effect.fail(new Error(`t3 workflow resume ${pause.id}: ${r.out.trim()}`));
+  return true;
+});
 
-// The work the epics `ids` of one issue, newest first, left in the repositories of `root`, as the text of a task; null
+// The work the epics `ids` of one issue, newest first, left in the repositories of `root`, by repository; null
 // when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
 // own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
 export const begunBy = (root, ids, self, base = "HEAD") =>
@@ -55,21 +71,21 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
     const branches = epics.map(branchOf);
     for (const path of new Set(Object.values(places))) {
-      for (const { path: tree, branch } of yield* worktrees(path)) {
+      for (const { path: cwd, branch } of yield* worktrees(path)) {
         const i = branches.indexOf(branch);
         if (i < 0) continue;
-        yield* verifyTree(path, tree);
-        yield* claim(tree, { id: self });
-        if ((yield* git(tree, "branch", "--show-current")) !== branch)
-          return yield* Effect.fail(new Error(`${tree} moved off ${branch} during recovery`));
-        if (yield* madeFor(tree, `epic/${ids[i]}`)) yield* shelve(tree, branch);
-        else {
-          const status = yield* git(tree, ...STATUS, "--porcelain");
-          if (status) return yield* Effect.fail(new Error(
-            `Uncommitted changes in ${tree} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n${status}`,
-          ));
-        }
+        yield* verifyTree(path, cwd);
+        yield* claim(cwd, { id: self });
+        const owned = yield* madeFor(cwd, `epic/${ids[i]}`);
+        const current = yield* tree(cwd);
+        if (current.branch !== branch)
+          return yield* Effect.fail(new Error(`${cwd} moved off ${branch} during recovery`));
+        if (owned) yield* shelve(cwd, current);
+        else if (current.dirty) return yield* Effect.fail(new Error(
+          `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n` +
+          (yield* git(cwd, ...STATUS, "--porcelain")),
+        ));
       }
     }
-    return yield* leftOf(places, base, epics);
+    return yield* leftOf(places, base, epics, self, "begun");
   });

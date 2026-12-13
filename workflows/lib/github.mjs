@@ -5,6 +5,8 @@
 // (an issue or a comment by the marker in its body, a pull request by its branch, a relation by reading it) and makes
 // only what is missing.
 import { bullets, exec, git, notify } from "./shell.mjs";
+import { OWNERS } from "./connected.mjs";
+import { inputFile } from "./run-files.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;
@@ -65,23 +67,18 @@ export const ownIssue = (cwd, mark, title, body) =>
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
-// The same, whole: what each says and whether it is closed.
-const PARTS = "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url title body viewerDidAuthor state stateReason } } } } }";
-export const partsOf = (cwd, issue) =>
-  Effect.map(json(cwd, "api", "graphql", "-f", `query=${PARTS}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
+// Publication also needs the milestone's closing record and the issues its build made.
+const LINKS = `comments(last: 1) { nodes { body viewerDidAuthor lastEditedAt } }
+  subIssues(first: 100) { nodes { url body viewerDidAuthor state stateReason } }`;
+export const partsOf = (cwd, issue, links = false) => {
+  const query = `query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) {
+    nodes { url title body viewerDidAuthor state stateReason ${links ? LINKS : ""} }
+  } } } }`;
+  return Effect.map(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
+};
 // The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
 export const ownComments = (cwd, issue) =>
   Effect.map(issueComments(cwd, issue), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body));
-// The sub-issues of `issue` closed as completed, and theirs, in any repository: a program's merged milestones and
-// their repositories' issues. A pull request links an issue only by a closing keyword, and links a closed one too.
-const DONE =
-  "query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) { nodes { url stateReason subIssues(first: 100) { nodes { url stateReason } } } } } } }";
-export const completed = (nodes) => nodes.filter((n) => n.stateReason === "COMPLETED").flatMap((n) => [n.url, ...completed(n.subIssues?.nodes ?? [])]);
-export const milestonesOf = (cwd, issue) =>
-  Effect.map(json(cwd, "api", "graphql", "-f", `query=${DONE}`, "-f", `url=${issue}`), (r) => {
-    const nodes = r.data.resource.subIssues.nodes;
-    return { urls: nodes.map((n) => n.url), done: completed(nodes) };
-  });
 
 // What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
 // "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository
@@ -113,15 +110,8 @@ export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
 // marker. A reaction acknowledges the original text, and a receipt identifies an edit.
 // Commands and comments by passers-by are excluded.
-// Keep long comments bounded in the journal, with the command that prints each one whole.
-const WHOLE = 4000;
-const said = ({ url, body }) =>
-  body.length <= WHOLE
-    ? body
-    : `${body.slice(0, WHOLE)}\n\n(The workflow cut this comment here, at ${WHOLE} of its ${body.length} characters. Read it whole before ` +
-      `you act on it: \`gh issue view '${url}' --json comments --jq '.comments[] | select(.url == "${url}") | .body'\`)`;
 const COMMENTS =
-  "query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(first: 100, after: $cursor) { nodes { id url body createdAt viewerDidAuthor lastEditedAt authorAssociation author { login } reactionGroups { content viewerHasReacted } } pageInfo { hasNextPage endCursor } } } } }";
+  "query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(first: 100, after: $cursor) { nodes { id url body createdAt viewerDidAuthor lastEditedAt authorAssociation author { login } editor { login } reactionGroups { content viewerHasReacted } } pageInfo { hasNextPage endCursor } } } } }";
 // Read every page in chronological order, including markers older than the newest page.
 export const issueComments = (cwd, issue) =>
   Effect.gen(function* () {
@@ -142,7 +132,10 @@ export const issueComments = (cwd, issue) =>
   });
 export const COMMENT_BATCH = 20;
 export const Said = S.Struct({
-  comments: S.Array(S.Struct({ id: S.String, lastEditedAt: S.NullOr(S.String), url: S.String, by: S.String, at: S.String, body: S.String })),
+  comments: S.Array(S.Struct({
+    id: S.String, lastEditedAt: S.NullOr(S.String), url: S.String, by: S.String,
+    owner: S.Boolean, at: S.String, body: S.String, whole: S.optional(S.String),
+  })),
   remaining: S.Number,
 });
 export const revision = ({ id, lastEditedAt }) => lastEditedAt ? `${id}/${lastEditedAt}` : id;
@@ -158,19 +151,30 @@ export const fresh = (comments, shown = new Set()) => {
   );
   const batch = next.slice(0, COMMENT_BATCH);
   return {
-    comments: batch.map((c) => ({ id: c.id, lastEditedAt: c.lastEditedAt ?? null, url: c.url, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) })),
+    comments: batch.map((c) => ({
+      id: c.id, lastEditedAt: c.lastEditedAt ?? null, url: c.url, by: c.author?.login ?? "someone", at: c.createdAt,
+      owner: OWNERS.includes(c.author?.login) && (!c.lastEditedAt || OWNERS.includes(c.editor?.login)),
+      body: c.body.trim(),
+    })),
     remaining: next.length - batch.length,
   };
 };
 // A reaction survives edits. A fresh T3 without the receipt safely re-reads an edited comment.
-export const unread = (cwd, issue, shown) =>
+export const unread = (cwd, issue, runId, shown) =>
   Effect.gen(function* () {
     const { comments } = yield* issueComments(cwd, issue);
     const seen = new Set(shown);
     for (const c of comments.nodes)
       if (c.lastEditedAt && eyes(c) && Option.getOrNull(yield* receipt(c.id).get) === c.lastEditedAt)
         seen.add(revision(c));
-    return fresh(comments.nodes, seen);
+    const batch = fresh(comments.nodes, seen);
+    // Bound journal entries without asking the agent to fetch a potentially different revision.
+    for (const message of batch.comments) {
+      if (message.body.length <= 4000) continue;
+      message.whole = yield* inputFile(runId, message.body);
+      message.body = message.body.slice(0, 4000);
+    }
+    return batch;
   });
 
 const EDITS = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on IssueComment { id lastEditedAt } } }";
@@ -322,8 +326,8 @@ export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
 
 // Preview failures are shown alongside links. Once the work passed, T3 must retry any missing delivery
 // without repeating the review, pushes or pull requests it already journalled.
-export const delivery = (required, name, returns, body) =>
-  required ? Effect.map(step(name, { returns }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns }, body);
+export const delivery = (required, name, returns, body, retry) =>
+  required ? Effect.map(step(name, { returns, retry }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns, retry }, body);
 
 const fields = "url state isDraft headRefName headRefOid headRepository { id } baseRefName body";
 const targetFields = "id url defaultBranchRef { name }";
@@ -418,15 +422,13 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
     }
   });
 
-// The root and the repositories with a task (`tasked`) in the order to merge them: one that serves a seam before those
-// that use it, and first of all a root without a task, which holds only what the others share.
-export const mergeOrder = (tasked, seams) => {
-  const names = tasked.includes("root") ? tasked : ["root", ...tasked];
+// A repository without a pull request cannot tie two others into a cycle.
+export const mergeOrder = (names, seams) => {
   // Mutual reachability partitions the plan into groups. Keep plan order inside
   // each group, and wait for every provider outside it before landing any member.
   const providers = new Map(names.map((name) => [name, new Set()]));
   for (const { provider, consumers } of seams)
-    for (const consumer of consumers) providers.get(consumer).add(provider);
+    if (providers.has(provider)) for (const consumer of consumers) providers.get(consumer)?.add(provider);
   for (const via of names)
     for (const deps of providers.values())
       if (deps.has(via)) for (const dep of providers.get(via)) deps.add(dep);

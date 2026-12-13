@@ -8,14 +8,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { ROOTS } from "./connected.mjs";
+import { t3Path } from "./run-files.mjs";
 
 const WAIT = 120_000; // for the server and its tunnel, which may both be starting
 const OURS = "/wf-github-comment.github/"; // in the address of our webhook, whichever server made it
 
-const run = (file, args, input) => execFileSync(file, args, { input, encoding: "utf8", cwd: homedir(), stdio: ["pipe", "pipe", "pipe"] });
+const run = (file, args, input) => execFileSync(file, args, { input, encoding: "utf8", cwd: file === "gh" ? homedir() : undefined, stdio: ["pipe", "pipe", "pipe"] });
 
 // T3 prints the path of a hook, and the public start of its address only for a scheduled task. That start ends with the
 // end of the tunnel's name, which T3 logs at each connection; the log before holds it when this one is just begun.
@@ -23,7 +23,7 @@ const address = () => {
   const hook = JSON.parse(run("t3", ["workflow", "hooks", "--json"])).find((h) => h.workflow === "github-comment");
   if (!hook) throw new Error("T3 has no workflow github-comment: apply the dotfiles");
   const { relayUrl } = JSON.parse(run("t3", ["connect", "status", "--json"]));
-  const log = join(homedir(), ".t3/userdata/logs/relay-client.ndjson");
+  const log = t3Path("userdata/logs/relay-client.ndjson");
   const lines = [`${log}.1`, log].filter(existsSync).map((file) => readFileSync(file, "utf8")).join("");
   const key = [...lines.matchAll(/"tunnelName":"[^"]*-([0-9a-f]{16})"/g)].at(-1)?.[1];
   if (!key) throw new Error("T3 Connect has had no tunnel here: run `t3 connect`");

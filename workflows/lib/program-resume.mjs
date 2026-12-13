@@ -105,22 +105,22 @@ export const Resume = S.Struct({
 });
 export const resumeOf = (id, branch, root, base, issue, ended, self, { initialRoot, goal } = {}) =>
   Effect.gen(function* () {
-    const { repos, roadmap, projects } = yield* sourcesOf(root, branch, issue, base, { initialRoot, goal });
+    const { repos, roadmap, projects, bodies } = yield* sourcesOf(root, branch, issue, base, { initialRoot, goal });
     const heads = Object.fromEntries(Object.entries(projects).map(([name, project]) => [name, project.base]));
     const writes = Object.values(projects).filter(({ base, local, tip }) => base === tip && local !== tip);
     if (writes.length)
       yield* Effect.tryPromise({ try: () => checkProjects(projects), catch: (cause) => cause });
-    const position = yield* positionOf(id, branch, root, issue, ended, projects);
+    const position = yield* positionOf(id, branch, root, issue, ended, projects, bodies);
     for (const project of writes) yield* syncProgram(branch, self, project);
     return { ...position, repos, roadmap, heads };
   });
 
-const positionOf = (id, branch, root, issue, ended, projects) =>
+const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
   Effect.gen(function* () {
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
     const attempts = yield* milestoneBuilds(id, branch, root);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
-    const previous = issue ? yield* historyOf(root, issue, id, milestones, projects, latest) : null;
+    const previous = issue ? yield* historyOf(root, issue, id, milestones, projects, latest, bodies) : null;
     const n = issue ? milestones.length : latest;
     if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
     const lastIssue = milestones.find((m) => m.n === n);

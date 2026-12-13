@@ -1,7 +1,8 @@
 // What a run of a program tells (program.mjs): the owner notice, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { Said, acknowledge, unread, comment, delivery, hasCommits, marker, milestonesOf, pullRequest, push, questions, setPulls, sign } from "./github.mjs";
+import { Said, acknowledge, unread, comment, delivery, hasCommits, marker, pullRequest, push, questions, setPulls, sign } from "./github.mjs";
+import { milestoneLinks } from "./program-told.mjs";
 import { verifyGoal } from "./program-completion.mjs";
 import { bullets, git, notify, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -41,10 +42,12 @@ export const reporting = (c) => {
       const pulls = [];
       const ready = [];
       const live = (yield* branches(tag, published, goal)).filter((p) => p.outcome === "failed" || p.value);
-      const listed = live.some((p) => p.outcome === "done") ? yield* step.try(`gh-milestones-${tag}`, {
-        returns: S.Struct({ urls: S.Array(S.String), done: S.Array(S.String) }), retry: READ_RETRY,
-      }, milestonesOf(input.root, issue)) : null;
-      const { urls, done } = listed?.outcome === "done" ? listed.value : { urls: [], done: [] };
+      const list = `gh-milestones-${tag}`;
+      const listed = live.some((p) => p.outcome === "done") ? yield* delivery(goal, list,
+        S.Struct({ urls: S.Array(S.String), done: S.Array(S.String) }), milestoneLinks(input.root, issue, id, published ? n : n - 1), READ_RETRY) : null;
+      if (listed?.outcome === "failed")
+        return { pulls: `\n\n🔀 ${publicStep(run.id, list, "Milestones unavailable. Draft pull requests left unchanged")}` };
+      const { urls, done } = listed?.value ?? { urls: [], done: [] };
       const milestones = bullets(urls);
       // The merge of a pull request closes the program's issue only when it lands the whole program: the goal
       // reached, one pull request, and an issue that is the program's own. Until then no body holds a word
@@ -77,7 +80,7 @@ export const reporting = (c) => {
         // A failed delivery can resume long after review. A read saved before the
         // pause says nothing about instructions that arrived during it.
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
-          const latest = yield* unread(input.root, issue, shown);
+          const latest = yield* unread(input.root, issue, run.id, shown);
           if (latest.comments.length) return latest;
           yield* verifyGoal(c, goal);
           yield* setPulls(run.id, branch, ready);
@@ -86,7 +89,7 @@ export const reporting = (c) => {
           return latest;
         }));
         const latest = pending.comments.length || (!ready.length && !messages.length) ? pending :
-          yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
+          yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, run.id, shown));
         if (latest.comments.length) {
           if (ready.length) yield* step(`gh-drafts-${tag}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));
           return { pending: latest };

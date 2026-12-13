@@ -1,5 +1,6 @@
 // The counting of lib/usage.mjs on a database of its own: `node lib/usage.test.mjs`.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -71,6 +72,14 @@ assert.equal(got.missing, 3);
 // A turn whose count names no model is a row of its own.
 assert.deepEqual(got.rows.get("review-loop build/root · coder\t—"), [10, 0, 0, 0, 1, 1, 0]);
 const text = markdown(got, "t3 v0");
+// The CLI must count from this server's database even when another instance shares HOME.
+const server = join(projects, "server");
+mkdirSync(join(server, "userdata"), { recursive: true });
+db.prepare("VACUUM INTO ?").run(join(server, "userdata/statev2.sqlite"));
+writeFileSync(join(projects, "t3"), "#!/bin/sh\necho 't3 v0'\n", { mode: 0o755 });
+const env = { HOME: projects, T3CODE_HOME: server, PATH: projects };
+const cli = execFileSync(process.execPath, [join(import.meta.dirname, "usage.mjs"), "p"], { cwd: projects, env, encoding: "utf8" });
+assert.ok(cli.includes(text));
 assert.match(text, /\| review-loop build\/root · coder \| opus \| 200 \| 2k \| 400 \| 0 \| 60 \| 2 \|/);
 assert.match(text, /\| review-loop build\/root · reviewer \| opus \(5m cache\) \| 50 \| 1k \| 1k \| 950 \(1\) \| 10 \| 2 \|/);
 assert.match(text, /Incomplete turns or sessions: 3\. t3 v0, `statev2\.sqlite`\./);

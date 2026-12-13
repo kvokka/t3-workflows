@@ -104,7 +104,7 @@ try {
     const runId = `attempt-${started.length}`;
     runs.push({ id: runId, workflow, key, title: "Build", status: started.length === 4 ? "completed" : "stopped", endedAt: "then" });
     if (started.length === 2) records.set(keptKey(runId), {
-      task: input.task, base: input.base, worktree: api, common: join(api, ".git"), branch: "epic/trial",
+      task: input.task, begun: input.begun, base: input.base, worktree: api, common: join(api, ".git"), branch: "epic/trial",
       history: [], evidence: [], feedback: "", gaps: [], answers: [], round: 1,
     });
     else records.set(`run-results/${runId}`, {
@@ -132,13 +132,17 @@ try {
   }, "passed", "passed").run(), /Expected a clean/);
   assert.ok(!records.has("run-results/moved"));
   assert.deepEqual(told, []);
+  const begun = { common: "owner decision", repos: { api: "API report", root: "root report" } };
   const { wave, settle } = await loopsOf({
-    input: {}, run: { id: "parent" }, id: "trial", snapshot: accepted, branch: "epic/trial", plan, working: ["api"], repos: { api: { path: api } },
+    input: { begun }, run: { id: "parent" }, id: "trial", snapshot: accepted, branch: "epic/trial", plan, working: ["api"], repos: { api: { path: api } },
     places: { root: { path: root }, api: { path: api, base: "initial" } }, last: {}, tickets: {}, log: [],
     owner: () => Effect.succeed(reasons.length ? { value: { choice: "more", reason: reasons.shift() } } : null),
   }).run();
   await settle("build", await wave("build", { api: "paint" }).run()).run();
   assert.equal(started.length, 4);
+  assert.match(started[0].begun, /owner decision.*API report/s);
+  assert.doesNotMatch(started[0].begun, /root report/);
+  assert.deepEqual(started.map((s) => s.begun), [started[0].begun, started[0].begun, undefined, undefined]);
   assert.equal(started[0].epic.rootHead, accepted.head);
   assert.match(started[0].epic.rules, /New rules/);
   assert.deepEqual(started[0].epic.working, ["api"]);

@@ -32,9 +32,9 @@ and exact key before `T3.start`, then saves the run id. A lost reply can be reco
 Each child has a row in **All runs**. It passes only when its run completed and its stored disposition
 is `passed`. A cancelled build ends the program even if it already saved a result.
 
-The wait checks parent cancellation every five seconds. Sibling loops share one check and one lookup by
-wave key prefix per interval, following all pages. A single child with the same pause twice is checked every
-30 seconds until a change or parent cancellation. Progress goes directly to the journal observer.
+The wait checks parent cancellation every five seconds. Siblings share that check and a paginated lookup by wave key.
+After two identical reads of status, title and detail with every unfinished child waiting or paused, child lookups
+run every 30 seconds until a change or cancellation. Progress goes directly to the journal observer.
 Cancellation also checks reservations for children whose wait never began. The parent waits for cleanup
 before reusing a checkout. `T3.invoke` alone cannot provide the child id for this check.
 
@@ -199,10 +199,11 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
   the id in the reply. Even if the command lost its reply or was cancelled, `/t3 resume` can wake a
   paused run identified by the workflow and exact comment key. The latest verified comment ID in
   `github-commands/<encoded issue URL>` prevents late commands from targeting a newer start.
-- **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
-  the request. On a pull request, or edited into an older comment, a command does nothing.
-- **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
-  command is answered with the list of them. Every other comment goes to the program's architect as before.
+- A resume records each wake separately. Before retrying, it compares the pause time, counter and failed
+  step attempts. If they changed, inspect the run before sending another command.
+- Only logins in [`OWNERS`](lib/connected.mjs) can issue commands or direct the program on GitHub.
+  Commands must be original issue comments. GitHub supplies the author. Agents never see `/t3` comments.
+  The workflow marks them with 👀 and answers unknown commands with the command list.
 - A fresh `/t3 program` or `/t3 epic` uses the workflow defaults. Commands use the connected checkout and report on
   the issue. They carry no thread, watcher or worktree from another run.
 
@@ -234,8 +235,7 @@ plan. For a program, name epic settings under `epic`. Each named model or list r
 A command comment is public. Keep credentials out of tasks, goals and commands. For private changes start
 from T3 with the full input. The workflow still publishes plans, questions and reports on the issue.
 
-To connect a repository, add it with its root checkout, a T3 project, to `lib/connected.mjs`, apply the dotfiles, and
-run:
+To connect a repository, add its registered root checkout to `ROOTS` in `lib/connected.mjs`, apply the dotfiles and run
 
 ```sh
 node ~/.t3/workflows/lib/connect-hooks.mjs
@@ -341,6 +341,8 @@ and leaves the PRs as they stand. Workflow pushes send only the requested branch
 
 ## Where things are
 
+For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that same home for usage and relay diagnostics.
+
 | What | Where |
 |---|---|
 | An epic's work | the branch `epic/<id>` of the root and each scouted repository (with `base`, of every repository), in `~/.t3/worktrees/<repository>/epic-<id>`, or in the program's worktrees for a milestone. The `config` step records each starting commit |
@@ -439,8 +441,7 @@ failures and missing results all go to the owner. A second failure also goes to 
 
 ## Changing the workflows
 
-The rules of a change are in the `AGENTS.md` of the dotfiles repository, "T3 Code". The prompts are the `.md` files of
-a workflow's folder, read at the start of each run.
+Read “T3 Code” in the dotfiles `AGENTS.md`. Each run reads the Markdown prompts in its workflow folder at startup.
 
 Look first for a feature of T3 or the harness. Use deterministic code where it is reliable and cheap to maintain.
 Call an agent for judgement or when automation would be too expensive to build or maintain.
@@ -489,8 +490,8 @@ program](program/README.md#going-on-with-a-program).
 when updating them. Runs use these defaults unless the input selects a model. The native `writer` and `helper`
 roles live in the [coder profiles](../README.md#subagents).
 
-The [prompt loader](lib/shell.mjs) expands the shared [publication rules](lib/publication.md) and
-[review policy](lib/review.md) in the journalled prompts step.
+The [prompt loader](lib/shell.mjs) expands [publication](lib/publication.md), [submission](lib/submission.md),
+[task size](lib/task-size.md) and [review](lib/review.md) rules only in prompts that request them.
 Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged and never run or commission checks.
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)
 and [observation fields](lib/observations.md). Planners and plan reviewers share the [spending policy](lib/spending.md).

@@ -57,7 +57,13 @@ try {
     const id = key.split("/").at(-1);
     assert.equal(input.begun, "private decision");
     assert.doesNotMatch(input.task, /private decision/);
-    const head = commit(id === "e2e-write-4" ? "engineering/system/rules.md" : id, id);
+    if (id === "e2e-fix-6-1") {
+      assert.equal(input.continue, undefined);
+      assert.match(input.task, /stack-e2e exited 1.*runner broken.*Export.*all tests/s);
+    }
+    // A product diagnosis leaves the failing test and the branch intact.
+    const head = id === "e2e-fix-3-1" ? git(root, "rev-parse", "HEAD") :
+      commit(id === "e2e-write-4" ? "engineering/system/rules.md" : id, id);
     commits.push(head);
     const on = git(root, "branch", "--show-current");
     assert.equal(input.branch, on);
@@ -65,7 +71,8 @@ try {
     runs.push({ id, key, workflow, title: id, status: "completed", endedAt: "now" });
     return { runId: id };
   });
-  const c = { run: { id: "owner" }, input: { root }, setup: { places: { root, api }, repos: { api }, left: "private decision" },
+  const left = { common: "private decision", repos: { api: "other repository's report" } };
+  const c = { run: { id: "owner" }, input: { root }, setup: { places: { root, api }, repos: { api }, left },
     n: 1, m: "m1", id: "order", milestone: { title: "CSV", task: "Export", e2e: { write: "CSV", run: { mode: "all" } } },
     heads: [], shows: [], prompts: { e2e: "", "stand-red": "", "e2e-red": "{{out}}" } };
   const stored = { branch, disposition: "passed", repos: [{ repo: "root", path: root, worktree: root, head }, member] };
@@ -124,6 +131,8 @@ try {
   const rebuilding = { ...c, n: 3, m: "m3", heads: [], shows: [],
     milestone: { ...c.milestone, e2e: { write: "", run: { mode: "all" } } } };
   const rebuilt = await history.run(checkOf(rebuilding, {}, original, () => Effect.sync(() => {
+    assert.equal(runs.at(-1).id, "e2e-fix-3-1");
+    assert.equal(git(root, "rev-parse", "HEAD"), broken);
     for (const repo of [root, api]) git(repo, "switch", "-qc", "epic/rebuilt");
     const head = commit("t3.json", JSON.stringify({ scripts }));
     const { rootHead, ...untouched } = member;
@@ -151,6 +160,41 @@ try {
   }));
   assert.equal(dependent.stored.repos[1].rootHead, commits.at(-1));
   assert.equal(pairs().length, 5);
+
+  // Existing tests need no writer. A runner repair uses the same stand and no new build.
+  const runner = commit("t3.json", JSON.stringify({ scripts: scripts.map((s) => s.name === "stack-e2e"
+    ? { ...s, command: "test -f e2e-fix-6-1 || { echo 'runner broken'; exit 1; }" } : s) }));
+  const existing = { ...rebuilding, n: 6, m: "m6", heads: [], shows: [] };
+  const count = runs.length;
+  const repaired = await history.run(checkOf(existing, {}, {
+    ...dependent.stored, repos: [{ ...dependent.stored.repos[0], head: runner }, untouched],
+  }));
+  assert.deepEqual(runs.slice(count).map((r) => r.id), ["e2e-fix-6-1"]);
+  assert.ok(history.journal.has("e2e-6-1-again"));
+  assert.deepEqual([repaired.failed, repaired.blocked, repaired.next.reworks], [false, null, 0]);
+  await stopStands("owner").run();
+
+  // QA and owner previews share the build policy and keep their distinct reports.
+  T3.agent = history.agent(() => ({ outcome: "done", value: { report: "No login",
+    checks: [{ id: "csv", expected: "Export", seen: "No login", state: "blocked", shot: "", bytes: 0 }] } }));
+  for (const code of [0, 75, 9]) {
+    const head = commit("t3.json", JSON.stringify({ scripts: scripts.map((s) => s.name === "stack-build"
+      ? { ...s, command: `${s.command}\nexit ${code}` } : s) }));
+    const current = { ...repaired.stored, repos: [{ ...stored.repos[0], head }, untouched] };
+    for (const preview of [false, true]) {
+      history.journal.clear();
+      const trial = { ...existing, heads: [], shows: [], prompts: { qa: "Check CSV" },
+        milestone: { title: "Export", qa: [{ id: "csv", action: "Export" }] } };
+      const shown = preview ? await history.run(standUp(trial, current, "6")) :
+        (await history.run(checkOf(trial, {}, current))).shown;
+      assert.equal(shown.blocker?.script, code === 75 ? "stack-build" : undefined);
+      assert.equal(shown.up?.code, code === 75 ? undefined : 0);
+      assert.equal(history.journal.has("qa-6-1"), !preview && code !== 75);
+      assert.equal(records.has("stands/owner/rebuilt"), code !== 75);
+      if (code === 9) assert.match(trial.heads[0], preview ? /Preview build exited 9/ : /build request failed/);
+      await stopStands("owner").run();
+    }
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
