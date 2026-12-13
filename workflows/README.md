@@ -358,6 +358,7 @@ checks again afterwards. Workflow pushes send only the requested branch, even wi
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
 | A loop’s CI and check logs | `$TMPDIR/review-loop-<id>/` |
+| A member's CI on a changed final root | `$TMPDIR/epic-ci-<id>/<repository>/` |
 | A [large session brief](#limits) or a loop’s shared rules | `$TMPDIR/t3-brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
@@ -440,7 +441,7 @@ Call an agent for judgement or when automation would be too expensive to build o
 Before adding a call, check whether an existing step, a function or a field in the structured result of a session
 already doing the work will do. Keep bookkeeping, routing, counting, deduplication, expiry and metrics in code.
 
-The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreutils;
+The tests use node, git, jq and the `timeout` and `tail` of GNU coreutils.
 `.github/workflows/t3-workflows.yaml` runs them on a change of the workflows:
 
 ```sh
@@ -483,6 +484,8 @@ Each reviewer prompt includes `{{reviewPolicy}}`. The [prompt loader](lib/shell.
 [the shared review instructions](lib/review.md) in the journalled prompts step. Reviewers inspect code,
 tests, diffs and existing results. They leave worktrees unchanged and never run or commission checks.
 The coder, the workflow and QA keep their own verification duties.
+The same loader supplies the shared [hint policy](lib/hints.md) and [observation fields](lib/observations.md)
+to loop sessions and the [spending policy](lib/spending.md) to planners and plan reviewers.
 
 To try a change without touching the live workflows, copy the files to `~/.t3/workflows` under other names (the
 workflow's name, the names it starts others by, its prompts folder, and `lib/` under a new folder name) and run those.

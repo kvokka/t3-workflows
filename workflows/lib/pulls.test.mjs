@@ -116,6 +116,7 @@ try {
       setup: { bases: Object.fromEntries(Object.entries(places).map(([name, place]) => [name, place.base])), places: paths, repos: paths, worktree: root },
     };
     const head = last.root.result.head;
+    for (const name of ["api", "unchanged"]) last[name].result.rootHead = head;
     pulls = { root: request("root", head) };
     const goal = await checkGoal(ctx, {
       done: true, note: "Built", coverage: [{ repo: "root", file: "guide.md", line: 1, criterion: "Export" }],
@@ -129,12 +130,12 @@ try {
 
     git(root, "commit", "--allow-empty", "-qm", "later");
     const later = git(root, "rev-parse", branch);
-    if (type === "program") {
-      await assert.rejects(run(), /reviewed .* now points at/);
-      assert.equal(git(origins.root, "for-each-ref"), "");
-      git(root, "switch", "-q", "main");
-      git(root, "update-ref", `refs/heads/${branch}`, head, later);
-    }
+    await assert.rejects(run(), type === "program" ? /reviewed .* now points at/ : /Expected a clean epic/);
+    if (type === "program") assert.equal(git(origins.root, "for-each-ref"), "");
+    assert.equal(git(origins.root, "branch", "--list", branch), "");
+    git(root, "switch", "-q", "main");
+    git(root, "update-ref", `refs/heads/${branch}`, head, later);
+    if (type === "epic") git(root, "switch", "-q", branch);
     // The same repository and branch can still point at an unreviewed commit.
     pulls.root.headRefOid = later;
     await assert.rejects(run(), /must be open/);
@@ -209,7 +210,7 @@ try {
       const [published] = records.get("run-results/epic").repos;
       assert.equal(published.pull, pulls.root.url);
       assert.equal(published.head, head);
-      assert.notEqual(git(root, "rev-parse", branch), head);
+      assert.equal(git(root, "rev-parse", branch), head);
     }
   }
   // Publication frees each clean checkout created here. The branch, a borrowed root and new edits stay.
@@ -223,13 +224,33 @@ try {
       places[repo] = await worktreeOf(path, branch, git(path, "rev-parse", "main"), worktrees[repo], { id }).run();
     git(places.api.path, "commit", "--allow-empty", "-qm", "ready");
     const head = git(places.api.path, "rev-parse", "HEAD");
-    writeFileSync(join(places.unchanged.path, "new"), "owner edit");
+    const plan = { title: "build", seams: [], repos: [{ repo: "api", task: "build", done: "built" }] };
+    const last = { api: { result: { disposition: "passed", head, rootHead: places.root.base } } };
+    if (worktrees.root) {
+      git(worktrees.root, "commit", "--allow-empty", "-qm", "new gate");
+      last.api.result.rootHead = git(worktrees.root, "rev-parse", "HEAD");
+      last.root = { result: { disposition: "passed", head: last.api.result.rootHead } };
+      plan.repos.push({ repo: "root", task: "gate", done: "checked" });
+      plan.seams.push({ provider: "api", consumers: ["root"] });
+    }
+    const set = T3.store.entry;
+    T3.store.entry = (key, schema) => {
+      const entry = set(key, schema);
+      if (key !== `run-results/${id}`) return entry;
+      return { ...entry, set: (result) => Effect.tap(entry.set(result), () =>
+        Effect.sync(() => writeFileSync(join(places.unchanged.path, "new"), "owner edit"))) };
+    };
     await history.run(finishOf({
       input: { root: paths.root, worktrees }, id, run: { id }, issue, branch, snapshot: { head: places.root.base },
-      task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last: {}, tickets: {},
+      task: "build", headline: "build", prompts: { summary: "" }, log: [], places, tickets: {},
+      last, plan,
       config: { value: { repos: Object.fromEntries(Object.entries(paths).map(([repo, path]) => [repo, { path }])) } },
-      plan: { title: "build", seams: [], repos: [{ repo: "api", task: "build", done: "built" }] },
     }, "passed", "reviewed"));
+    T3.store.entry = set;
+    const steps = [...history.journal.keys()];
+    assert.ok(steps.indexOf("gh-push-root") < steps.indexOf("gh-push-api"));
+    assert.equal(git(origins.root, "rev-parse", branch), last.api.result.rootHead);
+    if (worktrees.root) assert.match(reports.at(-1), /1\. `api`.*2\. `root`/s);
     assert.equal(existsSync(places.root.path), Boolean(worktrees.root));
     assert.equal(existsSync(places.api.path), false);
     assert.equal(git(paths.api, "rev-parse", branch), head);
@@ -237,6 +258,24 @@ try {
     assert.equal(git(places.unchanged.path, "status", "--porcelain"), "?? new");
     assert.equal(history.journal.get("worktree-unchanged/remove").outcome, "failed");
   }
+  // Even a draft push can trigger hosted checks that fetch the root.
+  branch = "epic/draft";
+  history.journal.clear();
+  const places = {};
+  for (const repo of ["root", "api"]) {
+    const path = paths[repo];
+    git(path, "switch", "-qc", branch, "main");
+    places[repo] = { path, base: git(path, "rev-parse", "main") };
+    git(path, "commit", "--allow-empty", "-qm", "work");
+  }
+  git(paths.root, "remote", "set-url", "origin", join(tmp, "o/missing.git"));
+  await history.run(finishOf({
+    input: { root: paths.root }, id: "draft", run: { id: "draft" }, issue, branch, task: "build", headline: "build",
+    prompts: { summary: "" }, log: [], places, last: {}, tickets: {}, config: { value: { repos: places } },
+    plan: { title: "draft", seams: [], repos: [{ repo: "api" }, { repo: "root" }] },
+  }, "failed", "review failed"));
+  assert.equal(git(origins.api, "branch", "--list", branch), "");
+  assert.match(reports.at(-1), /Skipped because the root commit was not published/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

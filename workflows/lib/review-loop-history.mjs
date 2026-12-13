@@ -7,6 +7,7 @@ const lacked = (process) => (process?.length ? `\nThe process lacked:\n${bullets
 // A question the run did not stop for stays in the history, for the reviewer and the summary.
 export const coderEntry = (round, c) =>
   `### Round ${round}, coder: ${c.status}\n${c.report}` +
+  (c.resolved?.length ? `\nResolved seam gaps\n${bullets(c.resolved.map((g) => `${g.id}: ${g.reason}`))}` : "") +
   (c.question ? `\nFor the owner: ${c.question}` : "") +
   lacked(c.process);
 export const reviewEntry = (round, r) => `### Round ${round}, review: ${r.score}/10\n${findingsText(r.findings)}\n\n${r.review}` + lacked(r.process);

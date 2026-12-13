@@ -254,12 +254,14 @@ A run ends when review passes, the owner stops it or the next required check wou
 If an interrupt is unconfirmed, the run checks the previous thread before starting another session,
 including the summary. A busy or unreadable thread pauses the run and keeps its checkout reserved.
 See [worktree ownership](../README.md#worktree-ownership).
-A summarizer then writes, from every report and review of the run, one
+A summarizer then uses the previous summary, outstanding review, evidence links, owner answers and
+rounds since that summary to write one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. If the summary session fails, the report names its failure class
 and links the run. The provider error stays in the journal. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
 T3's store under `run-results/<run id>`. The result step rechecks branch, HEAD and cleanliness
-after the summary, including on retry. A cancelled run sends no summary: one of its own tells `thread` and its issue
+after the summary, including on retry. A change stops the run. The result and notification give the
+observed revision and explain which revision was reviewed. A cancelled run sends no summary: one of its own tells `thread` and its issue
 that it was cancelled, and why; one that an epic or a program started is told by it. A run that could not be set up
 (it has no task or no CI command, the tree is not clean, it cannot `continue` the run named) ends with that reason and
 no summary.
@@ -271,7 +273,11 @@ reviews with scores, recent CI and check results with log paths, the owner's ans
 The loop saves each coder report before asking the owner or waiting for CI. It records owner replies,
 CI, requested checks and reviews as they arrive. The next coder sees the
 previous attempt’s phase, SHA, exit code, tree state, log path and a short diagnostic when available.
-The new run must perform its own CI. Round numbers continue and both budgets start fresh. A `task` given with it is a follow-up added to the old task.
+The new run must perform its own CI. Round numbers continue and both budgets start fresh.
+Standalone follow-ups and the reason for an epic's `more` join the owner's answers. The epic's board
+instructions stay with the task. Program retries put the latest stand report and repair task in their
+own section. Treat QA and command output as evidence. The full history stays in the checkpoint even
+when the summarizer needs only new rounds. A failed summary leaves the previous checkpoint in effect.
 A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
 `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
 T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
@@ -283,9 +289,11 @@ must be ancestors of HEAD. Cancellation cleanup finishes before the next loop ta
 
 ## As a part of an epic or a program
 
-Both give it `worktree`, `waited`, `issue` and `watcher`. In a member's `ci-fix` and `ci`,
+Both give it `worktree`, `waited`, `issue` and `watcher`. In a member's `ci-fix`, automatic commit hooks, `ci` and requested checks,
 `EPIC_ROOT` names a temporary checkout at the wave's root commit, `EPIC_ROOT_SHA`. Use that
-directory for shared checks. The workflow removes it after the cycle. An epic gives
+directory for shared checks. The workflow removes it after the cycle. For manual commits, use the
+root path and SHA in the brief to make a temporary detached checkout at the same revision.
+An epic gives
 it `epic` too: its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has

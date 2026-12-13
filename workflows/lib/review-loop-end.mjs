@@ -1,31 +1,38 @@
-// The end of a run of review-loop.mjs: a summary of the whole task, sent to the thread that started the run, and the
-// run's result in the store.
+// Summarize the revision the agents saw. Only the final tree check decides the run's status.
 import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
-import { LoopResult, fill, notify, resultOf, tree } from "./shell.mjs";
+import { Kept, keptKey } from "./review-loop-continue.mjs";
+import { LoopResult, fill, notify, resultOf, runLink, tree } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const { stop } = T3;
 const S = Schema;
 
-// `finish` and `end` of a run. `state` gives its task, headline and last result of the CI as they stand when the run
-// ends; `history` and `answers` grow in place.
-export const ending = ({ input, run, prompts, budget, workspaceOf, history, answers, state }) => {
-  // The end of every run: a summary of the whole task, for `thread` and the run's result.
-  const finish = (outcome, setup, reviewedHead) =>
+const rounds = (history, previous, continued) => {
+  if (!continued) return history.join("\n\n") || "(none)";
+  const through = previous?.through ?? 0;
+  const review = history.findLastIndex((line) => /^### Round \d+, review:/.test(line));
+  return [
+    runLink(continued, "Previous run and original evidence"),
+    previous && previous.run !== continued && runLink(previous.run, "Latest summary"), previous?.text,
+    review >= 0 && review < through && history[review],
+    ...history.slice(through),
+  ].filter(Boolean).join("\n\n");
+};
+
+export const ending = ({ input, run, prompts, budget, workspaceOf, history, answers, state }) =>
+  (reason, setup, reviewedHead, counts) =>
     Effect.gen(function* () {
-      const { task, headline, lastCi, feedback, score } = state();
+      const { task, program, headline, lastCi, feedback, score, summarized } = state();
       let summary = null;
-      let head = reviewedHead ?? null;
+      let checkpoint;
       if (setup) {
-        if (!head) head = yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head));
+        const head = reviewedHead ?? (yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head)));
         const render = (ci) => fill(prompts.summary, {
-          outcome,
-          ...setup,
-          head,
-          task,
+          outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,
+          ...setup, head, task, program,
           answers: answers.join("\n\n") || "(none)",
-          history: history.join("\n\n") || "(none)",
+          history: rounds(history, summarized, input.continue),
           ci,
         });
         const summed = yield* oneShot(run.id, "summary", {
@@ -37,29 +44,26 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
           brief: yield* budget(render(lastCi), () => render(feedback)),
         });
         summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.notice})`;
+        if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
-      // Check inside the write step so a resume cannot reuse a journalled tree inspection.
-      outcome = yield* step("result", { returns: S.String }, Effect.gen(function* () {
-        let disposition = "stopped";
-        let verdict = outcome;
-        if (reviewedHead) {
-          const at = yield* tree(setup.worktree);
-          if (at.branch === setup.branch && at.head === reviewedHead && !at.dirty) disposition = "passed";
-          else verdict = `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`;
-        }
-        yield* resultOf(run.id, LoopResult).set({
-          disposition, outcome: verdict, worktree: setup?.worktree ?? null, branch: setup?.branch ?? null,
-          head, score, summary,
-        });
+      const result = yield* step("result", { returns: LoopResult }, Effect.gen(function* () {
+        if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));
+        const at = setup ? yield* tree(setup.worktree) : null;
+        const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
+        const verdict = {
+          disposition: passed ? "passed" : "stopped",
+          outcome: passed ? `passed: ${reason}` : !reviewedHead ? reason :
+            `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
+          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null,
+          ...(passed && input.epic && input.epic.repo !== "root" && { rootHead: input.epic.rootHead }),
+          score, summary,
+        };
+        yield* resultOf(run.id, LoopResult).set(verdict);
         return verdict;
       }));
-      const where = setup ? ` The work is in ${setup.worktree}, on ${setup.branch}, at ${head}.` : "";
-      yield* notify("notify", input.thread, `The review-loop run ${run.id} (${headline}) has ended: ${outcome}.${where}\n\n${summary ?? ""}`);
-      return { outcome, summary, head };
+      const where = setup ? ` The work is in ${result.worktree}, on ${result.branch}, at ${result.head}.` : "";
+      const message = result.outcome + "." + where;
+      yield* notify("notify", input.thread, `The review-loop run ${run.id} (${headline}) has ended: ${message}\n\n${result.summary ?? ""}`);
+      if (result.disposition === "stopped") return yield* stop(message);
+      return { ...result, ...counts };
     });
-  const end = (reason, setup) =>
-    Effect.flatMap(finish(reason, setup), () =>
-      stop(setup ? `${reason}; the work is in ${setup.worktree}, on ${setup.branch}` : reason),
-    );
-  return { finish, end };
-};

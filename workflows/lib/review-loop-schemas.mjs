@@ -3,7 +3,7 @@
 import { Model } from "./sessions.mjs";
 import { Waited, loopFields } from "./shell.mjs";
 import { Findings, validFindings } from "./findings.mjs";
-import { Answers, Requests, validDeclaration } from "./requests.mjs";
+import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
 
 const S = Schema;
@@ -18,11 +18,15 @@ export const Payload = S.Struct({
   thread: S.optional(S.String), // the thread that starts the run: the run works in its place and reports to it
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
   // The wave gives the session its selection of rules and the loop a way to check all of them.
-  epic: S.optional(S.Struct({ id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String, rootHead: S.String, rulesStamp: S.String })),
+  epic: S.optional(S.Struct({
+    id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String,
+    rootHead: S.String, rulesStamp: S.String, gaps: Gaps,
+  })),
   waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
   watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`
-  task: S.optional(S.String), // the task; with `continue`, the owner's follow-up to the task of that run
+  task: S.optional(S.String), // a task, a standalone follow-up or the program's stand report
+  followUps: S.optional(S.Array(S.Struct({ source: S.Literals(["owner", "epic"]), text: S.String }))),
   continue: S.optional(S.String), // an ended run of review-loop to go on from
   ci: S.optional(S.String), // one-off command for a standalone run. Projects define the full gate in t3.json
   base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
@@ -50,7 +54,7 @@ const coderFields = {
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
 };
 export const coderResult = (epic, shown) =>
-  S.Struct(epic ? { ...coderFields, requests: Requests, answers: S.optional(Answers) } : coderFields)
+  S.Struct(epic ? { ...coderFields, requests: Requests, answers: S.optional(Answers), resolved: S.optional(Resolved) } : coderFields)
     .check(S.makeFilter((value) => {
       if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
       return epic ? validDeclaration(epic, shown, value) : true;

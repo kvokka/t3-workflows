@@ -139,12 +139,13 @@ try {
   assert.deepEqual(started[0].epic.working, ["api"]);
   assert.equal(started[1].continue, undefined);
   assert.equal(started[1].base, "initial");
-  assert.match(started[1].task, /^paint.*use blue$/s);
+  assert.equal(started[1].task, "paint");
+  assert.deepEqual(started[1].followUps, [{ source: "owner", text: "use blue" }]);
   assert.equal(started[2].continue, "attempt-2");
-  assert.equal(started[2].task, "add white");
+  assert.deepEqual(started[2].followUps, [{ source: "owner", text: "add white" }]);
   assert.equal(started[3].continue, "attempt-2");
   assert.equal(started[3].base, undefined);
-  assert.match(started[3].task, /^add white.*drop red$/s);
+  assert.deepEqual(started[3].followUps, ["add white", "drop red"].map((text) => ({ source: "owner", text })));
 
   const names = new Set();
   T3.step = fakeStep((name, _, body) => {

@@ -1,7 +1,7 @@
 # The summary of a review loop
 
-A review loop has ended: {{outcome}}. It took one task through rounds of a coder, the project's full CI and a
-reviewer. Write the summary of the whole task for the owner, who reads it in the thread the run started from. Change
+Describe the work at the revision below. {{outcome}}. The workflow checks the tree after your report
+and decides the final status. Leave that verdict to it. Write the summary of the whole task for the owner. Change
 nothing: no file, no commit, no push.
 
 The work is in `{{worktree}}`, on the branch `{{branch}}`, from `{{base}}` to `{{head}}`. When the reports leave
@@ -29,6 +29,8 @@ Keep it short and plain. Reply with the summary alone: it is passed on as you wr
 
 {{task}}
 
+{{program}}
+
 ## The last run of the full CI
 
 {{ci}}
@@ -37,6 +39,6 @@ Keep it short and plain. Reply with the summary alone: it is passed on as you wr
 
 {{answers}}
 
-## The rounds, oldest first
+## Previous summary and subsequent rounds, oldest first
 
 {{history}}

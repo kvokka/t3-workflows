@@ -120,7 +120,7 @@ try {
   writeFileSync(stand, "# Stand\r\nWhen:   running the system \t\r\nstand details");
   assert.deepEqual((await topicsOf(kept.worktree).run()).map((t) => [t.name, t.when]),
     [["checks", "editing CI"], ["stand", "running the system"]]);
-  const task = rulesText(await rulesOf(kept.worktree).run(), ["checks"], kept.worktree);
+  const task = rulesText(await rulesOf(kept.worktree).run(), ["checks"], kept.worktree, kept.bases.root);
   assert.match(task, /shared rule[^]*area map[^]*check details/);
   assert.ok(task.includes(kept.worktree));
   assert.match(task, /engineering\/system\/rules\/stand.md[^]*running the system/);

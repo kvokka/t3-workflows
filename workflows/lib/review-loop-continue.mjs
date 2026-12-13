@@ -1,6 +1,7 @@
 // How a run of review-loop.mjs continues an ended one: what a run keeps in the store for it, and what the new run takes
 // over.
 import { locationFields } from "./review-loop-schemas.mjs";
+import { Gaps } from "./requests.mjs";
 import { LOOP, LoopResult, readResult, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
@@ -8,8 +9,11 @@ const S = Schema;
 // What a run keeps in the store for a run that continues it.
 const keptFields = {
   task: S.String,
+  program: S.optional(S.String),
   ...locationFields,
   history: S.Array(S.String),
+  gaps: Gaps,
+  summarized: S.optional(S.Struct({ through: S.Number, text: S.String, run: S.String })),
   evidence: S.Array(S.String), // CI and check results with log paths, kept separate from reports and summaries
   feedback: S.String, // last attempt with a bounded diagnostic for the next coder
   answers: S.Array(S.String),

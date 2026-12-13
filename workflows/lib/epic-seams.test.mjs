@@ -93,11 +93,14 @@ Object.assign(T3, {
     assert.equal(returns.validate(value), true, name);
     return { outcome: "done", value };
   }) },
-  start: ({ name }, { epic, task }) => Effect.sync(() => {
+  start: ({ name }, { epic, task, worktree }) => Effect.sync(() => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     loops.set(epic.repo, task);
-    records.set(`run-results/${epic.repo}`, { disposition: "passed", head: "tested", outcome: "passed", summary: "done" });
+    if (epic.id === "repairs" && epic.repo === "web")
+      assert.deepEqual(epic.gaps, [{ id: "seam-3-1", to: "stock", need: "unit" }]);
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim();
+    records.set(`run-results/${epic.repo}`, { disposition: "passed", head, rootHead: epic.rootHead, outcome: "passed", summary: "done" });
     return { runId: epic.repo };
   }),
 });

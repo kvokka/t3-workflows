@@ -1,7 +1,7 @@
 // Project checks shared by bootstrap (node project.mjs in the root) and the workflows.
 // Read only. Never run a project's commands to validate its configuration.
 import { execFile } from "node:child_process";
-import { readFile, readdir, realpath } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { parseArgs, promisify } from "node:util";
@@ -148,31 +148,67 @@ export const projectMap = async (root, source) => {
   return { repos, roadmap };
 };
 
+export const OVERVIEW = "engineering/system/overview.md";
+const ALWAYS = ["engineering/system/rules.md", OVERVIEW];
 export const TOPICS = "engineering/system/rules";
-export const topicsIn = async (root, commit) => {
-  const listed = commit
-    ? (await git("git", ["ls-tree", "-z", "--name-only", commit, "--", `${TOPICS}/`], { cwd: root })).stdout
-        .split("\0").map((file) => file.slice(TOPICS.length + 1))
-    : await readdir(join(root, TOPICS)).catch(optional) ?? [];
+
+// Read the same file set from the checkout or from the selected tree. A symlink can
+// otherwise point to the right text on one machine and disappear in the next checkout.
+export const systemIn = async (root, commit, required = false) => {
+  const files = new Map();
+  if (commit) {
+    const { stdout } = await git("git", ["ls-tree", "-rz", commit, "--", ...ALWAYS, TOPICS], { cwd: root });
+    for (const row of stdout.split("\0").filter(Boolean)) files.set(row.slice(row.indexOf("\t") + 1), row.slice(0, 6));
+  } else {
+    for (const dir of ["engineering", "engineering/system", TOPICS]) {
+      const stat = await lstat(join(root, dir)).catch(optional);
+      if (stat && !stat.isDirectory()) throw new Error(`${dir} must be a directory in ${root}`);
+    }
+    const names = await readdir(join(root, TOPICS)).catch(optional) ?? [];
+    for (const file of [...ALWAYS, ...names.filter((name) => name.endsWith(".md")).map((name) => `${TOPICS}/${name}`)]) {
+      const stat = await lstat(join(root, file)).catch(optional);
+      if (stat) files.set(file, stat.isFile() ? "100644" : "other");
+    }
+  }
+  const read = async (file) => {
+    if (!files.get(file)?.startsWith("100")) throw new Error(`Commit ${file} as a regular file in ${root}`);
+    return commit ? blob(root, commit, file) : readFile(join(root, file), "utf8");
+  };
+  const always = [];
+  for (const file of ALWAYS) {
+    if (!required && !files.has(file)) continue;
+    const text = await read(file);
+    if (required && !text.trim()) throw new Error(`${file} must not be empty`);
+    always.push({ file, text });
+  }
   const topics = [];
-  for (const name of listed.filter((n) => n.endsWith(".md")).sort()) {
-    const file = `${TOPICS}/${name}`;
-    const text = commit ? await blob(root, commit, file) : await readFile(join(root, file), "utf8");
+  for (const file of [...files.keys()].filter((f) => f === `${TOPICS}/${basename(f)}` && f.endsWith(".md")).sort()) {
+    const text = await read(file);
     const when = /^When: (.*)$/m.exec(text)?.[1].trim();
     if (!when) throw new Error(`${file} has no line "When: <the tasks it binds>": no task could be given it`);
-    topics.push({ name: name.slice(0, -3), file, when, text });
+    topics.push({ name: file.slice(TOPICS.length + 1, -3), file, when, text });
   }
-  return topics;
+  return { always, topics };
 };
 
-export const checkProjects = async (root, places) => {
+export const checkedSystem = async (root, commit, required) => {
+  const local = await systemIn(root, undefined, required);
+  const selected = await systemIn(root, commit, required);
+  const each = ({ always, topics }) => new Map([...always, ...topics].map(({ file, text }) => [file, text]));
+  const left = each(local), right = each(selected);
+  const changed = [...new Set([...left.keys(), ...right.keys()])].filter((file) => left.get(file) !== right.get(file));
+  if (changed.length) throw new Error(`Working files differ from ${commit}: ${changed.join(", ")}`);
+  return selected;
+};
+
+export const checkProjects = async (root, places, required) => {
   for (const path of new Set([root, ...Object.values(places)])) await gateIn(path);
-  await topicsIn(root);
+  await systemIn(root, undefined, required);
 };
 
 // Read the map and root files here. Resolve its paths from the main checkout, just as a run will.
 const check = async () => {
-  const { values } = parseArgs({ options: { base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { system: { type: "boolean" }, base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
   const root = process.cwd();
   const [{ path: main }] = await worktreesIn(root);
   const local = await mapSource(root);
@@ -182,8 +218,7 @@ const check = async () => {
   if (selected) {
     console.log(`Program route at ${values.base}: ${loopOnly(repos) ? "review-loop" : "epic"}`);
     if (local !== await mapSource(main, selected.commit)) differences.push("root/epic.json");
-    const topics = await topicsIn(main, selected.commit);
-    if (JSON.stringify(topics) !== JSON.stringify(await topicsIn(root))) differences.push(`root/${TOPICS}`);
+    await checkedSystem(root, selected.commit, values.system);
   }
   const projects = { root: { path: main }, ...repos };
   const places = { root };
@@ -209,7 +244,7 @@ const check = async () => {
     }
   }
   if (differences.length) throw new Error(`Working files differ from ${values.base}: ${differences.join(", ")}`);
-  if (!selected) await checkProjects(root, places);
+  if (!selected) await checkProjects(root, places, values.system);
   if (!values.t3) return;
   if (process.stdin.isTTY) throw new Error("Pipe the T3 project list as a JSON array to --t3");
   const listed = await json(process.stdin);

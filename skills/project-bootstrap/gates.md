@@ -26,6 +26,10 @@ Run `prek prepare-hooks` during setup.
 Exercise real `git commit` in a disposable synthetic clone and a linked worktree using the same setup.
 Verify a bad subject fails specifically at Conventional Commit, a valid subject succeeds, formatting is staged
 and a failing existing guard still blocks. Verify gitleaks runs. Do not put a secret in a fixture.
+For a member with shared checks, exercise a staged `ci-fix` change and its actual commit hook in the
+linked worktree. Require the same verified root SHA in both phases and in CI. Confirm the hook
+refuses a missing or mismatched root. Follow the [shared check rules](rules-system-topics.md)
+for manual commits and seam work.
 
 ## Configure the gate
 
@@ -117,12 +121,15 @@ it. For a continuing program check its program branch. The command resolves the 
 checkout of each mapped repository. A linked worktree supplies the working files for comparison.
 
 ```sh
-node ~/.t3/workflows/lib/project.mjs --base feature --worktree worker=/path/to/worker-feature
+node ~/.t3/workflows/lib/project.mjs --system --base feature --worktree worker=/path/to/worker-feature
 ```
 
 Check the reported program route (`review-loop` or `epic`) and each starting SHA. A different working
-HEAD is reported. A missing gate, invalid topic or mismatch in the map, scripts or topics fails
-handoff, including ignored files. Commit the intended inputs and check the launch base again.
+HEAD is reported. Use `--system` for a prepared system to require nonempty regular files
+`engineering/system/rules.md` and `engineering/system/overview.md`. Omit it for a project without
+shared rules. Both modes check any shared files present on either side. A missing gate, invalid
+topic or mismatch in the map, scripts, rules, overview or topics fails handoff, including ignored
+files. Commit the intended inputs and check the launch base again.
 
 Add equivalent checks to the project's CI using its own test framework. A job with one checkout can
 validate local scripts, map syntax, field types, names and topic conditions. Verify Git paths and member
@@ -136,7 +143,7 @@ Keep only `workspaceRoot`, `archivedAt` and `deletedAt` in a temporary JSON arra
 Repeat the selected base check with the same worktrees and pipe that array to `--t3`.
 
 ```sh
-node ~/.t3/workflows/lib/project.mjs --base feature --worktree worker=/path/to/worker-feature --t3 < "$projects"
+node ~/.t3/workflows/lib/project.mjs --system --base feature --worktree worker=/path/to/worker-feature --t3 < "$projects"
 ```
 
 Each project needs an active registration at the mapped absolute path. A matching title, tracked folder

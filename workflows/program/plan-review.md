@@ -44,9 +44,8 @@ last to read it before it is built on.
   missing protections for existing consumers, data and published interfaces even if no release is requested.
   Flag new guarantees, gates or migrations without a basis in the request, owner decisions or project evidence.
   Send proposals for new obligations to the owner through the architect's `decisions`.
-- **Spend**: the owner pays for every paid service. A task is defective when it pays for what a free tool of
-  acceptable quality does (the forge's CI and registry for a public project, a service's free tier, the machine
-  the work already runs on), or sizes a paid resource above its measured need. Name the free tool, or the size.
+{{spending}}
+  Flag avoidable spending or excess capacity. Name the suitable free tool or the measured size.
 - **The stand**: QA is asked for exactly when the milestone gives a user something new to see or do through a door
   of the product, on what the acceptance tests replace by a double; end-to-end tests only where the owner asked
   for them. Check that every required user action has a distinct QA id and a testable outcome.

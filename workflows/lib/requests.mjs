@@ -5,18 +5,31 @@ import { bullets } from "./shell.mjs";
 
 const S = Schema;
 
+export const Gaps = S.Array(S.Struct({ id: S.String, to: S.String, need: S.String }));
+export const Resolved = S.Array(S.Struct({ id: S.String, reason: S.String }));
+
 // `id` is the asker's own short name for the request, kept while the request is kept.
 export const Requests = S.Array(S.Struct({ id: S.String, to: S.String, need: S.String, why: S.String }));
 export const Answers = S.Array(
   S.Struct({ from: S.String, id: S.String, status: S.Literals(["done", "refused"]), note: S.String }),
 );
 // The asker names a request once across all neighbours. Different askers can use the same id.
-export const validDeclaration = ({ repo, working }, shown, { requests, answers = [] }) => {
+export const validDeclaration = ({ repo, working, gaps = [] }, shown, { requests, answers = [], resolved = [] }) => {
   const ids = new Set();
   for (const { id, to } of requests) {
     if (!id || id.trim() !== id || ids.has(id)) return "Use a unique, nonempty request id without surrounding spaces.";
     if (to === repo || !working.includes(to)) return "Address each request to another repository with a task in this epic.";
     ids.add(id);
+  }
+  const closed = new Set();
+  for (const { id, reason } of resolved) {
+    if (closed.has(id) || ids.has(id) || !gaps.some((gap) => gap.id === id) || !reason.trim())
+      return "Explain each resolved seam gap once by its shown id, without requesting it.";
+    closed.add(id);
+  }
+  for (const gap of gaps) {
+    if (!closed.has(gap.id) && !requests.some((q) => q.id === gap.id && q.to === gap.to && q.need.trim() && q.why.trim()))
+      return `Request ${gap.id} from ${gap.to} with need and why, or explain why it is resolved.`;
   }
   const answered = new Set();
   for (const { from, id } of answers) {

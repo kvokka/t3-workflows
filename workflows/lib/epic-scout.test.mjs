@@ -28,7 +28,7 @@ Object.assign(T3, {
     assert.equal(name, "review-loop");
     loop = input;
     runs.push({ id: "build", workflow: name, key, title: "Build", status: "completed", endedAt: "now" });
-    records.set("run-results/build", { disposition: "passed", head: git(input.worktree, "rev-parse", "HEAD") });
+    records.set("run-results/build", { disposition: "passed", head: git(input.worktree, "rev-parse", "HEAD"), rootHead: input.epic.rootHead });
     return { runId: "build" };
   }),
   ask: (name, options) => {

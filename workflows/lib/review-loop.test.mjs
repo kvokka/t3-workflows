@@ -276,12 +276,13 @@ try {
       steps["end-tree"] = at;
       return { outcome: "done", value: "summary changed the tree" };
     } });
-    assert.match(changed.outcome, /^not passed: the tree changed/);
-    assert.equal(changed.head, clean.head);
+    assert.match(changed, /^not passed: the tree changed/);
+    assert.doesNotMatch(briefs.summary, /ended: passed/);
     const stored = records.get("run-results/loop-test");
     assert.equal(stored.disposition, "stopped");
-    assert.equal(stored.head, changed.head);
-    assert.equal(stored.outcome, changed.outcome);
+    assert.equal(stored.head, at.head);
+    assert.equal(stored.branch, at.branch);
+    assert.equal(changed, `${stored.outcome}. The work is in ${project}, on ${at.branch}, at ${at.head}.`);
   }
 
   // A request arrives after the first board read. A reply on the same candidate keeps even the last green CI.
@@ -339,7 +340,7 @@ try {
   const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], evidence: [], history: ["### Round 7, review: 8/10\nfix x"] };
   const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { outcome: "done", value: inherited } },
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
-  assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);
+  assert.match(briefs["coder-8"], /paint it.*fix x.*The owner's follow-up.*add green/s);
   assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);
 
   // A long log yields first. Only move rules if the rendered prompt still exceeds the limit.
@@ -378,7 +379,9 @@ try {
 
   // The owner's choice cannot establish that a failed interrupt stopped the writer.
   const thread = { threadId: "painting", status: "running", activeRunId: "brush" };
-  mock.method(childProcess, "execFile", (file, args, _opts, done) => {
+  const status = childProcess.execFile;
+  mock.method(childProcess, "execFile", (file, args, opts, done) => {
+    if (file === "git") return status(file, args, opts, done);
     assert.equal(file, "t3");
     assert.deepEqual(args.slice(0, 3), ["thread", "show", "painting"]);
     done(null, JSON.stringify({ thread }), "");
