@@ -103,11 +103,14 @@ export const worktreesIn = async (cwd) => {
   });
 };
 
-const commonDir = async (cwd) => {
+export const commonDir = async (cwd) => {
   const path = await realpath(cwd);
-  const { stdout } = await git("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd });
-  const [top, common] = stdout.trimEnd().split("\n");
-  if (path !== top) throw new Error(`${cwd} is not a Git root`);
+  const { stdout } = await git("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, timeout: 60_000 });
+  // Match the known root first. Either absolute path can itself contain a newline.
+  const prefix = path + "\n";
+  if (!stdout.startsWith(prefix)) throw new Error(`${cwd} is not a Git root`);
+  const common = stdout.slice(prefix.length, -1);
+  if (!isAbsolute(common)) throw new Error(`Expected an absolute path: ${common}`);
   return realpath(common);
 };
 // The CLI runs without T3's Schema. Check the Model fields of sessions.mjs before any worktree setup.

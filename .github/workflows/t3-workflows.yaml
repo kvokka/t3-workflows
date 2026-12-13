@@ -31,4 +31,4 @@ jobs:
         run: |
           export T3_TEST_EFFECT="$RUNNER_TEMP/codecs"
           npm install --prefix "$T3_TEST_EFFECT" --ignore-scripts effect@4.2.0
-          node --test homedir/dot_t3/workflows/lib/{program-flow,program-qa,epic,pulls}.test.mjs
+          node --test homedir/dot_t3/workflows/lib/*.test.mjs

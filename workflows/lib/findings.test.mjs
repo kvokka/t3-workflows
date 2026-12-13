@@ -2,7 +2,7 @@
 // builders are left (lib/plan-review.mjs, lib/epic-plan.mjs, lib/program-architect.mjs), and what follows a review of a
 // review loop (lib/findings.mjs), without T3: `node lib/findings.test.mjs`.
 import assert from "node:assert/strict";
-import { fakeStep } from "./test-runtime.mjs";
+import { fakeStep, validate } from "./test-runtime.mjs";
 
 let sessions; // name of a session -> its result
 let asked; // the questions the owner got
@@ -14,7 +14,7 @@ T3.agent = { try: (name, options) => Effect.sync(() => {
   calls[name] = options;
   const result = sessions[name];
   if (name.includes("-review-") && result.outcome === "done") {
-    const valid = options.returns.validate(result.value);
+    const valid = validate(options.returns, result.value);
     if (valid !== true) return { outcome: "failed", reason: `the agent's result did not fit: ${valid}` };
   }
   return result;
@@ -28,7 +28,7 @@ T3.ask = (name, question) => {
 const { step } = T3;
 T3.step = fakeStep((name, options, body) => {
   if (name.startsWith("rules-plan")) return Effect.succeed({ outcome: "done", value: name === "rules-plan" ? [] :
-    { head: "plan", rules: { topics: [{ name: "new", file: "new.md", when: "new topic" }] } } });
+    { head: "plan", rules: { always: [], topics: [{ name: "new", file: "new.md", when: "new topic", text: "When: new topic" }] } } });
   if (name.includes("/diagnosis-")) {
     const session = sessions[name.split("/")[0]];
     if (session.thread?.threadId) return Effect.succeed({ dead: false, details: session.reason });

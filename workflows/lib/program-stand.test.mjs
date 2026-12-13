@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { fakeStep, records, validate } from "./test-runtime.mjs";
 
 let steps = new Set(); // the names of a run's steps, each used once
 let cut;
@@ -15,7 +15,7 @@ const step = (name, _options, body) => Effect.promise(() => {
   assert.ok(!steps.has(name), `two steps ${name}`);
   steps.add(name);
   beforeStep?.(name);
-  return name === cut ? { code: 124, timedOut: true, tail: "time limit" } : body.run();
+  return name === cut ? { said: "timeout", code: 124, timedOut: true, tail: "time limit" } : body.run();
 });
 let brief;
 let qa = []; // the checks QA gives
@@ -36,9 +36,12 @@ Object.assign(T3, {
     Effect.sync(() => {
       const name = key.split("/").at(-1);
       started[name] = input;
-      built.push({ id: name, key, workflow, status: "completed", endedAt: "then" });
+      built.push({ id: name, key, workflow, title: name, status: "completed", endedAt: "then" });
       const passed = loops[name]();
-      records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: `Report from ${name}`, head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD") });
+      records.set(`run-results/${name}`, {
+        disposition: passed ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report from ${name}`,
+        worktree: input.worktree, branch: git("branch", "--show-current"), head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD"),
+      });
       return { runId: name };
     }),
 });
@@ -55,8 +58,8 @@ assert.equal(verdictOf(states("pass", "blocked", "fail")), "fail");
 assert.equal(verdictOf(states("pass", "blocked")), "blocked");
 assert.equal(verdictOf([]), "blocked");
 
-const { Milestone } = await import("./program-keys.mjs");
-const validateRun = Milestone.fields.e2e.optional.fields.run.validate;
+const { E2ERun } = await import("./program-keys.mjs");
+const validateRun = (run) => validate(E2ERun, run);
 for (const names of [undefined, [], ["export", " "]])
   assert.match(validateRun({ mode: "named", names }), /at least one test name/);
 for (const mode of ["none", "all"]) {

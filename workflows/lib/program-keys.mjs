@@ -74,7 +74,7 @@ export const Setup = S.Struct({
   left: S.NullOr(S.String),
 });
 // Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
-const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
+export const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
   .check(S.makeFilter(({ mode, names }) => {
     if (mode !== "named") return names === undefined || "Omit names for all and none.";
     return (names?.length > 0 && names.every((name) => name.trim())) || "In named mode, supply at least one test name and omit blank names.";

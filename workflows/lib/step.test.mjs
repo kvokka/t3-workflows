@@ -1,7 +1,7 @@
 // The text a step's result is stored and shown as, and that it is read back as it was (lib/step.mjs):
 // `node lib/step.test.mjs`.
 import assert from "node:assert/strict";
-import { replay } from "./test-runtime.mjs";
+import { records, replay } from "./test-runtime.mjs";
 
 const { fromText, toText, step, READ_RETRY } = await import("./step.mjs");
 
@@ -62,3 +62,21 @@ const first = await history.run(T3.step("one", {}, Effect.succeed(original)));
 first.nested.length = 0;
 assert.deepEqual(await history.run(T3.step("one", {}, offline)), original);
 await assert.rejects(history.run(Effect.all([T3.step("one", {}, offline), T3.step("one", {}, offline)])), /duplicate step one/);
+
+// A pause leaves the completed step journalled. Resuming reads the shared store again.
+if (process.env.T3_TEST_EFFECT) {
+  const entry = T3.store.entry("work/one", returns);
+  const resume = () => history.run(Effect.gen(function* () {
+    yield* step("save", { returns: Schema.Void }, entry.set(value));
+    return yield* step("read", { returns }, Effect.map(entry.get, (row) => row.value));
+  }));
+  await assert.rejects(entry.set({}).run(), /title/);
+  await assert.rejects(history.run(Effect.andThen(step("save", { returns: Schema.Void }, entry.set(value)), offline)), /offline/);
+  await assert.rejects(entry.update(() => ({})).run(), /title/);
+  assert.deepEqual((await entry.get.run()).value, value);
+  records.set("work/one", {});
+  await assert.rejects(resume(), /title/);
+  await assert.rejects(T3.store.entries("work/", returns).run(), /title/);
+  records.set("work/one", value);
+  assert.deepEqual(await resume(), value);
+}
