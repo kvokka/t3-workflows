@@ -20,6 +20,11 @@ const alive = (pid) => {
   }
 };
 try {
+  // Only the supervisor ignores a closed pipe. Project pipelines still get SIGPIPE.
+  const broken = await runScript("kill -PIPE $$; exit 0", cwd).run();
+  assert.equal(broken.code, 141);
+  assert.equal(broken.timedOut, false);
+
   // The service inherits both output streams. Only a script cut short takes its service down with it.
   for (const [end, code] of [["wait", null], ["exit 0", 0], ["echo diagnostic >&2; exit 124", 124]]) {
     const result = await runScript(`${start}; ${end}`, cwd, { seconds: 1 }).run();

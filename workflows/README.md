@@ -448,7 +448,7 @@ Call an agent for judgement or when automation would be too expensive to build o
 Before adding a call, check whether an existing step, a function or a field in the structured result of a session
 already doing the work will do. Keep bookkeeping, routing, counting, deduplication, expiry and metrics in code.
 
-The tests use node, git, jq, `flock` and the `timeout` and `tail` of GNU coreutils.
+The tests use node, git, jq, `flock` and GNU coreutils (`timeout`, `env --default-signal`, `tail`).
 `.github/workflows/t3-workflows.yaml` runs them on a change of the workflows:
 
 ```sh
