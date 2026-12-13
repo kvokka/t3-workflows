@@ -35,3 +35,8 @@ export const loopBriefs = () => {
     return linked.length <= LIMIT ? linked : full;
   });
 };
+
+// What a session that commits writes in each message: what it did, and the run and the issue it was done for.
+export const commitsOf = (workflow, run, issue) =>
+  "Each commit message has a subject in the project's convention and a body that sums up what the commit did and why. " +
+  `It ends with these trailers, as they are:\n\n${issue ? `Refs: ${issue}\n` : ""}T3-Run: ${workflow} ${run}`;

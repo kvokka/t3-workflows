@@ -1,6 +1,6 @@
 // The architect of a program (program.mjs): the session that reads the goal, the roadmap, how the milestone before
 // ended and what the owner said on the program's issue, and plans the next milestone.
-import { attempt } from "./brief.mjs";
+import { attempt, commitsOf } from "./brief.mjs";
 import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { COMMENT_BATCH, Said, markRead, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
@@ -8,7 +8,7 @@ import { oneShot, persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Goal, checkGoal, prdGoal } from "./program-completion.mjs";
-import { CompletionReview, Milestone, scenarios, testsToRun } from "./program-keys.mjs";
+import { CompletionReview, Milestone, PROGRAM, scenarios, testsToRun } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -95,6 +95,7 @@ export const architect = (c) =>
                     built: prompts[setup.loop ? "by-loop" : "by-epic"],
                     said: comments(),
                     quiet: QUIET,
+                    commits: commitsOf(PROGRAM, run.id, issue),
                   })) + more,
           }),
         { ...tell, who: "the architect of the milestone" },

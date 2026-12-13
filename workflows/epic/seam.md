@@ -16,6 +16,8 @@ Read the actual code on both sides. Keep the results separate even when calls sh
 You work in `{{worktree}}`, on the branch `{{branch}}`. Commit there; push nothing. You change only this repository;
 the worktrees of the others are yours to read.
 
+{{commits}}
+
 ## What you build
 
 Build only the interface. Leave published instructions to the repository's loop.

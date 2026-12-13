@@ -324,6 +324,10 @@ posts its start on its issue before standalone work. Child loops keep their pare
 hang under an issue of another owner. GitHub offers types and statuses of issues to the repositories of an
 organization; where it has none, the step that sets them fails in the journal and holds nothing back.
 
+A session that commits (a loop's coder, a seam's side, an architect) puts in the body of each message what the commit
+did and why, and ends it with the trailers `Refs: <the run's issue>` (when it has one; a milestone's issue is a
+sub-issue of its program's) and `T3-Run: <workflow> <run id>` (`commitsOf` of `lib/brief.mjs`).
+
 GitHub is reached through `gh`, run in each repository's own checkout, which is how a call finds its repository
 (`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the

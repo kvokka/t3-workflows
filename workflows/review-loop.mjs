@@ -16,7 +16,7 @@ import { missingResult, persist } from "./lib/persist.mjs";
 import { confirmCleanup, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
-import { attempt, loopBriefs } from "./lib/brief.mjs";
+import { attempt, commitsOf, loopBriefs } from "./lib/brief.mjs";
 import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
@@ -236,6 +236,7 @@ export default workflow(
         round,
         progress: progress(),
         quiet: LOOP_QUIET,
+        commits: commitsOf(LOOP, run.id, input.issue),
         ...setup,
         history: sinceReview(history),
         answers: answers.join("\n\n") || "(none)",
