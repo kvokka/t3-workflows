@@ -43,7 +43,7 @@ function* batches(seams) {
       yield batch;
       batch = [];
     }
-    batch.push({ ...seam, number: i + 1, sides: new Map(), gaps: [], open: [], fixes: [] });
+    batch.push({ ...seam, number: i + 1, sides: new Map(), gaps: [], fixes: [] });
   }
   if (batch.length) yield batch;
 }
@@ -121,8 +121,7 @@ export const seamsOf = (ctx) =>
         for (const s of group) {
           const built = contracts.find((c) => c.seam === s.number);
           s.sides.set(repo, built);
-          const gaps = phase === "use" ? s.gaps : s.open;
-          for (const gap of built.gaps) gaps.push(`\`${repo}\`: ${gap}`);
+          if (phase === "use") for (const gap of built.gaps) s.gaps.push(`\`${repo}\`: ${gap}`);
         }
       }
     });

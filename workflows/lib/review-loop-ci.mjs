@@ -87,24 +87,22 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 
 // The fixer stages only its own edits to tracked files. Do not sweep up any other change,
 // including an unstaged edit to the same file. A hook refusal must reach the next session.
-const commitFixes = (cwd) => Effect.gen(function* () {
-  const status = yield* exec("git", [...STATUS, "--porcelain"], cwd);
+const commitFixes = (cwd, env) => Effect.gen(function* () {
+  const status = yield* exec("git", [...STATUS, "--porcelain"], cwd, env);
   if (status.code) return status;
   if (!status.stdout || !status.stdout.trimEnd().split("\n").every((line) => line.startsWith("M  ")))
     return { code: 1, out: `ci-fix must stage only its own tracked modifications.\n${status.stdout}` };
-  const summary = yield* exec("git", ["diff", "--cached", "--summary"], cwd);
+  const summary = yield* exec("git", ["diff", "--cached", "--summary"], cwd, env);
   if (summary.code || summary.stdout) return { code: summary.code || 1, out: summary.out };
-  return yield* exec("git", ["commit", "--message", CI_FIXES], cwd);
+  return yield* exec("git", ["commit", "--message", CI_FIXES], cwd, env);
 });
 
 // Repeat the fix phase after each commit. Only a clean fixed point can start the full gate.
 // Its duration is evidence for this SHA, never permission to run suites in a session.
-export const ciOf = (round, options) => {
-  const { epic } = options;
-  if (!epic || epic.repo === "root") return cycle(round, options);
-  return withSnapshot(epic.rulesRoot, epic.rootHead, (root) =>
-    cycle(round, options, { ...process.env, EPIC_ROOT: root, EPIC_ROOT_SHA: epic.rootHead }));
-};
+const withRoot = (epic, run) => !epic || epic.repo === "root" ? run() :
+  withSnapshot(epic.rulesRoot, epic.rootHead, (root) =>
+    run({ ...process.env, EPIC_ROOT: root, EPIC_ROOT_SHA: epic.rootHead }));
+export const ciOf = (round, options) => withRoot(options.epic, (env) => cycle(round, options, env));
 const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, budgets, prints }, env) =>
   Effect.gen(function* () {
     const folder = yield* folderOf(logs, `ci-${round}`);
@@ -130,7 +128,7 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
         }
         if (previous.length === CI_FIX_RUNS)
           return yield* result("ci-fix", run, false, "\nci-fix did not converge");
-        const commit = yield* commitFixes(worktree);
+        const commit = yield* commitFixes(worktree, env);
         if (commit.code)
           return yield* result("ci-fix", run, false, `\nGit exited ${commit.code}: ${commit.out.slice(-4000)}`);
         const next = yield* tree(worktree);
@@ -155,7 +153,7 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
   });
 
 // A check can run after a failed gate or another check that changed the tree. Record its own revision.
-export const checksOf = (round, runs, { logs, setup: { worktree }, prints }) =>
+export const checksOf = (round, runs, { epic, logs, setup: { worktree }, prints }) => withRoot(epic, (env) =>
   Effect.gen(function* () {
     const ran = [];
     const folder = yield* folderOf(logs, `checks-${round}`);
@@ -166,10 +164,10 @@ export const checksOf = (round, runs, { logs, setup: { worktree }, prints }) =>
       }
       const start = yield* tree(worktree);
       const log = join(folder, `check-${i + 1}.log`);
-      const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints);
+      const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints, env);
       const stable = unchanged(start, yield* tree(worktree));
       const feedback = yield* shown(log, worktree, r.code === 0 ? 1500 : 3000);
       ran.push({ ...k, ...r, head: start.head, stable, ...feedback });
     }
     return ran;
-  });
+  }));

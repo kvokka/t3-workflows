@@ -25,8 +25,8 @@ const exitCode = (error) => error ? (typeof error.code === "number" ? error.code
 const failure = (error) => error ? `Command failed (${error.signal ?? error.code})` : "";
 
 // A short command of the workflow itself.
-export const exec = (file, args, cwd) => Effect.promise(async () => {
-  const { error, stdout, stderr } = await execute(file, args, { cwd, timeout: 60_000 }).done;
+export const exec = (file, args, cwd, env) => Effect.promise(async () => {
+  const { error, stdout, stderr } = await execute(file, args, { cwd, env, timeout: 60_000 }).done;
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
 
@@ -119,12 +119,17 @@ export const numbered = (lines) => lines.map((line, i) => `${i + 1}. ${line}`).j
 // The prompts of a workflow: the files `<name>.md` of its folder, read at the start of a run.
 export const readPrompts = (folder, names) =>
   Effect.promise(async () => {
-    let policy;
+    const shared = { reviewPolicy: "review", hintsPolicy: "hints", observations: "observations", spending: "spending" };
+    const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
-      const prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
-      if (!prompt.includes("{{reviewPolicy}}")) return [name, prompt];
-      policy ??= readFile(new URL("./review.md", import.meta.url), "utf8");
-      return [name, prompt.replace("{{reviewPolicy}}", (await policy).trim())];
+      let prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
+      for (const [key, file] of Object.entries(shared)) {
+        const slot = `{{${key}}}`;
+        if (!prompt.includes(slot)) continue;
+        loaded[key] ??= readFile(new URL(`./${file}.md`, import.meta.url), "utf8");
+        prompt = prompt.replace(slot, (await loaded[key]).trim());
+      }
+      return [name, prompt];
     })));
   });
 
@@ -334,6 +339,7 @@ export const LoopResult = S.Struct({
   worktree: S.NullOr(S.String),
   branch: S.NullOr(S.String),
   head: S.NullOr(S.String),
+  rootHead: S.optional(S.String), // the root commit used by a member that passed
   score: S.NullOr(S.Number),
   summary: S.NullOr(S.String),
 });

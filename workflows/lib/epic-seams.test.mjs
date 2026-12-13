@@ -97,6 +97,8 @@ Object.assign(T3, {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     loops.set(epic.repo, task);
+    if (epic.id === "repairs" && epic.repo === "web")
+      assert.deepEqual(epic.gaps, [{ id: "seam-3-1", to: "stock", need: "unit" }]);
     records.set(`run-results/${epic.repo}`, {
       disposition: "passed", outcome: "passed", summary: "done", score: 10,
       worktree, branch: git(worktree, "branch", "--show-current"), head: git(worktree, "rev-parse", "HEAD"), rootHead: epic.rootHead,

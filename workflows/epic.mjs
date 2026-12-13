@@ -15,7 +15,7 @@ import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, l
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { awaitHandoff, release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
-import { builtSeams, seamLines } from "./lib/epic-text.mjs";
+import { builtSeams, gapsOf, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
@@ -204,6 +204,7 @@ export default workflow(
             }),
           ]),
         ),
+        { gaps: Object.fromEntries(working.map((repo) => [repo, gapsOf(seams, repo)])) },
       );
       if (!(yield* settle("build", failed))) return yield* end("the owner ended the run after the loops");
       yield* reconcile("build");

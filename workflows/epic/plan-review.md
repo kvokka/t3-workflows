@@ -30,10 +30,8 @@ digest leaves a doubt.
   affected reader scenario to one owner, including shared guides. For behaviour, require a test in the
   repository's own process. Reject waits for real timers, tests on external tools or a stand, and end-to-end
   tests in an epic. Name the cheaper check that holds the same behaviour.
-- **Spend**: the owner pays for every paid service. A plan is defective when it pays for what a free tool of
-  acceptable quality does: the forge's CI and registry for a public project (an image built and published there
-  by its SHA), a service's free tier, the machine the work already runs on. So is a plan whose paid resource is
-  sized above its measured need. Name the free tool, or the size.
+{{spending}}
+  Flag avoidable spending or excess capacity. Name the suitable free tool or the measured size.
 - **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
   behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
   it builds on. Check that dependent seams wait for their prerequisites. The plan starts a new batch before

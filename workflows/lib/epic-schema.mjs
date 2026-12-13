@@ -89,7 +89,7 @@ export const EpicResult = S.Struct({
   // `issue` is the repository's sub-issue (null when the epic's issue is its own) and `pull` its pull request, of a run
   // with `issue`.
   repos: S.Array(
-    S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
+    S.Struct({ repo: S.String, path: S.String, worktree: S.String, head: S.String, rootHead: S.optional(S.String), issue: S.NullOr(S.String), pull: S.NullOr(S.String) }),
   ),
   summary: S.NullOr(S.String),
   brief: S.optional(S.NullOr(S.Struct({ done: S.String, owner: S.Array(S.String) }))), // the summary's head, for a short report

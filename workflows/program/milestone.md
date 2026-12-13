@@ -77,12 +77,7 @@ one.
 - A direction of the owner to the program outweighs what this prompt would have you choose, for the work it names:
   what it puts first comes first, the size it gives is the size, a milestone it asks QA for gets `qa`. It is
   carried out, not weighed like a wish, and it is no rule of the product: no task repeats it as one.
-- The owner pays for every paid service. A milestone uses a free tool of acceptable quality wherever one exists,
-  until the owner says otherwise. For a public project that means the forge's CI and registry: an image is built
-  there by its SHA and a stand pulls it. Other free tools are a service's free tier and the machine the work
-  already runs on. Plan a paid service where the roadmap uses one for what a free tool does. How you carry out a
-  wish of the owner (a tool, a service, a size) is your pick, recorded as yours, never as the owner's wish or
-  decision.
+{{spending}}
 - The loop's full CI is the milestone gate. Inspect the program's pull request checks. If hosted CI is red
   where the loop passed, find the cause and plan a repair. Keep required PR and release checks where they
   run. Publishing is a criterion only for a release the owner explicitly requested.

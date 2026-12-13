@@ -173,6 +173,29 @@ try {
   assert.equal((await shared(firstWave)).code, 8);
   assert.equal((await shared(secondWave)).code, 0);
 
+  // Git exports its own index to hooks. Clear local Git variables before reading the other repository.
+  const linked = join(root, "o", "linked");
+  git("worktree", "add", "-qb", "linked", linked);
+  const verify = `test "$EPIC_ROOT_SHA" = "${firstWave}" && test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA"`;
+  const stage = `${verify} && { grep -q formatted fixture || { echo formatted >fixture && git add fixture; }; }`;
+  writeFileSync(join(linked, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: verify }, { name: "ci-fix", command: stage },
+  ] }));
+  git("-C", linked, "add", "t3.json");
+  git("-C", linked, "commit", "-qm", "test: configure shared checks");
+  tool("pre-commit", `unset $(git rev-parse --local-env-vars)\n${verify} && echo "$EPIC_ROOT_SHA" > "${root}/hook-sha"`);
+  git("config", "core.hooksPath", root);
+  const pinned = { ...options, epic: { repo: "worker", rulesRoot, rootHead: firstWave }, setup: { worktree: linked, branch: "linked" } };
+  assert.throws(() => git("-C", linked, "commit", "--allow-empty", "-qm", "test: missing root"));
+  const fixed = await ciOf(14, { ...pinned, project: true }).run();
+  assert.equal(fixed.phase, "ci", fixed.excerpt);
+  assert.equal(fixed.code, 0);
+  assert.equal(fixed.previous.length, 2);
+  assert.equal(readFileSync(join(root, "hook-sha"), "utf8").trim(), firstWave);
+  assert.equal(git("-C", linked, "show", "HEAD:fixture").toString(), "formatted\n");
+  const [requested] = await checksOf(14, [{ command: verify, why: "same shared checks" }], pinned).run();
+  assert.equal(requested.code, 0);
+
   // timeout's signal diagnostic is outside the command log, even when the measured duration rounds to zero.
   tool("timeout", 'printf partial >fixture; echo "timeout: sending signal TERM" >&2; exit 124');
   const stopped = await ciOf(4, { ...options, ci: "true" }).run();

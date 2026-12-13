@@ -26,7 +26,7 @@ try {
   git("config", "status.showUntrackedFiles", "no");
   const places = { root };
   const kept = { worktree: root, branch: "program/p", base: git("rev-parse", "HEAD"), common: join(root, ".git"),
-    task: "build", feedback: "", answers: [], evidence: [], round: 1 };
+    task: "build", feedback: "", gaps: [], answers: [], evidence: [], round: 1 };
   const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
   const left = () => leftOf(places, "program/p", [two, one]).run();
   assert.equal(await left(), null);

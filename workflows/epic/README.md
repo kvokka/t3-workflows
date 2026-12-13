@@ -60,6 +60,7 @@ the plan back. A missing or blank condition ends the run before scout selection.
 The parser trims surrounding whitespace and leaves later lines in the body.
 Each draft without a question needs a clean root on the epic branch. Validation and review use the topics
 from the same snapshot. Seams receive its rules. Each wave checks the root again for committed changes.
+Shared files must be regular files with the same content in the checkout and the commit.
 When the root has no loop, the accepted plan commit remains required through publication. In a root without `engineering/system/` the sessions are told that it keeps no
 shared rules. What is the root's alone stays in its own `engineering/` and goes to no other repository. Since
 `rules.md` and `overview.md` go whole into every session, the prompts keep them small: the architect, the plan's
@@ -139,10 +140,18 @@ of branch in a checkout stays out of the epic.
    When a loop in this wave fails, the owner can continue it with fresh limits, go on without it or stop.
    On `more`, the epic continues the latest loop with a saved checkpoint. If setup never succeeded, it sends
    the original task and base again. Either way it includes every follow-up since the checkpoint.
+   A root loop with unfinished edits can resume on the same branch and commit under the previous
+   accepted rules. Its child checks the worktree handoff and ancestry before the coder starts.
    Without an answer the epic goes on. Later waves use the same limits and skip this question.
 6. **Requests.** See below.
 
-The epic passes when each loop passes and each requester has received its answer. A run that ends without cancellation leaves its result
+The epic needs a pass from each loop and a receipt for each answer. Every worktree must be clean
+on the epic branch at its expected commit. A task requires its reviewed commit, a root without a
+task keeps the accepted plan commit and other repositories without a task keep their starting commits.
+The workflow checks these revisions again when storing a pass. If a checkout moved, restore the
+expected revision and preserve any other work before retrying the paused step.
+
+A run that ends without cancellation leaves its result
 in the store and tells `thread`, with a summary of the whole epic that a summarizer writes once the root has its
 worktree. Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
@@ -191,13 +200,19 @@ measurement in the journal. The epic collects all results in plan order before s
 Providers fix their defects first. Consumers then fix theirs together per
 repository. A repair replaces the previous answer for that side of that seam. The loop gets the latest
 provider result and its own client result, including files and checks. The summary gets each contract
-once with all its clients. Remaining gaps go on the request board.
+once with all its clients. Each gap in the latest client report gets a seam and item id.
+The first coder response must request it from that provider under that id or explain in `resolved`
+why it is already covered. The reviewer sees the explanations in the report.
 
 The files of a seam are frozen for the loops: they change only for a request that their repository answered
 `done`, and then compatibly.
 
 Each wave journals its root commit before starting loops. A member runs shared checks from a
 [temporary checkout of that commit](../review-loop/README.md#as-a-part-of-an-epic-or-a-program).
+The loop records the tested pair as `head` and `rootHead`. When the final root differs, the epic
+runs that member's CI again on the reviewed commit with the final root, without a fixer or another
+agent session. A failure blocks a pass. A successful result records the final pair.
+The epic summary uses the latest report of each loop and the outcome and revision of earlier waves.
 In T3, `loop/<wave>/<repository>` names the wait. Its `/start`, `/snapshot` and `/result` steps
 belong to that same pair.
 
@@ -241,8 +256,9 @@ The architect is not asked: an additive request between two repositories is thei
 
 ## GitHub
 
-For a repository whose loop passed, the epic pushes the commit recorded by the loop. Its pull request and
-the result handed to a program refer to the same commit even if the local branch moves after review.
+For a repository whose loop passed, the epic pushes the commit recorded by the loop. Before a member
+push can trigger hosted CI, the epic publishes the root commit, even when it is an unchanged local base.
+Only repositories with changes need a pull request. The order to merge still follows the seams.
 
 What the workflows share there is in [GitHub](../README.md#github). An epic without `issue` reaches no GitHub: it
 leaves branches. With it:
@@ -290,11 +306,11 @@ program's milestone is not gone on from here: [its program does](../program/READ
 - **One that T3 [retired](../README.md#changing-the-workflows)** does none of that: cancel it and each of its loops, or
   let `/t3 stop!` on its issue do it.
 
-The filter `epic/<id>` of T3's list of runs finds the loops of an epic, `m<n>` those of a program's milestone. The
-last one of a repository, for what follows:
+The filter `epic/<id>` of T3's list of runs finds the loops of an epic, `m<n>` those of a program's milestone.
+Set `epic_run` to the epic run id to list the last loop started for each repository.
 
 ```sh
-t3 workflow show <epic run> --json | jq -r '.steps[] | select(.name | test("^loop-.*/start$")) | "\(.name) \(.result)"'
+t3 workflow show "$epic_run" --json | jq -r '[.steps[] | select(.name | test("^loop/[^/]+/[^/]+/start$"))] | group_by(.name | split("/")[2])[] | last | "\(.name) \(.result)"'
 ```
 
 Keep the issue the epic was given: what goes on with the work needs it, and when the root alone has a task it is that

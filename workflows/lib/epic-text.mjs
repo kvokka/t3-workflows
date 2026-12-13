@@ -11,6 +11,10 @@ export const sideText = ({ summary, files, checks }) => [
 const serves = (s) => `\`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}`;
 export const seamLines = (seams) => bullets(seams.map((s) => `${serves(s)}: ${s.need}`)) || "(none)";
 
+// Use the last client report, including when the provider replied without a second client turn.
+export const gapsOf = (seams, repo) => seams.filter((s) => s.consumers.includes(repo)).flatMap((s) =>
+  s.sides.get(repo).gaps.map((need, i) => ({ id: `seam-${s.number}-${i + 1}`, to: s.provider, need })));
+
 // The summary sees each contract once. A loop sees just its interfaces and its own client code.
 export const builtSeams = (seams, repo) => seams
   .filter((s) => !repo || s.provider === repo || s.consumers.includes(repo))
@@ -18,7 +22,6 @@ export const builtSeams = (seams, repo) => seams
     `### ${serves(s)}\n${s.need}`,
     `Serving side in \`${s.provider}\`\n${sideText(s.sides.get(s.provider))}`,
     ...s.consumers.filter((c) => !repo || c === repo).map((c) => `Client in \`${c}\`\n${sideText(s.sides.get(c))}`),
-    s.gaps.length && `What the users lacked at first, given to \`${s.provider}\` since:\n${bullets(s.gaps)}`,
-    s.open.length && `Each listed consumer must request its remaining gaps from \`${s.provider}\`:\n${bullets(s.open)}`,
+    ...s.consumers.flatMap((client) => gapsOf([s], client).map((g) => `Check ${client}'s gap ${g.id}: ${g.need}`)),
   ].filter(Boolean).join("\n\n"))
   .join("\n\n") || "(none: this repository shares no interface in this epic)";

@@ -1,7 +1,7 @@
 // The bootstrap CLI checks working files. An epic and a program read the same map at a commit.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,6 +84,28 @@ try {
   assert.match(mismatch.stdout, /HEAD: review-loop/);
   const topics = "engineering/system/rules";
   mkdirSync(join(feature, topics), { recursive: true });
+  const system = [...launch, "--system"];
+  fails(check(system), /rules\.md/);
+  const shared = join(feature, "engineering/system/rules.md");
+  const overview = join(feature, "engineering/system/overview.md");
+  writeFileSync(join(root, ".git/info/exclude"), "engineering/system/*.md\n");
+  writeFileSync(shared, "policy");
+  writeFileSync(overview, "map");
+  fails(check(launch), /differ.*rules\.md.*overview\.md/);
+  writeFileSync(join(root, ".git/info/exclude"), "");
+  commit(feature);
+  ok(check(system));
+  writeFileSync(overview, "other");
+  fails(check(system), /differ.*overview\.md/);
+  rmSync(overview);
+  symlinkSync("rules.md", overview);
+  fails(check(launch), /overview\.md.*regular file/);
+  commit(feature);
+  rmSync(overview);
+  writeFileSync(overview, "policy");
+  fails(check(launch), /overview\.md.*regular file/);
+  commit(feature);
+  ok(check(system));
   writeFileSync(join(feature, topics, "gate.md"), "Invalid header");
   commit(feature);
   writeFileSync(join(feature, topics, "gate.md"), "When: CI");
