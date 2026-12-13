@@ -86,13 +86,18 @@ try {
     Object.assign(REVIEWER, coder);
     await run("roles", { task: "Paint" });
     assert.match(briefs["coder-1"], /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
+    assert.match(briefs["coder-1"], /before-after.*helper.*both commit IDs/s);
     for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /review record.*new evidence/s);
     assert.doesNotMatch(briefs.summary, /review record/);
     assert.doesNotMatch(briefs["coder-1"], /The root for shared rules and checks/);
-    for (const name of ["reviewer-1", "summary"]) assert.doesNotMatch(briefs[name], native);
+    for (const name of ["reviewer-1", "summary"]) {
+      assert.doesNotMatch(briefs[name], native);
+      assert.doesNotMatch(briefs[name], /before-after/);
+    }
     Object.assign(CODER, reviewer);
     await run("swapped", { task: "Paint" });
     for (const brief of Object.values(briefs)) assert.doesNotMatch(brief, native);
+    assert.match(briefs["coder-1"], /before-after/);
     assert.match(briefs["coder-1"], /Check the evidence and\s+diff yourself/);
   } finally {
     Object.assign(CODER, coder);
