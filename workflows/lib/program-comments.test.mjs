@@ -15,7 +15,7 @@ const comment = (n) => ({
 });
 const done = { done: true, note: "Export complete", coverage: [{ criterion: "Report", repo: "root", file: "guide", line: 1 }] };
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
-let messages, turns, plans, reviews, receipts, unavailable, pending;
+let messages, turns, plans, reviews, receipts, unavailable, pending, batches;
 mock.method(childProcess, "execFile", (file, args, options, callback) => {
   if (file === "git") {
     if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
@@ -25,12 +25,18 @@ mock.method(childProcess, "execFile", (file, args, options, callback) => {
   assert.equal(file, "gh");
   assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
   if (args[3].includes("addReaction")) {
-    receipts.push(args.at(-1).slice(3));
-    return callback(null, "", "");
+    const ids = args.filter((s) => /^id\d+=/.test(s)).map((s) => s.slice(s.indexOf("=") + 1));
+    batches.push(["react", ids.length]);
+    receipts.push(...ids);
+    const data = Object.fromEntries(ids.map((id, i) =>
+      [`r${i}`, { reaction: { content: "EYES" }, subject: messages.find((c) => c.id === id) }]));
+    return callback(null, JSON.stringify({ data }), "");
   }
-  if (args[3].includes("node(id:")) {
-    const node = messages.find((c) => c.id === args.at(-1).slice(3));
-    return callback(null, JSON.stringify({ data: { node } }), "");
+  if (args[3].includes("nodes(ids:")) {
+    const ids = args.filter((s) => s.startsWith("ids[]=")).map((s) => s.slice(6));
+    batches.push(["read", ids.length]);
+    const nodes = ids.map((id) => messages.find((c) => c.id === id));
+    return callback(null, JSON.stringify({ data: { nodes } }), "");
   }
   assert.ok(args.includes(`url=${issue}`));
   if (unavailable) return callback({ code: 1 }, "", "service unavailable");
@@ -60,6 +66,7 @@ const run = (count, ...answers) => {
   plans = [];
   reviews = [];
   receipts = [];
+  batches = [];
   const root = "/tmp/o/product";
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
@@ -79,6 +86,7 @@ assert.doesNotMatch(plans[1], /#20\./);
 assert.equal(reviews.length, 1);
 assert.match(reviews[0], /#1\..*#21\./s);
 assert.deepEqual(receipts, messages.map((c) => c.id));
+assert.deepEqual(batches, [["read", 20], ["react", 20], ["read", 1], ["react", 1]]);
 
 // Remaining messages still belong to the next milestone when the architect plans a build.
 assert.equal((await run(41, done, build)).done, false);
@@ -132,6 +140,7 @@ try {
   turns = [build];
   plans = [];
   receipts = [];
+  batches = [];
   const previous = "Report".padEnd(24_000, "r");
   await architect({
     input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,

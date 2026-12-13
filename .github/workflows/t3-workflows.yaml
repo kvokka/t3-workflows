@@ -1,6 +1,6 @@
 name: t3-workflows
 
-# The workflow tests run with Node, git, flock, and timeout and tail from GNU coreutils.
+# The workflow tests use the tools listed in homedir/dot_t3/workflows/README.md.
 on:
   push:
     branches: [master]

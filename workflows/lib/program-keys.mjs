@@ -117,7 +117,9 @@ export const Milestone = S.Struct({
   return !!task?.trim() || "Give the milestone a non-empty task.";
 }));
 // How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step.
-export const Ran = S.Struct({ said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String });
+export const Ran = S.Struct({
+  said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String, addresses: S.optional(S.String),
+});
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
 // when it left none. A loop builds the whole milestone in the root.
 export const builtOf = (run, root) =>

@@ -16,7 +16,7 @@ T3.agent = history.agent(() => ({ outcome: "done", value: { done: "built", owner
 
 const paths = {}, origins = {};
 const issue = "https://github.com/o/root/issues/1";
-let comments = [], late, moveRoot;
+let comments = [], late, moveRoot, reads = 0, trees = 0;
 let branch, fail, pulls, writes, statuses, reports;
 mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) => {
   if (file === "mise") return done(null, "{}", "");
@@ -31,8 +31,7 @@ mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) =>
   const target = { id: repo, url, defaultBranchRef: { name: "main" } };
   const send = (data) => done(null, typeof data === "string" ? data : JSON.stringify(data), "");
   const op = args.slice(0, 2).join(" ");
-  if (op === "repo view") return send(target);
-  if (op === "issue view") return send({ subIssues: { nodes: [] } });
+  const current = pulls[repo];
   if (op === "issue comment") {
     if (fail === op) return done({ code: 1 }, "", "final comment unavailable");
     reports.push(args.at(-1));
@@ -40,26 +39,41 @@ mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) =>
   }
   if (op === "api graphql") {
     const line = args.join(" ");
-    if (line.includes("node(id:")) return send({ data: { node: comments[0] } });
+    if (line.includes("repository(owner:")) {
+      assert.ok(args.includes("owner={owner}") && args.includes("name={repo}"));
+      if (line.includes("pullRequests(")) {
+        assert.ok(args.includes("branch=" + branch) && args.includes("--paginate") && args.includes("--slurp"));
+        const page = (nodes) => ({ data: { repository: { ...target, pullRequests: { nodes } } } });
+        return send(current ? [page([
+          { ...current, url: `${url}/pull/1`, headRepository: { id: "fork" } },
+          { ...current, url: `${url}/pull/2`, baseRefName: "release" },
+        ]), page([current])] : [page([])]);
+      }
+      reads++;
+      if (fail === "race" && reads === 2) current.headRefOid = "unreviewed";
+      assert.ok(args.includes("url=" + current.url));
+      return send({ data: { repository: target, resource: current } });
+    }
+    if (line.includes("subIssues(first:") && line.includes("stateReason")) {
+      trees++;
+      return send({ data: { resource: { subIssues: { nodes: [
+        { url: "https://github.com/o/root/issues/2", stateReason: "COMPLETED", subIssues: {
+          nodes: [{ url: "https://github.com/o/api/issues/3", stateReason: "COMPLETED" }],
+        } },
+        { url: "https://github.com/o/root/issues/4", stateReason: "NOT_PLANNED" },
+      ] } } } });
+    }
+    if (line.includes("nodes(ids:")) return send({ data: { nodes: comments } });
     if (line.includes("addReaction")) {
       Object.assign(comments[0], { lastEditedAt: "later", body: "Edited during receipt",
         reactionGroups: [{ content: "EYES", viewerHasReacted: true }] });
-      return send({});
+      return send({ data: { r0: { subject: comments[0], reaction: { content: "EYES" } } } });
     }
     if (line.includes("setIssueStatus")) statuses++;
     return send({ data: { resource: {
       id: "issue", repository: { planningStatuses: { nodes: [{ name: "In review", id: "review" }] } },
       subIssues: { nodes: [] }, comments: { nodes: comments, pageInfo: { hasNextPage: false } },
     } } });
-  }
-  const current = pulls[repo];
-  if (op === "pr list") {
-    assert.equal(args[args.indexOf("--base") + 1], "main");
-    return send(current ? [
-      { ...current, url: `${url}/pull/1`, headRepository: { id: "fork" } },
-      { ...current, url: `${url}/pull/2`, baseRefName: "release" },
-      current,
-    ] : []);
   }
   if (op === "pr view") return send(pulls[args[2].split("/").at(-3)]);
   if (op === "pr edit" && fail === "rollback" && args.at(-1).endsWith("Part of " + issue + "."))
@@ -70,6 +84,7 @@ mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) =>
     assert.ok(args.includes("--draft"));
     assert.equal(args[args.indexOf("--base") + 1], "main");
     pulls[repo] = request(repo, git(origins[repo], "rev-parse", branch));
+    pulls[repo].title = args[args.indexOf("--title") + 1];
     pulls[repo].body = args.at(-1);
     return send(pulls[repo].url);
   }
@@ -80,6 +95,7 @@ mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) =>
     if (!current.isDraft && late) comments.push(late);
   } else {
     assert.equal(op, "pr edit");
+    if (args.includes("--title")) current.title = args[args.indexOf("--title") + 1];
     current.body = args.at(-1);
   }
   send("");
@@ -164,6 +180,11 @@ try {
     assert.equal(statuses, 0);
     assert.deepEqual(reports, []);
 
+    if (type === "program") {
+      assert.equal(trees, 1);
+      assert.match(pulls.root.body, /Closes https:\/\/github.com\/o\/root\/issues\/2/);
+      assert.ok(pulls.root.body.includes("issues/4") && !pulls.root.body.includes("issues/3"));
+    }
     fail = "pr ready";
     pulls.root.headRefOid = later;
     await assert.rejects(run(), /must be open/);
@@ -202,7 +223,8 @@ try {
       // The planner accepted a revised proposal. A fresh round has its own steps.
       await history.run(reporting(ctx).land(goal, "Revised", 2, new Set(["new"])));
       comments = [];
-      assert.deepEqual(writes, ["pr edit root", "pr create api", "pr ready root", "pr ready root", "pr edit root", "pr edit api", "pr ready root", "pr ready api"]);
+      assert.ok(pulls.api.body.includes("Closes https://github.com/o/api/issues/3"));
+      assert.deepEqual(writes, ["pr edit root", "pr create api", "pr ready root", "pr ready root", "pr ready root", "pr ready api"]);
     } else {
       moveRoot = later;
       await assert.rejects(run(), /must be open/);
@@ -237,7 +259,7 @@ try {
       assert.equal(pending.pending.comments[0].id, "late");
       assert.ok(pulls.root.isDraft);
       assert.ok(pulls.root.body.endsWith("Part of " + issue + "."));
-      assert.ok(!pulls.root.body.includes("Closes"));
+      assert.deepEqual(pulls.root.body.match(/^Closes .*$/gm), ["Closes https://github.com/o/root/issues/2"]);
       assert.equal(statuses, 1);
       comments = [late];
       late = null;
@@ -256,9 +278,18 @@ try {
   }
   // A PR made ready by someone else stays ready if the owner adds a requirement.
   const already = [{ path: paths.root, head: pulls.root.headRefOid, url: pulls.root.url }];
+  reads = 0;
   await setPulls("other", branch, already).run();
+  assert.equal(reads, 3);
   await assert.rejects(setPulls("other", branch, already, issue).run(), /still ready/);
   assert.equal(pulls.root.isDraft, false);
+  // A different head between preflight and the transition prevents even a single ready write.
+  reads = 0;
+  fail = "race";
+  pulls.root.isDraft = true;
+  await assert.rejects(setPulls("race", branch, already).run(), /must be open/);
+  assert.ok(pulls.root.isDraft);
+  fail = null;
   // Publication frees each clean checkout created here. The branch, a borrowed root and new edits stay.
   for (const worktrees of [{}, { root: paths.root }]) {
     const id = worktrees.root ? "partial" : "empty";

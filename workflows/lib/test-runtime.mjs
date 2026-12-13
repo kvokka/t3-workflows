@@ -3,6 +3,9 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
+// The tests that run project CI use their own temporary HOME for the server's locks.
+delete process.env.T3CODE_HOME;
+
 export const assertReviewBrief = (brief) => {
   assert.match(brief, /Inspect code, diffs, tests.*logs.*worktree unchanged/s);
   assert.match(brief, /Never run tests.*targeted or filtered.*builds, lint, CI.*Never delegate or request such runs/s);
@@ -35,6 +38,10 @@ globalThis.Effect = {
     return next.value;
   }),
   succeed, map, flatMap, mapError,
+  cached: (one) => effect(() => {
+    let shared;
+    return effect(() => shared ??= one.run());
+  }),
   sync: effect,
   promise: effect,
   try: attempt,
@@ -146,6 +153,7 @@ globalThis.T3 = {
   workflow: (name, options, body) => ({ name, ...options, body }),
   title: () => Effect.void,
   tags: () => Effect.void,
+  within: (_pool, _options, body) => body,
   step: fakeStep((_name, _options, body) => body),
   store: {
     transaction,

@@ -130,10 +130,10 @@ export const architect = (c) =>
           continue;
         }
         if (draft.done) {
-          const gate = yield* step.try(`goal-ci-${k}`, { returns: S.String }, finalGate(c, check.value));
+          const gate = yield* finalGate(c, check.value, `goal-ci-${k}`);
           if (gate.outcome === "failed") {
             said = `The workflow refused completion. ${gate.reason} Restore the goal if work remains.`;
-            if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `goal-ci-${k}`, "Final CI failed"));
+            if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, gate.step, "Final CI failed"));
             continue;
           }
           const review = yield* oneShot(run.id, `completion-${k}`, {

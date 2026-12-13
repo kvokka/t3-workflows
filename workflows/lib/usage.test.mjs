@@ -186,8 +186,9 @@ assert.doesNotMatch(partial, /private/);
 
 // A Codex child may be referenced more than once, including by another step
 // of the same thread. Its own turns count once, even after call events expire.
-run("separate", "review-loop", "a");
-run("repeated", "review-loop", "a/repeat", "separate");
+run("feature", "epic", "a");
+run("separate", "review-loop", "feature/build/api", "feature");
+run("repeated", "review-loop", "feature/build-more-1/api", "feature");
 step("separate", "coder-1", "root");
 step("repeated", "coder-1", "root");
 turn("root", 1, { ...u("codex", 100, 0, 0, 10), usageScope: "main_agent", hasSubagents: true });
@@ -196,19 +197,19 @@ item("root", 1, "subagent", helper);
 item("root", 1, "subagent", helper);
 turn("child", 1, u("codex", 1000, 0, 0, 20));
 call("child", 1, 300, "codex");
-const separate = usage(db, "separate", projects);
+const separate = usage(db, "feature", projects);
 assert.equal(separate.missing, 0);
 assert.equal(separate.totals.get("codex")[0], 1100);
 assert.ok(markdown(separate, "t3").includes("| **total** | codex | 1100 |"));
 assert.equal(separate.contexts.length, 2);
 assert.equal(separate.contexts[1].start, 300);
-assert.equal(separate.rows.get("review-loop · coder ↳ subagents\tcodex")[0], 1000);
+assert.equal(separate.rows.get("review-loop build/api · coder ↳ subagents\tcodex")[0], 1000);
 item("child", 1, "subagent", { title: "nested", childThreadId: "nested", driver: "codex" });
 turn("nested", 1, u("codex", 50, 0, 0, 5));
 step("separate", "reviewer-1", "root", 2);
 turn("root", 2, u("codex", 200, 0, 0, 1));
 item("root", 2, "subagent", helper);
-const nested = usage(db, "separate", projects);
+const nested = usage(db, "feature", projects);
 assert.equal(nested.totals.get("codex")[0], 1350);
 assert.equal(nested.contexts.length, 4);
 assert.equal(nested.contexts[2].label, "↳ coder-1 #1.1");
@@ -288,4 +289,16 @@ db.exec("DELETE FROM orchestration_v2_projection_messages");
 turn(original, 1, u("codex", 1000, 0, 0, 10));
 assert.deepEqual(retried().totals.get("codex"), [1200, 0, 0, 0, 20, 2, 0]);
 assert.equal(retried().missing, 0);
+
+// Count visits to an unrelated input, independent of the number of runs in the report.
+let scans = 0;
+db.function("observe", (input) => { scans++; return input; });
+db.exec(`CREATE TEMP VIEW workflow_runs AS
+  SELECT rowid, run_id, workflow, idempotency_key,
+    CASE WHEN run_id = 'retry' THEN observe(input_json) ELSE input_json END AS input_json
+  FROM main.workflow_runs`);
+retried();
+assert.equal(scans, 0);
+usage(db, "p", projects);
+assert.equal(scans, 1);
 console.log("ok");

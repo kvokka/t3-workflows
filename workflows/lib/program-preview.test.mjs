@@ -1,7 +1,7 @@
 // A first milestone with no remote program branch. GitHub only supplies the repository URL.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./test-runtime.mjs";
@@ -50,6 +50,13 @@ try {
       assert.match(privateText, /1 uncommitted paths/);
       assert.match(facts, /Preview and merge require clean worktrees/);
     }
+    if (changed && !dirty) {
+      const doors = join(tmp, ".t3/workflow-files/run/stand-paint-m1/1/stack-up.out");
+      assert.ok(privateText.includes(doors));
+      assert.equal(readFileSync(doors, "utf8"), "trial-login\n");
+      assert.doesNotMatch(privateText, /trial-login/);
+      assert.doesNotMatch(facts, /trial-login|stack-up.out/);
+    }
     if (changed) {
       assert.ok(facts.includes(`https://github.com/o/paint/compare/${base}...${head}`));
       for (const sha of [base, head]) git("-C", origin, "cat-file", "-e", sha);
@@ -58,10 +65,21 @@ try {
   };
   writeFileSync(join(root, "t3.json"), "{");
   await ask(base, false);
-  writeFileSync(join(root, "t3.json"), "{}");
+  writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [
+    { name: "stack-up", command: "cat login" }, { name: "stack-down", command: "true" },
+  ] }));
+  writeFileSync(join(root, "login"), "trial-login\n");
   git("add", ".");
   git("commit", "-qm", "test: add paint");
   await ask(git("rev-parse", "HEAD"), true);
+  // A failed promotion of the private file must not point the owner to stale credentials.
+  const login = join(tmp, ".t3/workflow-files/run/stand-paint-m1/1/stack-up.out");
+  rmSync(login);
+  mkdirSync(login);
+  const { privateText } = await preview([{ repo: "root", path: root, head: git("rev-parse", "HEAD") }]);
+  const saved = /cat '([^']+)'/.exec(privateText)[1];
+  assert.equal(readFileSync(saved, "utf8"), "trial-login\n");
+  rmSync(login, { recursive: true });
   writeFileSync(join(root, "unfinished"), "edit");
   await ask(git("rev-parse", "HEAD"), true, true);
   assert.match(git("status", "--porcelain"), /unfinished/);

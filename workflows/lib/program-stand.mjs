@@ -218,6 +218,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
           return done({ stand, up }, false, "its stand did not start, and the loop that repairs it found no cause in the code");
         }
       }
+      if (up.addresses) stand = { ...stand, addresses: up.addresses };
       let shown = { stand, up };
       if (unchecked("stack-up", up)) {
         yield* told("Stand", "⛔ it could not start", `${text}\n\n${printed(stand, "stack-up")}`);

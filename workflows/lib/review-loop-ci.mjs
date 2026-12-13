@@ -50,7 +50,7 @@ export const budgetsOf = (cwd) =>
   });
 // A green CI needs only its log path unless reading that log failed.
 const shown = (log, cwd, end) =>
-  Effect.map(exec("tail", ["-c", String(8 << 20), log], cwd), ({ code, out, stdout }) => {
+  Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout }) => {
     if (code !== 0) return { unreadable: true, excerpt: `\n\nReading \`${log}\` with tail exited ${code}: ${(out.slice(stdout.length) || out).trim()}` };
     return { excerpt: end ? `\n\nThe lines that name a result or an error:\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "" };
   });

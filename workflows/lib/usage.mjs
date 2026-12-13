@@ -88,10 +88,15 @@ const tree = (db, runId) => {
   const workflow = db.prepare("SELECT workflow FROM workflow_runs WHERE run_id = ?").get(runId)?.workflow;
   const runs = [{ id: runId, workflow, label: workflow }];
   if (!workflow) throw new Error(`no run ${runId}`);
-  const children = db.prepare("SELECT run_id, workflow, idempotency_key FROM workflow_runs WHERE json_extract(input_json, '$.waited.run') = ?");
+  if (workflow === "review-loop") return runs;
+  // T3 has no index on waited.run. Scan it once, keeping only links between runs.
+  const links = db.prepare(`SELECT run_id, workflow, idempotency_key, json_extract(input_json, '$.waited.run') AS parent
+    FROM workflow_runs WHERE parent IS NOT NULL ORDER BY rowid`);
+  const children = Map.groupBy(links.iterate(), (c) => c.parent);
   const seen = new Set([runId]);
   for (const run of runs) {
-    for (const c of children.all(run.id)) {
+    if (run.workflow === "review-loop") continue;
+    for (const c of children.get(run.id) ?? []) {
       if (seen.has(c.run_id)) continue;
       seen.add(c.run_id);
       // A loop's key is `<epic run>/<wave>/<repo>`: the part after its parent tells the loops of one epic apart.

@@ -1,14 +1,16 @@
 // What the workflows share to reach outside the engine: a command in a folder, git, a project's t3.json scripts,
 // prompts, and the runs of another workflow.
 import { execFile } from "node:child_process";
-import { createReadStream } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, mkdtemp, readFile, rename, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { TREE_STATUS, scriptsIn, stateOf } from "./project.mjs";
 import { live } from "./live.mjs";
+import { CI_LIMIT } from "./parallel.mjs";
 import { step } from "./step.mjs";
 import { versions } from "./versions.mjs";
 
@@ -22,55 +24,118 @@ const execute = (file, args, options) => new Promise((resolve) => {
 const exitCode = (error) => error ? (typeof error.code === "number" ? error.code : 124) : 0;
 const failure = (error) => error ? `Command failed (${error.signal ?? error.code})` : "";
 
-// A worker can die while its command still runs. Lock the checkout directory (also through
-// aliases) before starting the budget. exec keeps timeout as the process group leader and
-// lock holder. Close its descriptor before a hook or a service can inherit it.
-// If the script exits on TERM, timeout would finish before kill-after reaches a child
-// ignoring TERM. The waiting shell finishes that group even if the worker is gone.
-const writer = (lock, seconds, script, args, options) => execute("sh", [
-  "-c", 'exec 3<"$0" && flock 3 && exec timeout --verbose --kill-after=10 "$@"',
-  lock, String(seconds), "sh", "-c", `exec 3<&-; trap 'test "$PPID" -gt 1 && kill -KILL "-$PPID"' TERM; ${script}`, ...args,
+// T3 can give a cancelled run's slot to a new CI while its command is still running.
+// Hold one of the same number of locks through the command, even across a server restart.
+// Only contention warrants another look. Other flock failures must reach the run.
+const takeSlot = `
+  while :; do
+    for slot in ${Array.from({ length: CI_LIMIT }, (_, i) => i).join(" ")}; do
+      exec 4>>"$1/$slot"
+      flock -n -E 100 4 && break 2
+      test "$?" = 100 || exit 1
+    done
+    sleep .2
+  done
+  shift
+`;
+
+// The shell holds the checkout and CI locks until the process group stops. Capture
+// timeout's diagnostics here so the pipe still has a reader after the Node worker dies.
+// Only the command gets the original streams. Close the locks before starting it.
+const writer = (lock, seconds, script, args, options, slots) => execute("sh", [
+  "-c", `set -e
+    exec 3<"$0"
+    flock 3
+    ${slots ? takeSlot : ""}
+    exec 5>&1 6>&2
+    status=0
+    diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
+    printf '%s' "$diagnostic" >&2
+    exit "$status"`,
+  lock, ...(slots ? [slots] : []), String(seconds), "sh", "-c",
+  // A script that exits on TERM can leave descendants ignoring it. Finish the group
+  // before timeout exits and disarms its kill-after timer.
+  `exec 3<&- 4>&-
+   trap 'test "$PPID" -gt 1 && kill -KILL "-$PPID"' TERM
+   ${script}`, ...args,
 ], options);
 
 // A short command of the workflow itself.
 export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
   const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) ||
     (args[0] === "stash" && args[1] === "push"));
-  const command = lock || writes ? writer(lock ?? cwd, 60, '"$0" "$@"', [file, ...args], { cwd, env })
+  const command = lock || writes ? writer(lock ?? cwd, 60, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
     : execute(file, args, { cwd, env, timeout: 60_000 });
   const { error, stdout, stderr } = await command;
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
 
-// A project's script. Only timeout writes diagnostics to the pipe. The script writes to files so a service it
-// leaves running can inherit stdout and stderr without holding the workflow's pipes open.
+// A service can inherit the script's output files without keeping a pipe open.
 const SCRIPT_SECONDS = 60 * 60;
-// `prints` hears which files those are before it starts: its log, or its output and its errors apart (lib/live.mjs).
-export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, prints, lock = cwd } = {}) => Effect.promise(async () => {
-  const folder = log ? null : await mkdtemp(join(tmpdir(), "t3-script-"));
+// Read just enough UTF-8 for the last 3000 characters. Check the full size even for private output.
+const ending = async (path, hidden) => {
+  const { size } = await stat(path);
+  const start = Math.max(0, size - 12000);
+  const text = hidden || !size ? "" : (await buffer(createReadStream(path, { start, end: size - 1 }))).toString();
+  return { text, overflow: size > MAX_OUTPUT };
+};
+// A service from a previous attempt can still write to its inherited descriptors. Start with fresh
+// files for each attempt. A broken log directory must never prevent a stand from stopping.
+const captureIn = async (keep) => {
+  if (keep) {
+    try {
+      await mkdir(keep.folder, { recursive: true, mode: 0o700 });
+      return { folder: await mkdtemp(join(keep.folder, "t3-script-")) };
+    } catch (cause) {
+      return { folder: await mkdtemp(join(tmpdir(), "t3-script-")), issue: cause.message };
+    }
+  }
+  return { folder: await mkdtemp(join(tmpdir(), "t3-script-")) };
+};
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, prints, lock = cwd, keep } = {}) => Effect.promise(async () => {
+  const { folder, issue } = log ? {} : await captureIn(keep);
+  let retained = false;
   try {
-    const outputPath = log ?? join(folder, "out");
-    const script = log ? 'sh -c "$1" "$0" >"$0" 2>&1' : 'sh -c "$1" >"$0" 2>"$2"';
-    const args = [outputPath, command];
-    if (folder) args.push(join(folder, "err"));
-    prints?.(...(folder ? [outputPath, join(folder, "err")] : [log]));
-    const { error, stderr } = await writer(lock, seconds, script, args, { cwd, env });
+    const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
+    prints?.(...(keep?.private ? files.slice(1) : files));
+    // Redirect the whole group so a shell reporting a killed script writes to its log.
+    const script = log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
+      : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$2" 5>&- 6>&-';
+    const slots = log && join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "workflow-files", "project-ci");
+    if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, ...files.slice(1)], { cwd, env }, slots);
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     if (log) return { code, timedOut };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
-    const read = (name) => buffer(createReadStream(join(folder, name), { end: MAX_OUTPUT })).catch((cause) => {
-      if (cause.code !== "ENOENT") throw cause;
-      return Buffer.alloc(0);
-    });
-    const [out, err] = await Promise.all([read("out"), read("err")]);
-    const stdout = out.toString("utf8", 0, MAX_OUTPUT);
-    const output = stdout + err.toString("utf8", 0, MAX_OUTPUT);
-    if (Math.max(out.length, err.length) > MAX_OUTPUT)
-      return { code: code || 1, timedOut, stdout, out: `${output}\nScript output exceeded ${MAX_OUTPUT} bytes. ${diagnostic}`.trimEnd() };
-    return { code, timedOut, stdout, out: output + (diagnostic ? `\n${diagnostic}` : "") || failure(error) };
+    const streams = await Promise.all(files.map(async (file, i) => {
+      const result = await ending(file, !i && keep?.private).catch((cause) => ({ text: "", error: cause.message }));
+      if (keep) {
+        const to = join(keep.folder, `${keep.name}.${i ? "log" : "out"}`);
+        try {
+          if (issue) throw new Error(issue);
+          // Only a stop appends to the previous attempt's logs.
+          if (keep.append) await pipeline(createReadStream(file), createWriteStream(to, { flags: "a", mode: 0o600 }));
+          else await rename(file, to);
+        } catch (cause) {
+          retained = true;
+          result.unsaved = file;
+          result.error = `Could not save ${to} (${cause.message}). Inspect ${file}.`;
+        }
+      }
+      return result;
+    }));
+    const overflow = streams.some((s) => s.overflow);
+    const errors = streams.map((s) => s.error).filter(Boolean);
+    const messages = [overflow && `Script output exceeded ${MAX_OUTPUT} bytes.`, diagnostic, ...errors].filter(Boolean);
+    const output = streams[0].text + streams[1].text + messages.map((msg) => "\n" + msg).join("");
+    return {
+      code: code || (overflow ? 1 : 0), timedOut, stdout: streams[0].text, out: output || failure(error),
+      ...(errors.length && { warning: errors.join("\n") }),
+      ...(streams[0].unsaved && { unsaved: streams[0].unsaved }),
+    };
   } finally {
-    if (folder) await rm(folder, { recursive: true, force: true });
+    if (folder && !retained) await rm(folder, { recursive: true, force: true });
   }
 });
 
@@ -196,47 +261,75 @@ const forgetChild = (parent, child) => binding(child).update((old) => {
   const current = Option.getOrNull(old);
   return current?.parent === parent ? undefined : current ?? undefined;
 });
-// An epic shares its tag with its loops. A program has its own tag and gives its builds the milestone tag.
-export const child = ({ parentTag, ...waited }, name, workflow, key, input, every = LOOK) =>
-  Effect.gen(function* () {
-    const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(waited.run, workflow, key, { ...input, waited: { ...waited, key } }));
-    const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, prints, every), every);
-    return { runId, outcome };
-  });
 const LOOK = 5000; // ms between checks for parent cancellation
 const PAUSED_TICKS = 6; // read an unchanged pause every 30 seconds
 const Ended = S.Struct({ title: S.String, outcome: S.String });
-// T3 calls the `onEnd` of a cancelled run only once its steps are over, so the cancel of the started run is done here.
-const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
+
+// Share one timer across the wave. A late waiter joins the next read, never an old result.
+// Milestone tags recur across programs. Use the indexed key range for the wave, and
+// T3's status and tag index for cancellation. Both searches can span several pages.
+export const wavePoll = ({ run, tag }, keyPrefix, every = LOOK) => Effect.gen(function* () {
+  let next;
+  const poll = Effect.gen(function* () {
+    yield* Effect.promise(() => delay(every));
+    const cancelled = yield* findRun({ status: "cancelled", tag }, (r) => r.id === run);
+    const runs = yield* runsOf({ workflow: LOOP, keyPrefix });
+    next = yield* Effect.cached(poll);
+    return { cancelled, rows: new Map(runs.map((r) => [r.id, r])) };
+  });
+  next = yield* Effect.cached(poll);
+  return () => next;
+});
+
+// Bound dispatch separately. A child waiting for the owner must leave other starts free.
+export const launch = ({ parentTag, ...waited }, name, workflow, key, input, every = LOOK) =>
   Effect.gen(function* () {
-    const said = join(tmpdir(), `t3-run-${runId}`);
-    prints(said);
+    const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(waited.run, workflow, key, { ...input, waited: { ...waited, key } }));
+    return (poll) => Effect.gen(function* () {
+      const { outcome } = yield* live(name, { returns: Ended }, (_, report) =>
+        endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, report, every, poll), every);
+      return { runId, outcome };
+    });
+  });
+export const child = (...args) => Effect.flatMap(launch(...args), (wait) => wait());
+
+// T3 calls onEnd only once the steps are over. Cancel the child here while waiting.
+const endOf = (waiting, parentTag, runId, workflow, key, report, every, poll) =>
+  Effect.gen(function* () {
+    const lookup = () => findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
+    const stop = (parent) => T3.cancel(runId, parent.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
+    let row = yield* lookup();
     for (let before; ; ) {
-      const { title, status, detail, endedAt } = yield* findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
+      const { title, status, detail, endedAt } = row;
       if (endedAt !== null) {
         if (status === "cancelled") {
           yield* settled(runId, { every });
           yield* drainChildren(runId);
         }
         yield* forgetChild(waiting, { workflow, key });
-        yield* Effect.promise(() => rm(said, { force: true }));
         return { title, outcome: status };
       }
       const now = status === "paused" ? `${title} · paused: ${detail}` : title;
-      // After a restart of T3 the step begins anew, and so does its file.
-      if (now !== before) yield* Effect.promise(() => writeFile(said, `${now}\n`, { flag: before === undefined ? "w" : "a" }));
+      if (now !== before) report(now);
       const ticks = status === "paused" && now === before ? PAUSED_TICKS : 1;
       before = now;
+      if (poll) {
+        const { cancelled, rows } = yield* poll();
+        row = rows.get(runId) ?? (yield* lookup());
+        if (cancelled && row.endedAt === null) yield* stop(cancelled);
+        continue;
+      }
+      // A program has a different tag from its build and waits for just one child.
       for (let tick = 0; tick < ticks; tick++) {
         const cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
         if (cancelled) {
-          // During a long pause, refresh the child first. It may already have ended.
           if (tick > 0) break;
-          yield* T3.cancel(runId, cancelled.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
+          yield* stop(cancelled);
         }
         yield* Effect.promise(() => delay(every));
         if (cancelled) break;
       }
+      row = yield* lookup();
     }
   });
 // T3 keeps the thread id on its agent step, even when cancellation cuts the body
@@ -325,7 +418,7 @@ export const readResult = (runId, schema) => Effect.map(resultOf(runId, schema).
 // while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
 export const Stand = S.Struct({ head: S.String, cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.String });
 export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
-export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints, lock: stand.lock });
+export const onStand = (stand, command, prints, keep) => runScript(command, stand.cwd, { env: stand.env, prints, keep, lock: stand.lock });
 
 export const LOOP = "review-loop";
 // The store is written before onEnd. A cancelled run can leave a complete-looking report.

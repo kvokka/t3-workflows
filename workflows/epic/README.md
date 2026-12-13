@@ -191,6 +191,8 @@ The epic reads seams in plan order. Set `afterPrevious` on a seam that needs ear
 This starts a new batch, as does a repeated provider or a repository switching between serving and using.
 The whole batch finishes through repairs before the next starts.
 
+Each epic runs up to four scouts, plan reviewers, seam writers or child starts at once per phase.
+A failed seam turn gets its recovery after the first attempts finish. Waiting for a loop takes no start slot.
 Providers work in parallel. Then each consumer gets one session for its interfaces in this batch. For example,
 with catalog, prices and stock serving both web and mobile, each client team builds its calls together.
 Each answer names the seam number and gives the summary, files, checks and gaps for that interface. T3
@@ -219,8 +221,10 @@ Each wave journals its root commit before starting loops. A member runs shared c
 [temporary checkout of that commit](../review-loop/README.md#as-a-part-of-an-epic-or-a-program).
 The loop records the tested pair as `head` and `rootHead`. When the final root differs, the epic
 runs that member's CI again on the reviewed commit with the final root, without a fixer or another
-agent session. A failure blocks a pass. A successful result records the final pair.
+agent session. Independent final checks share the [server CI limit](../README.md#limits).
+A failure blocks a pass. A successful result records the final pair.
 The epic summary uses the latest report of each loop and the outcome and revision of earlier waves.
+A [short successful loop](../review-loop/README.md#the-end) passes its reports directly to this author.
 In T3, `loop/<wave>/<repository>` names the wait. Its `/start`, `/snapshot` and `/result` steps
 belong to that same pair.
 
@@ -253,12 +257,15 @@ stateDiagram-v2
 - **The asker acknowledges the answer it saw** when its coder returns a valid result. The board stores each
   request with its answer, revision and receipt in one atomic update. A change to the answer's status or note
   changes the revision and clears the receipt. Repeating an unchanged request or answer preserves it.
+  The loop journals only its incoming and outgoing requests. An unchanged board needs no write.
 - **A loop does not pass while a request to it has no answer**: `done` once it is built and committed, or
   `refused` with the reason and what the asker can do instead.
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
   answer they have not acted on, up to three times. A request still without an answer then fails the
   epic, whose outcome names it; an answer not acted on fails the epic too. A request to a repository that has no
   task in the epic never gets one.
+  The epic journals outstanding requests and unseen answers after the build and after each follow-up wave.
+  The final decision uses the last of these snapshots.
 
 The architect is not asked: an additive request between two repositories is theirs to settle.
 

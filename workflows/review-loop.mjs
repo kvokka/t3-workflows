@@ -19,8 +19,9 @@ import { cancellation, confirmCleanup, LOOP, Tree, invalidLimits, loopLimits, fi
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { attempt, commitsOf, loopBriefs } from "./lib/brief.mjs";
-import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
+import { coderEntry, handoff, reviewEntry } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
+import { ciSlot, loopSlot } from "./lib/parallel.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
 import { awaitHandoff, release } from "./lib/ownership.mjs";
@@ -181,13 +182,13 @@ export default workflow(
           const full = correction ? more : render(input.epic?.rules, context.ciResult);
           const compact = (rules) => render(rules, returns === ReviewResult || !tested ? context.ciResult : feedback);
           const brief = yield* budget(full, correction ? null : compact, input.epic?.rules);
-          const result = yield* attempt(run.id, name, {
+          const result = yield* loopSlot(attempt(run.id, name, {
             ...(correction ? { thread: correction } : { project: input.project, workspace, model, title: `${headline} · ${role}` }),
             timeout,
             quiet: LOOP_QUIET,
             returns,
             brief,
-          });
+          }));
           if (returns === ReviewResult && result.outcome === "failed" && missingResult(result.reason))
             return { outcome: "invalid", name };
           // Quoting a log or the rules is still shared evidence when the session reads them from a file.
@@ -245,12 +246,12 @@ export default workflow(
         rules,
         ...boardText(rows, input.epic.repo),
       }) : setup.shared ? manualChecks(setup.shared.root, setup.shared.head) : "";
-      const told = (round, rows, ciResult = lastCi) => ({
+      const told = (round, rows, reviewEvidence) => ({
         rows,
         task: [task, begun].filter(Boolean).join("\n\n"),
         program,
         ci,
-        ciResult,
+        ciResult: reviewEvidence ?? lastCi,
         testBudget: minutes(budgets.test),
         ciBudget: minutes(budgets.ci),
         round,
@@ -258,7 +259,8 @@ export default workflow(
         quiet: LOOP_QUIET,
         commits: commitsOf(LOOP, run.id, input.issue),
         ...setup,
-        history: sinceReview(history),
+        history: handoff(history, summarized, !!reviewEvidence),
+        checkpoint: keptKey(run.id),
         answers: answers.join("\n\n") || "(none)",
       });
       // Only an explicit stop ends the run at a question.
@@ -303,7 +305,8 @@ export default workflow(
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
         const c = coded.value;
         history.push(coderEntry(round, c));
-        if (input.epic)
+        // Only this loop can withdraw its outgoing requests with an empty declaration.
+        if (input.epic && (c.requests.length || c.answers?.length || board.some((q) => q.from === input.epic.repo)))
           yield* step(
             `board-save-${round}`,
             { returns: S.String },
@@ -342,11 +345,11 @@ export default workflow(
             continue;
           }
           ({ ci, fix } = gate.value);
-          ciRun = yield* live(
+          ciRun = yield* ciSlot(live(
             `ci-${round}`,
             { returns: Ci },
             (prints) => ciOf(round, { ci, fix, project: !input.ci, epic: input.epic, logs, setup, budgets, prints }),
-          );
+          ));
           ({ ci, fix } = ciRun);
           lastCi = ciText(ciRun, true);
           evidence.push(`Round ${round}. ${ciText(ciRun, false)}`);
@@ -361,11 +364,11 @@ export default workflow(
         yield* keep(`ci-${round}`);
         const runs = c.checks ?? [];
         if (runs.length) {
-          const checked = yield* live(
+          const checked = yield* ciSlot(live(
             `checks-${round}`,
             { returns: S.Array(Checked) },
             (prints) => checksOf(round, runs, { epic: input.epic, logs, setup, prints }),
-          );
+          ));
           lastCi += checksText(round, checked, true);
           const links = checksText(round, checked, false);
           evidence[evidence.length - 1] += links;
@@ -434,7 +437,7 @@ export default workflow(
         ].filter(Boolean);
         yield* title(`${progress()} · ${headline}`);
         if (!short.length) {
-          return yield* end(progress(), setup, now.head, { ciCycles: tested, reviews: reviewed });
+          return yield* end(progress(), setup, { coded, review, ciRun }, { ciCycles: tested, reviews: reviewed });
         }
         returned = `Review ${reviewed} sent the work back: ${short.join("; ")}. Its blocking items come first.`;
         if (reviewed === reviews) return yield* exhausted("review");

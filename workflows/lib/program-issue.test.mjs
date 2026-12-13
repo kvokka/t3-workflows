@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import "./test-runtime.mjs";
+import { records } from "./test-runtime.mjs";
 
 const { markRead } = await import("./github.mjs");
 const { milestoneIssue } = await import("./program-issue.mjs");
@@ -12,7 +12,7 @@ const { milestoneIssue } = await import("./program-issue.mjs");
 const bin = mkdtempSync(join(tmpdir(), "program-issue-"));
 try {
   // A `gh` of a program's issue with $HELD sub-issues, u1 the first, in a repository whose one issue marked `known` is
-  // $FOUND; it refuses a reaction on the comment `bad`.
+  // $FOUND. One reaction has an error and a comment changes during the same request.
   writeFileSync(
     join(bin, "gh"),
     `#!/usr/bin/env node
@@ -23,7 +23,13 @@ else if (a.startsWith("issue list")) out([{ url: process.env.FOUND, title: "t", 
 else if (a.includes("viewerDidAuthor")) out({ data: { resource: { viewerDidAuthor: true, url: process.env.FOUND, title: "t", body: "known" } } });
 else if (a.startsWith("issue create")) out("new");
 else if (a.includes("--json parent")) out({ parent: { url: "program" } });
-else if (a.includes("id=bad")) process.exit(1);
+else if (a.includes("id0=offline")) { out("Bad Gateway"); process.exitCode = 1; }
+else if (a.includes("addReaction")) {
+  const row = (id, lastEditedAt = "read") => ({ reaction: { content: "EYES" }, subject: { id, lastEditedAt } });
+  out({ data: { r0: row("one"), r1: row("bad"), r2: row("race", "newer"), r3: row("two") },
+    errors: [{ path: ["r1", "reaction"], message: "failed" }] });
+  process.exitCode = 1;
+}
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);
@@ -38,7 +44,10 @@ else if (a.includes("id=bad")) process.exit(1);
   assert.equal(await made(100, "known"), "u1");
   assert.equal(await made(100, "known", "elsewhere"), null);
 
-  assert.equal(await markRead(bin, ["one", "bad", "two"]).run(), 2);
+  const batch = ["one", "bad", "race", "two"].map((id) => ({ id, lastEditedAt: "read" }));
+  assert.equal(await markRead(bin, batch).run(), 2);
+  assert.equal(await markRead(bin, [{ id: "offline", lastEditedAt: "read" }]).run(), 0);
+  assert.deepEqual([...records], [["comment-edits/one", "read"], ["comment-edits/two", "read"]]);
 } finally {
   rmSync(bin, { recursive: true });
 }

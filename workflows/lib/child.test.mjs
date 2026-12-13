@@ -82,3 +82,44 @@ test("a parent cancel between child reads interrupts the pause and checks the ch
     assert.deepEqual(cancels, ended ? [] : [["c1", reason]]);
   }
 });
+
+test("a wave shares each poll and cancels only unfinished children by id, even on a later page", async () => {
+  const { launch, wavePoll } = await import("./shell.mjs");
+  const prefix = "epic/build/";
+  const parent = { run: "epic", tag: "m1" };
+  const rows = [];
+  const stopped = [];
+  let scans = 0, checks = 0;
+  T3.start = ({ name }, _, { key }) => Effect.sync(() => {
+    const id = key.slice(prefix.length);
+    rows.push({ workflow: name, id, title: id, key, status: "running", endedAt: null });
+    return { runId: id };
+  });
+  T3.runs = ({ workflow, status, keyPrefix, tag, limit, before }) => Effect.sync(() => {
+    if (status) {
+      assert.deepEqual([status, tag], ["cancelled", parent.tag]);
+      checks++;
+      return [{ id: "another" }, ...(checks > 1 ? [{ id: parent.run, detail: "owner" }] : [])];
+    }
+    assert.equal(workflow, "review-loop");
+    if (keyPrefix !== prefix) return rows.filter((r) => r.key.startsWith(keyPrefix));
+    if (!before) {
+      scans++;
+      return Array.from({ length: limit }, (_, i) => ({ id: `other-${i}` }));
+    }
+    assert.equal(before, "other-499");
+    if (scans === 2) Object.assign(rows[0], { status: "completed", endedAt: "now" });
+    return structuredClone(rows);
+  });
+  T3.cancel = (id, reason) => Effect.sync(() => {
+    stopped.push([id, reason]);
+    Object.assign(rows.find((r) => r.id === id), { status: "stopped", endedAt: "then" });
+  });
+  const waits = await Effect.all(["root", "app", "api"].map((name) =>
+    launch(parent, name, "review-loop", prefix + name, {}, 5))).run();
+  const poll = await wavePoll(parent, prefix, 5).run();
+  const outcomes = await Effect.all(waits.map((wait) => wait(poll))).run();
+  assert.deepEqual(outcomes.map((r) => r.outcome), ["completed", "stopped", "stopped"]);
+  assert.deepEqual(stopped, [["app", "owner"], ["api", "owner"]]);
+  assert.deepEqual([checks, scans], [3, 3]);
+});

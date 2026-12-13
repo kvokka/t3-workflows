@@ -76,13 +76,11 @@ It checks local Markdown links in the root repository, plus references by name i
 `CLAUDE.md`. A run interrupted after deletion checks the same source again. If work remains, the architect
 restores the input before continuing. Other goals leave the PRD alone.
 
-Before independent review the root and every member changed since the program began need clean trees
-and green CI on the program branch at the cited commits. A previous result must match the worktree,
-branch, commit, gate commands and, for members, the root commit used for shared checks.
-Otherwise the workflow runs `ci` alone under each project's budget. A failure blocks completion.
-
-A failed check returns the reason to the architect within the planning limit. If attempts run out, the program
-keeps the diagnosis in T3 and leaves its pull requests in draft. GitHub gets the failing step and a link.
+Before completion review, the program checks the map and root, then checks changed members in parallel.
+Each needs a clean program branch and green CI at the cited commit. Reuse requires the same worktree,
+branch, SHA, gate commands and shared root SHA. Otherwise only `ci` runs, under the project's budget.
+Failures block completion and go back to the architect within the planning limit. After the last attempt
+PRs stay in draft. GitHub gets the failing step names and a link. Private diagnostics stay in T3.
 
 ## Building a milestone
 
@@ -248,7 +246,8 @@ checks left goes down once the owner answered, or at once when they are not aske
   to stop ends the program (`stop` of the architect's result). An "ok" to the agents' choices is an acceptance, which
   makes none of them the owner's decision. An observation, a hint or a wish it acts on (a fault repaired, a wish
   planned). Its `note` answers them, says what it took each for, and asks what a later milestone needs. Once its plan
-  stands, the program checks each comment's id and `lastEditedAt` again before marking it with 👀.
+  stands, the program rechecks comment IDs and `lastEditedAt` in batches before marking them with 👀.
+  It checks each reaction and the returned revision separately, including when only part of a batch succeeds.
   The reaction survives an edit. T3 records the acknowledged edit time and shows a newer edit to the
   architect again. A fresh T3 reads edited comments again. A failed reaction also leaves a comment unread.
   Before completion review, after it and on delivery, the program checks every page for unread revisions absent
@@ -298,14 +297,17 @@ runs in the root's worktree with a bare environment: `PATH`, `HOME`, the user, `
 | `EPIC_STATE` | Private directory for resource IDs, addresses and logins shared by start, E2E and stop. Keep these out of evidence. |
 | `EPIC_EVIDENCE` | the stand's evidence folder. A new QA capture uses a sibling folder with the suffix `-recapture-<random>` |
 
-The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
-them: a secret the system needs is the script's own to load.
+Stack scripts load their own secrets. Services inherit only the variables listed above.
 
 The program keeps all a stack script printed in `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/`, a folder per stand of the
 milestone (`<n>-<k>` of its checks, `<n>` of one brought up for the owner), apart from the evidence: `<script>.out`
 (stdout) and `<script>.log` (stderr), files only the server's user reads. GitHub gets the verdict and a link to T3.
-The owner's T3 question includes the private diagnostics and any instructions for exit 75. QA reads
-`stack-up.out` for addresses and logins. Live output in T3 excludes the stdout of `stack-up`.
+The owner's T3 question includes private diagnostics and any instructions for exit 75. For a running
+stand it gives the command to read `stack-up.out` on the server. QA reads the same file for addresses
+and logins. T3 keeps its contents out of the journal, including live output. A script result uses only
+the last 3000 characters of the visible output for both the excerpt and the last line.
+If a log cannot move into place, the result gives its private capture path. A storage error leaves
+the script's exit code unchanged so that cleanup can still finish.
 
 A lost startup reply can repeat `stack-up` with the same `EPIC_ID` and `EPIC_STATE`. Find and reuse
 resources created during a partial or complete start. One stop must remove them all and leave other stands up.

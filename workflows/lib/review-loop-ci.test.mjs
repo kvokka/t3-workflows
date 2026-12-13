@@ -62,7 +62,13 @@ try {
   git("add", "t3.json");
   git("commit", "-qm", "configure gate");
   const original = git("rev-parse", "HEAD").toString().trim();
+  tool("tail", 'echo "$2" > "$HOME/read-size"; PATH="${PATH#*:}" exec tail "$@"');
   const result = await ciOf(1, { ...options, ci, fix }).run();
+  assert.equal(readFileSync(join(root, "read-size"), "utf8"), "1\n");
+  const lost = await ciOf(1, { ...options, ci: 'rm "$0"' }).run();
+  assert.equal(lost.unreadable, true);
+  assert.match(lost.excerpt, /tail exited 1:.*No such file/);
+  rmSync(join(root, "tail"));
   assert.equal(result.code, 0);
   assert.equal(result.stable, true);
   assert.equal(result.branch, git("branch", "--show-current").toString().trim());
@@ -170,9 +176,11 @@ try {
   assert.equal(checked.code, 0);
   git("switch", "-qc", program);
   const heads = { root: checked.head };
-  await assert.rejects(finalGate({
+  const final = await finalGate({
     branch: program, input: { root: worktree }, run: { id: "final" }, setup: { worktree, places: { root: worktree }, bases: heads },
-  }, { heads }).run(), /Root CI.*failed .*exit 1/);
+  }, { heads }, "goal-ci").run();
+  assert.equal(final.outcome, "failed");
+  assert.match(final.reason, /Root CI.*failed .*exit 1/);
   git("switch", branch);
 
   // Both phases see the root of their wave, even when a parallel loop has replaced its gate.

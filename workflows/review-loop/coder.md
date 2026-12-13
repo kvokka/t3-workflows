@@ -10,7 +10,7 @@ acceptance criteria, run the relevant tests and committed the work, or you reach
 Use the available budget for all useful local work toward the goal. Do not stop at a plan or a partial slice
 while you can advance it safely. Reserve enough time for the commit and handoff.
 The workflow runs full CI outside this session. A fresh coder gets any feedback you need, the task, the commits,
-the last review and subsequent reports, and the owner's answers. Only finished work with green CI goes to review.
+the last review, the latest handoff and the owner's answers. Only finished work with green CI goes to review.
 
 ## The round
 
@@ -112,7 +112,8 @@ through {{quiet}} of silence.
   and which review items you closed. For targeted tests include the outcome, what you tested and any existing
   log path. Identify the tested commit or indicate uncommitted changes. For `ci`, include what remains, why
   you are handing off and the precise next step after the result. Leave enough detail for a new coder to pick
-  up the task without this context.
+  up the task without this context. Carry forward unresolved work, choices awaiting confirmation and
+  evidence needed by the next coder. Earlier reports stay in the checkpoint.
 - Give `question` only with `blocked`. It goes on the linked issue. Keep logs, local paths and private
   handoff details in the report. Ask only for the decision you need.
 {{observations}}
@@ -141,7 +142,9 @@ through {{quiet}} of silence.
 {{returned}}
 </returned>
 
-## The last review and the reports after it, oldest first
+## Previous summary, last review and latest handoff
+
+For missing details only, consult the relevant entries in `t3 workflow store list "{{checkpoint}}" --json`.
 
 <history>
 {{history}}

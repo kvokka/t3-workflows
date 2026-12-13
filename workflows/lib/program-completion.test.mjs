@@ -7,7 +7,7 @@ import { git, assertReviewBrief } from "./test-runtime.mjs";
 
 const { readPrompts } = await import("./shell.mjs");
 const { ARCHITECT } = await import("./sessions.mjs");
-let drafts, briefs, reviews, reviewBriefs, override, submitted;
+let notice, drafts, briefs, reviews, reviewBriefs, override, submitted;
 T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
   if (!thread) assert.deepEqual(model, override ?? ARCHITECT);
   if (name.startsWith("completion-")) {
@@ -48,7 +48,7 @@ const run = (goal, ...answers) => {
   return architect({
     input: { root, goal, base: "main", architect: override, epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
     land: (goal) => Effect.sync(() => { submitted = goal; return { pulls: "" }; }),
-    prompts: { completion, milestone: "{{goal}}", "by-epic": "" }, end: (reason) => Effect.fail(new Error(reason)),
+    prompts: { completion, milestone: "{{goal}}", "by-epic": "" }, end: (reason, _, publicReason) => { notice = publicReason; return Effect.fail(new Error(reason)); },
   }).run();
 };
 try {
@@ -149,6 +149,9 @@ try {
   assert.match(briefs[1], /service CI.*failed/);
   assert.equal(reviewBriefs.length, 0);
   assert.equal(pairs().at(-1), rejected);
+  await assert.rejects(run(text, done, done, done), /service CI.*failed/);
+  assert.match(notice, /Final CI failed.*goal-ci-3\/service.*run=test/);
+  assert.ok(!notice.includes(tmp));
   git(root, "rm", "-q", "reject-service");
   commit(root);
 

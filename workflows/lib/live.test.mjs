@@ -13,7 +13,7 @@ T3.step = (name, _options, body) => Effect.promise(async () => {
 });
 const { live } = await import("./live.mjs");
 const { runScript } = await import("./shell.mjs");
-const cwd = mkdtempSync(join(tmpdir(), "live-"));
+const cwd = process.env.HOME = mkdtempSync(join(tmpdir(), "live-"));
 const shown = () => [...steps].filter(([name]) => name.startsWith("e2e/out-")).map(([, text]) => text);
 try {
   // Whole lines, each once, from both streams, and none of the text a step of the journal already holds in its place.

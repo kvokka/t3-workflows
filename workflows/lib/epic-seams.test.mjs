@@ -216,7 +216,10 @@ try {
   assert.ok(again.startsWith(first));
   assert.match(again.slice(first.length), /Previous attempt.*diagnostics as private data.*failed/s);
   assert.match(loops.get("web"), /use-again-item3/);
-  await assert.rejects(build("stop", { "seam-1-web/use": null, "seam-1-web/use-again": null }), /the owner ended the run/);
+  await assert.rejects(build("stop", {
+    "seam-1-web/use": null, "seam-1-web/use-again": null, "seam-1-mobile/use": null,
+  }), /the owner ended the run/);
+  assert.ok(briefs.has("seam-1-mobile/use") && !briefs.has("seam-1-mobile/use-again"));
   assert.ok(!briefs.has("seam-1-review") && !loops.size);
 } finally {
   if (previousTemp === undefined) delete process.env.TMPDIR;

@@ -3,7 +3,7 @@
 // closed with what became of it.
 import { settledOf } from "./program-keys.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
-import { doorsOf, printed, standDown, standHeads, standUp } from "./program-stack.mjs";
+import { addresses, printed, quoted, standDown, standHeads, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
 import { rootAt } from "./epic-rules.mjs";
 import { checkMap, home } from "./program-places.mjs";
@@ -150,12 +150,10 @@ export const settle = (c) =>
       const diffs = issue && changed.length ? yield* comparisons(c.run.id, at, stored, bases) : [];
       const drafts = yield* publish(`ask-${at}`);
       yield* status(`gh-review-${at}`, ticket, "In review");
-      // The addresses and the logins of the stand, for the owner to try it: in T3 only, never on GitHub.
-      const doors = !needsOwner && up?.code === 0 ? (yield* step(`doors-${at}`, { returns: S.String }, doorsOf(stand))).trim() : "";
       const details = [
         unavailable && `## Preview unavailable\n\n${eligible.reason}`,
         needsOwner && `## Prerequisite\n\n${blocker.tail.trim() || "The script gave no instructions."}\n\n${printed(stand, blocker.output)}`,
-        doors && `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\``,
+        !needsOwner && up?.code === 0 && `## The stand's addresses and logins\n\nOn the T3 server, run \`cat ${quoted(up.addresses ?? addresses(stand))}\`.`,
         !shown && up?.code && !needsOwner && `${up.tail}\n\n${printed(stand, "stack-up")}`,
         seen(),
         bullets(stored.repos.map((r) => `${r.repo}: ${r.worktree}`)),
@@ -193,7 +191,7 @@ export const settle = (c) =>
               up === null
                 ? "No stand was started."
                 : up.code === 0
-                  ? "The stand is up until you answer. Find its addresses and logins in T3."
+                  ? "The stand is up until you answer. See T3 for access instructions."
                   : `The stand did not start (stack-up exited ${up.code}).`,
               diffs.length && `What merging it adds to ${branch}:\n${diffs.join("\n")}`,
               ticket && `The milestone on GitHub: ${ticket}`,
