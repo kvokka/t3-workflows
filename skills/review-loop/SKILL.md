@@ -6,8 +6,10 @@ description: Use when the user asks to run, start or send a task to the review l
 # review-loop
 
 The workflow `review-loop` (`~/.t3/workflows/review-loop.mjs`) gives the task to a coder with a goal.
-Full CI runs outside the session. Only finished work with green CI goes to review. A fresh coder gets CI
-feedback or review findings. The run works on the checked-out branch in this thread's worktree or project
+Full CI runs outside the session. Only finished work with green CI on a clean commit goes to review.
+The review passes when that commit stays clean and unchanged and the reviewer finds no blockers.
+The score is informational. A fresh coder gets CI feedback or review findings.
+The run works on the checked-out branch in this thread's worktree or project
 checkout and reports to this thread. It asks the owner for decisions that block the work.
 `~/.t3/workflows/review-loop/README.md` describes it, `~/.t3/workflows/README.md` what to
 do when a run does not go on. You start the run; you do not do the task.
@@ -62,12 +64,16 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 
 ## More rounds
 
-A run is never extended: a new run with `"continue": "<run id>"` goes on from an ended one, with its task, reports,
-reviews, the owner's answers and base, and fresh limits on CI and reviews. A `task` given with it is the owner's
-follow-up, added to the old task; leave it out for more rounds of the same task. The run refuses to start while the
-run it continues has not ended. A `paused` run waits on a step that failed: once its cause is fixed, `t3 workflow
-resume <run>` runs it again; cancel it, and go on with `continue`, only when T3 answers that its version is not
-registered. Wait for cancellation cleanup before touching the tree. Use the original worktree and branch,
+A new run with `"continue": "<run id>"` takes over the ended run's task, reports, reviews, owner answers and base.
+The coder gets the previous CI diagnostics. The new run has fresh limits and must run its own CI.
+If setup failed before `keep-setup` succeeded, continue the last run that saved a checkpoint.
+If none did, start the original task again with its base. In either case, include any follow-up from the
+owner that the checkpoint lacks.
+
+With `continue`, a `task` adds the owner's follow-up. Leave it out for more rounds of the same task.
+The previous run must have ended. If it is `paused`, fix the failed step and run `t3 workflow resume <run>`.
+Cancel it and use `continue` only when T3 says its version is not registered.
+Wait for cancellation cleanup before touching the tree. Use the original worktree and branch,
 with HEAD descended from the original base. The tree must be clean for it: commit or stash, with the user's consent, what a session that was cut off
 left. `t3 workflow list --subject "$T3CODE_THREAD_ID"` lists the runs this thread started.
 
@@ -77,8 +83,8 @@ t3 workflow start review-loop --key "<slug>-$(date +%Y%m%d-%H%M)" \
     '{$project, $thread, $continue}')"
 ```
 
-The other fields of the input (`ci`, `base`, `passScore`, `ciCycles`, `reviews`, `summarizer`) are in "The input" of
-`~/.t3/workflows/review-loop/README.md`: pass what the user asks for.
+Pass the optional fields the user requests. Use positive integers for `ciCycles` and `reviews`.
+See “The input” in `~/.t3/workflows/review-loop/README.md` for defaults, `ci`, `base` and `summarizer`.
 
 For a stuck session, keep the diagnostics inside T3. Only the user can approve `again` after checking
 that the previous session has ended. Withdrawing the question stops the run.

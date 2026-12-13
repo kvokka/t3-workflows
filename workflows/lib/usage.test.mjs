@@ -152,22 +152,23 @@ const journal = (id, name, result, status = "completed") =>
   db.prepare("INSERT INTO workflow_steps (run_id, name, kind, status, result_json) VALUES (?, ?, 'step', ?, ?)")
     .run(id, name, status, JSON.stringify(result));
 const counts = (id, name, value) => journal(id, name, { outcome: "done", value: toText(value) });
-const offers = { proposed: 3, accepted: 2, rejected: 1, confirmed: 0, withdrawn: 0 };
+const offers = { proposed: 3, accepted: 2, rejected: 1, confirmed: 0, reused: 0, withdrawn: 0 };
 counts("other", "lessons-coder-1", offers);
 counts("e", "lessons-coder-1", offers);
 counts("l", "expire-hints", { expiredUnused: 999 });
-counts("l", "lessons-coder-1", offers);
+counts("l", "lessons-coder-1", { ...offers, confirmed: 1, reused: 1 });
 counts("l", "hints-reviewer-1-again", { shown: 2, invalidated: 0, hints: [{ action: "private instructions", files: ["private.txt"] }] });
 counts("l", "lessons-reviewer-1-again", { ...offers, confirmed: 1, withdrawn: 1 });
 counts("stand", "hints-coder-2-again-2", { shown: 1, invalidated: 2, hints: [] });
 const til = tilMarkdown(db, "p");
-assert.match(til, /^<details><summary>TIL · 2 new · 3 shown · 1 confirmed<\/summary>/);
+assert.match(til, /^<details><summary>TIL · 1 reused in other runs · 3 shown<\/summary>/);
 assert.ok(til.includes("| Activity | Coder | Reviewer | Total |"));
 assert.ok(til.includes("| proposed | 3 | 3 | **6** |"));
 assert.ok(til.includes("| accepted | 2 | 2 | **4** |"));
 assert.ok(til.includes("| rejected | 1 | 1 | **2** |"));
 assert.ok(til.includes("| shown | 1 | 2 | **3** |"));
-assert.ok(til.includes("| confirmed | 0 | 1 | **1** |"));
+assert.ok(til.includes("| confirmed | 1 | 1 | **2** |"));
+assert.ok(til.includes("| reused | 1 | 0 | **1** |"));
 assert.ok(til.includes("| withdrawn | 0 | 1 | **1** |"));
 assert.ok(til.includes("| invalidated | 2 | 0 | **2** |"));
 assert.doesNotMatch(til, /private|999|partial/);
@@ -175,7 +176,7 @@ journal("stand", "lessons-coder-2-again-2", { outcome: "failed", reason: "privat
 journal("stand", "hints-reviewer-2", null, "failed");
 counts("l", "lessons-coder-2", { ...offers, accepted: "private" });
 const partial = tilMarkdown(db, "p");
-assert.match(partial, /1 confirmed · partial/);
+assert.match(partial, /1 reused in other runs · 3 shown · partial/);
 assert.match(partial, /missing or failed results: 3/);
 assert.doesNotMatch(partial, /private/);
 console.log("ok");

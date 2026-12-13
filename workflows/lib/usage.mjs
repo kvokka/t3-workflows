@@ -219,7 +219,7 @@ export const contextMarkdown = (rows) => {
 
 // Read each named step once, regardless of its attempts. The expiry sweep covers unrelated projects.
 // Only the numeric fields below may reach GitHub. The hints themselves and errors stay in T3.
-const fields = ["proposed", "accepted", "rejected", "shown", "confirmed", "withdrawn", "invalidated"];
+const fields = ["proposed", "accepted", "rejected", "shown", "confirmed", "reused", "withdrawn", "invalidated"];
 const lookup = ["shown", "invalidated"];
 const observed = fields.filter((k) => !lookup.includes(k));
 const empty = () => Object.fromEntries(fields.map((field) => [field, 0]));
@@ -261,16 +261,16 @@ export const tilMarkdown = (db, runId) => {
     }
   }
   if (!found) return "";
-  const added = total.accepted - total.confirmed - total.withdrawn;
   return [
-    `<details><summary>TIL · ${added} new · ${total.shown} shown · ${total.confirmed} confirmed${missing ? " · partial" : ""}</summary>`,
+    `<details><summary>TIL · ${total.reused} reused in other runs · ${total.shown} shown${missing ? " · partial" : ""}</summary>`,
     "",
     "| Activity | Coder | Reviewer | Total |",
     "| --- | ---: | ---: | ---: |",
     ...fields.map((k) => `| ${k} | ${roles.coder[k]} | ${roles.reviewer[k]} | **${total[k]}** |`),
     "",
     "Accepted includes new hints, confirmations and withdrawals. Shown counts appearances in briefs. " +
-      "Confirmed counts reported use with fresh evidence. Invalidated counts matches withheld because cited files changed.",
+      "Confirmed counts reported use with fresh evidence. Reused counts confirmations outside the run that offered the hint. " +
+      "Invalidated counts matches withheld because cited files changed.",
     ...(missing ? ["", `Partial counts. Steps with missing or failed results: ${missing}.`] : []),
     "",
     "</details>",

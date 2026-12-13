@@ -27,7 +27,7 @@ try {
   git(root, "add", "epic.json", "t3.json");
   git(root, "commit", "-qm", "other project state");
   const runs = [];
-  const limits = { ciCycles: 5, reviews: 2, passScore: 0 };
+  const limits = { ciCycles: 5, reviews: 2 };
   let checked;
   Object.assign(T3, {
     ask: (name, { data, choices }) => Effect.sync(() => {
@@ -60,8 +60,8 @@ try {
         return { runId: "next" };
       }
       assert.equal(name, "review-loop");
-      const { ciCycles, reviews, passScore } = input;
-      assert.deepEqual({ ciCycles, reviews, passScore }, limits);
+      const { ciCycles, reviews } = input;
+      assert.deepEqual({ ciCycles, reviews }, limits);
       assert.deepEqual(input.waited, { run: "parent", tag: "m1" });
       const { worktree } = input;
       const scripts = [

@@ -11,6 +11,7 @@ const keptFields = {
   ...locationFields,
   history: S.Array(S.String),
   evidence: S.Array(S.String), // CI and check results with log paths, kept separate from reports and summaries
+  feedback: S.String, // last attempt with a bounded diagnostic for the next coder
   answers: S.Array(S.String),
   round: S.Number, // the last round it reached
 };

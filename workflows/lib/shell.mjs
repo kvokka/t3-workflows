@@ -207,9 +207,13 @@ export const loopPassed = (result) => result?.disposition === "passed";
 export const loopFields = {
   ciCycles: S.optional(S.Number),
   reviews: S.optional(S.Number),
-  passScore: S.optional(S.Number),
 };
-export const loopLimits = ({ ciCycles = 15, reviews = 3, passScore = 9 } = {}) => ({ ciCycles, reviews, passScore });
+export const loopLimits = ({ ciCycles = 15, reviews = 3 } = {}) => ({ ciCycles, reviews });
+export const invalidLimits = ({ milestones, ciCycles, reviews }) => {
+  const positive = (n) => n === undefined || (Number.isSafeInteger(n) && n > 0);
+  if (!positive(milestones)) return "milestones must be a positive integer";
+  if (!positive(ciCycles) || !positive(reviews)) return "ciCycles and reviews must be positive integers";
+};
 
 // What the loop leaves for the run that waits for it.
 export const LoopResult = S.Struct({

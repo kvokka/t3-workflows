@@ -32,6 +32,12 @@ an ordinary message for a structured result, so the prompt asks the coder to set
 The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
+The loop checks each complete message against T3’s 120,000-character limit. It first shortens log output,
+keeping the commit and log paths. If necessary, it links a read-only copy of the wave’s shared rules.
+The task, owner answers and blocking findings stay in the message. If the remaining brief still cannot fit,
+the session gets a link to the complete brief and must read it before work. Keep the run’s temporary
+directory available to sessions on the server. Its files may include private instructions and diagnostics.
+
 | Coder status | What happens next |
 |---|---|
 | `done` | The coder considers the whole task ready. Passing CI on a clean commit opens review once the repository has answered its neighbours. |
@@ -54,7 +60,9 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
    repeats this step on the new SHA. It allows at most two fix commits per cycle. A timeout, failed tool,
    unexpected edit, moving HEAD, hook refusal or failure to converge returns the evidence to a fresh coder
    while cycles remain. The workflow trusts the project's fixer to select the right edits.
-   The full gate runs on the final clean commit. Nothing written by that command is ever auto-committed.
+   A dirty handoff skips the fixer and still runs full CI for feedback. The next coder sees the revision,
+   uncommitted path count and diagnostics. Only a stable clean commit can pass.
+   Nothing written by full CI is ever auto-committed.
    Each attempt writes its own file under
    `$TMPDIR/review-loop-<id>/`, both streams in the order they came. The next coder and the reviewer get each
    attempt's exit code, duration, log path and commit. For a failed final attempt the next coder also gets
@@ -78,11 +86,10 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
    and the usual rules for required coverage still apply. The owner uses the score
    out of ten as a quick indicator of the work's state. [The score](reviewer.md#the-score) ranges from
    a missing core (0–3) through partial work (4–6) and a working core with blockers (7–8) to requirements
-   met (9) and no material concerns (10). A pass requires both the configured `passScore` and no blockers.
-   Even a 10 with a blocker goes back to a fresh coder and full CI, as does a changed worktree.
+   met (9) and no material concerns (10). The score is informational. A blocking finding or a changed
+   worktree sends the task back to a fresh coder and full CI. Desirable findings alone start no new cycle.
 
-   A score below `passScore` without a blocking finding contradicts the verdict. T3 asks the same reviewer
-   to correct the structured result in context, as it does for a score outside 0–10 or a blank finding.
+   T3 asks the same reviewer to correct a score outside 0–10 or a blank finding.
    Each correction belongs to the same review, with no new coder or CI cycle. If T3 exhausts its corrections,
    the loop stops without passing. The failed agent step holds the reason. Only valid reviews enter the
    history and update the score.
@@ -107,6 +114,8 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
 - **Offer.** In a clean worktree, `lib/lessons.mjs` checks the fields, tracked paths and a quoted source line.
   It keeps the first offer for a symptom, condition and set of files in scope. It folds case, Unicode forms and
   whitespace in the text and sorts the paths. A repeat or a competing action cannot overwrite it.
+  When the run ends, including cancellation, the loop removes its unconfirmed offers so another run
+  can offer the same lead independently. Confirmations and withdrawals survive cleanup.
 - **Confirm.** Only the originating run sees a new hint until another session explicitly reports using it.
   That session must give its displayed ID and a different whole line from its files. The loop checks the line
   against the worktree and refuses evidence already used or quoted from the session's brief, including the
@@ -145,8 +154,8 @@ Each selection fits at most three entries in 1,400 characters across all project
 ### Reading the counts
 
 On a program's main GitHub issue, expand **TIL** beside Tokens and Context in the report of a merged or dropped
-milestone. The table adds up that milestone's loops by role, including work on the stand. New hints are accepted
-observations less confirmations and withdrawals. Counts describe events during the milestone, so a hint can be
+milestone. The table adds up that milestone's loops by role, including work on the stand. The heading counts
+confirmations with fresh evidence in a different run from the one that offered the hint. Counts describe events during the milestone, so a hint can be
 shown more than once. The report marks partial counts when a step failed or its result cannot be read. It omits
 hint text and evidence, and leaves the sweep across projects in T3.
 
@@ -157,7 +166,7 @@ drops that receipt when the run ends.
 | Step | What it counts |
 |---|---|
 | `hints-<session>` | `shown` counts hints put in the brief, even if the session fails. `invalidated` counts relevant hints withheld at this lookup because a cited file changed or disappeared. Another branch, different rules, owner answers or CI do not count. |
-| `lessons-<session>` | `proposed` counts all observations. `accepted` counts stored offers, confirmations and withdrawals. The rest are `rejected`, including duplicates and excess items. `conflict` marks a lost race. `confirmed` and `withdrawn` are parts of `accepted`. Only `confirmed` records reported reuse with fresh evidence. |
+| `lessons-<session>` | `proposed` counts all observations. `accepted` counts stored offers, confirmations and withdrawals. The rest are `rejected`, including duplicates and excess items. `conflict` marks a lost race. `confirmed` and `withdrawn` are parts of `accepted`. `confirmed` counts uses supported by fresh evidence. Its subset `reused` counts uses outside the originating run. |
 | `expire-hints` | Before the first lookup, the loop sweeps all projects. `expiredUnused` counts expired entries removed without a confirmation or withdrawal, even if shown. Evictions at the size limit are excluded. |
 
 A session with no observations has no `lessons` step. A failed step shows its error in place of counts. The
@@ -170,8 +179,6 @@ or not finished), breaks something named (a "done when" criterion or a rule of t
 what a real user gets on an input that really occurs), is in scope, is shown and not speculated, is one checkable
 defect, and asks for no more rigor than the task and the code around it. Everything else is a `desirable` finding or
 "Unverified" and does not lower the score. A class of items found again every round is judged once.
-Optional polish can wait even when the owner sets `passScore` to 10. Without blockers the reviewer must
-meet the configured threshold. A lower threshold never excuses a blocking defect.
 
 ## Published text
 
@@ -231,7 +238,7 @@ raises a budget: it is the owner's.
 ## The end
 
 A run ends when review passes, the owner stops it or the next required check would exceed its limit.
-A low score never passes by exhaustion. A summarizer then writes, from every report and review of the run, one
+A summarizer then writes, from every report and review of the run, one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in
 T3's store under `run-results/<run id>`. A cancelled run sends no summary: one of its own tells `thread` and its issue
@@ -243,7 +250,9 @@ no summary.
 
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports and
 reviews with scores, recent CI and check results with log paths, the owner's answers and the base.
-Round numbers continue and both budgets start fresh. A `task` given with it is a follow-up added to the old task.
+The loop saves the round immediately after CI, then adds the results of requested checks before review. The next coder sees the
+previous attempt’s phase, SHA, exit code, tree state, log path and a short diagnostic when available.
+The new run must perform its own CI. Round numbers continue and both budgets start fresh. A `task` given with it is a follow-up added to the old task.
 A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
 `t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
 T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
@@ -260,7 +269,8 @@ it `epic` too: its id, the repository's name and the [rules of the system](../ep
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
 no answer. T3 requires the whole `requests` list in an epic coder's result, even when empty. It asks the same
-thread to correct duplicate ids or replies outside the incoming list before the workflow updates the board.
+thread to correct duplicate ids, recipients outside the other repositories with tasks, or replies outside
+the incoming list before the workflow updates the board.
 See [Requests](../epic/README.md#requests).
 
 ## The input
@@ -273,7 +283,6 @@ See [Requests](../epic/README.md#requests).
 | `continue` | | an ended run to go on from |
 | `ci` | the `ci` script of `t3.json` | one-off full CI for a standalone run |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
-| `passScore` | `9` | the minimum passing score from 0 to 10 |
 | `ciCycles` | `15` | full CI cycles across the entire run, including fixes after review |
 | `reviews` | `3` | independent reviews, including the first |
 | `summarizer` | GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |

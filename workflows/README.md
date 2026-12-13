@@ -311,7 +311,7 @@ pull requests remain best effort.
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
-| The output of a loop's CI and of the checks its coders requested | `$TMPDIR/review-loop-<id>/` |
+| A loop’s CI and check logs and any [briefs saved to files](review-loop/README.md#a-round) | `$TMPDIR/review-loop-<id>/` |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
 
@@ -332,6 +332,10 @@ changes it does not hold, and that one stays). Every other worktree, and the bra
 once the work is merged (`git worktree remove`, `git branch -d`).
 
 ## Limits
+
+Supply positive integers for `milestones`, `ciCycles` and `reviews`. A program takes the loop limits
+under `epic`. The workflows check them before planning. `/t3 resume` checks the restored settings
+with your changes before starting another run.
 
 T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
 attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread

@@ -33,10 +33,14 @@ Object.assign(T3, {
     records.set("run-results/build", { disposition: "passed", head: git(input.worktree, "rev-parse", "HEAD") });
     return { runId: "build" };
   }),
+  ask: (name, options) => {
+    calls.push([name, options]);
+    return Effect.succeed({ value: options.kind === "plan" ? { choice: "approve" } : { choice: "answer", reason: "Use b" } });
+  },
   stop: (reason) => Effect.fail(new Error(reason)),
   agent: { try: (name, options) => {
     calls.push([name, options]);
-    if (name === "plan-1" || name === "plan-2") {
+    if (name === "plan-4" || name === "plan-5") {
       // Move the main checkout both before and after the scout added by the draft.
       writeFileSync(join(b, "t3.json"), "{}");
       writeFileSync(join(b, "extra"), name);
@@ -45,6 +49,9 @@ Object.assign(T3, {
     const value = name === "select-1" ? { repos: ["unknown"] }
       : name === "select-2" ? { repos: ["a"] }
       : name.startsWith("scout-") ? { involved: true, digest: name }
+      : name === "plan-1" ? { ...plan, repos: [], question: "Who owns the missing guide?" }
+      : name === "plan-2" ? { ...plan, question: "Should b publish it?" }
+      : name === "plan-3" ? { ...plan, repos: [], question: " " }
       : name.startsWith("plan-") ? plan : null;
     return Effect.succeed(value ? { outcome: "done", value, thread: "architect" } : { outcome: "failed", reason: "no session" });
   } },
@@ -83,20 +90,28 @@ try {
   commit(root);
 
   writeFileSync(join(a, "t3.json"), "{}");
-  await epic.body({ root, task: "build", ciCycles: 7, reviews: 4, planReviewers: [] }, { id: "selected" }).run();
-  assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), ["select-1", "select-2", "scout-a", "plan-1", "scout-b", "plan-2"]);
-  assert.equal(calls[1][1].thread, "architect");
-  assert.equal(calls[3][1].thread, "architect");
-  assert.match(calls[3][1].brief, /7 full CI cycles and 4 reviews/);
-  assert.match(calls[5][1].brief, /scout-b/);
-  for (const [i, project] of [[2, a], [4, b]]) {
-    const { workspace } = calls[i][1];
-    assert.equal(calls[i][1].project, project);
+  await epic.body({ root, task: "build", ciCycles: 7, reviews: 4, approvePlan: true, planReviewers: [] }, { id: "selected" }).run();
+  // Ask before validating an incomplete plan or scouting more repositories. Only a runnable plan reaches approval.
+  assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), [
+    "select-1", "select-2", "scout-a", "plan-1", "owner-1", "plan-2", "owner-2", "plan-3", "plan-4", "scout-b", "plan-5", "owner-3",
+  ]);
+  const seen = Object.fromEntries(calls);
+  for (const name of ["select-2", "plan-1", "plan-2", "plan-3", "plan-4", "plan-5"]) assert.equal(seen[name].thread, "architect");
+  assert.match(seen["plan-1"].brief, /7 full CI cycles and 4 reviews/);
+  assert.match(seen["owner-1"].data.body, /Who owns the missing guide/);
+  assert.match(seen["plan-2"].brief, /Use b/);
+  assert.match(seen["owner-2"].data.body, /Should b publish it/);
+  assert.match(seen["plan-4"].brief, /no repository a task/);
+  assert.match(seen["plan-5"].brief, /scout-b/);
+  assert.equal(seen["owner-3"].kind, "plan");
+  for (const [name, project] of [["scout-a", a], ["scout-b", b]]) {
+    const { workspace } = seen[name];
+    assert.equal(seen[name].project, project);
     assert.notEqual(workspace.worktreePath, project);
     assert.equal(readFileSync(join(workspace.worktreePath, "t3.json"), "utf8"), ci);
     assert.equal(git(workspace.worktreePath, "branch", "--show-current"), "epic/selected");
   }
-  assert.equal(loop.worktree, calls[4][1].workspace.worktreePath);
+  assert.equal(loop.worktree, seen["scout-b"].workspace.worktreePath);
   assert.equal(loop.base, base);
   assert.equal(git(loop.worktree, "rev-parse", "HEAD"), base);
   assert.notEqual(git(b, "rev-parse", "HEAD"), base);

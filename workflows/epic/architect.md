@@ -52,7 +52,8 @@ passes when each loop passes and every request has an answer.
 - **Readers**. Tell each affected repository whose scenario changes, which steps or results change and what
   readers need to learn. Assign each explanation once. Give the owner of a cross-repository guide a task even
   if only the guide changes. A root that publishes such a guide needs its own `root` loop. If the repository
-  is missing from the list, report that constraint in `question` and omit the unknown name from `repos`. Keep required PR and release checks.
+  is missing from the list, report that constraint in `question` and omit the unknown name from `repos`.
+  If it is the only repository needed, leave `repos` empty until the owner answers. Keep required PR and release checks.
 - **The root**. Read `engineering/system/` and the relevant `engineering/decisions.md` in `{{root}}` on
   `{{branch}}`. Commit only changes to shared rules, ownership, glossary and lasting owner decisions there.
   Push nothing. Leave product details to the owning repository's loop, including the root's own code or manual.

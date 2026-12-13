@@ -1,11 +1,13 @@
 // Exercise the whole loop with scripted agents, CI, worktree snapshots and owner answers.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
+const tmp = process.env.TMPDIR;
+process.env.TMPDIR = root;
 const project = join(root, "o", "paint");
 mkdirSync(project, { recursive: true });
 const writeGate = (command) => writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
@@ -16,7 +18,7 @@ const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
 const clean = { head: "h", dirty: 0 };
-const green = { ...clean, stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
+const green = { ...clean, phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const { step } = T3;
 T3.ask = () => Effect.sync(() => owner.shift());
@@ -26,6 +28,7 @@ let owner, briefs, sessions, steps, calls, corrections;
 T3.step = fakeStep((name, options, body) => {
   if (/^(ci|checks)-\d+$/.test(name)) calls.push(name);
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
+  if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name in steps) return Effect.succeed(steps[name]);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed(green);
@@ -34,6 +37,8 @@ T3.step = fakeStep((name, options, body) => {
 });
 T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
   calls.push(name);
+  assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
+  briefs[name] = brief;
   if (name === "summary") return { outcome: "done", value: "the summary" };
   if (thread) {
     assert.equal(thread.threadId, name.split("-again")[0]);
@@ -42,10 +47,12 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   } else assert.deepEqual(model, name.startsWith("coder-")
     ? { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] }
     : { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] });
-  if (!thread && name.startsWith("reviewer-")) assertReviewBrief(brief);
+  if (!thread && name.startsWith("reviewer-")) {
+    const saved = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
+    assertReviewBrief(saved ? readFileSync(saved[1], "utf8") : brief);
+  }
   assert.equal("checks" in returns.fields, name.startsWith("coder-"));
   assert.ok(name in sessions, `unexpected session ${name}`);
-  briefs[name] = brief;
   const session = sessions[name];
   if (typeof session === "function") return { outcome: "done", value: session() };
   if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
@@ -129,6 +136,36 @@ try {
   assert.match(briefs["reviewer-3"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-3"], /palette trace/);
 
+  // A new run never takes credit for a previous attempt, even if the SHA is unchanged.
+  const resume = async (ended) => {
+    const snapshot = structuredClone(records.get("review-loop/runs/loop-test"));
+    await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: { ...snapshot, ended } } },
+      { continue: "previous", task: "try another brush" });
+    assert.deepEqual(calls, ["coder-2", "ci-2", "reviewer-2", "summary"]);
+    assert.match(briefs["coder-2"], /Previous attempt only/);
+    return briefs["coder-2"];
+  };
+  for (const phase of ["ci", "ci-fix"]) {
+    const failed = { ...red, phase, stable: false, dirty: 2, log: "failed.log", excerpt: "long".repeat(4000) + "bad brush" };
+    await run({ "coder-1": feedback }, { "gate-1": { outcome: "done", value: { ci: "check", fix: "tidy" } }, "ci-1": failed }, { ciCycles: 1 });
+    const brief = await resume("stopped");
+    assert.match(brief, new RegExp(phase + " .*exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush", "s"));
+    assert.doesNotMatch(brief, /(?:long){1000}/);
+  }
+  await assert.rejects(run({ "coder-1": { ...feedback, checks: [requestCheck] } },
+    { "ci-1": red, "checks-1": new Error("cancelled during checks") }), /cancelled during checks/);
+  assert.match(await resume("cancelled"), /exited 1.*ci.log.*bad brush/s);
+  await assert.rejects(run({
+    "coder-1": { ...done, report: "changed paint" },
+    "reviewer-1": () => { throw new Error("cancelled during review"); },
+  }), /cancelled during review/);
+  const resumed = await resume("cancelled");
+  assert.match(resumed, /changed paint/);
+  assert.match(resumed, /exited 0.*at h,.*ci.log/s);
+  await run(confirm, { "ci-1": { ...green, dirty: 1, stable: false }, "ready-1": { head: "moved", dirty: 2 } });
+  assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
+  assert.match(briefs["coder-2"], /1 uncommitted paths.*After checks: moved, 2 uncommitted paths/s);
+
   const long = { command: "mix".repeat(3000), why: "blend".repeat(3000) };
   const stale = "obsolete".repeat(990);
   await run({ "coder-3": { ...done, checks: [long] }, "reviewer-3": pass }, {
@@ -162,27 +199,18 @@ try {
 
   const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
   const one = { ciCycles: 1, reviews: 1 };
-  const checked = (review, input = {}) => run({ "coder-1": done, "reviewer-1": review }, {}, { ...one, ...input });
-  const corrected = await checked([low, suggestion, pass]);
-  assert.deepEqual([corrected.ciCycles, corrected.reviews, corrected.score], [1, 1, 9]);
+  const checked = (review) => run({ "coder-1": done, "reviewer-1": review }, {}, one);
+  const suggested = await run({ "coder-1": done, "reviewer-1": suggestion });
+  assert.deepEqual([suggested.ciCycles, suggested.reviews, suggested.score], [1, 1, 8]);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
-  assert.equal(corrections.length, 2);
-  for (const reason of corrections) assert.match(reason, /blocking.*9/);
+  assert.deepEqual(corrections, []);
+  assert.match(suggested.outcome, /^passed/);
   assert.match(briefs["reviewer-1"], /0–3.*4–6.*7–8.*9.*10/s);
-
-  assert.match(await checked([low, suggestion, low]), /not passed: review 1.*no valid result/);
-  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
+  assert.match(await checked(null), /no valid result.*reviewer-1/);
   assert.equal(records.get("run-results/loop-test").disposition, "stopped");
   assert.equal(records.get("run-results/loop-test").score, null);
-  assert.match(await checked(null), /no valid result.*reviewer-1/);
-  assert.match((await checked(suggestion, { passScore: 8 })).outcome, /^passed/);
-  assert.match((await checked([pass, { ...pass, score: 9.5 }], { passScore: 9.5 })).outcome, /^passed/);
-  assert.match(corrections[0], /9\.5/);
-  const perfect = await checked([suggestion, { ...suggestion, score: 10 }], { passScore: 10 });
-  assert.equal(perfect.score, 10);
-  assert.match(await checked({ ...bug, score: 10 }, { passScore: 0 }), /blocking findings/);
-  assert.match(await checked([low, { ...bug, score: 6 }]), /score 6.*under 9.*blocking findings/);
-  assert.equal(records.get("run-results/loop-test").score, 6);
+  assert.match(await checked({ ...bug, score: 10 }), /blocking findings/);
+  assert.equal(records.get("run-results/loop-test").score, 10);
 
   for (const state of [
     { "ready-1": moved }, { "ready-1": { ...clean, dirty: 1 } },
@@ -210,17 +238,16 @@ try {
     assert.equal(stored.head, changed.head);
     assert.equal(stored.outcome, changed.outcome);
   }
-  assert.match(await run({}, {}, { passScore: 11 }), /passScore/);
 
   const pending = { from: "client", to: "paint", id: "swatches", need: "list", why: "selector", answer: null };
   const board = { "board-1": { rows: [] }, "board-save-1": "", "board-gate-1": { rows: [pending] } };
-  assert.match(await run({ "coder-1": { ...done, requests: [] } }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "" } }),
+  assert.match(await run({ "coder-1": { ...done, requests: [] } }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "", working: ["paint", "client", "palette"] } }),
     /CI limit reached.*swatches/);
 
   // Opening a round cannot acknowledge an answer. An invalid handoff and an owner stop leave it due.
   const { board: rows, declare, unseen } = await import("./requests.mjs");
   const request = { to: "palette", id: "mix", need: "colours", why: "preview" };
-  const epic = { id: "art", repo: "paint", rules: "" };
+  const epic = { id: "art", repo: "paint", rules: "", working: ["paint", "client", "palette"] };
   await declare("art", "paint", [request], [], []).run();
   await declare("art", "palette", [], [{ from: "paint", id: "mix", status: "done", note: "use blue" }], await rows("art").run()).run();
   const invalid = { ...blocked, question: " ", requests: [request] };
@@ -244,7 +271,42 @@ try {
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);
   assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);
+  // A long log yields first. Only move rules if the rendered prompt still exceeds the limit.
+  const task = "Keep the palette accessible.".padEnd(18_912, "a");
+  const rules = "Apply the design policy.".padEnd(73_688, "r");
+  const longCI = { ...red, excerpt: "trace".repeat(2400) + "bad brush" };
+  const handoff = { ...feedback, requests: [], report: "brush".repeat(600) };
+  const ready = { ...done, requests: [] };
+  await run({ "coder-1": handoff, "coder-2": ready, "reviewer-2": pass },
+    { "ci-1": longCI }, { task, epic: { ...epic, rules } });
+  assert.ok(briefs["coder-2"].includes(rules));
+  assert.ok(!briefs["coder-2"].includes(longCI.excerpt));
+  assert.match(briefs["coder-2"], /at h,.*ci.log.*bad brush/s);
+
+  const largeRules = rules.repeat(2);
+  const frozen = (brief) => /wave in full at `([^`]+)`/.exec(brief)[1];
+  owner = [{ value: { choice: "answer", reason: "Use teal" } }];
+  await run({ "coder-1": { ...blocked, requests: [] }, "coder-2": ready, "reviewer-2": bug,
+    "coder-3": ready, "reviewer-3": pass }, {}, { task, epic: { ...epic, rules: largeRules } });
+  const path = frozen(briefs["coder-1"]);
+  assert.equal(readFileSync(path, "utf8"), largeRules);
+  for (const name of ["coder-3", "reviewer-3"]) {
+    assert.equal(frozen(briefs[name]), path);
+    assert.ok(briefs[name].includes(task));
+    assert.match(briefs[name], /wrong colour/);
+    assert.match(briefs[name], /Use teal/);
+  }
+
+  // Even a task too long to fit by itself reaches the agent in full, including the last criterion.
+  const huge = task.repeat(7) + "Final criterion";
+  await run({ "coder-1": done, "reviewer-1": pass }, {}, { task: huge });
+  for (const prompt of Object.values(briefs)) {
+    const file = /evidence in `([^`]+)`/.exec(prompt)[1];
+    assert.ok(readFileSync(file, "utf8").includes(huge));
+  }
 } finally {
+  if (tmp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = tmp;
   rmSync(root, { recursive: true, force: true });
 }
 
