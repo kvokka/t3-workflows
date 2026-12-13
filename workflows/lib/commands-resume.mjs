@@ -1,12 +1,11 @@
 // What `/t3 resume` finds on an issue (github-comment.mjs): the runs there that cannot go on by themselves, and the
 // work an ended epic leaves for the epic that goes on with it.
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { readConfig, worktreePath } from "./epic-repos.mjs";
+import { madeFor, readConfig } from "./epic-repos.mjs";
 import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { recover, shelve } from "./program-places.mjs";
-import { claim, verifyTree } from "./ownership.mjs";
+import { claim, verifyTree, worktrees } from "./ownership.mjs";
 import { childrenOf, drainChildren, exec, findRun, git, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
@@ -41,7 +40,8 @@ export const wake = (run) =>
   );
 
 // The work the epics `ids` of one issue, newest first, left in the repositories of `root`, as the text of a task; null
-// when they left none. The ids are the issue's, not T3's, which may not know the runs. What a session had not committed goes to a stash first, as a stopped milestone's does.
+// when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
+// own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
 export const begunBy = (root, ids, self, base = "HEAD") =>
   Effect.gen(function* () {
     for (const id of ids) {
@@ -52,14 +52,23 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
     const epics = ids.map((id) => ({ id, workflow: EPIC }));
     const { repos } = yield* readConfig(root, true, base);
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
+    const branches = epics.map(branchOf);
     for (const path of new Set(Object.values(places))) {
-      yield* recover(path, epics.map(branchOf));
-      for (const branch of epics.map(branchOf)) {
-        const tree = worktreePath(path, branch);
-        if (!existsSync(tree)) continue;
+      yield* recover(path, branches);
+      for (const { path: tree, branch } of yield* worktrees(path)) {
+        const i = branches.indexOf(branch);
+        if (i < 0) continue;
         yield* verifyTree(path, tree);
         yield* claim(tree, { id: self });
-        if ((yield* git(tree, "branch", "--show-current")) === branch) yield* shelve(tree, branch);
+        if ((yield* git(tree, "branch", "--show-current")) !== branch)
+          return yield* Effect.fail(new Error(`${tree} moved off ${branch} during recovery`));
+        if (yield* madeFor(tree, `epic/${ids[i]}`)) yield* shelve(tree, branch);
+        else {
+          const status = yield* git(tree, "status", "--porcelain", "--untracked-files=normal");
+          if (status) return yield* Effect.fail(new Error(
+            `Uncommitted changes in ${tree} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n${status}`,
+          ));
+        }
       }
     }
     return yield* leftOf(places, base, epics);

@@ -1,7 +1,8 @@
 // Synthetic checkouts and clock, the workflow journal and store in memory.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { mock } from "node:test";
@@ -134,7 +135,11 @@ try {
   hour += 30 * 24 - 1;
   assert.match(await recall(session("read")), /acceptance/);
   hour++;
+  const allBooks = mock.method(T3.store, "entries");
   await recall(session("elsewhere", { cwd: other }));
+  assert.equal(book().notes.length, 1);
+  assert.equal(await recall(session("local-expiry")), "(none)");
+  assert.equal(allBooks.mock.callCount(), 0);
   assert.equal(book(), undefined);
   assert.equal(journal.get("expire-hints").expiredUnused, 0);
 
@@ -152,6 +157,8 @@ try {
   assert.equal(journal.get("expire-hints").expiredUnused, 1);
   await recall(session("again"));
   assert.equal(journal.get("expire-hints").expiredUnused, 0);
+  assert.equal(allBooks.mock.callCount(), 1);
+  allBooks.mock.restore();
 
   // An invalidation requires a change to a cited file in scope. A different branch or policy does not count.
   const base = git(project, "rev-parse", "HEAD").toString().trim();
@@ -170,7 +177,7 @@ try {
   assert.match(await recall(session("overview")), /acceptance/);
   for (const file of ["AGENTS.md", "engineering/system/rules.md", "engineering/system/rules/lint.md",
     "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-    "engineering/decisions.md", "src/CLAUDE.md", ".codex/hooks.json", "t3.json"]) {
+    "engineering/development.md", "engineering/decisions.md", "src/CLAUDE.md", ".codex/hooks.json", "t3.json"]) {
     write(file, "new policy");
     assert.equal(await recall(session(file)), "(none)", file);
     if (file === "AGENTS.md") write(file, "Use lint --fix");
@@ -273,6 +280,50 @@ try {
   await share("fresh", { ...report, symptom: "Another filter" }, { query: "Another filter" });
 
   records.clear();
+  // A competing action can miss the query but its withdrawal must still suppress the same key.
+  await share("before");
+  const [storeKey, savedBook] = [...records].find(([, value]) => value.notes);
+  const [seed] = savedBook.notes;
+  const rival = { ...seed, id: "rival", confirmations: [], withdrawn: [{ head: seed.head, branch: "" }] };
+  records.set(storeKey, { ...savedBook, notes: [{ ...seed, action: "Try narrowfilter" }, rival] });
+  assert.equal(await recall(session("after", { query: "narrowfilter" })), "(none)");
+
+  // Read distinct ancestors, then confirm only one. Recheck mutable evidence on the second pass.
+  const notes = [];
+  for (let i = 0; i < 4; i++) {
+    const sha = git(project, "rev-parse", "HEAD").toString().trim();
+    notes.push({ ...seed, head: sha, id: String(i), symptom: "integration " + i,
+      confirmations: [{ ...seed.confirmations[0], head: sha }] });
+    write("counter", String(i));
+    commit("next");
+  }
+  records.set(storeKey, { ...savedBook, notes });
+  let checks = 0;
+  let race = false;
+  let statuses = 0;
+  const { execFile } = childProcess;
+  const spy = mock.method(childProcess, "execFile", (file, args, ...rest) => {
+    if (file === "git" && args[0] === "merge-base") checks++;
+    if (file === "git" && args[0] === "status" && race && ++statuses === 2) write("tasks.sh", "stale");
+    return execFile(file, args, ...rest);
+  });
+  syncBuiltinESMExports();
+  assert.equal(await recall(session("miss", { query: "unrelated" })), "(none)");
+  assert.equal(checks, 0);
+  const consumer = session("consumer");
+  const chosen = firstId(await recall(consumer));
+  assert.equal(checks, notes.length);
+  assert.equal((await learn(consumer, [confirm(chosen, more)], "reviewer-1")).reused, 1);
+  assert.equal(checks, notes.length + 1);
+  const after = session("racing");
+  await recall(after);
+  race = true;
+  assert.match((await learn(after, [confirm(chosen, last)], "reviewer-1")).reason, /uncommitted/);
+  spy.mock.restore();
+  syncBuiltinESMExports();
+  write("tasks.sh", script);
+
+  records.clear();
   const budget = session("budget");
   for (let i = 0; i < 17; i++) {
     const items = [1, 2, 3].map((k) => ({ ...report, symptom: `case ${i}-${k}` }));
@@ -326,7 +377,10 @@ try {
   T3.step = fakeStep((name, options, body) => {
     if (name.endsWith("/diagnosis-1")) return Effect.succeed({ dead: true, details: "the previous attempt failed" });
     if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
-    if (name === "ci-1") return Effect.succeed({ code: 0, seconds: 1, head, stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [] });
+    if (name === "ci-1") return Effect.succeed({
+      code: 0, seconds: 1, head, branch: "main", phase: "ci", timedOut: false,
+      stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [],
+    });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
     return step(name, options, body);
   });
@@ -373,5 +427,6 @@ try {
   assert.equal(book().notes.length, 1);
 } finally {
   mock.restoreAll();
+  syncBuiltinESMExports();
   rmSync(root, { recursive: true, force: true });
 }

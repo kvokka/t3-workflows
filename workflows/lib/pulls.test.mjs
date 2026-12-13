@@ -1,10 +1,10 @@
 // Program and epic delivery through local origins and a GitHub stand-in. Replay from the failed step.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { mock } from "node:test";
 import { fakeStep, records } from "./test-runtime.mjs";
 
@@ -24,7 +24,7 @@ let branch, fail, pulls, writes, statuses, reports;
 mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) => {
   if (file === "git") return execFile(file, args, { cwd, ...options }, done);
   assert.equal(file, "gh");
-  const repo = basename(cwd);
+  const repo = basename(cwd).startsWith("epic-") ? basename(dirname(cwd)) : basename(cwd);
   const url = `https://github.com/o/${repo}`;
   const target = { id: repo, url, defaultBranchRef: { name: "main" } };
   const send = (data) => done(null, typeof data === "string" ? data : JSON.stringify(data), "");
@@ -74,6 +74,7 @@ const request = (repo, head) => ({
 const { checkGoal } = await import("./program-completion.mjs");
 const { reporting } = await import("./program-github.mjs");
 const { finishOf } = await import("./epic-finish.mjs");
+const { worktreeOf } = await import("./epic-repos.mjs");
 
 try {
   for (const repo of ["root", "api", "unchanged"]) {
@@ -178,6 +179,31 @@ try {
       assert.equal(published.head, head);
       assert.notEqual(git(root, "rev-parse", branch), head);
     }
+  }
+  // Publication frees each clean checkout created here. The branch, a borrowed root and new edits stay.
+  for (const worktrees of [{}, { root: paths.root }]) {
+    const id = worktrees.root ? "partial" : "empty";
+    branch = `epic/${id}`;
+    journal.clear();
+    pulls = {};
+    const places = {};
+    for (const [repo, path] of Object.entries(paths))
+      places[repo] = await worktreeOf(path, branch, git(path, "rev-parse", "main"), worktrees[repo], { id }).run();
+    git(places.api.path, "commit", "--allow-empty", "-qm", "ready");
+    const head = git(places.api.path, "rev-parse", "HEAD");
+    writeFileSync(join(places.unchanged.path, "new"), "owner edit");
+    await finishOf({
+      input: { root: paths.root, worktrees }, id, run: { id }, issue, branch,
+      task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last: {}, tickets: {},
+      config: { value: { repos: Object.fromEntries(Object.entries(paths).map(([repo, path]) => [repo, { path }])) } },
+      plan: { title: "build", seams: [], repos: [{ repo: "api", task: "build", done: "built" }] },
+    }, "passed", "reviewed").run();
+    assert.equal(existsSync(places.root.path), Boolean(worktrees.root));
+    assert.equal(existsSync(places.api.path), false);
+    assert.equal(git(paths.api, "rev-parse", branch), head);
+    assert.equal(git(origins.api, "rev-parse", branch), head);
+    assert.equal(git(places.unchanged.path, "status", "--porcelain"), "?? new");
+    assert.equal(journal.get("worktree-unchanged/remove").outcome, "failed");
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });

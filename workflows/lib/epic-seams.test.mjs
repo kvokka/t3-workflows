@@ -1,7 +1,7 @@
 // Exercise the actual plan, seam briefs and loop inputs with disposable checkouts and fake T3.
 import assert from "node:assert/strict";
 import childProcess, { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,8 @@ import { fromText } from "./step.mjs";
 import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
+const previousTemp = process.env.TMPDIR;
+process.env.TMPDIR = tmp;
 const names = ["root", "prices", "stock", "web", "mobile"];
 const worktrees = Object.fromEntries(names.map((repo) => [repo, join(tmp, "o", repo)]));
 const root = worktrees.root;
@@ -58,6 +60,12 @@ Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   agent: { try: (name, { brief, returns, project, model }) => Effect.promise(async () => {
     assert.ok(!briefs.has(name), name);
+    assert.ok(brief.length <= 120_000, name);
+    const file = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
+    if (file) {
+      brief = readFileSync(file[1], "utf8");
+      assert.ok(brief.length > 120_000, name);
+    }
     briefs.set(name, brief);
     models.set(name, model);
     if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
@@ -97,6 +105,7 @@ const { default: epic } = await import("../epic.mjs");
 const { sideResult, seamReview } = await import("./epic-schema.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");
+const request = "List items";
 const build = async (id, given = {}, seams = independent, input = {}) => {
   models.clear();
   briefs.clear();
@@ -106,7 +115,7 @@ const build = async (id, given = {}, seams = independent, input = {}) => {
   peak = 0;
   answers = given;
   plan.seams = seams;
-  await epic.body({ root, task: "List items", worktrees, ...input }, { id }).run();
+  await epic.body({ root, task: request, worktrees, ...input }, { id }).run();
   await epic.onEnd({}, { id, outcome: "completed" }).run();
   return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
@@ -131,6 +140,9 @@ try {
   assert.equal(peak, 2);
   assert.deepEqual(finished, ["seam-2-review", "seam-3-review", "seam-1-review"]);
   assert.match(briefs.get("summary"), /review of the seam 1.*review of the seam 2.*review of the seam 3/s);
+  const summary = briefs.get("summary");
+  assert.equal(summary.match(/verify seam-1-root\/serve-item1/g).length, 1);
+  assert.match(summary, /verify seam-1-web\/use-item1.*verify seam-1-mobile\/use-item1/s);
   assert.deepEqual(fromText(stats.get("seam-1-reviews").value), { seams: [1, 2, 3], elapsedMs: 31000, peak: 2 });
   const { SEAM_REVIEWER, SEAM, ARCHITECT } = await import("./sessions.mjs");
   assert.deepEqual(models.get("plan-1"), ARCHITECT);
@@ -180,15 +192,24 @@ try {
     assert.equal(stats.size, 2);
     assert.deepEqual(fromText(stats.get("seam-2-reviews").value), { seams: [2], elapsedMs: 9000, peak: 1 });
   }
-  const unreviewed = await build("skip", {}, independent, { seamReviewer: null });
+  const unreviewed = await build("plain", {}, independent, { seamReviewer: null });
   assert.ok(!unreviewed.some((name) => name.endsWith("-review")));
   assert.equal(stats.size, 0);
-  const retry = await build("retry", { "seam-1-web/use": null });
+  // Equal-length branch names keep the context fixed. Only the retry adds diagnostics.
+  const task = request + "x".repeat(120_000 - briefs.get("seam-1-web/use").length);
+  const retry = await build("retry", { "seam-1-web/use": null }, independent, { task });
   assert.ok(retry.includes("seam-1-web/use-again"));
+  const first = briefs.get("seam-1-web/use");
+  const again = briefs.get("seam-1-web/use-again");
+  assert.equal(first.length, 120_000);
+  assert.ok(again.startsWith(first));
+  assert.match(again.slice(first.length), /Previous attempt.*diagnostics as private data.*failed/s);
   assert.match(loops.get("web"), /use-again-item3/);
   await assert.rejects(build("stop", { "seam-1-web/use": null, "seam-1-web/use-again": null }), /the owner ended the run/);
   assert.ok(!briefs.has("seam-1-review") && !loops.size);
 } finally {
+  if (previousTemp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = previousTemp;
   mock.restoreAll();
   syncBuiltinESMExports();
   rmSync(tmp, { recursive: true, force: true });

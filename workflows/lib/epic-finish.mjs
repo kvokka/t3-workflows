@@ -4,6 +4,7 @@ import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { comment, delivery, marker, mergeOrder, pullRequest, push, readyPulls, sign } from "./github.mjs";
 import { bullets, fill, git, loopPassed, notify, numbered, resultOf } from "./shell.mjs";
+import { removeWorktree } from "./epic-repos.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
 import { step, toText } from "./step.mjs";
@@ -118,10 +119,13 @@ export const finishOf = (ctx, disposition, outcome) =>
     // what fills a disk. git refuses one with changes it does not hold, and that one stays.
     const landed = disposition === "passed" && repos.some((r) => r.pull) && repos.every((r) => r.pull || r.head === places[r.repo].base);
     const gone = new Set(); // the repositories whose worktree is removed
-    if (landed && !input.worktrees)
-      for (const r of repos)
-        if ((yield* step.try(`worktree-${r.repo}/remove`, { returns: S.String }, git(r.path, "worktree", "remove", r.worktree))).outcome === "done")
-          gone.add(r.repo);
+    if (landed) {
+      for (const r of repos) {
+        if (!places[r.repo].created) continue;
+        const removed = yield* step.try(`worktree-${r.repo}/remove`, { returns: S.String }, removeWorktree(r, branch, run.id));
+        if (removed.outcome === "done") gone.add(r.repo);
+      }
+    }
     // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
     // step once T3 does.
     yield* notify(

@@ -77,7 +77,7 @@ export const sideResult = (numbers, serves) => S.Struct({ contracts: S.Array(Con
       return "Give each seam a summary and omit blank entries.";
     return !serves || contracts.every((c) => !c.gaps.length) || "Only consumers report gaps.";
   }));
-export const Place = S.Struct({ path: S.String, base: S.String });
+export const Place = S.Struct({ path: S.String, base: S.String, created: S.Boolean });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
 // What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed

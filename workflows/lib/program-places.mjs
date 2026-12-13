@@ -1,5 +1,6 @@
 // The program's branches and the worktrees its milestones are built in (program.mjs).
-import { prepareWorktree, readConfig } from "./epic-repos.mjs";
+import { commitOf, prepareWorktree, readConfig } from "./epic-repos.mjs";
+import { leftOf } from "./program-left.mjs";
 import { remoteTip } from "./program-publish.mjs";
 import { checkProjects } from "./project.mjs";
 import { exec, git, hasBranch } from "./shell.mjs";
@@ -35,27 +36,48 @@ export const recover = (path, names) =>
     }
   });
 
+const sourceOf = (path, branch, base) => Effect.map(hasBranch(path, branch),
+  (exists) => exists ? `refs/heads/${branch}` : base ?? "HEAD");
+
+export const programMap = (root, branch, base) => Effect.gen(function* () {
+  const { commit, roadmap, repos } = yield* readConfig(root, false, yield* sourceOf(root, branch, base));
+  return { commit, roadmap, repos: Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])) };
+});
+
+export const programHead = (path, branch, base) =>
+  Effect.flatMap(sourceOf(path, branch, base), (source) => commitOf(path, source));
+
 // The program's branch in the root and in every repository of epic.json, and a worktree of it in each: the root's is
 // where the architect keeps the roadmap, and every milestone is built in them, on its own branch, so one folder
 // per repository holds the builds of the whole program. All of it is made once and found again by the runs after.
 // A root without epic.json, or whose epic.json names no repository but the root itself, is the whole product: no
 // epic plans across repositories there, and a review loop of the root builds each milestone (`loop`).
-export const setupOf = (root, branch, base, id) =>
+export const setupOf = (root, branch, base, id, resume) =>
   Effect.gen(function* () {
-    const config = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : base);
-    const repos = Object.fromEntries(Object.entries(config.repos).map(([name, repo]) => [name, repo.path]));
-    const alone = Object.keys(repos).every((name) => name === "root");
+    const { repos, roadmap } = resume ?? (yield* programMap(root, branch, base));
+    // A journalled history read can precede a long pause. Check every synchronized
+    // revision before preparing a checkout, including the one that supplied the map.
+    const paths = Object.entries({ ...repos, root });
+    if (resume) {
+      for (const [name, path] of paths)
+        if ((yield* programHead(path, branch, base)) !== resume.heads[name])
+          return yield* Effect.fail(new Error(`${name} changed during recovery. Start a new run to read the program history again.`));
+    }
     const places = {};
-    for (const [name, path] of Object.entries({ ...repos, root })) {
+    for (const [name, path] of paths) {
       places[name] = yield* prepareWorktree(path, branch, base, undefined, { id });
       yield* home(places[name], branch);
+      if (resume && (yield* git(places[name], "rev-parse", "HEAD")) !== resume.heads[name])
+        return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
     }
     yield* Effect.tryPromise({ try: () => checkProjects(places.root, places), catch: (cause) => cause });
     return {
       worktree: places.root,
-      roadmap: config.roadmap,
+      roadmap,
+      // Only now have the stopped sessions' uncommitted changes reached their stashes.
+      left: resume?.builds ? yield* leftOf(places, branch, resume.builds) : null,
       repos,
       places,
-      loop: alone,
+      loop: paths.length === 1,
     };
   });

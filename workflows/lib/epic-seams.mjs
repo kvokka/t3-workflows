@@ -1,4 +1,5 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
+import { attempt } from "./brief.mjs";
 import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { sideText } from "./epic-text.mjs";
 import { oneShot, persist } from "./persist.mjs";
@@ -6,7 +7,7 @@ import { bullets, fill, showRun } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 import { seamReview, sideResult } from "./epic-schema.mjs";
 
-const { agent, title } = T3;
+const { title } = T3;
 const REVIEW_CONCURRENCY = 2;
 const reviewName = (s) => `seam-${s.number}-review`;
 
@@ -70,7 +71,7 @@ export const seamsOf = (ctx) =>
       return persist(
         `seam-${numbers[0]}-${repo}/${phase}`,
         (step, more, correction) =>
-          agent.try(step, {
+          attempt(step, {
             ...(correction ? { thread: correction } : {
               project: repos[repo].path,
               workspace: inRepo(repo),

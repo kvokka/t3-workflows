@@ -1,6 +1,9 @@
 // A comment must reach a planning turn before the goal can pass or GitHub gets a receipt.
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { mock } from "node:test";
 import { fakeStep } from "./test-runtime.mjs";
@@ -92,3 +95,37 @@ pending = { comments: [comment(2)], remaining: 0 };
 assert.equal((await run(1, done, { gaps: [] }, build)).done, false);
 assert.match(plans[1], /#2\./);
 assert.deepEqual(receipts, ["1", "2"]);
+
+// The owner's comments fit by themselves. Only the complete milestone, including the last report, overflows.
+const { readPrompts } = await import("./shell.mjs");
+const tmp = mkdtempSync(join(tmpdir(), "program-comments-"));
+const previousTemp = process.env.TMPDIR;
+process.env.TMPDIR = tmp;
+try {
+  const root = join(tmp, "o", "product");
+  messages = Array.from({ length: 20 }, (_, i) => {
+    const entry = comment(i + 1);
+    return { ...entry, body: entry.body.padEnd(4000, "x") };
+  });
+  turns = [build];
+  plans = [];
+  receipts = [];
+  const previous = "Report".padEnd(24_000, "r");
+  await architect({
+    input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,
+    branch: "program/p", previous, setup: { loop: true, worktree: root, roadmap: "roadmap.md", repos: {}, places: { root } },
+    prompts: await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop"]).run(),
+  }).run();
+  assert.ok(plans[0].length < 120_000);
+  const path = /evidence in `([^`]+)`/.exec(plans[0])[1];
+  assert.equal(statSync(path).mode & 0o777, 0o400);
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  const full = readFileSync(path, "utf8");
+  assert.ok(full.length > 120_000 && full.includes(previous));
+  for (const entry of messages) assert.ok(full.includes(entry.body));
+  assert.deepEqual(receipts, messages.map((c) => c.id));
+} finally {
+  if (previousTemp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = previousTemp;
+  rmSync(tmp, { recursive: true, force: true });
+}

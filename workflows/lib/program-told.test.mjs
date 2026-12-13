@@ -14,8 +14,13 @@ process.env.HOME = join(tmp, "home");
 const { execFile, execFileSync } = childProcess;
 const ISSUE = "https://github.com/o/shop/issues/1";
 let milestones, comments;
+let maps = 0, homes = 0;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git") return execFile(file, args, options, done);
+  if (file === "git") {
+    if (args[0] === "ls-tree" && args.at(-1) === "epic.json") maps++;
+    if (args.join(" ") === "rev-parse --abbrev-ref HEAD") homes++;
+    return execFile(file, args, options, done);
+  }
   assert.equal(file, "gh");
   if (args.some((a) => a.includes("comments(first:"))) {
     const issue = args.find((a) => a.startsWith("url=")).slice(4);
@@ -25,6 +30,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
 });
 syncBuiltinESMExports();
 T3.runs = () => Effect.succeed([]);
+const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
 const { settledAt } = await import("./program-told.mjs");
 
@@ -70,13 +76,22 @@ try {
   // One that is open is planned again, with the work that was pushed and after the attempts GitHub knows.
   milestones[1] = milestone(2, "OPEN", null);
   comments[`${ISSUE}2`] = [ours("<!-- t3 epic e1 plan -->"), ours("<!-- t3 program aaaa m2.2 again -->"), ours("<!-- t3 epic e2 plan -->")];
+  const prepare = (resume) => setupOf(root, "program/aaaa", undefined, "resume", resume).run();
+  maps = homes = 0;
   const again = await goesOn();
+  assert.deepEqual([maps, homes], [1, 0]);
   assert.deepEqual([again.milestone, again.attempt, again.again.ticket, again.again.epic], [2, 3, `${ISSUE}2`, "e2"]);
-  assert.match(again.left, /the branch `epic\/e2`: 1 commits/);
+  assert.match((await prepare(again)).left, /the branch `epic\/e2`: 1 commits/);
+  assert.deepEqual([maps, homes], [1, 1]);
   assert.match(again.report, /T3 no longer holds the run[^]*## The milestone before it\n\nMilestone 1/);
   // Its worktrees may be gone with T3's folder.
   rmSync(join(tmp, "home"), { recursive: true });
-  assert.equal((await goesOn()).milestone, 2);
+  const fresh = await goesOn();
+  assert.equal(fresh.milestone, 2);
+  const { worktree } = await prepare(fresh);
+  git(worktree, "commit", "-qm", "new local work", "--allow-empty");
+  await assert.rejects(prepare(fresh), /root changed during recovery/);
+  assert.equal((await prepare(await goesOn())).worktree, worktree);
   assert.equal(git(join(tmp, "home/.t3/worktrees", basename(root), "program-aaaa"), "rev-parse", "--abbrev-ref", "HEAD"), "program/aaaa");
 
   // Dropped, or closed by hand, it is settled too, and fell on no stand.

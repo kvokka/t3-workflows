@@ -3,7 +3,7 @@
 import { gateIn } from "./project.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
-import { exec, runScript, tree } from "./shell.mjs";
+import { Tree, exec, git, runScript, tree } from "./shell.mjs";
 
 const S = Schema;
 
@@ -63,14 +63,17 @@ export const Checked = S.Union([
   S.Struct({ ...check, skipped: S.String }),
   S.Struct({ ...check, ...attempt, ...output, head: S.String, stable: S.Boolean }),
 ]);
+export const Candidate = S.Struct({ ...Tree.fields, branch: S.String });
+export const candidate = (cwd) => Effect.gen(function* () {
+  return { ...yield* tree(cwd), branch: yield* git(cwd, "branch", "--show-current") };
+});
 export const Ci = S.Struct({
   ...attempt,
   previous: S.Array(S.Struct({ ...attempt, head: S.String })),
   phase: S.Literals(["ci", "ci-fix"]),
   ...output,
   stable: S.Boolean,
-  head: S.String,
-  dirty: S.Number,
+  ...Candidate.fields,
 });
 
 export const Gate = S.Struct({ ci: S.String, fix: S.optional(S.String) });
@@ -99,7 +102,7 @@ export const ciOf = (round, { ci, fix, logs, setup: { worktree }, budgets, print
   Effect.gen(function* () {
     const folder = yield* folderOf(logs, `ci-${round}`);
     const previous = [];
-    let start = yield* tree(worktree);
+    let start = yield* candidate(worktree);
     const result = (phase, run, stable, error = "") => Effect.gen(function* () {
       const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
       return { ...run, ...start, previous, phase, stable, ...feedback, excerpt: feedback.excerpt + error };
@@ -119,7 +122,7 @@ export const ciOf = (round, { ci, fix, logs, setup: { worktree }, budgets, print
         const commit = yield* commitFixes(worktree);
         if (commit.code)
           return yield* result("ci-fix", run, false, `\nGit exited ${commit.code}: ${commit.out.slice(-4000)}`);
-        const next = yield* tree(worktree);
+        const next = yield* candidate(worktree);
         if (next.dirty || next.head === start.head)
           return yield* result("ci-fix", run, false, "\nThe fix commit did not leave a new clean HEAD");
         previous.push({ ...run, head: start.head });

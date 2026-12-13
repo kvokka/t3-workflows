@@ -52,14 +52,16 @@ with its input: read them before you answer a question about how they work. You 
 
 ## Start
 
-The key is unique per run:
+For each new start, including a manual continuation, run `node -p 'crypto.randomUUID()'` once.
+Save the UUID in this thread before sending the request. Use it again only to resend that same request
+with identical input, for example after a lost reply. Choose the command for the requested workflow.
 
 ```sh
-t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
-  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --rawfile task <task file> \
+t3 workflow start epic --key "<saved UUID>" \
+  --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --rawfile task "<task file>" \
     '{$root, $thread, $task}')"
 
-t3 workflow start program --key "<slug>-$(date +%Y%m%d-%H%M)" \
+t3 workflow start program --key "<saved UUID>" \
   --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg goal "<text or file>" \
     '{$root, $thread, $goal}')"
 ```
@@ -75,7 +77,7 @@ want. A program still needs its `goal`. The root and its repositories must have 
 logged in.
 
 ```sh
-t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
+t3 workflow start epic --key "<saved UUID>" \
   --input "$(jq -n --arg root "<root>" --arg thread "$T3CODE_THREAD_ID" --arg issue "<issue URL>" \
     '{$root, $thread, $issue}')"
 ```

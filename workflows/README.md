@@ -33,7 +33,9 @@ flowchart TD
 A workflow starts another by name with `T3.start`. A program starts its next milestone independently. When it
 waits for a build, or an epic waits for a loop, `child` in `lib/shell.mjs` keeps the run id for continuation,
 accounting and the full result in the store, even when the child stops. Each child has its own searchable row in
-**All runs**. The waiting step shows progress and passes on cancellation. After a child is cancelled it waits for
+**All runs**. The waiting step checks for parent cancellation every five seconds. It reads the
+child at the same interval until it sees the same pause twice. It then checks the child every 30 seconds
+or immediately on parent cancellation. A change restores the short interval. After a child is cancelled it waits for
 the child's steps to settle before returning the worktree. The parent reserves the workflow and exact key
 before dispatch and records the returned run id. Cancellation also checks this record when the waiting step
 never began. A lost start reply can be recovered by the reserved pair.
@@ -49,6 +51,11 @@ in T3's store under `worktrees<absolute real path>`. The atomic update rejects a
 symlink. A replay by the same run keeps the claim. A paused run also keeps it, since it can resume at any time.
 Leave that checkout alone until the run finishes. This coordination covers workflows sharing the T3 store.
 It cannot prevent edits by hand or from a different server.
+
+A checkout created by a workflow also carries `t3-workflow` in its private Git directory. It identifies the
+creator (the full epic run id or the program branch) and the original path. A writer claim alone does
+not grant permission to remove a checkout or stash someone else's changes. If a different checkout
+occupies the expected path, save your work and free that path and branch before retrying.
 
 A program or epic lends a tree to the child it waits for. The parent's `/start` step must name that child.
 When the child finishes, the parent owns the tree again. A program hands off its trees before starting
@@ -133,11 +140,19 @@ repositories that have to change.
 
 ## Start and follow a run
 
-The skills `epic` (for `program` too) and `review-loop` start a run from a chat. By hand, with the input of the
-workflow's README; the key is unique per run, and the same key is the same run:
+The skills `epic` (for `program` too) and `review-loop` start a run from a chat. Codex links to the same
+skills as Claude, including on hosts that skip Claude settings. To start by hand, use the input from
+the workflow's README. Generate and record a fresh key per request, including a manual continuation.
 
 ```sh
-t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
+key=$(node -p 'crypto.randomUUID()') && echo "$key"
+```
+
+If a reply is lost, resend only the start command with the saved key and identical input.
+T3 returns the same run for that workflow and key, even across projects.
+
+```sh
+t3 workflow start epic --key "${key:?}" \
   --input "$(jq -n --arg root /abs/root --arg thread "$T3CODE_THREAD_ID" --rawfile task task.md '{$root, $thread, $task}')"
 ```
 
@@ -194,7 +209,14 @@ The comment holds an encrypted copy for `/t3 resume`. The server uses `age` and 
 `FNOX_AGE_KEY_FILE` in its fnox profile. A new T3 needs the same identity and GitHub account. The issue,
 workflow and program or epic id must match. Only the workflow account's unedited comment counts.
 If the record is missing or unreadable, the command starts nothing. Check the command run in T3 and
-the server's identity, or start from T3 with the intended input. A failure to save pauses at `gh-input`.
+the server's identity, or start from T3 with the intended input.
+
+A key or GitHub failure pauses at `gh-input`. An encrypted record too large for one comment stops the
+run. The workflow checks UTF-8 size before encryption and checks the complete Base64 body before posting.
+A GitHub command refuses an obviously oversized request before starting a replacement. For a program,
+commit the goal in the root and give its path as `goal` (for example `PRD.md`). For an epic, shorten
+`task` or link a description the agents can read. Start from T3 with the revised input. A program's
+automatic issue uses the headline as its public title and leaves the full goal out of the body.
 
 A replacement run takes the original goal or task, base, approval and publishing choices, full limits and
 explicit model selections. Roles left out take the current workflow defaults. A program's automatic next
@@ -269,7 +291,7 @@ once the thread is idle.
 |---|---|---|
 | `paused` | a step of the run failed, the start of another run (`<step>/start`) among them; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `/t3 resume` on its [issue](#commands-on-an-issue) or `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
 | `"retired": true` in `t3 workflow list --json`, or "Version … is not registered" from `resume` | the server [restarted without its version](#changing-the-workflows); the run never goes on | A program, also when it is its milestone's build: start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program). A loop of your own: cancel it, then [`continue`](review-loop/README.md#continue). An epic of your own: [go on from it](epic/README.md#going-on-after-an-epic) |
-| "Run is stuck" | a session needs a decision | Read the diagnostics in T3. Verify the previous session has ended and repair the cause before choosing `again`. For an oversized brief, choose `stop` and start with a shorter task |
+| "Run is stuck" | a session needs a decision | Read the diagnostics in T3. Verify the previous session has ended and repair the cause before choosing `again`. If T3 still refuses the [message size](#limits), choose `stop` and inspect the rejected message before restarting |
 | a question | the run waits for it, without a limit | Answer it, or withdraw it to leave it to the run |
 | "⛔ Not checked" in a milestone's report | its build passed, its stand could not be looked at | Read in the same line what became of its work. Merged: the next milestone repairs it and has it checked, and only what no agent can give (an access, a budget, a tool of the host), which the report names, is yours. Dropped, on your word: it is not in the program, and its work stays on the branch named |
 | "❌ Not done" in a milestone's report | its stand showed the task not done, or its build did not pass and you were asked | The same: merged, the next milestone repairs it; dropped, its work is left on its branch |
@@ -322,7 +344,8 @@ checks again afterwards. Workflow pushes send only the requested branch, even wi
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | The comment that asked a program's run to be its last | T3's store, `program-stops/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
-| A loop’s CI and check logs and any [briefs saved to files](review-loop/README.md#a-round) | `$TMPDIR/review-loop-<id>/` |
+| A loop’s CI and check logs | `$TMPDIR/review-loop-<id>/` |
+| A [large session brief](#limits) or a loop’s shared rules | `$TMPDIR/t3-brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
 | What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
 | QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
 
@@ -338,15 +361,22 @@ shows the store. The keys of the runs a run starts:
 | the program's next run | `<id>/m<n+1>`; every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 A new worktree runs the `runOnWorktreeCreate` scripts of its `t3.json`, from the start again when they failed or were
-cut off. An epic that passed and whose branches are all on GitHub removes the worktrees it made (git refuses one with
-changes it does not hold, and that one stays). Every other worktree, and the branches, stay after the run: remove them
-once the work is merged (`git worktree remove`, `git branch -d`).
+cut off. Once a passed epic has published its changes, it removes each worktree it created that is still
+clean on the expected branch and commit. Supplied directories stay, even in a mix of supplied and
+automatic worktrees. All branches stay. After merge, use `git worktree remove` and `git branch -d` to
+remove any remaining worktrees and branches you no longer need.
 
 ## Limits
 
 Supply positive integers for `milestones`, `ciCycles` and `reviews`. A program takes the loop limits
 under `epic`. The workflows check them before planning. `/t3 resume` checks the restored settings
 with your changes before starting another run.
+
+[Every agent call](lib/brief.mjs) checks the full message against T3’s 120,000-character limit after
+including context, owner replies and retry diagnostics. A [review loop](review-loop/README.md#a-round)
+first shortens log output and can link its shared rules. If the message still exceeds the limit,
+the session gets a path to the full original brief with instructions to read it before acting.
+Keep these private, read-only files accessible to sessions on the server until the run ends.
 
 T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
 attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread
