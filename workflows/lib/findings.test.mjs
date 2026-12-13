@@ -55,7 +55,7 @@ const epic = async (results, input = {}, choices = []) => {
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
     prompts: { scout: "", architect: "{{digests}}", "plan-review": "{{answers}}" },
-    places: { root: { path: "/r" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
+    places: { root: { path: "/r" }, web: { path: "/web" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
     names: ["web"], about: () => "", owner, log: [],
   };
   const result = await planOf(ctx).run();

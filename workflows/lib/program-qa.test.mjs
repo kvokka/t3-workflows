@@ -48,6 +48,7 @@ T3.agent = {
   })),
 };
 const { stopStands } = await import("./program-stack.mjs");
+const { settle } = await import("./program-merge.mjs");
 const { checkOf } = await import("./program-stand.mjs");
 
 try {
@@ -57,18 +58,19 @@ try {
   git(root, "remote", "add", "origin", origin);
   const scripts = [
     { name: "ci", command: "true" },
-    { name: "stack-up", command: 'mkdir -p "$EPIC_EVIDENCE" && echo up >> "$TMPDIR/events"' },
+    { name: "stack-up", command: 'test ! -f "$TMPDIR/blocked" || exit 75; mkdir -p "$EPIC_EVIDENCE" && echo up >> "$TMPDIR/events"' },
     { name: "stack-down", command: 'echo down >> "$TMPDIR/events"' },
   ];
   writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts }) + "\n");
   git(root, "add", "t3.json");
   git(root, "commit", "-qm", "test: prepare stand");
   const stored = { branch, disposition: "passed", repos: [{ repo: "root", head: git(root, "rev-parse", "HEAD") }] };
-  const check = (n) => checkOf({
+  const context = (n) => ({
     input: { root }, id: "demo", run: { id: `run${n}` }, n, m: `m${n}`, prompts: { qa: "{{evidence}}" },
     issue: `${url}/issues/1`, ticket: `${url}/issues/2`, milestone: { title: "CSV", qa: true },
     setup: { places: { root }, repos: {} }, heads: [], shows: [],
-  }, {}, stored).run();
+  });
+  const check = (n) => checkOf(context(n), {}, stored).run();
   const folder = (n) => join(tmp, "epic-demo", `${n}-1`);
   const verify = (n) => {
     const ref = `qa/demo/m${n}-1`;
@@ -102,11 +104,30 @@ try {
   git(folder(3), "tag", "-am", "local", "local");
   writeFileSync(join(folder(3), "export.txt"), "changed after QA\n");
   git(root, "remote", "set-url", "origin", origin);
-  assert.equal((await check(3)).shown, null);
+  const restored = await check(3);
+  assert.equal(restored.shown, null);
   verify(3);
   assert.equal(git(origin, "rev-parse", "qa/demo/m3-1"), saved);
   assert.equal(git(origin, "tag"), "");
   assert.equal(readFileSync(join(tmp, "events"), "utf8"), "up\ndown\n".repeat(3));
+
+  // Delivery stopped the QA stand. Exit 75 on the subsequent preview must pin the retry too.
+  writeFileSync(join(tmp, "blocked"), "");
+  const c = context(3);
+  c.input.autoMerge = false;
+  c.issue = c.ticket = null;
+  const decision = await settle({
+    ...c, ...restored, passed: true, fell: false, round: 0,
+    publish: () => Effect.succeed(""), status: () => Effect.void,
+    asking: (_, spec) => {
+      assert.match(spec.why, /stack-up.*75/);
+      return Effect.succeed({ value: { choice: "again" } });
+    },
+  }).run();
+  assert.equal(decision.choice, "again");
+  git(root, "commit", "--allow-empty", "-qm", "test: move the branch during the question");
+  await assert.rejects(checkOf(c, {}, stored, null, { ...restored.next, pinned: decision.pinned }).run(), /Expected a clean epic/);
+  assert.equal(calls, 3);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

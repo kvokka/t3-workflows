@@ -32,6 +32,9 @@ with its input: read them before you answer a question about how they work. You 
    Include the root as `root` with path `.`. Check distinct paths, folder names and `EPIC_REPO_*` variables. A program in a
    root that is the only repository needs no `epic.json`: do not write one there. Without it, or with one that names
    only `root`, a review loop of the root builds each milestone.
+   Check `t3_project_list` on the launch host through the last page. Match each mapped absolute path,
+   including the root, to an active project's `workspaceRoot`. For a missing registration give the owner
+   the exact `t3 project add '<path>'` command there. Restore archived entries before starting.
 3. **The stand** of a program's milestone, and its QA, need the scripts `stack-up` and `stack-down` in the root's
    `t3.json`: the README of `program` says what they get and must print. They are read after the loops, so a build
    whose task asks for them may write them, an epic's in the root named as above. Without `stack-up` by then a program
@@ -77,9 +80,10 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
     '{$root, $thread, $issue}')"
 ```
 
-A program builds to the goal without stopping for the user: every milestone that passed goes into the program's
-branches unasked, and only a milestone whose build did not pass, the second in a row that its stand did not hold, or a
-question no agent can settle, waits for them. Pass `autoMerge: false` only when the user asks to see the milestones:
+A program merges passing milestones into its branches automatically. It asks the user about a failed build, a second
+consecutive stand failure or a question no agent can settle. If `stack-build`, `stack-up` or `stack-e2e` exits 75
+after a successful build, it asks immediately. Supply the missing prerequisite and choose `again` for the same
+commits, or `stop` to leave the milestone unmerged. Pass `autoMerge: false` only when the user asks to see the milestones:
 they are then shown each one that passed and gives them something to see or try, with its stand up and what it showed.
 The other fields of both inputs (`approvePlan`, `ciCycles`, `reviews`, `base`, the models) are in their READMEs: pass what the user
 asks for.

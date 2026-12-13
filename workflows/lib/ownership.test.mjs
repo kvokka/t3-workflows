@@ -91,7 +91,8 @@ try {
   const epic = { id: "feature", repo: "root" };
   await assert.rejects(place("fake", { epic }), /uncommitted/);
   await release("fake").run();
-  const prepare = () => worktreeOf(project, "epic/feature", "main", alias, { id: "feature" }).run();
+  const base = git(project, "rev-parse", "main");
+  const prepare = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature" }).run();
   await assert.rejects(prepare(), /uncommitted/);
   assert.equal(git(worktree, "branch", "--show-current"), "topic");
   assert.equal(git(project, "branch", "--list", "epic/feature"), "");
@@ -102,7 +103,7 @@ try {
   // Program → epic → loop. The next dependent loop can start only after its sibling settles.
   await claim(worktree, { id: "program" }).run();
   parent("program", "feature");
-  const build = () => worktreeOf(project, "epic/feature", "main", alias, { id: "feature", parent: "program" }).run();
+  const build = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature", parent: "program" }).run();
   await build();
   await build();
   writeFileSync(file, "seam");

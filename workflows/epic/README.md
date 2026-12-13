@@ -85,10 +85,16 @@ flowchart TD
   board -->|no| done(["summary, result: passed when every loop passed<br/>and each asker received its answer"])
 ```
 
+The `config` step records a commit for every repository before creating any worktree. It resolves `base`
+or each checkout's `HEAD` once. The root commit supplies `epic.json`, and each commit supplies that project's
+`t3.json` for the CI check. Commit changes to those files before starting. A local edit or a later change
+of branch in a checkout stays out of the epic.
+
 1. **Scouts.** With up to five repositories the epic scouts each one. For larger systems the architect selects
    candidates from the system map and repository descriptions. The workflow checks the selection against
-   `epic.json`. A plan that adds a repository gets its scout's findings and another planning turn. Each scout
-   reads its checkout, or the epic's worktree when given `base`. It reports whether the repository is involved,
+   `epic.json`. The root and each selected repository get a worktree at the recorded commit. With an explicit
+   `base`, every repository gets one before selection. A plan that adds a repository gets its scout's findings
+   and another planning turn. Each scout reads the worktree its loop will use. It reports whether the repository is involved,
    what it needs from its neighbours, what it provides and what remains unclear. The project map holds
    stable facts about tools, tests and writer duties. Scouts report only constraints affecting this request.
 2. **The plan.** The architect works in the root's worktree. It returns the criteria (the acceptance criteria: what

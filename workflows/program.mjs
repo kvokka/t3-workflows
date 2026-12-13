@@ -272,6 +272,7 @@ export default workflow(
           end,
         });
         if (settled.choice !== "again") break;
+        checked.next.pinned = settled.pinned;
       }
       const { stored } = checked;
       const seen = shows.join("\n\n");

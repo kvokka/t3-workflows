@@ -9,8 +9,8 @@ import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { repoVariable } from "./project.mjs";
-import { Stand, onStand, scriptsOf, standOf } from "./shell.mjs";
-import { step } from "./step.mjs";
+import { Stand, git, onStand, scriptsOf, standOf, tree } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
 
@@ -90,18 +90,44 @@ export const scriptOn = (stand, name, args = [], prints) =>
 // The builds of the stand asked for, ahead of its start; null when the root has no `stack-build`.
 export const buildsOf = (stand) => scriptOn({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build");
 
+// A stand uses the worktrees, so they must still hold the commits its build returned.
+export const standHeads = (places, stored, rechecking) =>
+  Effect.gen(function* () {
+    const at = {};
+    for (const { repo, head } of stored.repos) {
+      const path = places[repo];
+      const branch = yield* git(path, "branch", "--show-current");
+      const current = yield* tree(path);
+      if (branch !== stored.branch || current.dirty || (!rechecking && current.head !== head))
+        return yield* Effect.fail(new Error(`Expected a clean ${stored.branch} in ${path}${rechecking ? "" : ` at ${head}`}, found ${branch || "detached HEAD"} at ${current.head} with ${current.dirty} uncommitted paths.`));
+      at[repo] = current.head;
+    }
+    return at;
+  });
+
+// A prerequisite outside the repositories. A timeout gives no such diagnosis.
+export const prerequisite = (script, result) =>
+  result?.code === 75 && !result.timedOut ? { script, tail: result.tail } : null;
+
 // The stand of the build's result `stored`; null when the root has no `stack-up`.
-export const standFor = (c, stored, tag) => step(`stack-${tag}`, { returns: S.NullOr(Stand) }, standOfEpic(c.setup, stored.branch, tag));
+export const standFor = (c, stored, tag, verify = Effect.void) =>
+  step(`stack-${tag}`, { returns: S.NullOr(Stand), retry: READ_RETRY }, Effect.andThen(verify, standOfEpic(c.setup, stored.branch, tag)));
 // That stand brought up. It is kept for its stop before it starts: a run cancelled midway leaves half a stand. Each
 // stand of a run has its own record, for one that did not stop not to be forgotten with the next.
-export const upOf = (c, stand, tag) =>
+export const upOf = (c, stand, tag, verify) =>
   live(`stand-up-${tag}`, { returns: Ran }, (prints) =>
-    Effect.flatMap(standOf(`${c.run.id}/${stand.env.EPIC_ID}`).set(stand), () => ran(stand, "stack-up", stand.up, prints)));
+    Effect.gen(function* () {
+      yield* verify;
+      yield* standOf(`${c.run.id}/${stand.env.EPIC_ID}`).set(stand);
+      return yield* ran(stand, "stack-up", stand.up, prints);
+    }));
 // `{ stand, up }` of a stand brought up, both null when the root has no `stack-up`.
 export const standUp = (c, stored, tag) =>
   Effect.gen(function* () {
-    const stand = yield* standFor(c, stored, tag);
-    return { stand, up: stand && (yield* upOf(c, stand, tag)) };
+    const verify = stored.disposition === "passed" ? standHeads(c.setup.places, stored, false) : Effect.void;
+    const stand = yield* standFor(c, stored, tag, verify);
+    const up = stand && (yield* upOf(c, stand, tag, verify));
+    return { stand, up, blocker: prerequisite("stack-up", up) };
   });
 
 // The stands the run `runId` brought up and has not stopped, stopped: `stopped`, whether all of them are, and what is

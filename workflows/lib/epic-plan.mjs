@@ -8,7 +8,6 @@ import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./p
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { PLANS, Plan } from "./epic-schema.mjs";
 import { Topics, topicLines, topicsOf } from "./epic-rules.mjs";
-import { checkProjects } from "./project.mjs";
 import { scoutsOf } from "./epic-scout.mjs";
 import { planErrors } from "./epic-plan-check.mjs";
 import { seamLines } from "./epic-text.mjs";
@@ -45,16 +44,13 @@ export const planOf = (ctx) =>
       planner = session.thread;
       return session.value;
     });
-    // Check the worktrees selected by base before even the selection turn or the first scout.
-    const paths = names.map((name) => places[name]?.path ?? ctx.repos[name].path);
-    const known = yield* step.try("rules-plan", { returns: Topics, retry: READ_RETRY },
-      Effect.tryPromise({ try: () => checkProjects(places.root.path, paths), catch: (cause) => cause }));
+    const known = yield* step.try("rules-plan", { returns: Topics, retry: READ_RETRY }, topicsOf(places.root.path));
     if (known.outcome === "failed") return { stop: known.reason };
     const scouts = yield* scoutsOf(ctx, turn);
     if (scouts.stop) return scouts;
     const hints = yield* planningHints({
       branch, task, root: places.root.path,
-      projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo]?.path })),
+      projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo].path })),
     });
     let plan = null;
     let outline = "";

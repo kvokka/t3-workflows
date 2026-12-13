@@ -39,9 +39,29 @@ const homeAll = (setup, branch) =>
 
 export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 
+const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch }, { script, tail }, stand, diffs, drafts) => ({
+  title: `Milestone ${n} needs your help · ${headline}`,
+  kind: "work",
+  decide: "Supply the missing prerequisite and retry the same commits, or stop the program?",
+  why: `\`${script}\` exited 75. Milestone ${n} waits here without merging or starting another build.`,
+  facts: [
+    `## ${milestone.title}\n\n${tail.trim() || "The script gave no instructions. Check its log on the server."}\n\n${printed(stand, script)}`,
+    "Provide access on the host. Keep credentials out of the reply and the logs.",
+    `## Commits to check again\n\n${bullets(stored.repos.map((r) => `\`${r.repo}\` at \`${r.head}\` in \`${r.worktree}\``))}`,
+    ticket && `Milestone: ${ticket}`,
+    issue && `Program: ${issue}${drafts}`,
+    diffs.length && `Changes over \`${branch}\`:\n${diffs.join("\n")}`,
+  ],
+  choices: [
+    { value: "again", description: "The prerequisite is available. Retry on these commits." },
+    { value: "stop", description: `End the program and keep the work on ${stored.branch}.` },
+  ],
+});
+
 // `{ choice, report, before }` of a milestone's build that ended with a result, from the run's context `c`: "merge" or
 // "drop", and what the next milestone gets of it; a stop ends the program (`end`). `shown` is the stand
-// the checks left up (lib/program-stand.mjs), `shows` what the stands showed. Work that `fell` (its build passed and its
+// the checks left up (lib/program-stand.mjs), `shows` what the stands showed. Exit 75 waits for the owner on the
+// same commits. Otherwise, work that `fell` (its build passed and its
 // stand did not; `blocked`: what stood in the way of checking it) is merged unasked, for the next milestone to have
 // the code it repairs. When the milestone before it fell too, the agents had their turn and the owner decides, with
 // "again" besides: they repair what it was (a tool of the host, a commit on the milestone's branch), the work is
@@ -53,12 +73,13 @@ export const settle = (c) =>
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed when they asked to see it or the branch changed after review.
-    const twice = fell && n > 1 && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.root, issue, id, n - 1), (last) => last?.fell === true)));
-    const look = stored !== null && (changes.length > 0 || (fell ? twice : !passed || (input.autoMerge === false && milestone.review !== false)));
+    const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.root, issue, id, n - 1), (last) => last?.fell === true)));
+    const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || (input.autoMerge === false && milestone.review !== false)));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
     // The owner tries the work on its stand instead of reading its code: the one the checks left up, else one brought up now.
-    const { stand, up } = shown ?? (look ? yield* standUp(c, stored, at) : { stand: null, up: null });
+    const { stand, up, blocker } = shown ?? (look ? yield* standUp(c, stored, at) : { stand: null, up: null });
+    const needsOwner = blocker && stored.disposition === "passed";
     if (look) {
       // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
       const diffs = [];
@@ -71,7 +92,7 @@ export const settle = (c) =>
       yield* status(`gh-review-${at}`, ticket, "In review");
       // The addresses and the logins of the stand, for the owner to try it: in T3 only, never on GitHub.
       const doors = up?.code === 0 ? (yield* step(`doors-${at}`, { returns: S.String }, doorsOf(stand))).trim() : "";
-      const answer = yield* asking(`owner-merge-${at}`, {
+      const answer = yield* asking(`owner-merge-${at}`, needsOwner ? accessQuestion(c, blocker, stand, diffs, drafts) : {
         title: `Milestone ${n} ${passed ? "passed" : blocked ? "could not be checked" : "did not pass"} · ${headline}`,
         kind: "work",
         // The question names the choices it gives: a build that left no commit has no merge.
@@ -126,12 +147,14 @@ export const settle = (c) =>
       }, doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
       // A question withdrawn unanswered ends the program: merging is the owner's word.
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
+      if (needsOwner && choice !== "again") choice = "stop";
       reason = (Option.isSome(answer) && answer.value.reason?.trim()) || "";
     }
     yield* standDown(c, at);
-    if (choice === "again") return { choice };
+    // The preview can be the first place a prerequisite is missing, including after QA delivery stopped the stand.
+    if (choice === "again") return { choice, pinned: !!needsOwner };
     if (choice === "stop")
-      return yield* end(`${milestone.title}: ${outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
+      return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     // The milestone's issue and those of its repositories, closed with what became of the work. Its own is what a run
     // that goes on with the program reads (lib/program-told.mjs): the program does not go on before it is closed.
     const closeAll = (reason, note) =>

@@ -30,22 +30,33 @@ try {
   const limits = { ciCycles: 5, reviews: 2 };
   let checked;
   Object.assign(T3, {
+    ask: (name, { data, choices }) => Effect.sync(() => {
+      assert.equal(name, "owner-merge-1");
+      assert.deepEqual(choices.map((c) => c.value), ["again", "stop"]);
+      assert.ok(data.body.includes(checked));
+      assert.match(data.body, /Enable test access at https:\/\/example.org\/settings/);
+      assert.notEqual(git(root, "rev-parse", "program/parent"), checked);
+      writeFileSync(join(dir, "access"), checked);
+      return { value: { choice: "again" } };
+    }),
     agent: { try: (name, { brief }) => {
       if (name === "milestone-1-review-1") {
         assertReviewBrief(brief);
         assert.match(brief, /Export orders/);
+        assert.match(brief, /to run: `export`, `owner's orders`/);
         return Effect.succeed({ outcome: "done", value: { findings: [] } });
       }
       assert.equal(name, "milestone-1");
       return Effect.succeed({ outcome: "done", thread: "plan", value: {
-        done: false, title: "Export", task: "Export orders", note: "", e2e: { write: "", run: ["export"] },
+        done: false, title: "Export", task: "Export orders", note: "",
+        e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } },
       } });
     } },
     runs: () => Effect.succeed(runs),
     start: ({ name }, input, { key }) => Effect.sync(() => {
       if (name === "program") {
         assert.equal(input.milestone, 2);
-        assert.match(input.report, /end-to-end tests pass/);
+        assert.match(input.report, /exited 75[\s\S]*end-to-end tests pass/);
         return { runId: "next" };
       }
       assert.equal(name, "review-loop");
@@ -55,9 +66,10 @@ try {
       const { worktree } = input;
       const scripts = [
         { name: "ci", command: "true" },
-        { name: "stack-up", command: "true" },
-        { name: "stack-down", command: "true" },
-        { name: "stack-e2e", command: "test -f t3.json && test export =" },
+        { name: "stack-up", command: `test -f "$TMPDIR/access" || { echo 'Enable test access at https://example.org/settings' >&2; exit 75; }
+          test -f "$TMPDIR/stopped" && test "$(git rev-parse HEAD)" = "$(cat "$TMPDIR/access")"` },
+        { name: "stack-down", command: 'touch "$TMPDIR/stopped"' },
+        { name: "stack-e2e", command: `test -f t3.json && sh -c 'test "$#" = 2 && test "$1" = export && test "$2" = "$0"' "owner's orders"` },
       ];
       writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts }));
       git(worktree, "add", "t3.json");

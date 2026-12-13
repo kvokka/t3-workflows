@@ -71,6 +71,15 @@ export const Setup = S.Struct({
   places: S.Record(S.String, S.String),
   loop: S.Boolean,
 });
+// Only "all" may reach stack-e2e without arguments. An empty selection must never broaden a request.
+const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.optional(S.Array(S.String)) })
+  .check(S.makeFilter(({ mode, names }) => {
+    if (mode !== "named") return names === undefined || "Omit names for all and none.";
+    return (names?.length > 0 && names.every((name) => name.trim())) || "In named mode, supply at least one test name and omit blank names.";
+  }));
+export const testsToRun = ({ mode, names }) =>
+  mode === "named" ? names.map((name) => `\`${name}\``).join(", ") : mode === "all" ? "all tests" : "no tests";
+
 export const Milestone = S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone
   title: S.String,
@@ -81,9 +90,8 @@ export const Milestone = S.Struct({
   prdSource: S.optional(S.String), // the parent of the commit retiring this goal's PRD.md
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
   qa: S.optional(S.Boolean), // QA uses what it built on its stand, as a user would; without it, no QA runs
-  // The end-to-end tests the owner asked for, on its stand: what the root's loop writes first (empty: nothing), and
-  // the names the root's `stack-e2e` runs, those written included (empty: none). Without it, none is written or run.
-  e2e: S.optional(S.Struct({ write: S.String, run: S.Array(S.String) })),
+  // Without an owner request, omit e2e. An empty write still allows a run of existing tests.
+  e2e: S.optional(S.Struct({ write: S.String, run: E2ERun })),
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
   question: S.optional(S.String),
   fresh: S.optional(S.Boolean), // the owner's direction to build a stopped milestone anew, without the work begun

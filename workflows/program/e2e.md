@@ -26,9 +26,11 @@ After your loop the workflow runs on the stand: {{run}}.
 - It waits for an event, under a limit, never for a fixed time. It makes the data it needs and removes it. When it
   fails it prints what it did, what it expected and what it got: its output is all the next reader has.
 - The script `stack-e2e` of this repository's `t3.json` runs them: the names of tests as its arguments run those,
-  no argument runs all, and it exits non-zero when one fails: 75 when it could not run them for lack of what no
-  code of the repository gives (an access, a tool of the host), saying what is missing. Where the root has no such
-  script, write it, and the project's task for end-to-end tests behind it where its rules name one.
+  no argument runs all, and it exits non-zero when one fails. Reserve exit 75 for missing access, budget or a
+  host tool the repository cannot supply. End stderr with the missing item, the link or command to get it and
+  setup steps without secrets. The program asks the owner immediately and offers to retry on the same commits.
+  Where the root has no such script, write it and the project's task for end-to-end tests behind it where
+  its rules name one.
 - `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
   worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
   `EPIC_REPO_<NAME>`, the worktree of each repository, and `EPIC_EVIDENCE`) and no other variable of yours. It
@@ -40,10 +42,10 @@ After your loop the workflow runs on the stand: {{run}}.
 
 - Only the tests, what runs them and their documents. No code of the product and none of the stand: a fault of
   either that you come upon is for your report.
-- The stand is not up: its builds run while you write. Start no stand and run no end-to-end test. Check what needs
-  none: that the tests build, and that `stack-e2e` selects them by name. When the workflow has run them, a test that
-  failed comes back with its output and the stand running. A rebuilt epic on a different branch gets a new
-  repair loop on that branch.
+- Start no stand and run no end-to-end test. Check locally that the tests build, that `stack-e2e`
+  selects tests by name and that a call without names
+  discovers the whole suite, including the tests you wrote. A failing test comes back with its output and
+  the stand running. A rebuilt epic on a different branch gets a new repair loop on that branch.
 
 ## The milestone's task
 

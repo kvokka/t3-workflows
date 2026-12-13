@@ -7,7 +7,7 @@ import { oneShot, persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Goal, checkGoal, prdGoal } from "./program-completion.mjs";
-import { CompletionReview, Milestone } from "./program-keys.mjs";
+import { CompletionReview, Milestone, testsToRun } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -198,7 +198,7 @@ export const architect = (c) =>
             task: draft.task,
             stand:
               `\`qa\`: ${draft.qa === true}. \`e2e\`: ` +
-              (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${draft.e2e.run.join(", ") || "(none)"}` : "(none asked for)"),
+              (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${testsToRun(draft.e2e.run)}` : "(none asked for)"),
             decisions: draft.decisions?.length ? bullets(draft.decisions) : "(none)",
             said: [comments(), ...answers].join("\n"),
             note: draft.note.trim() || "(none)",
