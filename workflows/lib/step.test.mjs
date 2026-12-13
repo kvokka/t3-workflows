@@ -1,7 +1,7 @@
 // The text a step's result is stored and shown as, and that it is read back as it was (lib/step.mjs):
 // `node lib/step.test.mjs`.
 import assert from "node:assert/strict";
-import { records, replay } from "./test-runtime.mjs";
+import { fakeStart, records, replay } from "./test-runtime.mjs";
 
 const { fromText, toText, step, READ_RETRY } = await import("./step.mjs");
 
@@ -79,4 +79,23 @@ if (process.env.T3_TEST_EFFECT) {
   await assert.rejects(T3.store.entries("work/", returns).run(), /title/);
   records.set("work/one", value);
   assert.deepEqual(await resume(), value);
+
+  // Replay the decoded reply or the rejection, never the raw submission.
+  const { milestoneResult } = await import("./program-keys.mjs");
+  const plan = { done: false, title: "Export", task: "Export CSV", note: "" };
+  const submissions = [{ ...plan, replies: [] }, { done: true, note: "Done", coverage: [] }];
+  const agent = history.agent(() => ({ outcome: "done", value: submissions.shift() ?? assert.fail("repeated submission") }));
+  const reply = (name) => history.run(agent.try(name, { returns: milestoneResult(false, false) }));
+  assert.deepEqual((await reply("plan")).value, plan);
+  const rejected = await reply("complete");
+  assert.equal(rejected.outcome, "failed");
+  assert.match(rejected.reason, /^the agent's result did not fit: .*coverage/s);
+  assert.deepEqual(await reply("complete"), rejected);
+
+  const launched = [];
+  const start = fakeStart((_, payload) => launched.push(payload));
+  const child = { name: "review-loop" };
+  await assert.rejects(start(child, { task: "Export" }).run(), /project/);
+  await start(child, { project: "/o/app", task: "Export", ignored: true }).run();
+  assert.deepEqual(launched, [{ project: "/o/app", task: "Export" }]);
 }

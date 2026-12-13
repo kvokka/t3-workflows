@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep, records, replay } from "./test-runtime.mjs";
+import { fakeStart, fakeStep, records, replay } from "./test-runtime.mjs";
 import { versions } from "./versions.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "commands-"));
@@ -14,6 +14,8 @@ process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const root = join(dir, "o", "shop");
 mkdirSync(root, { recursive: true });
 const url = "https://github.com/o/shop/issues/1";
+const slot = `github-starts/${encodeURIComponent(url)}`;
+const latest = `github-commands/${encodeURIComponent(url)}`;
 let body, issue, runs, starts, fail, owner;
 const replies = [], cancelled = [], wakes = [];
 mock.method(childProcess, "execFile", (file, args, _, done) => {
@@ -27,15 +29,20 @@ mock.method(childProcess, "execFile", (file, args, _, done) => {
     assert.equal(args[1], "show");
     const run = id === "command1" ? owner : runs.find((r) => r.id === id);
     assert.ok(run);
-    if (fail === "raced") records.set([...records.keys()][0], { owner: "other", key: "github/N9" });
+    if (fail === "raced") records.set(slot, { owner: "other", key: "github/N9" });
     return send({ run: { ...run, runId: id }, steps: run.steps ?? [] });
   }
   assert.equal(file, "gh");
   if (args[1].startsWith("repos/")) {
     const id = args[1].split("/").at(-1);
-    return send({ node_id: "N" + id, html_url: url + "#issuecomment-" + id, body, user: { login: "kvokka" } });
+    return send({ id: Number(id), node_id: "N" + id, html_url: url + "#issuecomment-" + id, body, user: { login: "kvokka" },
+      created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z" });
   }
   if (args[1] === "graphql") {
+    if (args.join(" ").includes("addReaction")) {
+      const id = args.find((a) => a.startsWith("id0=")).slice(4);
+      return send({ data: { r0: { subject: { id }, reaction: { content: "EYES" } } } });
+    }
     if (fail === "read" && args.join(" ").includes("comments(first:")) return done({ code: 1 }, "", "offline");
     return send({ data: { resource: issue } });
   }
@@ -47,14 +54,16 @@ mock.method(childProcess, "execFile", (file, args, _, done) => {
 syncBuiltinESMExports();
 Object.assign(T3, {
   webhook: () => ({}), subject: () => Effect.void,
+  skip: (reason) => Effect.succeed(reason),
   stop: (reason) => Effect.fail(new Error(reason)),
   runs: ({ workflow, keyPrefix = "", tag }) => Effect.sync(() =>
-    runs.filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix) && (!tag || r.tags?.includes(tag)))),
+    runs.filter((r) => r.workflow === workflow && r.key.startsWith(keyPrefix) && (!tag || r.tags?.includes(tag)))
+      .map((r) => ({ startedAt: "2025-01-01T00:59:59Z", ...r }))),
   cancel: (id) => Effect.sync(() => {
     cancelled.push(id);
     Object.assign(runs.find((r) => r.id === id), { endedAt: "now", status: "cancelled" });
   }),
-  start: ({ name: workflow }, _, { key }) => Effect.sync(() => {
+  start: fakeStart(({ name: workflow }, _, { key }) => {
     starts++;
     if (fail === "before") throw Error("before start");
     const id = key === "github/N1" ? "beef0000" : "cafe0000";
@@ -78,6 +87,7 @@ const webhook = (id, text) => {
   return (between) => {
     body = text;
     T3.step = fakeStep((name, options, effect) => step(name, options,
+      fail === name && name !== "reply" ? Effect.fail(new Error("offline")) :
       name === "stop" && between ? Effect.andThen(Effect.sync(between), effect) : effect));
     return history.run(command.body(request, { id: "command" + id }));
   };
@@ -89,6 +99,97 @@ const reset = () => {
   starts = cancelled.length = replies.length = wakes.length = 0;
   owner = { endedAt: null, status: "paused" };
 };
+
+// Neither the receipt nor a reservation need exist when a later webhook runs.
+for (const failure of ["comment", "reserve"]) {
+  reset();
+  const first = webhook(1, "/t3 epic");
+  fail = failure;
+  await assert.rejects(first(), /offline/);
+  fail = null;
+  await webhook(2, "/t3 stop!")();
+  await command.onEnd({}, { id: "command2", outcome: "completed" }).run();
+  await first();
+  assert.equal(starts, 0);
+  await webhook(3, "/t3 epic")();
+  assert.deepEqual(runs.map((r) => r.key), ["github/N3"]);
+}
+
+// The stop has no reservation to pin its target. Even its first observation of
+// the issue can be after the next explicit command has delivered its reply.
+for (const failure of ["comment", "reserve", "read"]) {
+  reset();
+  const stop = webhook(2, "/t3 stop!");
+  fail = failure;
+  await assert.rejects(stop(), /offline/);
+  fail = null;
+  await webhook(10, "/t3 program")();
+  issue.comments.nodes.push({ viewerDidAuthor: true, body: replies.at(-1) });
+  await command.onEnd({}, { id: "command10", outcome: "completed" }).run();
+  await stop();
+  assert.deepEqual(cancelled, []);
+  assert.equal(records.has("program-stops/cafe0000"), false);
+}
+
+// Direct T3 restarts and commands on another issue don't advance this cursor.
+// Judge the chain by its first run, even after an automatic handoff.
+reset();
+const delayStop = webhook(2, "/t3 stop!");
+fail = "read";
+await assert.rejects(delayStop(), /offline/);
+fail = null;
+const tags = ["program-abcd1234"];
+const after = "2025-01-01T01:00:10Z";
+runs = [
+  { workflow: "program", id: "bb", tags, key: "explicit", startedAt: after, endedAt: null },
+  { workflow: "program", id: "m2", tags, key: "abcd1234/m2/aa", startedAt: after, endedAt: null },
+  { workflow: "program", id: "aa", tags, key: "first", endedAt: "then" },
+];
+for (const run of ["aa", "bb"])
+  issue.comments.nodes.push({ viewerDidAuthor: true, body: `<!-- t3 program abcd1234 started ${run} -->` });
+await delayStop();
+assert.deepEqual(cancelled, ["m2"]);
+assert.equal(records.get("program-stops/aa").hard, true);
+assert.equal(records.has("program-stops/bb"), false);
+
+for (const marked of [false, true]) {
+  reset();
+  issue.body = "<!-- t3 program abcd1234 m1 -->";
+  issue.viewerDidAuthor = true;
+  const marker = { viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started bb -->" };
+  const stop = { id: "N2", body: "/t3 stop!" };
+  issue.comments.nodes = marked ? [marker, stop] : [stop, marker];
+  runs.push({ workflow: "program", id: "bb", tags, key: "explicit", startedAt: "2025-01-01T01:00:00.980Z", endedAt: null });
+  await webhook(2, "/t3 stop!")();
+  assert.deepEqual(cancelled, marked ? ["bb"] : []);
+}
+
+// A rejected duplicate does not invalidate the existing reservation.
+reset();
+const reserved = webhook(1, "/t3 epic");
+fail = "read";
+await assert.rejects(reserved(), /offline/);
+fail = null;
+await webhook(2, "/t3 epic")();
+assert.match(replies.at(-1), /command1/);
+await reserved();
+assert.deepEqual(runs.map((r) => r.key), ["github/N1"]);
+
+// The target can already be known when a soft stop or its withdrawal pauses.
+for (const step of ["stop", "no-stop", "wake"]) {
+  reset();
+  issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa -->" });
+  runs.push({ workflow: "program", key: "start", id: "aa", status: "paused", endedAt: null });
+  const stopped = step === "stop";
+  const first = webhook(1, stopped ? "/t3 stop" : "/t3 resume");
+  fail = step;
+  await assert.rejects(first(), /offline/);
+  fail = null;
+  await webhook(2, stopped ? "/t3 resume" : "/t3 stop")();
+  await first();
+  assert.equal(records.has("program-stops/aa"), !stopped);
+  assert.deepEqual(wakes, stopped ? ["aa"] : []);
+}
 for (const failure of ["before", "after", "reply"]) {
   reset();
   const first = webhook(1, "/t3 epic");
@@ -111,9 +212,9 @@ for (const failure of ["before", "after", "reply"]) {
   assert.equal(replies.length, count);
   assert.deepEqual(runs.filter((r) => !r.endedAt).map((r) => r.key), ["github/N10", "github/N4"]);
   await command.onEnd({}, { id: "command1", outcome: "completed" }).run();
-  assert.deepEqual([...records.values()], [{ owner: "command4", key: "github/N4", workflow: "epic" }]);
+  assert.deepEqual(records.get(slot), { owner: "command4", key: "github/N4", workflow: "epic" });
   await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
-  assert.equal(records.size, 0);
+  assert.deepEqual([...records], [[latest, 4]]);
 }
 
 // A pause on GitHub before or after dispatch must not redirect an earlier
@@ -207,7 +308,7 @@ fail = "before";
 await assert.rejects(webhook(1, "/t3 epic")(), /before start/);
 owner = { endedAt: "then", status: "cancelled", workflow: "github-comment",
   version: versions["github-comment"] - 1, steps: [{ name: "start", status: "running" }] };
-const [slot, stale] = [...records][0];
+const stale = records.get(slot);
 fail = "raced";
 await assert.rejects(webhook(2, "/t3 epic")(), /reservation changed/);
 assert.equal(records.get(slot).owner, "other");

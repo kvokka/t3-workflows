@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { workingCopy } from "./run-files.mjs";
 import { oneShot } from "./persist.mjs";
 import { scenarios } from "./program-keys.mjs";
-import { doors } from "./program-stack.mjs";
+import { addresses } from "./program-stack.mjs";
 import { QA, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { bullets, fill, git, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -128,7 +128,7 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
         summary: stored.summary ?? "(none)",
         branch: c.branch,
         places: bullets(Object.entries(c.setup.places).map(([name, path]) => `\`${name}\`: \`${path}\``)),
-        stack: doors(stand),
+        addresses: addresses(stand),
         evidence: folder,
         quiet: QUIET,
         timeout: SESSION_TIMEOUT,

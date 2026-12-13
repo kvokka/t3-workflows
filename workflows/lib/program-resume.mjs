@@ -2,13 +2,12 @@
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
 import { Before, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
-import { basesOf, checkMembers, programMap } from "./program-places.mjs";
-import { planSync } from "./program-publish.mjs";
-import { resolveCommit } from "./epic-repos.mjs";
+import { sourcesOf } from "./program-places.mjs";
+import { syncProgram } from "./program-publish.mjs";
 import { checkProjects } from "./project.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, childrenOf, drainChildren, git, runsOf, settled, showRun } from "./shell.mjs";
+import { LOOP, bullets, childrenOf, drainChildren, runsOf, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -104,38 +103,29 @@ export const Resume = S.Struct({
   roadmap: S.String,
   heads: S.Record(S.String, S.String),
 });
-export const resumeOf = (id, branch, root, base, issue, ended, self) =>
+export const resumeOf = (id, branch, root, base, issue, ended, self, { initialRoot, goal } = {}) =>
   Effect.gen(function* () {
-    const bases = yield* basesOf(root, branch, issue);
-    const origins = new Map();
-    const heads = {}, projects = {}, writes = [];
-    const select = (name, path) => Effect.gen(function* () {
-      const { head, tip, write } = yield* planSync(path, branch, self, issue);
-      heads[name] = head ?? (yield* resolveCommit(path, bases[name] ?? base ?? "HEAD"));
-      projects[name] = { path, base: heads[name] };
-      if (issue) origins.set(name, tip);
-      if (write) writes.push(write);
-    });
-    yield* select("root", root);
-    const { repos, roadmap } = yield* programMap(root, heads.root);
-    const paths = { root, ...repos };
-    yield* checkMembers(bases, repos);
-    for (const [name, path] of Object.entries(repos))
-      if (name !== "root") yield* select(name, path);
+    const { repos, roadmap, projects } = yield* sourcesOf(root, branch, issue, base, { initialRoot, goal });
+    const heads = Object.fromEntries(Object.entries(projects).map(([name, project]) => [name, project.base]));
+    const writes = Object.values(projects).filter(({ base, local, tip }) => base === tip && local !== tip);
     if (writes.length)
       yield* Effect.tryPromise({ try: () => checkProjects(projects), catch: (cause) => cause });
-    for (const path of Object.values(paths)) yield* git(path, "worktree", "prune");
-    for (const write of writes) yield* write;
-    const source = { repos, roadmap, heads };
+    const position = yield* positionOf(id, branch, root, issue, ended, projects);
+    for (const project of writes) yield* syncProgram(branch, self, project);
+    return { ...position, repos, roadmap, heads };
+  });
+
+const positionOf = (id, branch, root, issue, ended, projects) =>
+  Effect.gen(function* () {
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
     const attempts = yield* milestoneBuilds(id, branch, root);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
-    const previous = issue ? yield* historyOf(root, issue, id, milestones, paths, origins, latest) : null;
+    const previous = issue ? yield* historyOf(root, issue, id, milestones, projects, latest) : null;
     const n = issue ? milestones.length : latest;
-    if (n === 0) return { ...source, milestone: 1, attempt: 1, report: null, again: null };
+    if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
     const lastIssue = milestones.find((m) => m.n === n);
     const settled = issue ? (lastIssue.state === "CLOSED" ? previous : null) : yield* settledAt(root, issue, id, n);
-    if (settled) return { ...source, milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, again: null };
+    if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, again: null };
 
     const ticket = lastIssue?.url ?? null;
     const said = ticket ? yield* ownComments(root, ticket) : [];
@@ -174,7 +164,6 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
         (prior ? `\n\n## The milestone before it\n\n${prior.report}` : ""),
       before: prior?.before ?? null,
       again: ticket ? { ticket, epic: last?.id ?? "", how } : null,
-      ...source,
       builds: builds.map(({ id, workflow, key, inferred }) => ({ id, workflow, key, ...(inferred && { inferred }) })),
     };
   });

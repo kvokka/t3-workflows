@@ -6,17 +6,16 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
-import { discardCopies } from "./lib/run-files.mjs";
 import { privateHandoff } from "./lib/brief.mjs";
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { unseen } from "./lib/requests.mjs";
-import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, cancellation, pendingNotice } from "./lib/shell.mjs";
+import { finishWork, bullets, fill, findRun, invalidLimits, loopPassed, readPrompts, cancellation, pendingNotice } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { awaitHandoff, release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
-import { builtSeams, gapsOf, seamLines } from "./lib/epic-text.mjs";
+import { builtSeams, gapsOf, neighboursOf, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
 import { planOf } from "./lib/epic-plan.mjs";
 import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
@@ -37,10 +36,8 @@ export default workflow(
     // and T3 keeps the cancellation notice.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        yield* drainChildren(end.id);
-        yield* discardCopies(end.id);
+        yield* finishWork(end, { children: true });
         if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
-        yield* confirmCleanup(end.id);
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
         const pulls = yield* cancelledPulls(input.root, end.id);
         const text = (private_) =>
@@ -98,7 +95,8 @@ export default workflow(
 
       const finish = (disposition, outcome) =>
         finishOf(
-          { input, run, id, branch, task: request, headline, issue, prompts, log, places, tickets, config, plan, snapshot, last },
+          { input, run, id, branch, task: request, headline, issue, prompts, log, places, tickets, config, plan, snapshot, last,
+            worktree: (name) => worktree(name) },
           disposition,
           outcome,
         );
@@ -173,16 +171,7 @@ export default workflow(
             yield* step.try(`gh-blocked-${repo}`, { returns: S.Number }, blockedBy(repos[repo].path, tickets[repo], serving));
         }
       }
-      const neighbours = (repo) =>
-        bullets([
-          ...(repo === "root" ? [] : [`the root (what the repositories share): \`${places.root.path}\``]),
-          ...names
-            .filter((name) => name !== repo && name !== "root")
-            .map((name) => {
-              const where = places[name] ? `\`${places[name].path}\`` : `read only commit ${repos[name].base} in \`${repos[name].path}\``;
-              return `\`${name}\` (${repos[name].about}): ${where}${working.includes(name) ? "" : ", not part of this epic"}`;
-            }),
-        ]);
+      const neighbours = (repo) => neighboursOf({ repos, places }, { repo, working });
 
       const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end });
 

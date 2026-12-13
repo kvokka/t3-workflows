@@ -55,7 +55,6 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
     const branches = epics.map(branchOf);
     for (const path of new Set(Object.values(places))) {
-      yield* git(path, "worktree", "prune");
       for (const { path: tree, branch } of yield* worktrees(path)) {
         const i = branches.indexOf(branch);
         if (i < 0) continue;

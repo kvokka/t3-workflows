@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, records, replay } from "./test-runtime.mjs";
+import { fakeStart, git, records, replay } from "./test-runtime.mjs";
 
 const dir = process.env.HOME = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "stand-retry-"));
 const root = join(dir, "o", "shop");
@@ -53,13 +53,15 @@ try {
   const runs = [];
   const commits = [head];
   T3.runs = () => Effect.succeed(runs);
-  T3.start = ({ name: workflow }, input, { key }) => Effect.sync(() => {
+  T3.start = fakeStart(({ name: workflow }, input, { key }) => {
     const id = key.split("/").at(-1);
     assert.equal(input.begun, "private decision");
     assert.doesNotMatch(input.task, /private decision/);
     const head = commit(id === "e2e-write-4" ? "engineering/system/rules.md" : id, id);
     commits.push(head);
-    records.set("run-results/" + id, { disposition: "passed", outcome: "OK", summary: id, worktree: root, branch, score: 10, head });
+    const on = git(root, "branch", "--show-current");
+    assert.equal(input.branch, on);
+    records.set("run-results/" + id, { disposition: "passed", outcome: "OK", summary: id, worktree: root, branch: on, score: 10, head });
     runs.push({ id, key, workflow, title: id, status: "completed", endedAt: "now" });
     return { runId: id };
   });
@@ -138,6 +140,17 @@ try {
   assert.equal(changed.stored.disposition, "failed");
   assert.match(changed.stored.outcome, /Shared rules changed/);
   assert.equal(pairs().length, 4);
+
+  // The test writer can also change a shared input for a service outside the build.
+  const mapped = commit("epic.json", JSON.stringify({ repos: {
+    root: { path: "." }, api: { path: "../api", sharedChecks: ["e2e-write-5"] },
+  } }));
+  const { rootHead, ...untouched } = member;
+  const dependent = await history.run(checkOf({ ...writing, n: 5, m: "m5" }, {}, {
+    ...rebuilt.stored, repos: [{ ...rebuilt.stored.repos[0], head: mapped }, untouched],
+  }));
+  assert.equal(dependent.stored.repos[1].rootHead, commits.at(-1));
+  assert.equal(pairs().length, 5);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

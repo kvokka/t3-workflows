@@ -18,6 +18,7 @@ export const Payload = S.Struct({
   project: S.String, // the root checkout of a repository registered as a T3 project
   thread: S.optional(S.String), // the starting thread identifies the workspace and the report
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
+  branch: S.optional(S.String), // the branch a program lends to a build or a stand repair
   shared, // the main checkout and pinned commit from standalone member preflight
   // The wave gives the session its selection of rules and the loop a way to check all of them.
   epic: S.optional(S.Struct({

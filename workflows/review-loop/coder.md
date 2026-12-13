@@ -16,6 +16,8 @@ the last review, the latest handoff and the owner's answers. Only finished work 
 
 - You work in `{{worktree}}`, on the branch `{{branch}}`, which began at `{{base}}`. Commit there. Push nothing.
   {{commits}}
+- Before editing, check the area's review record. Pass relevant entries to delegates. Revisit a rejected
+  change only with new evidence. Record reasoned rejections with the evidence and when to reconsider.
 - Inspect uncommitted work against the previous report and CI logs. Preserve unrelated edits and evidence.
   Never include a test's side effects in a checkpoint. Fix the cause and account for the remaining changes.
 - First what the workflow returned the work for (below): the review's blocking items in their order, or the red CI.

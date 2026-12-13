@@ -15,12 +15,6 @@ The arguments and environment of `stack-e2e` in `t3.json` come from this invocat
 {{bare}} '<the command of stack-e2e> "$@"' sh {{run}}
 ```
 
-## What the start of the stand printed
-
-<stack>
-{{stack}}
-</stack>
-
 ## What the tests printed
 
 <output>

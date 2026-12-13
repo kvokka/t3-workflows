@@ -9,7 +9,7 @@ const calls = [];
 let ghCode = 0;
 let waiting = true;
 const answers = [];
-let state = { threadId: "lost", status: "failed", activeRunId: null };
+let state = { threadId: "lost", status: "failed", activeRunId: null, pendingBackgroundTasks: [] };
 mock.method(childProcess, "execFile", (file, args, { cwd }, done) => {
   calls.push({ file, args, cwd });
   if (file === "t3" && args[1] === "send") {

@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { TREE_STATUS, scriptsIn, stateOf } from "./project.mjs";
 import { live } from "./live.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
+import { discardCopies } from "./run-files.mjs";
 import { step } from "./step.mjs";
 import { versions } from "./versions.mjs";
 
@@ -338,7 +339,7 @@ export const stopUnconfirmed = (reason) => /could not be stopped|may still be at
 export const idle = (thread, id) =>
   thread?.threadId === id && thread.activeRunId === null &&
   ["completed", "failed", "interrupted", "cancelled", "rolled_back", "idle"].includes(thread.status) &&
-  !thread.pendingBackgroundTasks?.length;
+  Array.isArray(thread.pendingBackgroundTasks) && thread.pendingBackgroundTasks.length === 0;
 
 export const confirmStop = (id) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
@@ -347,20 +348,44 @@ export const confirmStop = (id) => Effect.gen(function* () {
     return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
 });
 
-const cleaned = (id) => T3.store.entry(`cleanup/${id}`, S.Boolean);
-const checkAgents = (steps) => Effect.gen(function* () {
+const cancelling = (id) => T3.store.entry(`cancellation/${id}`, S.Literals(["draining", "idle"]));
+const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   const agents = steps.filter((s) => s.kind === "agent");
   if (agents.some((s) => s.status === "running")) return false;
-  const failed = agents.filter((s) => s.status === "failed" && (s.threadId || stopUnconfirmed(s.detail)));
-  for (const id of new Set(failed.map((s) => s.threadId))) yield* confirmStop(id);
+  // Cancellation can cut the body off between a submitted result and its idle check.
+  const completed = new Set(steps.filter((s) => s.status === "completed").map((s) => s.name));
+  const unchecked = agents.filter((s) => s.status === "completed"
+    ? cancelled && !completed.has(`${s.name}/idle`)
+    : s.status === "failed" && (s.threadId || stopUnconfirmed(s.detail)));
+  for (const id of new Set(unchecked.map((s) => s.threadId))) yield* confirmStop(id);
   return true;
 });
 
-// The remaining work in onEnd is delivery. T3 retries any failure of that step.
-export const confirmCleanup = (id) => Effect.gen(function* () {
-  if (!(yield* checkAgents((yield* showRun(id)).steps)))
+// A program enters cleanup only after closing its successor handoff. The stand
+// remains a separate claim on the checkout until its saved stop succeeds.
+export const finishWork = ({ id, outcome }, { children = false } = {}) => Effect.gen(function* () {
+  const cancelled = outcome === "cancelled";
+  if (cancelled) yield* cancelling(id).set("draining");
+  if (children) yield* drainChildren(id);
+  yield* discardCopies(id);
+  if (!cancelled) return;
+  if (!(yield* checkAgents((yield* showRun(id)).steps, true)))
     return yield* Effect.fail(new Error(`Agents still running: t3 workflow show ${id}`));
-  yield* cleaned(id).set(true);
+  yield* cancelling(id).set("idle");
+});
+
+// A background writer can outlive every onEnd attempt. Once WorkflowEngine
+// exhausts END_TRIES, verify its whole outstanding chain without taking it over.
+const END_TRIES = 5;
+const checkDrain = (id, end, every) => Effect.gen(function* () {
+  const phase = Option.getOrNull(yield* cancelling(id).get);
+  if (phase === "idle") return;
+  if (phase !== "draining" || end.attempts !== END_TRIES)
+    return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${id}`));
+  for (const { run } of yield* childrenOf(id)) {
+    if (run?.endedAt === null) return yield* Effect.fail(new Error(`Cleanup failed: child ${run.id} still active`));
+    if (run?.status === "cancelled") yield* settled(run.id, { every });
+  }
 });
 
 export const retiredWithoutCleanup = (run, end) => !end && run.version < versions[run.workflow];
@@ -376,10 +401,12 @@ export const settled = (runId, { every = LOOK, shown } = {}) =>
       if (!cancelled && !["completed", "stopped", "skipped"].includes(run.status))
         return yield* Effect.fail(new Error(`Run ${runId} is ${run.status}`));
       const end = steps.find((s) => s.name === "onEnd");
-      const confirmed = cancelled && end?.status === "failed" && Option.getOrNull(yield* cleaned(runId).get);
-      if (end?.status === "failed" && !confirmed) return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${runId}`));
-      const retired = retiredWithoutCleanup(run, end);
-      if ((!cancelled || retired || confirmed || end?.status === "completed") && (yield* checkAgents(steps))) return;
+      if (end?.status === "failed") {
+        if (!cancelled) return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${runId}`));
+        yield* checkDrain(runId, end, every);
+      }
+      const ready = !cancelled || retiredWithoutCleanup(run, end) || ["completed", "failed"].includes(end?.status);
+      if (ready && (yield* checkAgents(steps, cancelled))) return;
       if (n >= 60) return yield* Effect.fail(new Error(`Cleanup pending: t3 workflow show ${runId}`));
       yield* Effect.promise(() => delay(every));
     }
@@ -422,11 +449,18 @@ export const onStand = (stand, command, prints, keep) => runScript(command, stan
 
 export const LOOP = "review-loop";
 // The store is written before onEnd. A cancelled run can leave a complete-looking report.
-export const childResult = ({ runId, outcome }, schema) => Effect.map(readResult(runId, schema), (result) => {
+export const childResult = ({ runId, outcome }, schema, branch, worktree) => Effect.gen(function* () {
+  const result = yield* readResult(runId, schema);
+  const stopped = result?.disposition === "stopped";
+  if (!result || (outcome !== "completed" && !(outcome === "stopped" && stopped))) return null;
+  // A loop stopped before setup has no checkout to report. A later stop reports where it actually ended.
+  const unplaced = stopped && result.head === null && result.branch === null && result.worktree === null;
+  if (!unplaced && result.branch !== branch)
+    return yield* Effect.fail(new Error(`Expected ${branch} from ${runId}, found ${result.branch}`));
+  if (!unplaced && worktree && result.worktree !== worktree)
+    return yield* Effect.fail(new Error(`Expected ${worktree} from ${runId}, found ${result.worktree}`));
   // Parent reports and questions may be public. Keep raw step errors in the child's journal.
-  if (result?.disposition === "stopped" && (outcome === "stopped" || outcome === "completed"))
-    return { ...result, outcome: publicStep(runId, "result", "Child run stopped") };
-  return outcome === "completed" ? result : null;
+  return stopped ? { ...result, outcome: publicStep(runId, "result", "Child run stopped") } : result;
 });
 export const loopPassed = (result) => result?.disposition === "passed";
 export const loopFields = {

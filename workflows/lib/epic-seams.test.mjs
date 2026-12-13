@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fromText } from "./step.mjs";
-import { assertReviewBrief, fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
+import { threadShow, fakeAgent, fakeStart, assertReviewBrief, fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
 const previousTemp = process.env.TMPDIR;
@@ -34,6 +34,7 @@ let peak;
 let answers;
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (threadShow(file, args)) return execFile(file, args, options, done);
   if (projectCommand(file, args)) return execFile(file, args, options, done);
   assert.equal(file, "t3");
   assert.deepEqual(args, ["workflow", "show", args[2], "--json"]);
@@ -60,7 +61,7 @@ Object.assign(T3, {
   }),
   ask: () => Effect.succeed({ value: { choice: "stop" } }),
   stop: (reason) => Effect.fail(new Error(reason)),
-  agent: { try: (name, { brief, returns, project, model }) => Effect.promise(async () => {
+  agent: fakeAgent(async (name, { brief, returns, project, model }) => {
     assert.ok(!briefs.has(name), name);
     assert.ok(brief.length <= 120_000, name);
     const file = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
@@ -98,8 +99,8 @@ Object.assign(T3, {
     });
     assert.equal(validate(returns, value, closed), true, name);
     return { outcome: "done", value };
-  }) },
-  start: ({ name }, { epic, task, worktree }) => Effect.sync(() => {
+  }),
+  start: fakeStart(({ name }, { epic, task, worktree }) => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     assert.doesNotMatch(epic.rules, /git clone --shared|Export EPIC_ROOT/);

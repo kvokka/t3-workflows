@@ -61,6 +61,43 @@ checks. Keep unrelated scripts. Use `runOnWorktreeCreate: true` only for repeata
    Verify automatic staging is limited to the known fix and a failed test leaves the commit alone. Run full
    checks outside agent sessions. Preserve the failure and its log until the cause is fixed.
 
+## Shared checks
+
+For each shared check, verify its consumers in `epic.json` against the actual imports. In disposable
+repositories, break the check for an unchanged member. Its gate must fail. A roadmap-only edit must
+leave unrelated members out. Also modify the temporary root from a fixer and a hook, separately.
+Both runs must refuse the result even with an unchanged root SHA.
+
+Wire the project's hosted job to a trusted trigger that supplies the reviewed pair of full SHAs.
+A reviewed pin in the member commit can supply the root input. If a new root requires another pair,
+queue a new job. Publishing the root first makes its commit available but sends no job inputs.
+Use the project's read-only root URL and a fresh member checkout at the requested commit. Adapt this
+example to the existing CI and record the pair on the job result for that member commit.
+
+```sh
+set -eu
+: "${MEMBER_SHA:?}" "${EPIC_ROOT_SHA:?}" "${ROOT_URL:?}"
+EPIC_ROOT=$(mktemp -d)
+export EPIC_ROOT EPIC_ROOT_SHA
+trap 'rm -rf "$EPIC_ROOT"' EXIT
+git -C "$EPIC_ROOT" init -q
+git -C "$EPIC_ROOT" fetch -q --no-tags --depth=1 -- "$ROOT_URL" "$EPIC_ROOT_SHA"
+git -C "$EPIC_ROOT" checkout -q --detach FETCH_HEAD
+verify_pair() {
+  test "$(git rev-parse HEAD)" = "$MEMBER_SHA"
+  test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA"
+  changes=$(git -C "$EPIC_ROOT" status --porcelain --untracked-files=all)
+  test -z "$changes"
+}
+verify_pair
+printf 'member=%s root=%s\n' "$MEMBER_SHA" "$EPIC_ROOT_SHA"
+mise run ci
+verify_pair
+```
+
+Test the job with local remotes. Queue a pair, advance the root before starting and verify that the
+job uses the queued commit or fails. Missing, unavailable or mismatched SHAs must fail closed.
+
 ## Stand scripts
 
 Exercise the [stand contract](development.md#stand) in the root gate. Run the actual `t3.json`
@@ -114,12 +151,23 @@ Check the paths and revisions in the output against the intended changes. Local 
 
 ## Check the selected base
 
-For handoff add `--base <ref>` with the exact workflow input. Use `--base HEAD` when the input omits
-it. For a continuing program check its program branch. The command resolves the ref in the main
-checkout of each mapped repository. A linked worktree supplies the working files for comparison.
+For handoff add `--base <ref>` with the exact workflow input (default `HEAD`). For a program with
+a goal file, pass its root-relative path as `--goal <file>`. For a new start the command resolves
+the base in each main checkout. A linked worktree supplies the working files for comparison.
 
 ```sh
 node ~/.t3/workflows/lib/project.mjs --system root,worker --base feature --worktree worker=/path/to/worker-feature
+```
+
+For a continuation add `--program <id>` on the launch host. Add `--issue <program issue URL>`
+for a GitHub program. Otherwise the check reads local T3 records. Run from a root checkout
+whose inputs match the selected program commit. The check can fetch missing objects from
+origin without changing branches. Where the program branch is missing on both sides, a
+known member uses its recorded starting commit. A new member uses the original `--base`.
+Leave branch creation and verification of accepted milestones to recovery.
+
+```sh
+node ~/.t3/workflows/lib/project.mjs --program p --base HEAD --system root,worker --goal PRD.md
 ```
 
 Check the reported program route (`review-loop` or `epic`) and each starting SHA. A different working

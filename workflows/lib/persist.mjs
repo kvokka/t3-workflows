@@ -64,11 +64,11 @@ const stuck = (name, { runId, cwd, issue, thread, where, who }, kind, details, c
     return !large && Option.isSome(answer) && answer.value.choice === "again" ? answer.value.reason?.trim() ?? "" : null;
   });
 
-// Only a completed turn can produce a missing or malformed result. Other
-// failures with a thread need a fresh check after the owner's answer.
+// A failure with a thread needs a fresh check after the owner's answer.
+// Even a malformed submission can leave background work behind.
 export const checkTurn = (name, result) => {
   const id = result.thread?.threadId;
-  if (result.outcome !== "failed" || missingResult(result.reason)) return Effect.void;
+  if (result.outcome !== "failed") return Effect.void;
   if (!id && !stopUnconfirmed(result.reason)) return Effect.void;
   return step(`${name}/stopped`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(id));
 };

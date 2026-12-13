@@ -3,7 +3,8 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { workingCopy } from "./run-files.mjs";
-import { step } from "./step.mjs";
+import { confirmStop } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
 const LIMIT = 120_000;
 const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.String }, Effect.promise(async () => {
@@ -12,13 +13,17 @@ const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.Stri
   return path;
 }));
 
-export const attempt = (runId, name, options) => Effect.gen(function* () {
+export const attempt = (runId, name, { writes, ...options }) => Effect.gen(function* () {
   let { brief } = options;
   if (brief.length > LIMIT) {
     const path = yield* save(runId, name, brief);
     brief = `Read the complete instructions and evidence in \`${path}\` before acting. Follow that brief in full.`;
   }
-  return yield* T3.agent.try(name, { ...options, brief });
+  const result = yield* T3.agent.try(name, { ...options, brief });
+  // An accepted result ends the turn even with background work left in its thread.
+  if (writes && result.outcome === "done")
+    yield* step(`${name}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(result.thread?.threadId));
+  return result;
 });
 
 // A loop first shortens log output and links one snapshot of the rules for the wave.

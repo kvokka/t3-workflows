@@ -5,8 +5,9 @@ import { settledOf } from "./program-keys.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
 import { addresses, printed, quoted, standDown, standHeads, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
-import { rootAt } from "./epic-rules.mjs";
+import { switchTo } from "./epic-repos.mjs";
 import { checkMap, home } from "./program-places.mjs";
+import { onBranch, verifyTree } from "./ownership.mjs";
 import { close, fitsMarker, gh, pushCommit, rootFirst } from "./github.mjs";
 import { bullets, exec, git, publicStep, tree } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -15,17 +16,18 @@ const S = Schema;
 
 // The program branch may still be local. A fast-forward candidate publishes both
 // sides of the comparison when its head is pushed.
-const changesOf = (branch, repos) => Effect.gen(function* () {
+const changesOf = ({ branch, setup, stored }) => Effect.gen(function* () {
   const changes = {};
-  for (const { path, repo, head } of repos) {
+  for (const { path, repo, head } of stored.repos) {
     const base = yield* git(path, "rev-parse", `refs/heads/${branch}`);
+    yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base }, head);
     const diff = yield* exec("git", ["diff", "--quiet", base, head, "--"], path);
     if (diff.code > 1) return yield* Effect.fail(new Error(diff.out));
     if (diff.code === 1) changes[repo] = base;
   }
   return changes;
 });
-const comparisons = (run, at, stored, bases) =>
+const comparisons = ({ run: { id: run }, branch, setup, stored }, at, bases) =>
   Effect.gen(function* () {
     const diffs = [];
     // Even an unchanged root may be a local base that hosted CI needs to fetch.
@@ -34,7 +36,8 @@ const comparisons = (run, at, stored, bases) =>
       const from = bases[repo];
       const name = `gh-diff-${at}-${repo}`;
       const diff = yield* step.try(name, { returns: S.NullOr(S.String) }, Effect.gen(function* () {
-        if (from) yield* git(path, "merge-base", "--is-ancestor", from, head);
+        // The stand can change a checkout after the diff. A dirty index still permits this exact commit.
+        yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base: from ?? `refs/heads/${branch}` }, head);
         yield* pushCommit(path, stored.branch, head, repo === "root" ? null : publish[0]);
         if (!from) return null;
         return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
@@ -57,9 +60,10 @@ const candidates = (places, branch, epic, merging) =>
     const names = new Set(epic.repos.map((r) => r.repo));
     for (const name of Object.keys(places))
       if (!names.has(name)) return yield* Effect.fail(new Error(`Missing the accepted commit for ${name}`));
-    for (const { repo, head } of epic.repos) {
+    for (const { repo, head, path: project } of epic.repos) {
       const path = places[repo];
       if (!path) return yield* Effect.fail(new Error(`Missing the worktree for ${repo}`));
+      yield* verifyTree(project, path);
       const current = yield* tree(path);
       const switched = merging && current.branch === branch;
       if (current.dirty || (!switched && current.branch !== epic.branch))
@@ -68,29 +72,37 @@ const candidates = (places, branch, epic, merging) =>
       const tip = switched ? yield* git(path, "rev-parse", `refs/heads/${epic.branch}`) : current.head;
       if (tip !== head) return yield* Effect.fail(new Error(`${repo}: expected ${epic.branch} at ${head}, found ${tip}`));
       yield* git(path, "merge-base", "--is-ancestor", `refs/heads/${branch}`, head);
-      pending.push({ path, head, switched });
+      pending.push({ project, path, head, switched });
     }
     return pending;
   });
 
 // Revalidate the whole set after the decision and teardown, before moving any branch.
-const mergeOf = (root, setup, branch, epic) =>
+const mergeOf = (input, setup, branch, epic) =>
   Effect.gen(function* () {
     const pending = yield* candidates(setup.places, branch, epic, true);
-    yield* checkMap(root, epic.repos.find((r) => r.repo === "root").head, setup);
-    for (const { path, head, switched } of pending) {
-      if (!switched) yield* git(path, "switch", "--no-overwrite-ignore", branch);
-      // A checkout hook can change the tree even when switch succeeds.
-      yield* rootAt(path, branch);
+    yield* checkMap(input, epic.repos.find((r) => r.repo === "root").head, setup);
+    for (const { project, path, head, switched } of pending) {
+      if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
+      yield* switchTo(path, branch, switched ? branch : epic.branch);
       yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
-    yield* standHeads(setup.places, { ...epic, branch }, false);
+    yield* standHeads(setup.places, { ...epic, branch });
     return epic.repos.length;
   });
 // A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
-const homeAll = (setup, branch, build) =>
+const homeAll = ({ input, setup, branch, stored }) =>
   Effect.gen(function* () {
-    for (const place of new Set(Object.values(setup.places))) yield* home(place, branch, [build]);
+    // Check the entire set before shelving anything. A retry can find some trees already home.
+    for (const [repo, worktree] of Object.entries(setup.places)) {
+      const project = repo === "root" ? input.root : setup.repos[repo];
+      yield* verifyTree(project, worktree);
+      const current = yield* tree(worktree);
+      if (current.branch === branch && !current.dirty) continue;
+      const saved = stored.repos.find((r) => r.repo === repo);
+      yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` }, saved?.head);
+    }
+    for (const place of new Set(Object.values(setup.places))) yield* home(place, branch, [stored.branch]);
     return Object.keys(setup.places).length;
   });
 
@@ -135,7 +147,7 @@ export const settle = (c) =>
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
     const bases = look ? yield* step(`diff-${at}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-      changesOf(branch, stored.repos)) : {};
+      changesOf(c)) : {};
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
     // A failed writer or repair can leave a stand record and uncommitted work.
     const eligible = changed.length
@@ -147,7 +159,7 @@ export const settle = (c) =>
     if (needsOwner || (up && up.code !== 0)) yield* standDown(c, `${at}-before-question`);
     if (look) {
       // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
-      const diffs = issue && changed.length ? yield* comparisons(c.run.id, at, stored, bases) : [];
+      const diffs = issue && changed.length ? yield* comparisons(c, at, bases) : [];
       const drafts = yield* publish(`ask-${at}`);
       yield* status(`gh-review-${at}`, ticket, "In review");
       const details = [
@@ -258,8 +270,8 @@ export const settle = (c) =>
     // with the next milestone, also one that stopped before its build ran.
     const settled = () => (issue ? Effect.void : settledOf(id, n).set({ fell, report, before }));
     if (choice === "merge") {
-      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(input.root, setup, branch, stored), settled));
-      if (issue) yield* step(`publish-${n}`, { returns: S.Void }, publishHeads(branch, stored.repos));
+      yield* step(`merge-${n}`, { returns: S.Number }, Effect.tap(mergeOf(input, setup, branch, stored), settled));
+      if (issue) yield* step(`publish-${n}`, { returns: S.Void }, publishHeads(branch, stored.repos, setup.places));
       yield* closeAll(
         "completed",
         (repos) =>
@@ -267,7 +279,7 @@ export const settle = (c) =>
           (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : ""),
       );
     } else {
-      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(setup, branch, stored.branch), settled));
+      yield* step(`home-${n}`, { returns: S.Number }, Effect.tap(homeAll(c), settled));
       yield* closeAll("not planned", () => `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`);
     }
     return { choice, report, before };

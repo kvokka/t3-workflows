@@ -6,14 +6,14 @@
 import { versions } from "./lib/versions.mjs";
 import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./lib/commands.mjs";
 import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
-import { Claim, dispatch, finishCommand, pendingStart, preventStart, reservation, reserve, unlessStopped } from "./lib/commands-start.mjs";
-import { continueProgram, includeSuccessors, programRuns, stopProgram } from "./lib/program-stop.mjs";
+import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./lib/commands-start.mjs";
+import { continueProgram, includeSuccessors, inTime, programRuns, stopProgram } from "./lib/program-stop.mjs";
 import { release } from "./lib/ownership.mjs";
 import { ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, madeBy, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM } from "./lib/program-keys.mjs";
 import { LOOP, findRun } from "./lib/shell.mjs";
-import { restore, sizeAdvice, tooLarge } from "./lib/resume-input.mjs";
+import { recordRestart, restore, sizeAdvice, tooLarge } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
@@ -39,20 +39,18 @@ const Asked = S.Struct({
   epics: S.Array(S.String),
   outcome: S.NullOr(S.String),
 });
-const askedOf = (root, url, stoppingKey) =>
+const askedOf = (root, url, stop) =>
   Effect.gen(function* () {
-    const asked = yield* readAsked(root, url);
+    const { boundary, ...asked } = yield* readAsked(root, url, stop);
     const { found } = asked;
-    // Before dispatch a reservation has no workflow. Do not stop a new owner
-    // if GitHub was unavailable and the issue changed hands during the pause.
-    if (!found || (stoppingKey && (yield* reservation(url))?.key !== stoppingKey)) return { ...asked, live: [] };
+    if (!found) return { ...asked, live: [] };
     const run = found.workflow === PROGRAM ? null : yield* findRun({ workflow: found.workflow }, (r) => r.id === found.id);
     // An epic that builds a milestone is its program's: the command is for the program.
     const [, program] = (found.workflow === EPIC && /^([0-9a-f]{8})\/m\d/.exec(run?.key)) || [];
     const of = program ? { workflow: PROGRAM, id: program, part: true } : found;
     if (of.workflow === EPIC && !found.part) asked.outcome = yield* epicOutcome(found.id, run, asked.outcome);
-    if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null ? [run.id] : [] };
-    return { ...asked, found: of, ...(yield* programRuns(of)) };
+    if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null && inTime(run, boundary) ? [run.id] : [] };
+    return { ...asked, found: of, ...(yield* programRuns(of, boundary)) };
   });
 
 export default workflow(
@@ -81,7 +79,7 @@ export default workflow(
         request.headers["x-github-event"] !== "issue_comment" ||
         sent.action !== "created" ||
         !root ||
-        !Number.isInteger(sent.comment?.id) ||
+        !Number.isSafeInteger(sent.comment?.id) ||
         !asks({ login: sent.comment.user?.login, body: String(sent.comment.body) })
       )
         return yield* skip("no command of an owner");
@@ -100,23 +98,31 @@ export default workflow(
       const key = `github/${said.node}`;
       const going = command === "resume";
       const stopping = command === "stop" || command === "stop!";
-      const busy = stopping ? null : yield* step("reserve", { returns: S.NullOr(S.String) }, reserve(said.issue, run.id, key, going));
+      const superseded = () => skip("superseded by a newer command on this issue");
+      const apply = (name, action) => step(name, { returns: S.NullOr(S.Boolean) }, current(said, Effect.as(action, true)));
+      const admission = yield* step("reserve", { returns: Admission }, admit(said, run.id, key, command));
+      if (!admission) return yield* superseded();
+      const { busy, held } = admission;
       if (busy && !going) return yield* reply(busy);
-      // A pending start has its own identity even before GitHub or T3 can name the run.
-      const held = stopping || busy ? yield* step("pending", { returns: S.NullOr(Claim), retry: READ_RETRY }, reservation(said.issue)) : null;
       const prevent = command === "stop!" && held?.owner;
-      if (prevent) yield* step("prevent-start", { returns: S.Void }, preventStart(held, said.url));
       // Once tied to a dispatch, a retry must never follow a newer marker on the issue.
       const pending = held?.workflow ? yield* step("target", { returns: S.NullOr(S.Struct(Target)), retry: READ_RETRY }, pendingStart(held)) : null;
       if (prevent && held.workflow && !pending) return yield* reply("Stopped the pending command on this issue.");
       if (busy && !pending) return yield* reply(busy);
-      const { goal, saved, found, live, chains, epics, outcome } = pending ??
-        (yield* step("issue", { returns: Asked, retry: READ_RETRY }, askedOf(root, said.issue, prevent ? held.key : null)));
+      // A reservation survives rejected duplicates. Without one, recheck the
+      // order inside the retried read, even when admission is in the journal.
+      const readIssue = askedOf(root, said.issue, stopping ? said : null);
+      const asked = pending ?? (yield* step("issue", { returns: S.NullOr(Asked), retry: READ_RETRY },
+        stopping ? current(said, readIssue) : unlessStopped(run.id, key, readIssue)));
+      if (!asked) return yield* (prevent ? reply("Stopped the pending command on this issue.") : superseded());
+      const { goal, saved, found, live, chains, epics, outcome } = asked;
       const ofProgram = found?.workflow === PROGRAM;
       if (stopping) {
         if (live.length === 0) return yield* reply(prevent ? "Stopped the pending command on this issue." : "Nothing runs on this issue.");
-        if (ofProgram) yield* step("stop", { returns: S.Void }, stopProgram(chains, said.url, command === "stop!"));
-        if (command === "stop!")
+        if (command === "stop!") {
+          // Once identified, the chain and its successors stay stopped even
+          // if a duplicate start arrives during cancellation.
+          if (ofProgram) yield* step("stop", { returns: S.Void }, stopProgram(chains, said.url, true));
           // The cancelled run tells its issue itself (`onEnd`).
           return yield* step(
             "cancel",
@@ -126,7 +132,9 @@ export default workflow(
               for (const id of yield* runTree(targets)) yield* T3.cancel(id, `The owner stopped it: ${said.url}`);
             }),
           );
+        }
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
+        if (!(yield* apply("stop", stopProgram(chains, said.url, false)))) return yield* superseded();
         return yield* reply(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 resume\` lets it go on.`);
       }
 
@@ -138,10 +146,10 @@ export default workflow(
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
           if (changes) return yield* reply("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
-          if (ofProgram) yield* step("no-stop", { returns: S.Void }, continueProgram(chains));
+          if (ofProgram && !(yield* apply("no-stop", continueProgram(chains)))) return yield* superseded();
           if (stuck.paused.length === 0)
             return yield* reply(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
-          yield* step("wake", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.paused.map(wake))));
+          if (!(yield* apply("wake", Effect.all(stuck.paused.map(wake))))) return yield* superseded();
           return yield* reply(`▶️ The step that failed runs again: ${stuck.paused.map((id) => `\`t3 workflow show ${id}\``).join(", ")} says which.`);
         }
         // Waking an accepted run needs no reservation. Replacing it always does.
@@ -158,7 +166,8 @@ export default workflow(
         if (tooLarge(found.workflow, settings)) return yield* reply(sizeAdvice(found.workflow));
         if (found.workflow === EPIC) {
           yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
-          const begun = yield* step("begun", { returns: S.NullOr(S.String) }, begunBy(root, epics, run.id, settings.base));
+          const begun = yield* step("begun", { returns: S.NullOr(S.String) },
+            unlessStopped(run.id, key, begunBy(root, epics, run.id, settings.base)));
           if (begun) settings = { ...settings, begun };
         }
       }
@@ -171,12 +180,14 @@ export default workflow(
       const started = yield* step("start", { returns: S.NullOr(S.String) }, dispatch(run.id, name, key, input));
       if (!started) return;
       // The marker is how a later command finds the run.
-      const id = ofProgram ? found.id : name === PROGRAM ? started.slice(0, 8) : started;
+      const guard = (action) => unlessStopped(run.id, key, action);
+      if (ofProgram) return yield* recordRestart(root, said.issue, found.id, started, guard);
+      const id = name === PROGRAM ? started.slice(0, 8) : started;
       const mark = marker(name, id, "started", started);
-      const text = `▶️ The ${name} \`${id}\` ${ofProgram ? "goes on" : "started"}: the run \`${started}\`.`;
+      const text = `▶️ The ${name} \`${id}\` started: the run \`${started}\`.`;
       // A stopped command retrying delivery must not make an older start the newest marker.
-      const report = !going || ofProgram ? comment(root, said.issue, mark, text) :
+      const report = !going ? comment(root, said.issue, mark, text) :
         abandon(root, said.issue, mark, madeBy(EPIC, found.id), `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`);
-      return yield* step("reply", { returns: S.NullOr(S.Union([S.String, S.Array(S.String)])) }, unlessStopped(run.id, key, report));
+      return yield* step("reply", { returns: S.NullOr(S.Union([S.String, S.Array(S.String)])) }, guard(report));
     }),
 );

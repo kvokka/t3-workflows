@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { git, replay, fakeStep, assertReviewBrief, records } from "./test-runtime.mjs";
+import { fakeAgent, fakeStart, git, replay, fakeStep, assertReviewBrief, records } from "./test-runtime.mjs";
 
 const history = replay();
-const scenario = async (cancelled) => {
+const scenario = async (status) => {
   records.clear();
   const dir = mkdtempSync(join(tmpdir(), "program-flow-"));
   const root = join(dir, "o", "product");
@@ -57,13 +57,13 @@ cat "$HOME/cleanup"
           return { outcome: "done", value: { findings: [] } };
         }
         assert.equal(name, "milestone-1");
-        return { outcome: "done", thread: "plan", value: {
+        return { outcome: "done", value: {
           done: false, title: "Export", task: "Export orders", note: "",
           e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } },
         } };
       }),
       runs: () => Effect.succeed(runs),
-      start: ({ name }, input, { key }) => Effect.sync(() => {
+      start: fakeStart(({ name }, input, { key }) => {
         if (name === "program") {
           assert.equal(input.milestone, 2);
           assert.equal(input.chain, "parent");
@@ -76,6 +76,9 @@ cat "$HOME/cleanup"
         assert.deepEqual({ ciCycles, reviews }, limits);
         assert.deepEqual(input.waited, { run: "parent", tag: "m1", key });
         const { worktree } = input;
+        assert.equal(input.branch, "milestone/parent-m1");
+        assert.equal(input.base, git(root, "rev-parse", "program/parent"));
+        if (status === "stopped") git(worktree, "switch", "-qc", "personal-work");
         const scripts = [
           { name: "ci", command: "true" },
           { name: "stack-up", command: `test -f "$TMPDIR/access" || { echo 'Enable test access at https://example.org/settings' >&2; exit 75; }
@@ -87,14 +90,22 @@ cat "$HOME/cleanup"
         git(worktree, "add", "t3.json");
         git(worktree, "commit", "-qm", "export");
         checked = git(worktree, "rev-parse", "HEAD");
-        records.set("run-results/build", { disposition: "passed", outcome: "reviewed", branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: checked, summary: "" });
-        runs.push({ id: "build", title: "Build", key, status: cancelled ? "cancelled" : "completed", endedAt: "then" });
+        const disposition = status === "stopped" ? status : "passed";
+        records.set("run-results/build", { disposition, outcome: disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: checked, summary: "" });
+        runs.push({ id: "build", title: "Build", key, status, endedAt: "then" });
         return { runId: "build" };
       }),
     });
     const { default: program } = await import("../program.mjs");
     const run = () => history.run(program.body({ root, base: "feature", goal: "Export orders", epic: limits }, { id: "parent" }));
-    if (cancelled) {
+    if (status === "stopped") {
+      await assert.rejects(run(), /Expected milestone.*personal-work/);
+      assert.equal(git(root, "rev-parse", "personal-work"), checked);
+      assert.equal(git(root, "rev-parse", "program/parent"), git(root, "rev-parse", "feature"));
+      assert.ok(!history.journal.has("diff-1"));
+      return;
+    }
+    if (status === "cancelled") {
       cleanup("failed");
       await assert.rejects(run(), /Cleanup failed/);
       cleanup("completed");
@@ -124,12 +135,12 @@ case "$*" in
   *) exit 1 ;;
 esac`);
     T3.step = fakeStep((name, _, body) => name === "keep-answer-1" ? Effect.andThen(body, Effect.fail(new Error("cancel after answer"))) : body);
-    T3.agent.try = () => {
+    T3.agent = fakeAgent(() => {
       writeFileSync(join(worktree, "unfinished"), "pending");
-      return Effect.succeed({ outcome: "done", value: {
+      return { outcome: "done", value: {
         status: "blocked", question: "Which file?", report: "x".repeat(6100) + "last detail", observations: [],
-      } });
-    };
+      } };
+    });
     T3.ask = () => Effect.succeed({ value: { choice: "answer", reason: "private-csv" } });
     await assert.rejects(loop.body({ project: root, worktree, task: "Export orders" }, { id: "interrupted" }).run(), /cancel after answer/);
     const steps = [];
@@ -150,7 +161,7 @@ esac`);
         : workflow === "review-loop" && keyPrefix === "parent/m"
           ? [{ workflow, key: "parent/m2", id: "interrupted", status: "cancelled", endedAt: "then" }] : []);
     let stash, next;
-    T3.agent.try = (name, { brief }) => {
+    T3.agent = fakeAgent((name, { brief }) => {
       assert.equal(name, "milestone-1");
       assert.equal(git(worktree, "branch", "--show-current"), "program/parent");
       stash = git(worktree, "rev-parse", "stash");
@@ -158,11 +169,11 @@ esac`);
       assert.ok(brief.includes(stash));
       assert.doesNotMatch(brief, /git stash apply|Who takes it over/);
       assert.match(brief, /last detail.*Which file\?.*private-csv.*review-loop\/runs\/interrupted/s);
-      return Effect.succeed({ outcome: "done", thread: "planner", value: {
+      return { outcome: "done", value: {
         done: false, title: "Finish", task: "Finish the export", note: "",
-      } });
-    };
-    T3.start = ({ name }, input, { key }) => {
+      } };
+    });
+    T3.start = fakeStart(({ name }, input, { key }) => {
       assert.equal(name, "review-loop");
       assert.equal(key, "parent/m2.2");
       assert.equal(input.worktree, worktree);
@@ -171,8 +182,8 @@ esac`);
       assert.doesNotMatch(input.begun, /private-stand[34]/);
       assert.doesNotMatch(input.task, /private-/);
       next = input;
-      return Effect.succeed({ runId: "replacement" });
-    };
+      return { runId: "replacement" };
+    });
     await assert.rejects(program.body({ root, goal: "Export orders", program: "parent", epic: { planReviewers: [] } },
       { id: "recovery" }).run(), /cut at replacement build/);
     assert.deepEqual(steps.filter((n) => ["resume", "setup"].includes(n)), ["resume", "setup"]);
@@ -183,17 +194,17 @@ echo '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":fals
       assert.ok(data.body.includes(worktree) && data.body.includes("format ready"));
       return Effect.succeed({ value: { choice: "answer", reason: "French" } });
     };
-    T3.agent.try = (name, { brief }) => {
+    T3.agent = fakeAgent((name, { brief }) => {
       if (name === "summary") {
         assert.doesNotMatch(brief, /private-stand|private-csv|last detail/);
-        return Effect.succeed({ outcome: "done", value: "Exported" });
+        return { outcome: "done", value: "Exported" };
       }
       assert.match(brief, /Finish the export.*last detail.*private-csv/s);
       assert.equal(brief.includes("git stash apply"), name === "coder-1", name);
       const value = name === "coder-1" ? { status: "blocked", report: "format ready", question: "Which language?" }
         : name === "coder-2" ? { status: "done", report: "built" } : { score: 10, findings: [], review: "verified" };
-      return Effect.succeed({ outcome: "done", value: { ...value, observations: [] } });
-    };
+      return { outcome: "done", value: { ...value, observations: [] } };
+    });
     assert.equal((await loop.body({ ...next, issue: "https://github.com/o/product/issues/2" }, { id: "replacement" }).run()).disposition, "passed");
     const publicText = readFileSync(join(dir, "public"), "utf8");
     assert.match(publicText, /issue comment.*Which language\?/s);
@@ -204,8 +215,8 @@ echo '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":fals
   }
 };
 const { HOME, TMPDIR, PATH } = process.env;
-for (const cancelled of [true, false]) {
-  await scenario(cancelled);
+for (const status of ["cancelled", "stopped", "completed"]) {
+  await scenario(status);
   Object.assign(process.env, { HOME, PATH });
   if (TMPDIR) process.env.TMPDIR = TMPDIR;
   else delete process.env.TMPDIR;

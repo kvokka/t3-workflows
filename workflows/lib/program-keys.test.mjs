@@ -1,6 +1,6 @@
 // The order of a program's runs by their keys (lib/program-keys.mjs), without T3: `node lib/program-keys.test.mjs`.
 import assert from "node:assert/strict";
-import { validate } from "./test-runtime.mjs";
+import { fakeAgent, validate } from "./test-runtime.mjs";
 
 const { milestoneResult, newestFirst } = await import("./program-keys.mjs");
 const milestone = milestoneResult(true, false);
@@ -17,11 +17,12 @@ for (const valid of [plan, { ...plan, title: "🐈".repeat(70) }, { ...draft, qu
   assert.equal(validate(milestone, valid), true);
 for (const invalid of [draft, { ...plan, title: "  " }, { ...plan, title: "🐈".repeat(71) }, { ...plan, task: "\t" },
   { ...draft, question: "  " }, { ...draft, question: "Ask?", stop: "Stop" }, { ...finish, question: "More?" },
-  { ...finish, task: "do more" }, { ...finish, coverage: [] }, { ...plan, prdSource: "abc" }])
+  { ...plan, question: "Ask?" }, { ...finish, task: "do more" }, { ...finish, note: " " },
+  { ...finish, coverage: undefined }, { ...finish, coverage: [] }, { ...plan, prdSource: "abc" }])
   assert.notEqual(validate(milestone, invalid), true);
 
 const { architect } = await import("./program-architect.mjs");
-T3.agent = { try: () => Effect.succeed({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }) };
+T3.agent = fakeAgent(() => ({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }));
 const result = await architect({
   run: { id: "planner" }, input: { goal: "CSV", epic: { planReviewers: [] } },
   setup: { loop: true, places: {}, repos: {} }, prompts: { milestone: "" },

@@ -6,7 +6,7 @@ import { mock } from "node:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertReviewBrief, fakeStep, git, records, validate } from "./test-runtime.mjs";
+import { threadShow, fakeAgent, assertReviewBrief, fakeStep, git, records, validate } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const tmp = process.env.TMPDIR;
@@ -54,12 +54,13 @@ T3.step = fakeStep((name, options, body) => {
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name in steps) return Effect.succeed(steps[name]);
+  if (name.endsWith("/checkout")) return Effect.succeed(null);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: steps.override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);
 });
-T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
+T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
   assert.equal(slot, "loop-session");
   calls.push(name);
   assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
@@ -83,15 +84,18 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   if (session?.outcome === "failed") return session;
   if (typeof session === "function") return { outcome: "done", value: session() };
   if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
-  // T3 accepts corrections on this same call. Only the final failure reaches agent.try's caller.
-  for (const value of Array.isArray(session) ? session : [session]) {
+  // A turn can correct earlier submissions before its final answer.
+  if (!Array.isArray(session)) return { outcome: "done", value: session };
+  for (const value of session.slice(0, -1)) {
     const problem = validate(returns, value);
     if (problem === true) return { outcome: "done", value };
     corrections.push(problem);
   }
-  return { outcome: "failed", thread: { threadId: name }, reason: `the agent's result did not fit: ${corrections.at(-1)}` };
-}) };
+  return { outcome: "done", value: session.at(-1) };
+});
+const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, opts, done) => {
+  if (threadShow(file, args)) return execFile(file, args, opts, done);
   assert.equal(file, "git");
   assert.equal(opts.cwd, project);
   assert.ok(args.includes("--porcelain=v2"));
@@ -436,12 +440,12 @@ try {
   }
 
   // The owner's choice cannot establish that a failed interrupt stopped the writer.
-  const thread = { threadId: "painting", status: "running", activeRunId: "brush" };
+  const thread = { threadId: "painting", status: "running", activeRunId: "brush", pendingBackgroundTasks: [] };
   const status = childProcess.execFile;
   mock.method(childProcess, "execFile", (file, args, opts, done) => {
-    if (file === "git") return status(file, args, opts, done);
+    if (file === "git" || args[2] !== thread.threadId) return status(file, args, opts, done);
     assert.equal(file, "t3");
-    assert.deepEqual(args.slice(0, 3), ["thread", "show", "painting"]);
+    assert.deepEqual(args.slice(0, 3), ["thread", "show", thread.threadId]);
     done(null, JSON.stringify({ thread }), "");
   });
   syncBuiltinESMExports();
@@ -454,11 +458,18 @@ try {
   }
   await assert.rejects(run({ "coder-1": done, "reviewer-1": pass, summary: failed }), /Agent stop unconfirmed/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
-  thread.status = "interrupted";
-  thread.activeRunId = null;
+  Object.assign(thread, { status: "interrupted", activeRunId: null });
   owner = [{ value: { choice: "stop" } }];
   assert.match(await run({ "coder-1": failed }), /owner ended the run/);
   assert.deepEqual(calls, ["coder-1", "summary"]);
+  // A valid submission must not admit CI while a background writer is still running.
+  Object.assign(thread, { threadId: "coder-1", status: "completed", pendingBackgroundTasks: [{ kind: "subagent", taskId: "writer" }] });
+  await assert.rejects(run({ "coder-1": done }), /Agent stop unconfirmed.*coder-1/);
+  assert.deepEqual(calls, ["coder-1"]);
+  owner = [{ value: { choice: "again" } }];
+  const malformed = { ...failed, reason: "the agent's result did not fit: wrong fields" };
+  await assert.rejects(run({ "coder-1": malformed }), /Agent stop unconfirmed.*coder-1/);
+  assert.deepEqual(calls, ["coder-1"]);
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

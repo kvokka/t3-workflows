@@ -123,12 +123,14 @@ export const Ran = S.Struct({
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
 // when it left none. A loop builds the whole milestone in the root.
 export const builtOf = (run, root) =>
-  Effect.map(childResult({ runId: run.id, outcome: run.status }, run.workflow === LOOP ? LoopResult : EpicResult), (left) => {
+  Effect.gen(function* () {
+    const branch = branchOf(run);
+    const left = yield* childResult({ runId: run.id, outcome: run.status }, run.workflow === LOOP ? LoopResult : EpicResult, branch);
     if (left === null || run.workflow !== LOOP) return left;
     return {
       disposition: left.disposition,
       outcome: left.outcome,
-      branch: left.branch ?? branchOf(run),
+      branch,
       repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null }],
       summary: left.summary,
     };

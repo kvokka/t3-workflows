@@ -1,6 +1,17 @@
 // The lists in an epic's briefs and reports.
 import { bullets } from "./shell.mjs";
 
+// Review the architect's commit and each member's starting commit. Builders need
+// each other's ongoing work, except for repositories with no epic worktree.
+export const neighboursOf = ({ repos, places }, { repo, working, rootHead }) =>
+  bullets(Object.entries(repos).filter(([name]) => name !== repo).map(([name, { about, path, base }]) => {
+    const place = places[name]?.path;
+    const head = name === "root" ? rootHead : base;
+    const at = rootHead ? ` at \`${head}\`` : place ? "" : `, read only commit \`${head}\``;
+    const outside = working && name !== "root" && !working.includes(name) ? ", not part of this epic" : "";
+    return `\`${name}\`${about ? ` (${about})` : ""}: \`${place ?? path}\`${at}${outside}`;
+  }));
+
 // The groups of a report to the owner, each led by one sign.
 export const needs = (owner) => (owner.length > 0 ? `🙋 **Needs the owner**\n\n${bullets(owner)}\n\n` : "");
 export const sideText = ({ summary, files, checks, resolved = [] }) => [

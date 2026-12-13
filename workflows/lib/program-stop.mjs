@@ -13,17 +13,29 @@ const successorChain = (id, key) => key?.startsWith(`${id}/m`)
 const successors = (id) => Effect.map(runsOf({ workflow: PROGRAM, keyPrefix: `${id}/m` }), (runs) =>
   runs.filter((r) => successorChain(id, r.key)));
 
-export const programRuns = ({ id, started }) => Effect.gen(function* () {
+export const inTime = (run, boundary) =>
+  !boundary || run.id === boundary.marked || Date.parse(run.startedAt) < boundary.at;
+
+export const programRuns = ({ id, started }, boundary) => Effect.gen(function* () {
   const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
   if (started ? !runs.some((r) => r.id === started) : !runs.length) {
     const first = yield* findRun({ workflow: PROGRAM }, (r) => started ? r.id === started : r.id.startsWith(id));
     if (first) runs.push(first);
   }
   runs.push(...(yield* successors(id)));
-  const active = runs.filter((r) => r.endedAt === null);
+  const chain = (r) => successorChain(id, r.key) ?? r.id;
+  let active = runs.filter((r) => r.endedAt === null);
+  if (boundary) {
+    // A direct restart or a command on another issue has no entry in this
+    // issue's cursor. Only automatic milestones can follow the stop in time.
+    const candidates = new Set(active.map(chain));
+    const first = runs.filter((r) => candidates.has(r.id) && inTime(r, boundary));
+    const target = first.find((r) => r.id === started) ?? first[0];
+    active = active.filter((r) => chain(r) === target?.id);
+  }
   return {
     live: [...new Set(active.map((r) => r.id))],
-    chains: [...new Set(active.map((r) => successorChain(id, r.key) ?? r.id))],
+    chains: [...new Set(active.map(chain))],
   };
 });
 

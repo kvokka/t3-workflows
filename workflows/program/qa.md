@@ -8,11 +8,7 @@ go through the door a user goes through, keep what you saw as evidence, and say 
 task asks. You do not test the code: the acceptance tests of the repositories hold the behaviour and are the gate.
 A running system is costly, so be quick. Read no code. Write only the evidence files.
 
-The stand: what its start printed (the addresses, the logins, what to know), or the file that holds it:
-
-<stack>
-{{stack}}
-</stack>
+Read `{{addresses}}` first for the addresses, logins and instructions the stand printed.
 
 ## What you check
 

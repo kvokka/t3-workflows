@@ -9,7 +9,8 @@ import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { repoVariable } from "./project.mjs";
-import { Stand, git, onStand, publicStep, scriptsOf, standOf, tree, withSnapshot } from "./shell.mjs";
+import { onBranch } from "./ownership.mjs";
+import { Stand, git, onStand, publicStep, scriptsOf, standOf, withSnapshot } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -67,11 +68,6 @@ const ran = (stand, name, command, prints) =>
     };
   });
 export const addresses = (stand) => stand.addresses ?? join(printedIn(stand), "stack-up.out");
-// What a session is told of a stand that is up, in place of what its start printed.
-export const doors = (stand) =>
-  `The stand is up: \`${stand.up}\` exited 0. What it printed, the addresses and the logins, is the file ` +
-  `\`${addresses(stand)}\`: read it whole first. Its log, for when something does not answer: ` +
-  `\`${join(printedIn(stand), "stack-up.log")}\`.`;
 // A word of a `sh -c` line: a name the architect gave reaches the shell as one argument, whatever it holds.
 export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 // The start of a shell line that runs a command as the stand does: in its environment and no other, so that a start
@@ -93,15 +89,13 @@ export const buildsOf = (stand, tag, verify) =>
   }));
 
 // A stand uses the worktrees, so they must still hold the commits its build returned.
-export const standHeads = (places, stored, rechecking) =>
+export const standHeads = (places, stored, base) =>
   Effect.gen(function* () {
     const at = {};
-    for (const { repo, head } of stored.repos) {
-      const path = places[repo];
-      const current = yield* tree(path);
-      const { branch } = current;
-      if (branch !== stored.branch || current.dirty || (!rechecking && current.head !== head))
-        return yield* Effect.fail(new Error(`Expected a clean ${stored.branch} in ${path}${rechecking ? "" : ` at ${head}`}, found ${branch || "detached HEAD"} at ${current.head} with ${current.dirty} uncommitted paths.`));
+    for (const { repo, path, head } of stored.repos) {
+      const current = yield* onBranch({
+        project: path, worktree: places[repo], branch: stored.branch, clean: true, base,
+      }, base ? undefined : head);
       at[repo] = current.head;
     }
     return at;
@@ -127,7 +121,7 @@ export const upOf = (c, stand, tag, verify) =>
 // `{ stand, up }` of a stand brought up, both null when the root has no `stack-up`.
 export const standUp = (c, stored, tag) =>
   Effect.gen(function* () {
-    const verify = standHeads(c.setup.places, stored, false);
+    const verify = standHeads(c.setup.places, stored);
     const stand = yield* standFor(c, stored, tag, verify);
     const build = stand && (yield* buildsOf(stand, tag, verify));
     const blocker = prerequisite("stack-build", build);

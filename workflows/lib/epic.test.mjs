@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, fakeStep, git, projectCommand, records } from "./test-runtime.mjs";
+import { threadShow, fakeAgent, fakeStart, fakeAge, fakeStep, git, projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "epic-input-"));
 const root = join(tmp, "o", "root");
@@ -16,6 +16,7 @@ const thread = "thread";
 const told = [];
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (threadShow(file, args)) return execFile(file, args, options, done);
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
   if (projectCommand(file, args)) return execFile(file, args, options, done);
   if (file === "gh" && args.join(" ").includes("url title body viewerDidAuthor"))
@@ -35,7 +36,7 @@ const plan = { title: "build", root: "", criteria: ["built"], seams: [], repos: 
 Object.assign(T3, {
   subject: () => Effect.void,
   stop: (reason) => Effect.fail(new Error(reason)),
-  agent: { try: (name) => Effect.succeed(name === "plan-1" ? { outcome: "done", value: plan } : { outcome: "failed", reason: "PRIVATE-provider-error" }) },
+  agent: fakeAgent((name) => name === "plan-1" ? { outcome: "done", value: plan } : { outcome: "failed", reason: "PRIVATE-provider-error" }),
 });
 
 try {
@@ -98,7 +99,7 @@ try {
   const reasons = ["use blue", "add white", "drop red"];
   const runs = [];
   T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
-  T3.start = ({ name: workflow }, input, { key }) => Effect.sync(() => {
+  T3.start = fakeStart(({ name: workflow }, input, { key }) => {
     started.push(input);
     const runId = `attempt-${started.length}`;
     runs.push({ id: runId, workflow, key, title: "Build", status: started.length === 4 ? "completed" : "stopped", endedAt: "then" });
@@ -107,7 +108,7 @@ try {
       history: [], evidence: [], feedback: "", gaps: [], answers: [], round: 1,
     });
     else records.set(`run-results/${runId}`, {
-      worktree: api, branch: "epic/trial", head: git(api, "rev-parse", "HEAD"), score: null, summary: null,
+      worktree: input.worktree, branch: "epic/trial", head: git(input.worktree, "rev-parse", "HEAD"), score: null, summary: null,
       ...(started.length === 4
       ? { disposition: "passed", outcome: "passed" } : { disposition: "stopped", outcome: "setup failed" }),
     });

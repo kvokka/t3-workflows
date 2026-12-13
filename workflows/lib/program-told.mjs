@@ -86,7 +86,7 @@ export const settledAt = (cwd, issue, id, n) =>
     return { fell: closed.fell };
   });
 
-export const historyOf = (root, issue, id, milestones, paths, origins, latestBuild) =>
+export const historyOf = (root, issue, id, milestones, projects, latestBuild) =>
   Effect.gen(function* () {
     const reports = yield* ownComments(root, issue);
     const reported = reports.flatMap((body) => new RegExp(`<!-- t3 program ${id} m(\\d+)(?:\\.\\d+)? (?:plan|report) -->$`).exec(body.trimEnd())?.[1] ?? []);
@@ -98,7 +98,7 @@ export const historyOf = (root, issue, id, milestones, paths, origins, latestBui
     for (const milestone of ordered) {
       if (milestone.state !== "CLOSED") break;
       const closed = yield* closure(root, id, milestone);
-      yield* verifyHeads(`program/${id}`, closed.heads.map((r) => ({ ...r, path: paths[r.repo] })), origins);
+      yield* verifyHeads(`program/${id}`, closed.heads, projects);
       previous = { milestone, closed };
     }
     return previous && reportOf(id, previous.milestone, previous.closed, reports);

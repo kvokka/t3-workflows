@@ -4,7 +4,8 @@
 import { PROGRAM, branchOf, tagOf } from "./program-keys.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { handoff } from "./review-loop-history.mjs";
-import { ancestor, recover } from "./program-publish.mjs";
+import { ancestor } from "./ownership.mjs";
+import { recover } from "./program-publish.mjs";
 import { LOOP, git, hasBranch, runLink, runsOf } from "./shell.mjs";
 
 // The stand's loops work on the build's branch. Their keys belong to the program run,

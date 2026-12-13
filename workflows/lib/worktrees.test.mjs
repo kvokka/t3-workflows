@@ -58,7 +58,15 @@ try {
     assert.ok((await worktreesIn(root)).some((entry) => entry.path === path && entry.lock === "owner"));
     assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     if (workflow === "program") {
-      assert.deepEqual(await worktreeOf(root, "epic/build001", head, path, { id: workflow }).run(), { path, base: head, created: false });
+      // A borrowed checkout can move onto the branch even when its hook fails.
+      const borrow = () => worktreeOf(root, "epic/build001", head, path, { id: workflow }).run();
+      const hook = join(tmp, "post-checkout");
+      git(root, "config", "core.hooksPath", tmp);
+      writeFileSync(hook, '#!/bin/sh\necho failed >&2\nexit 9\n', { mode: 0o755 });
+      for (let i = 0; i < 2; i++) await assert.rejects(borrow(), /failed/);
+      writeFileSync(hook, '#!/bin/sh\necho fixed >> attempts\n');
+      for (let i = 0; i < 2; i++) assert.deepEqual(await borrow(), { path, base: head, created: false });
+      assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\nfixed\n");
       assert.equal(git(path, "branch", "--show-current"), "epic/build001");
       T3.runs = () => Effect.succeed([]);
       const resume = {
@@ -66,9 +74,14 @@ try {
         builds: [{ id: "build001", workflow: "epic", key: "test/m1" }],
       };
       await assert.rejects(prepare(), /Unexpected branch/);
+      git(path, "branch", "personal-work");
+      writeFileSync(hook, '#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n');
+      await assert.rejects(prepare(resume), /personal-work/);
+      git(root, "config", "core.hooksPath", "/dev/null");
+      git(path, "switch", "epic/build001");
       assert.deepEqual(await prepare(resume), result);
       assert.equal(git(path, "branch", "--show-current"), branch);
-      assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
+      assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\nfixed\n");
     } else {
       const remove = () => removeWorktree({ path: root, worktree: path, head }, branch, workflow).run();
       git(root, "worktree", "unlock", path);

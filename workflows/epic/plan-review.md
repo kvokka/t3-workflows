@@ -16,8 +16,9 @@ one session of at most {{timeout}} for the plan.
 
 ## What you check
 
-Read the root in `{{root}}` (the branch `{{branch}}`, with the architect's commit) and the repositories' code where a
-digest leaves a doubt.
+Use the commits listed below. Read the architect's commit on `{{branch}}` in the root, including the
+shared rules and applicable topic files. Where a digest leaves a doubt, read the member's code at
+its listed commit with `git -C <path> show <commit>:<file>`. A checkout may have moved.
 
 - **Size**: each task is at most about 12,000 changed lines of code (added and removed, tests included; generated files such as lock files not counted), listed in the order to build it. A plan that asks for everything at once is the
   most costly defect: name what to cut, and which first part works end to end. A task far below that while the

@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { fakeStep, projectCommand, records } from "./test-runtime.mjs";
+import { fakeStart, fakeStep, projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "cancel-"));
 process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
@@ -33,7 +33,7 @@ syncBuiltinESMExports();
 
 Object.assign(T3, {
   step: fakeStep((name, _, body) => /^(loop|epic)-1$/.test(name) ? Effect.fail(new Error("wait interrupted")) : body),
-  start: ({ name: workflow }, { waited }, options) => Effect.sync(() => {
+  start: fakeStart(({ name: workflow }, { waited }, options) => {
     assert.equal(waited.run, parent);
     assert.equal(options.key, key);
     active = { id: "mine", workflow, key, endedAt: null, status: "running" };
@@ -89,7 +89,7 @@ test("a pre-existing run with the exact key cannot be borrowed or cancelled with
   const { child } = await import("./shell.mjs");
   active = { id: "earlier", workflow: "epic", key, endedAt: null, status: "running" };
   calls.length = 0;
-  await assert.rejects(child({ run: parent, tag: "m1" }, "epic-1", "epic", key, {}).run(), /already run earlier/);
+  await assert.rejects(child({ run: parent, tag: "m1" }, "epic-1", "epic", key, { root }).run(), /already run earlier/);
   assert.equal(records.has(`children/epic/${key}`), false);
   await finish();
   assert.deepEqual(calls, []);
@@ -98,7 +98,7 @@ test("a pre-existing run with the exact key cannot be borrowed or cancelled with
 
 test("a replay after the start reply was lost can recover the same run", async () => {
   const { child } = await import("./shell.mjs");
-  const start = () => child({ run: parent, tag: "m1" }, "epic-1", "epic", key, {}).run();
+  const start = () => child({ run: parent, tag: "m1" }, "epic-1", "epic", key, { root }).run();
   active = undefined;
   lost = true;
   await assert.rejects(start(), /reply lost/);
@@ -116,7 +116,7 @@ test("the child can complete setup after a lost dispatch reply and a delayed ret
   const { claim } = await import("./ownership.mjs");
   const { default: loop } = await import("../review-loop.mjs");
   const { step } = T3;
-  const input = { task: "Apply colour", project: root, worktree: root };
+  const input = { task: "Apply colour", project: root, worktree: root, branch: "milestone/p-m1" };
   const start = () => child({ run: parent, tag: "m1" }, "loop-1", "review-loop", key, input).run();
   active = undefined;
   lost = true;
@@ -150,7 +150,7 @@ test("a conflicting child id or a duplicate start by another parent cannot autho
   active = { id: "foreign", workflow: "epic", key, endedAt: null, status: "running" };
   records.set(slot, { parent, workflow: "epic", key, id: "mine" });
   calls.length = 0;
-  await assert.rejects(child({ run: "other", tag: "m1" }, "epic-1", "epic", key, {}).run(), /already belongs/);
+  await assert.rejects(child({ run: "other", tag: "m1" }, "epic-1", "epic", key, { root }).run(), /already belongs/);
   await assert.rejects(finish(), /Cannot verify/);
   assert.deepEqual(calls, []);
   assert.equal(records.get(slot).id, "mine");

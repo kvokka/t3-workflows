@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { fakeStep, records, validate } from "./test-runtime.mjs";
+import { fakeAgent, fakeStart, fakeStep, records, validate } from "./test-runtime.mjs";
 
 let steps = new Set(); // the names of a run's steps, each used once
 let cut;
@@ -24,29 +24,28 @@ const built = [{ id: "b4", key: "p/m4", workflow: "review-loop" }]; // the runs 
 let started = {}; // the input each was started with
 Object.assign(T3, {
   step: fakeStep(step),
-  agent: { try: (_, session) => Effect.sync(() => {
+  agent: fakeAgent((_, session) => {
     brief = session.brief;
     const folder = /file under `([^`]+)`/.exec(brief)[1];
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "export.txt"), "CSV\n");
     return { outcome: "done", value: { checks: qa, report: "" } };
-  }) },
+  }),
   runs: ({ workflow }) => Effect.succeed(built.filter((r) => r.workflow === workflow).reverse()),
-  start: ({ name: workflow }, input, { key }) =>
-    Effect.sync(() => {
-      const name = key.split("/").at(-1);
-      started[name] = input;
-      built.push({ id: name, key, workflow, title: name, status: "completed", endedAt: "then" });
-      const passed = loops[name]();
-      records.set(`run-results/${name}`, {
-        disposition: passed ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report from ${name}`,
-        worktree: input.worktree, branch: git("branch", "--show-current"), head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD"),
-      });
-      return { runId: name };
-    }),
+  start: fakeStart(({ name: workflow }, input, { key }) => {
+    const name = key.split("/").at(-1);
+    started[name] = input;
+    built.push({ id: name, key, workflow, title: name, status: "completed", endedAt: "then" });
+    const passed = loops[name]();
+    records.set(`run-results/${name}`, {
+      disposition: passed ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report from ${name}`,
+      worktree: input.worktree, branch: git("branch", "--show-current"), head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD"),
+    });
+    return { runId: name };
+  }),
 });
 const { checkOf, verdictOf } = await import("./program-stand.mjs");
-const { bare } = await import("./program-stack.mjs");
+const { addresses, bare } = await import("./program-stack.mjs");
 const { settle } = await import("./program-merge.mjs");
 const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
@@ -97,7 +96,7 @@ try {
   git("init", "-q", "-b", "program/p");
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
-  records.set("program/p/bases", { root: commit("f", "0") });
+  records.set("program/p/bases", { root: { path: ".", head: commit("f", "0") } });
 
   for (const [n, name] of [[17, "stack-up"], [18, "stack-down"]]) {
     await assert.rejects(check(run(n, { qa: scenarios }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
@@ -114,6 +113,12 @@ try {
   loops = { "e2e-write-2": () => true };
   end = await check(at);
   assert.deepEqual([end.failed, end.blocked], [false, null]);
+
+  at = run(40, { qa: scenarios }, { "stack-up": "false", "stack-down": "true" });
+  loops = { "stand-fix-40-1": () => (git("switch", "-qc", "personal-work"), commit("private", "personal"), false) };
+  await assert.rejects(check(at), /personal-work/);
+  assert.equal(started["stand-fix-40-1"].branch, at.stored.branch);
+  assert.equal(git("branch", "--show-current"), "personal-work");
 
   // A full run discovers the suite on the built branch, including changes after the plan.
   at = run(28, { e2e: { write: "add import", run: { mode: "all" } } }, {
@@ -378,7 +383,7 @@ try {
     if (n === 5) {
       const api = join(tmp, "o", "api");
       git("clone", "-q", "-b", "program/p", root, api);
-      at.c.setup.places.api = api;
+      at.c.setup.places.api = at.c.setup.repos.api = api;
     }
     qa = checks;
     end = await check({ ...at, stored: { ...at.stored, rest: "a part" } });
@@ -415,7 +420,7 @@ try {
   await setupOf(root, "program/p", undefined, "resume", resumed).run();
   git("worktree", "remove", "--force", join(home, ".t3", "worktrees", basename(root), "program-p"));
   assert.equal(asked[0][0], "owner-merge-5");
-  assert.match(asked[0][1], /could not be checked: QA made no check[^]*The stand of milestone 4/);
+  assert.match(asked[0][1], /could not be checked: QA gave no result[^]*The stand of milestone 4/);
   assert.deepEqual([records.get("program/p/m5").fell, git("rev-parse", "program/p")], [true, git("rev-parse", `milestone/${id}-m4`)]);
   // One that holds in between is merged, and the count begins anew.
   assert.equal((await settled(6, states("pass"))).choice, "merge");
@@ -457,7 +462,10 @@ try {
     }));
     assert.deepEqual(Object.keys(started), [writer, fix]);
     assert.equal(started[fix].base, base);
-    assert.match(started[fix].task, /columns differ/);
+    assert.ok(brief.includes(addresses(end.shown.stand)));
+    assert.doesNotMatch(brief, /stack-up\.log/);
+    assert.match(started[fix].task, /stack-e2e exited 1\.[^]*columns differ/);
+    assert.ok(!started[fix].task.includes(addresses(end.shown.stand)));
     assert.ok(started[fix].task.includes("'export'"));
     if (epic) {
       assert.ok(!("continue" in started[fix]));

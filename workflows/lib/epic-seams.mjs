@@ -82,6 +82,7 @@ export const seamsOf = (ctx) =>
       const name = `seam-${numbers[0]}-${repo}/${phase}`;
       const start = (step, more, correction) =>
         attempt(run.id, step, {
+          writes: true,
           ...(correction ? { thread: correction } : {
             project: repos[repo].path,
             workspace: inRepo(repo),

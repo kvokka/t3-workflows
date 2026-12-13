@@ -6,18 +6,17 @@
 //   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 //
 // Its design and its input: program/README.md. What the workflows share: README.md.
-import { discardCopies } from "./lib/run-files.mjs";
 import { privateHandoff } from "./lib/brief.mjs";
 import { versions } from "./lib/versions.mjs";
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute } from "node:path";
+import { goalPath } from "./lib/project.mjs";
 import { fileURLToPath } from "node:url";
-import { ASKS, cancelledPulls, forgetPulls, abandon, comment, gh, madeBy, marker, push, sign } from "./lib/github.mjs";
+import { ASKS, cancelledPulls, forgetPulls, abandon, comment, madeBy, marker, push, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
-import { cancelIssue, milestoneIssue, programIssue } from "./lib/program-issue.mjs";
+import { cancelIssue, milestoneIssue, programIssue, programName } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup, tagOf } from "./lib/program-keys.mjs";
 import { cancelHandoff, stopOf, successorKey } from "./lib/program-stop.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
@@ -26,19 +25,12 @@ import { release } from "./lib/ownership.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopOnCancel } from "./lib/program-stack.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { cancellation, confirmCleanup, bullets, drainChildren, exec, invalidLimits, notify, publicStep, readPrompts, pendingNotice, startRun } from "./lib/shell.mjs";
-import { remember } from "./lib/resume-input.mjs";
+import { cancellation, finishWork, bullets, exec, invalidLimits, notify, publicStep, readPrompts, pendingNotice, startRun } from "./lib/shell.mjs";
+import { recordRestart, remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
 const { workflow, stop, title, subject } = T3;
 const S = Schema;
-
-// The line a program is named by: the first heading of the file its goal names, else the goal's first line.
-const headlineOf = (root, goal) =>
-  Effect.promise(async () => {
-    const text = goal.trim().includes("\n") ? null : await readFile(join(root, goal.trim()), "utf8").catch(() => null);
-    return (/^#\s+(.+)$/m.exec(text ?? "")?.[1] ?? goal.trim().split("\n")[0]).trim().slice(0, 60);
-  });
 
 export default workflow(
   "program",
@@ -51,12 +43,10 @@ export default workflow(
       Effect.gen(function* () {
         const id = input.program ?? end.id.slice(0, 8);
         if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain ?? end.id, end.id);
-        yield* drainChildren(end.id);
-        yield* discardCopies(end.id);
+        yield* finishWork(end, { children: true });
         if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopOnCancel(end.id);
-        if (!down || down.stopped) yield* confirmCleanup(end.id);
         const issue = yield* cancelIssue(input, id);
         const pulls = yield* cancelledPulls(input.root, end.id);
         const text = (private_) =>
@@ -69,8 +59,9 @@ export default workflow(
         yield* forgetPulls(end.id);
       }),
   },
-  (input, run) =>
+  (request, run) =>
     Effect.gen(function* () {
+      const input = { ...request };
       const invalid = invalidLimits({ ...input.epic, milestones: input.milestones });
       if (invalid) return yield* stop(invalid);
       const id = input.program ?? run.id.slice(0, 8);
@@ -82,27 +73,28 @@ export default workflow(
       }
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;
-      const headline = yield* step("headline", { returns: S.String }, headlineOf(input.root, input.goal));
+      const name = yield* programName(input, id);
+      if (!input.program && name?.file) input.goal = name.file;
+      else if (isAbsolute(input.goal.trim())) input.goal = goalPath(input.root, input.goal) ?? input.goal;
+      const source = { initialRoot: name?.initialRoot, goal: input.goal };
       if (input.thread) yield* subject({ threadId: input.thread });
       yield* T3.tags([tagOf(id)]);
-      const read = yield* programIssue(input, id, headline, run.id);
+      const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id);
       const issue = read?.url ?? null;
-      // An issue the program opened itself carries its marker: it is named as the program is and typed as an epic,
-      // also one opened under another name. An issue the owner gave keeps its title and type.
-      const own = issue !== null && read.viewerDidAuthor && read.body.includes(marker("program", id));
-      const named = own ? headline : (read?.title ?? headline);
-      if (own) {
-        if (read.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
-        yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
-      }
       const going = input.program && input.milestone === undefined;
+      // Recovery can stop before the owner's new settings reach the issue.
+      if (going && issue) yield* recordRestart(input.root, issue, id, run.id);
+      const headline = name?.headline ?? read?.title ?? "Program";
+      const named = read?.title ?? headline;
+      const own = issue !== null && read.viewerDidAuthor && read.body.includes(marker("program", id));
+      if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
       const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
       const resumed =
         stuck?.outcome === "failed"
           ? stuck
           : going
-            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, input.base, issue, stuck.value, run.id))
+            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, input.base, issue, stuck.value, run.id, source))
             : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       if (resumed?.outcome === "failed") {
@@ -146,7 +138,7 @@ export default workflow(
       const { tell, status, publish, land, end, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
-      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id, resumed?.value, issue));
+      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = (ctx.setup = placed.value);
       // The milestone's issue says it is planned again, and the issues of the attempt before go.

@@ -1,13 +1,11 @@
 // Selection and expansion through the epic body, with temporary repositories and T3 stand-ins.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import os from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mock } from "node:test";
-import { git, records } from "./test-runtime.mjs";
+import { fakeAgent, fakeStart, git, records } from "./test-runtime.mjs";
 
-const tmp = mkdtempSync(join(os.tmpdir(), "scout-"));
+const tmp = mkdtempSync(join(tmpdir(), "scout-"));
 const owner = join(tmp, "o");
 const root = join(owner, "root");
 const a = join(owner, "a");
@@ -19,12 +17,13 @@ const commit = (cwd) => {
   return git(cwd, "rev-parse", "HEAD");
 };
 const calls = [];
-const plan = { title: "build", root: "", criteria: ["1. Built"], seams: [], repos: [{ repo: "b", task: "build", done: "built", rules: [] }] };
+const topic = "engineering/system/rules/test.md";
+const plan = { title: "build", root: "", criteria: ["1. Built"], seams: [], repos: [{ repo: "b", task: "build", done: "built", rules: ["test"] }] };
 const runs = [];
 let loop;
 Object.assign(T3, {
   runs: ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix))),
-  start: ({ name }, input, { key }) => Effect.sync(() => {
+  start: fakeStart(({ name }, input, { key }) => {
     assert.equal(name, "review-loop");
     loop = input;
     runs.push({ id: "build", workflow: name, key, title: "Build", status: "completed", endedAt: "now" });
@@ -40,7 +39,7 @@ Object.assign(T3, {
     return Effect.succeed({ value: options.kind === "plan" ? { choice: "approve" } : { choice: "answer", reason: "Use b" } });
   },
   stop: (reason) => Effect.fail(new Error(reason)),
-  agent: { try: (name, options) => {
+  agent: fakeAgent((name, options) => {
     calls.push([name, options]);
     if (name === "plan-4" || name === "plan-5") {
       // Move the main checkout both before and after the scout added by the draft.
@@ -48,22 +47,32 @@ Object.assign(T3, {
       writeFileSync(join(b, "extra"), name);
       commit(b);
     }
+    if (name === "plan-4") {
+      const tree = Object.fromEntries(calls)["select-1"].workspace.worktreePath;
+      writeFileSync(join(tree, topic), "When: testing\nUse doubles.");
+      commit(tree);
+      writeFileSync(join(root, topic), "When: unrelated");
+      commit(root);
+    }
     const value = name === "select-1" ? { repos: ["unknown"] }
       : name === "select-2" ? { repos: ["a"] }
       : name.startsWith("scout-") ? { involved: true, digest: name }
       : name === "plan-1" ? { ...plan, repos: [], question: "Who owns the missing guide?" }
       : name === "plan-2" ? { ...plan, question: "Should b publish it?" }
       : name === "plan-3" ? { ...plan, repos: [], question: " " }
+      : name === "plan-5-review-1" ? { findings: [] }
       : name.startsWith("plan-") ? plan : null;
-    return Effect.succeed(value ? { outcome: "done", value, thread: "architect" } : { outcome: "failed", reason: "no session" });
-  } },
+    return value ? { outcome: "done", value } : { outcome: "failed", reason: "no session" };
+  }),
 });
 try {
-  mock.method(os, "homedir", () => tmp);
-  syncBuiltinESMExports();
+  process.env.HOME = process.env.TMPDIR = tmp;
+  process.env.PATH = tmp + ":" + process.env.PATH;
+  writeFileSync(join(tmp, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
   const { default: epic } = await import("../epic.mjs");
   const repos = { root: { path: "." } };
   for (const name of ["a", "b", "c", "d", "e", "f"]) repos[name] = { path: `../${name}`, about: name };
+  repos.d.sharedChecks = ["engineering/system/rules"];
   for (const name of Object.keys(repos)) {
     const cwd = join(owner, name);
     mkdirSync(cwd, { recursive: true });
@@ -94,16 +103,16 @@ try {
 
   writeFileSync(join(a, "t3.json"), "{}");
   const begun = "private owner decision";
-  await epic.body({ root, task: "build", begun, ciCycles: 7, reviews: 4, approvePlan: true, planReviewers: [] }, { id: "selected" }).run();
+  await epic.body({ root, task: "build", begun, ciCycles: 7, reviews: 4, approvePlan: true }, { id: "selected" }).run();
   // Ask before validating an incomplete plan or scouting more repositories. Only a runnable plan reaches approval.
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), [
-    "select-1", "select-2", "scout-a", "plan-1", "owner-1", "plan-2", "owner-2", "plan-3", "plan-4", "scout-b", "plan-5", "owner-3",
+    "select-1", "select-2", "scout-a", "plan-1", "owner-1", "plan-2", "owner-2", "plan-3", "plan-4", "scout-b", "plan-5", "plan-5-review-1", "owner-3",
   ]);
   const seen = Object.fromEntries(calls);
   assert.ok(seen["plan-1"].brief.includes(begun));
   assert.equal(loop.begun, begun);
   for (const publicText of [loop.task, seen.summary.brief, seen["owner-3"].data.body]) assert.ok(!publicText.includes(begun));
-  for (const name of ["select-2", "plan-1", "plan-2", "plan-3", "plan-4", "plan-5"]) assert.equal(seen[name].thread, "architect");
+  for (const name of ["select-2", "plan-1", "plan-2", "plan-3", "plan-4", "plan-5"]) assert.equal(seen[name].thread.threadId, "select-1");
   assert.match(seen["plan-1"].brief, /7 full CI cycles and 4 reviews/);
   assert.match(seen["owner-1"].data.body, /Who owns the missing guide/);
   assert.match(seen["plan-2"].brief, /Use b/);
@@ -123,9 +132,31 @@ try {
   assert.ok(!records.has("children/review-loop/selected/build/b"));
   assert.equal(git(loop.worktree, "rev-parse", "HEAD"), base);
   assert.notEqual(git(b, "rev-parse", "HEAD"), base);
-  assert.equal(git(join(owner, "c"), "branch", "--list", "epic/selected"), "");
+  const c = join(owner, "c");
+  assert.equal(git(c, "branch", "--list", "epic/selected"), "");
+  const review = seen["plan-5-review-1"].brief;
+  const { rulesRoot, rootHead, rules } = loop.epic;
+  // No scout selected d, but its CI consumes a directory changed by the architect.
+  const consumer = records.get("run-results/selected").repos.find((r) => r.repo === "d");
+  assert.equal(consumer.rootHead, rootHead);
+  assert.notEqual(consumer.worktree, join(owner, "d"));
+  assert.notEqual(rootHead, git(root, "rev-parse", "HEAD"));
+  assert.ok(seen["scout-a"].brief.includes(git(root, "rev-parse", rootHead + "^")));
+  assert.ok(seen["scout-b"].brief.includes(rootHead));
+  for (const [path, sha] of [[rulesRoot, rootHead], [loop.worktree, base], [c, git(c, "rev-parse", "HEAD")]])
+    assert.ok(review.includes(`\`${path}\` at \`${sha}\``));
+  assert.ok(review.includes(topic) && !review.includes("unrelated"));
+  // The part copied to a native agent has to stand on its own, without the coder's history.
+  const { epicOf, epicPrompts } = await import("./review-loop-epic.mjs");
+  const { readPrompts } = await import("./shell.mjs");
+  const prompts = await readPrompts(new URL("../review-loop/", import.meta.url), epicPrompts).run();
+  const brief = epicOf({ prompts, epic: loop.epic, rows: [], gaps: [], rules });
+  const [, source] = /writer and helper, .*applicable topics.*file paths.*\n([^\n]+)/.exec(brief);
+  const [, path, sha] = /`([^`]+)` at `([^`]+)`/.exec(source);
+  assert.equal(path, rulesRoot);
+  assert.equal(sha, rootHead);
+  assert.equal(git(path, "show", `${sha}:${topic}`), "When: testing\nUse doubles.");
+  assert.ok(brief.includes(topic) && brief.includes("Use doubles."));
 } finally {
-  mock.restoreAll();
-  syncBuiltinESMExports();
   rmSync(tmp, { recursive: true, force: true });
 }

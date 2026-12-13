@@ -27,12 +27,15 @@ export const commandOf = (body) => {
 };
 
 // The comment `id` of `repo` as GitHub has it; `issue` is null on a pull request.
-export const Comment = S.Struct({ node: S.String, url: S.String, login: S.String, body: S.String, issue: S.NullOr(S.String) });
+export const Comment = S.Struct({
+  id: S.Number, node: S.String, url: S.String, at: S.String, login: S.String, body: S.String, issue: S.NullOr(S.String),
+});
 export const readComment = (cwd, repo, id) =>
   Effect.map(gh(cwd, "api", `repos/${repo}/issues/comments/${id}`), (text) => {
     const c = JSON.parse(text);
     const [on] = c.html_url.split("#");
-    return { node: c.node_id, url: c.html_url, login: c.user?.login ?? "", body: c.body, issue: on.includes("/issues/") && c.created_at === c.updated_at ? on : null };
+    return { id: c.id, node: c.node_id, url: c.html_url, at: c.created_at, login: c.user?.login ?? "", body: c.body,
+      issue: on.includes("/issues/") && c.created_at === c.updated_at && c.id === id ? on : null };
   });
 
 // What was started on an issue, by the markers the runs leave: its body says it for good (an issue a run made), else
@@ -64,14 +67,17 @@ export const epicOutcome = (id, run, marked) => Effect.gen(function* () {
 });
 
 // Every epic started on the issue, newest first, and its final disposition if recorded.
-export const readAsked = (cwd, url) =>
+export const readAsked = (cwd, url, stop) =>
   Effect.map(issueComments(cwd, url), (issue) => {
     const ours = issue.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body);
-    const found = foundIn(issue);
+    const index = stop ? issue.comments.nodes.findIndex((c) => c.id === stop.node) : -1;
+    const found = foundIn(index < 0 ? issue : { ...issue, comments: { nodes: issue.comments.nodes.slice(0, index) } });
+    // The order of markers settles ties within GitHub's one-second resolution.
+    const boundary = stop && { at: Date.parse(stop.at), marked: index >= 0 && (found?.started ?? found?.id) };
     const outcomes = new Set(ours.flatMap((body) => {
       const match = /<!-- t3 epic ([0-9a-f]+) end (passed|failed|stopped|cancelled) -->$/.exec(body.trimEnd());
       return match && found?.workflow === EPIC && match[1] === found.id ? [match[2]] : [];
     }));
     const outcome = outcomes.size > 1 ? "conflict" : [...outcomes][0] ?? null;
-    return { goal: `${issue.title}\n\n${issue.body}`.trim(), saved: found ? savedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), outcome };
+    return { boundary, goal: `${issue.title}\n\n${issue.body}`.trim(), saved: found ? savedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), outcome };
   });

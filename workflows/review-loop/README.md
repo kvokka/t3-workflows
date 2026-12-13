@@ -147,7 +147,7 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
   withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
   nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic,
   standalone shared root commit, CI command, owner answers and private recovery notes must still match.
-  Local instructions include `engineering/rules-code.md`,
+  Local instructions include `engineering/reviews.md`, `.review-guard.json`, `engineering/rules-code.md`,
   `engineering/rules-tests.md`, `engineering/rules-docs.md` and `engineering/development.md`.
   Mark any other binding guides with the Git attribute `t3-rule`, for example `CONTRIBUTING.md t3-rule`
   in `.gitattributes`. Keep them as regular files in this repository. Without a development guide at the
@@ -241,6 +241,9 @@ the thread's worktree or the project checkout. The folder must be a clean Git ro
 Only a [handoff](../README.md#worktree-ownership) from the epic on its own branch can bring unfinished seam work. The run makes no
 worktree or branch of its own, and pushes and merges nothing.
 
+The loop verifies the assigned checkout, branch and ancestry from the base before coding, review and
+each additional check. Rewriting away the base stops the loop even on a branch of the same name.
+
 At setup and before every cycle or confirmation, the loop reads `ci` and optional `ci-fix` from the
 candidate commit. Its strict JSON `t3.json` must match the working file. A local or ignored file alone
 cannot supply the gate. The loop rereads both commands after each automatic commit, including changes
@@ -255,8 +258,10 @@ a new one. In an epic the wave supplies its own root commit. To continue its mem
 pass `shared` explicitly.
 
 The member's `ci-fix`, automatic commit hooks, `ci` and requested checks get `EPIC_ROOT` pointing to
-a temporary checkout of `EPIC_ROOT_SHA`. The workflow removes each copy after use. The coder gets instructions
-for a detached checkout at the same revision for manual commits. The reviewer gets the root path and SHA.
+a temporary checkout of `EPIC_ROOT_SHA`. A changed or dirty snapshot invalidates the check and
+cannot supply reusable CI evidence. The workflow removes the copy after use. The coder gets manual
+checkout instructions and gives the writer, helper and other delegates their worktree, root path and
+commit, applicable topics and files. The reviewer receives the pinned path and commit.
 
 ## The budgets of time
 

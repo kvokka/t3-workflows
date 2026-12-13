@@ -3,8 +3,9 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { commonDir, worktreesIn } from "./project.mjs";
+import { isAncestor } from "./project-revisions.mjs";
 import { step } from "./step.mjs";
-import { Stand, binding, findRun, settled, showRun } from "./shell.mjs";
+import { Stand, binding, findRun, settled, showRun, tree } from "./shell.mjs";
 
 export const worktrees = (path) => Effect.tryPromise({ try: () => worktreesIn(path), catch: (cause) => cause });
 
@@ -21,9 +22,29 @@ const commonOf = (path) => Effect.tryPromise({ try: () => commonDir(path), catch
 // Check both roots even if Git lists the path. A folder may have been replaced on disk.
 export const verifyTree = (repo, path) => Effect.gen(function* () {
   const common = yield* commonOf(yield* canonical(repo));
-  if ((yield* canonical(path)) !== path || (yield* commonOf(path)) !== common)
+  const actual = yield* Effect.mapError(canonical(path), (cause) => cause.code === "ENOENT"
+    ? new Error(`Missing worktree ${path}. Restore the directory or run git worktree repair with its new path in ${repo}, then retry.`)
+    : cause);
+  if (actual !== path || (yield* commonOf(path)) !== common)
     return yield* Effect.fail(new Error(`${path} is not a worktree of ${repo}`));
   return common;
+});
+
+export const ancestor = (path, from, to) =>
+  Effect.tryPromise({ try: () => isAncestor(path, from, to), catch: (cause) => cause });
+
+// A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout.
+export const onBranch = ({ project, common, worktree, branch, base, clean }, head) => Effect.gen(function* () {
+  if (project) {
+    const actual = yield* verifyTree(project, worktree);
+    if (common && actual !== common) return yield* Effect.fail(new Error(`Restore the original repository in ${worktree}`));
+  }
+  const current = yield* tree(worktree);
+  if ((branch && current.branch !== branch) || (head && current.head !== head) || (clean && current.dirty))
+    return yield* Effect.fail(new Error(`Expected ${clean ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}, found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths`));
+  if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
+    return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
+  return current;
 });
 
 // A lost start reply can pause the parent. Only a matching reservation waits for it.

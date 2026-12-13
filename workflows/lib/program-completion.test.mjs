@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { git, assertReviewBrief } from "./test-runtime.mjs";
+import { fakeAgent, git, assertReviewBrief } from "./test-runtime.mjs";
 
 const { readPrompts } = await import("./shell.mjs");
 const { ARCHITECT } = await import("./sessions.mjs");
 let notice, drafts, briefs, reviews, reviewBriefs, override, submitted;
-T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
+T3.agent = fakeAgent((name, { brief, model, thread }) => {
   if (!thread) assert.deepEqual(model, override ?? ARCHITECT);
   if (name.startsWith("completion-")) {
     assert.equal(thread, undefined);
@@ -19,8 +19,9 @@ T3.agent = { try: (name, { brief, model, thread }) => Effect.sync(() => {
   assert.equal(name, `milestone-${briefs.length + 1}`);
   briefs.push(brief);
   const draft = drafts.shift();
-  return { thread: "planner", outcome: "done", value: typeof draft === "function" ? draft() : draft };
-}) };
+  return { outcome: "done", value: typeof draft === "function" ? draft() : draft };
+});
+const { checkGoal } = await import("./program-completion.mjs");
 const { architect } = await import("./program-architect.mjs");
 const tmp = mkdtempSync(join(tmpdir(), "program-completion-"));
 const root = join(tmp, "o", "product");
@@ -65,7 +66,7 @@ try {
         : 'echo "$EPIC_ROOT_SHA" >> "$HOME/pairs"; test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && test ! -f "$EPIC_ROOT/reject-service"' },
       { name: "ci-fix", command: "exit 9" },
     ] }));
-    if (cwd === root) write(cwd, "epic.json", '{"repos":{"root":{"path":"."},"service":{"path":"../service"}}}');
+    if (cwd === root) write(cwd, "epic.json", '{"repos":{"root":{"path":"."},"service":{"path":"../service","sharedChecks":["reject-service"]}}}');
     setup.bases[cwd === root ? "root" : "service"] = commit(cwd);
     git(cwd, "switch", "-qc", branch);
   }
@@ -79,18 +80,19 @@ try {
   reviews = [];
   const text = "Add export";
   const page = { criterion: "Guide", repo: "root", file: "README.md", line: 1 };
-  for (const invalid of [
-    { note: " \t" }, { coverage: undefined }, { coverage: [] },
-    ...[
-      { criterion: " " }, { repo: "constructor" }, { file: "" }, { file: "only-here.js" }, { file: "untracked.js" },
-      { line: 0 }, { line: 1 }, { line: 4 },
-    ].map((change) => ({ coverage: [page, { ...address, ...change }] })),
+  // A damaged draft can reach this guard directly, never through a successful agent result.
+  for (const invalid of [{ note: " \t" }, { coverage: undefined }, { coverage: [] }]) {
+    await assert.rejects(checkGoal({ setup, branch }, { ...done, ...invalid }).run(), /nonempty final note|Give coverage/);
+  }
+  for (const change of [
+    { criterion: " " }, { repo: "constructor" }, { file: "" }, { file: "only-here.js" }, { file: "untracked.js" },
+    { line: 0 }, { line: 1 }, { line: 4 },
   ]) {
-    const next = await run(text, { ...done, ...invalid }, plan);
+    const next = await run(text, { ...done, coverage: [page, { ...address, ...change }] }, plan);
     assert.equal(next.done, false);
     assert.match(briefs[1], /workflow refused/);
   }
-  await assert.rejects(run(text, ...Array(3).fill({ ...done, coverage: [] })), /coverage/);
+  await assert.rejects(run(text, ...Array(3).fill({ ...done, coverage: [{ ...address, line: 0 }] })), /coverage/);
   assert.equal((await run(text, done, plan)).done, false);
   assert.match(briefs[1], /Expected a clean program/);
   git(peer, "switch", "-q", branch);
@@ -152,8 +154,18 @@ try {
   await assert.rejects(run(text, done, done, done), /service CI.*failed/);
   assert.match(notice, /Final CI failed.*goal-ci-3\/service.*run=test/);
   assert.ok(!notice.includes(tmp));
+  // Even an unchanged service consumes this root input. Roadmap edits alone need no such run.
+  const original = setup.bases.service;
+  setup.bases.service = git(peer, "rev-parse", branch);
+  assert.equal((await run(text, done, plan)).done, false);
+  assert.match(briefs[1], /service CI.*failed/);
+  const count = pairs().length;
   git(root, "rm", "-q", "reject-service");
+  write(root, roadmap, "No open work");
   commit(root);
+  assert.ok((await run(text, done)).done);
+  assert.equal(pairs().length, count);
+  setup.bases.service = original;
 
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);
   // A different goal file can finish with the root's unrelated PRD and its links still in place.
