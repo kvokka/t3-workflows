@@ -22,7 +22,7 @@ export const leftOf = (places, branch, epics) =>
       const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n");
       const lines = [];
       const held = [];
-      const names = [...new Set(epics.map(branchOf))];
+      const names = [...new Set(epics.filter((r) => repo === "root" || r.workflow !== LOOP).map(branchOf))];
       const tips = yield* recover(path, names);
       for (const name of names) {
         const local = (yield* hasBranch(path, name)) && (yield* git(path, "rev-parse", `refs/heads/${name}`));
@@ -44,7 +44,7 @@ export const leftOf = (places, branch, epics) =>
       }
       if (lines.length > 0) found.push(`- \`${repo}\`, in \`${path}\`:\n${lines.join("\n")}`);
     }
-    for (const epic of epics)
+    for (const epic of epics.filter((r) => r.id))
       for (const loop of epic.workflow === LOOP ? [epic] : yield* runsOf({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
         const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
         // T3's memory of a loop is of use and no more: one that is gone or that this code cannot read holds nothing back.

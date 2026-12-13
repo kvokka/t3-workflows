@@ -4,6 +4,7 @@
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
 //
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
+import { discardCopies } from "./lib/run-files.mjs";
 import { versions } from "./lib/versions.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +43,7 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* finishLessons(input.project, end.id);
+        yield* discardCopies(end.id);
         if (end.outcome !== "cancelled") return yield* release(end.id);
         yield* confirmCleanup(end.id);
         if (input.waited) return;
@@ -100,7 +102,7 @@ export default workflow(
         );
       };
       const logs = join(tmpdir(), `review-loop-${run.id.slice(0, 8)}`); // the whole output of the CI and of those runs
-      const budget = loopBriefs();
+      const budget = loopBriefs(run.id);
       // The end of every run (lib/review-loop-end.mjs): a summary of the whole task, for `thread` and the run's result.
       const { finish, end } = ending({
         input,
@@ -163,7 +165,7 @@ export default workflow(
           const full = correction ? more : render(input.epic?.rules, context.ciResult);
           const compact = (rules) => render(rules, returns === ReviewResult || !tested ? context.ciResult : feedback);
           const brief = yield* budget(full, correction ? null : compact, input.epic?.rules);
-          const result = yield* attempt(name, {
+          const result = yield* attempt(run.id, name, {
             ...(correction ? { thread: correction } : { project: input.project, workspace, model, title: `${headline} · ${role}` }),
             timeout,
             quiet: LOOP_QUIET,

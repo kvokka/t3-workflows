@@ -75,7 +75,7 @@ export const checkTurn = (name, result) => {
 
 // A session with no recovery question still has to leave the checkout idle.
 export const oneShot = (runId, name, options) =>
-  Effect.map(Effect.tap(attempt(name, options), (result) => checkTurn(name, result)),
+  Effect.map(Effect.tap(attempt(runId, name, options), (result) => checkTurn(name, result)),
     (result) => result.outcome === "done" ? result : { outcome: "failed", notice: publicFailure(runId, name, result) });
 
 // A parallel review can supply its first attempt once all reviewers have answered.

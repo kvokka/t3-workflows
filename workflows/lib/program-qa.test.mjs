@@ -15,9 +15,10 @@ const origin = join(tmp, "o", "product.git");
 const url = "https://github.com/o/product";
 const { execFile } = childProcess;
 Object.assign(process.env, {
-  HOME: tmp, TMPDIR: tmp, XDG_CONFIG_HOME: join(tmp, ".config"), GIT_CONFIG_GLOBAL: join(tmp, ".gitconfig"), GIT_AUTHOR_NAME: "QA", GIT_AUTHOR_EMAIL: "qa@example.org",
+  HOME: tmp, TMPDIR: join(tmp, "tmp"), XDG_CONFIG_HOME: join(tmp, ".config"), GIT_CONFIG_GLOBAL: join(tmp, ".gitconfig"), GIT_AUTHOR_NAME: "QA", GIT_AUTHOR_EMAIL: "qa@example.org",
   GIT_COMMITTER_NAME: "QA", GIT_COMMITTER_EMAIL: "qa@example.org",
 });
+mkdirSync(process.env.TMPDIR);
 const comments = [];
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git" || file === "timeout") return execFile(file, args, options, done);
@@ -69,8 +70,8 @@ try {
   git(root, "branch", "program/demo");
   const scripts = [
     { name: "ci", command: "true" },
-    { name: "stack-up", command: 'test ! -f "$TMPDIR/blocked" || exit 75; mkdir -p "$EPIC_EVIDENCE" && echo up >> "$TMPDIR/events"' },
-    { name: "stack-down", command: 'echo down >> "$TMPDIR/events"' },
+    { name: "stack-up", command: 'test ! -f "$HOME/blocked" || exit 75; mkdir -p "$EPIC_EVIDENCE" && echo up >> "$HOME/events"' },
+    { name: "stack-down", command: 'echo down >> "$HOME/events"' },
   ];
   writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts }) + "\n");
   git(root, "add", "t3.json");
@@ -82,7 +83,7 @@ try {
     setup: { places: { root }, repos: {} }, heads: [], shows: [],
   });
   const check = (n) => history.run(checkOf(context(n), {}, stored));
-  const folder = (n) => join(tmp, "epic-demo", `${n}-1`);
+  const folder = (n) => join(tmp, ".t3/workflow-files", `run${n}`, "epic-demo", `${n}-1`);
   const verify = (n) => {
     const ref = `qa/demo/m${n}-1`;
     const head = git(origin, "rev-parse", ref);
@@ -111,6 +112,8 @@ try {
   await assert.rejects(check(3), /git push.*missing\.git/);
   assert.equal(records.has("stands/run3/demo"), false);
   const { path, head: saved } = fromText(history.journal.get("commit-shots-3-1").value);
+  rmSync(process.env.TMPDIR, { recursive: true });
+  mkdirSync(process.env.TMPDIR);
   assert.notEqual(path, folder(3));
   git(path, "config", "push.followTags", "true");
   git(path, "tag", "-am", "local", "local");
@@ -175,11 +178,11 @@ try {
   writeFileSync(output, text);
   const hashes = await evidence(tmp, [{ ...pass, bytes: text.length }], true).run();
   if (process.env.T3_TEST_HOOKS) {
-    await assert.rejects(commitEvidence(tmp, hashes, "qa/demo/m4").run(), /Git changed QA evidence|trailing whitespace/i);
+    await assert.rejects(commitEvidence("test", tmp, hashes, "qa/demo/m4").run(), /Git changed QA evidence|trailing whitespace/i);
     assert.equal(readFileSync(output, "utf8"), text);
   }
   writeFileSync(output, "different");
-  await assert.rejects(commitEvidence(tmp, hashes, "qa/demo/m4").run(), /original changed/);
+  await assert.rejects(commitEvidence("test", tmp, hashes, "qa/demo/m4").run(), /original changed/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

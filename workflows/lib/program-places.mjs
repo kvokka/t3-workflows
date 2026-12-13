@@ -3,7 +3,7 @@ import { prepareWorktree, readConfig, resolveCommit } from "./epic-repos.mjs";
 import { branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { checkProjects, loopOnly } from "./project.mjs";
-import { changesIn, git, hasBranch } from "./shell.mjs";
+import { LOOP, changesIn, git, hasBranch } from "./shell.mjs";
 import { comment, marker, ownComments } from "./github.mjs";
 
 // What is uncommitted in `path`, on the branch `on`, in a stash named after it, where `leftOf` of lib/program-left.mjs
@@ -31,6 +31,22 @@ export const home = (path, branch, builds) =>
 
 const sourceOf = (path, branch, base) => Effect.map(hasBranch(path, branch),
   (exists) => exists ? `refs/heads/${branch}` : base ?? "HEAD");
+
+// A program publishes and verifies every repository it has taken into its ledger.
+export const checkMembers = (members, repos) => {
+  const missing = Object.keys(members).filter((name) => name !== "root" && !Object.hasOwn(repos, name));
+  return missing.length
+    ? Effect.fail(new Error(`Restore ${missing.join(", ")} in epic.json. A program cannot remove or rename its repositories.`))
+    : Effect.void;
+};
+
+export const checkMap = (root, head, setup) => Effect.gen(function* () {
+  const { repos } = yield* readConfig(root, false, head);
+  yield* checkMembers(setup.places, repos);
+  for (const [name, path] of Object.entries(setup.repos ?? {}))
+    if (name !== "root" && path !== repos[name].path)
+      return yield* Effect.fail(new Error(`Restore the path for ${name} in epic.json. Expected ${path}.`));
+});
 
 export const programMap = (root, branch, base) => Effect.gen(function* () {
   const { commit, roadmap, repos } = yield* readConfig(root, false, yield* sourceOf(root, branch, base));
@@ -76,7 +92,7 @@ export const setupOf = (root, branch, base, id, resume, issue) =>
         if ((yield* programHead(path, branch, bases[name] ?? base)) !== resume.heads[name])
           return yield* Effect.fail(new Error(`${name} changed during recovery. Start a new run to read the program history again.`));
     }
-    const builds = resume?.builds?.map(branchOf) ?? [];
+    yield* checkMembers(bases, repos);
     const added = [];
     for (const [name, path] of paths) {
       if (!Object.hasOwn(bases, name)) {
@@ -96,7 +112,8 @@ export const setupOf = (root, branch, base, id, resume, issue) =>
     const places = {};
     for (const [name, path] of paths) {
       places[name] = yield* prepareWorktree(path, branch, bases[name], undefined, { id });
-      yield* home(places[name], branch, builds);
+      const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === "root")) ?? [];
+      yield* home(places[name], branch, builds.map(branchOf));
       if (resume && (yield* git(places[name], "rev-parse", "HEAD")) !== resume.heads[name])
         return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
     }

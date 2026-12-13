@@ -34,14 +34,14 @@ echo trial-container
     { ...program, runId: "unrelated", tags: ["program-other"], status: "running" },
     { ...program, runId: "other-workflow", workflow: "epic", status: "waiting" },
   ]));
-  const run = () => spawnSync(process.execPath, [script], { encoding: "utf8", cwd: dir, env: { PATH: dir, TMPDIR: dir } });
+  const run = () => spawnSync(process.execPath, [script], { encoding: "utf8", cwd: dir, env: { PATH: dir, HOME: dir } });
   return { dir, write, run, stand };
 }
 
 test("reports the program result, continuations, containers and this stand attempt's files", (t) => {
   const { dir, run } = fixture(t);
-  for (const [tag, name] of [["1-1", "stack-up.out"], ["1-2", "stack-build.log"], ["1-2", "stack-e2e.out"], ["1-2", "secret-file"]]) {
-    const path = join(dir, "stand-demo-m1", tag);
+  for (const [tag, name] of [["1-1", "stack-up.out"], ["1-2", "stack-build.log"], ["1-2", "stack-e2e.out"], ["1-2", "stack-e2e-1-2-again.log"], ["1-2", "secret-file"]]) {
+    const path = join(dir, ".t3/workflow-files/owner/stand-demo-m1", tag);
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, name), "secret log");
   }
@@ -50,22 +50,23 @@ test("reports the program result, continuations, containers and this stand attem
   assert.match(stdout, /run owner: completed \| run result: present/);
   assert.match(stdout, /starting \(running\), previous \(paused, retired\)/);
   assert.match(stdout, /Compose project demo-m1\): 1/);
-  assert.match(stdout, /1-2\/stack-build.log, 1-2\/stack-e2e.out/);
+  for (const name of ["stack-build.log", "stack-e2e-1-2-again.log", "stack-e2e.out"])
+    assert.ok(stdout.includes(join(dir, ".t3/workflow-files/owner/stand-demo-m1/1-2", name)));
   assert.doesNotMatch(stdout + stderr, /1-1|unrelated|other-workflow|secret/);
 });
 
 test("all check and owner preview tags identify only the saved attempt", (t) => {
   const { dir, write, run, stand } = fixture(t);
   for (const tag of ["2", "2-again1", "2-3-written", "2-3-fixed", "2-3-other"]) {
-    const folder = join(dir, "stand-demo-m1", tag);
+    const folder = join(dir, ".t3/workflow-files/owner/stand-demo-m1", tag);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "stack-down.log"), "secret log");
     stand.value.env.EPIC_EVIDENCE = join(dir, "epic-demo-m1", tag);
     write("stands", JSON.stringify([stand]));
     const { status, stdout, stderr } = run();
     assert.equal(status, 0, stderr);
-    assert.equal(stdout.split("Temporary stack logs: ")[1].split("\n")[0],
-      tag.endsWith("other") ? "unknown (invalid attempt)" : `${tag}/stack-down.log`);
+    assert.equal(stdout.split("Saved stack logs: ")[1].trimStart().split("\n")[0],
+      tag.endsWith("other") ? "unknown (invalid attempt)" : join(folder, "stack-down.log"));
   }
 });
 

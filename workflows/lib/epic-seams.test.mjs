@@ -11,7 +11,7 @@ import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
 const previousTemp = process.env.TMPDIR;
-process.env.TMPDIR = tmp;
+process.env.HOME = process.env.TMPDIR = tmp;
 const names = ["root", "prices", "stock", "web", "mobile"];
 const worktrees = Object.fromEntries(names.map((repo) => [repo, join(tmp, "o", repo)]));
 const root = worktrees.root;

@@ -36,6 +36,7 @@ mock.method(childProcess, "execFile", (file, args, options, callback) => {
 syncBuiltinESMExports();
 const step = T3.step;
 T3.step = fakeStep((name, options, body) => {
+  if (name.startsWith("goal-ci-")) return Effect.succeed({ outcome: "done", value: "checked" });
   if (name.startsWith("heard")) assert.deepEqual(options.retry, { times: 1 });
   return step(name, options, body);
 });
@@ -100,7 +101,7 @@ assert.deepEqual(receipts, ["1", "2"]);
 const { readPrompts } = await import("./shell.mjs");
 const tmp = mkdtempSync(join(tmpdir(), "program-comments-"));
 const previousTemp = process.env.TMPDIR;
-process.env.TMPDIR = tmp;
+process.env.HOME = process.env.TMPDIR = tmp;
 try {
   const root = join(tmp, "o", "product");
   messages = Array.from({ length: 20 }, (_, i) => {
