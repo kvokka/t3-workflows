@@ -1,8 +1,8 @@
 // Read-only evidence for the stand records written by lib/program-stack.mjs.
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { runFiles } from "./run-files.mjs";
 
 function list(...args) {
   const command = ["workflow", ...args, "--json"];
@@ -28,16 +28,17 @@ function containers(id) {
   }
 }
 
-function logsOf(id, evidence) {
+function logsOf(runId, id, evidence) {
   // Owner previews use the round, checks use an attempt number and may reread scripts after a loop.
   if (typeof evidence !== "string" || basename(dirname(evidence)) !== `epic-${id}`) return "unknown (missing attempt)";
   const tag = basename(evidence);
   if (!/^\d+(?:-again\d+|-\d+(?:-written|-fixed)?)?$/.test(tag)) return "unknown (invalid attempt)";
   try {
-    const files = readdirSync(join(tmpdir(), `stand-${id}`, tag), { withFileTypes: true })
-      .filter((file) => file.isFile() && /^stack-(build|up|e2e|down)\.(out|log)$/.test(file.name))
-      .map((file) => `${tag}/${file.name}`).sort();
-    return files.join(", ") || "none found";
+    const folder = join(runFiles(runId), `stand-${id}`, tag);
+    const files = readdirSync(folder, { withFileTypes: true })
+      .filter((file) => file.isFile() && /^stack-(build|up|e2e(?:-\d+-\d+-again)?|down)\.(out|log)$/.test(file.name))
+      .map((file) => join(folder, file.name)).sort();
+    return files.length ? "\n    " + files.join("\n    ") : "none found";
   } catch (error) {
     return error.code === "ENOENT" ? "none found" : "unknown (cannot list logs)";
   }
@@ -73,7 +74,7 @@ function report() {
     console.log(`Stand ${id} | program run ${runId}: ${statusOf(owner)} | run result: ${result}`);
     console.log(`  Related program runs: ${related.map((r) => `${r.runId} (${statusOf(r)})`).join(", ") || "none found"}`);
     console.log(`  Docker ps (Compose project ${id}): ${containers(id)}`);
-    console.log(`  Temporary stack logs: ${logsOf(id, value?.env?.EPIC_EVIDENCE)}`);
+    console.log(`  Saved stack logs: ${logsOf(runId, id, value?.env?.EPIC_EVIDENCE)}`);
   }
   console.log("Docker counts cover only the matching Compose project in the current context.");
 }

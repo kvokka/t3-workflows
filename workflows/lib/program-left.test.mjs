@@ -25,12 +25,14 @@ try {
   commit("merged");
   git("config", "status.showUntrackedFiles", "no");
   const places = { root };
+  const kept = { worktree: root, branch: "program/p", base: git("rev-parse", "HEAD"), common: join(root, ".git"),
+    task: "build", feedback: "", answers: [], evidence: [], round: 1 };
   const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
   const left = () => leftOf(places, "program/p", [two, one]).run();
   assert.equal(await left(), null);
   // A loop that changed nothing and was reviewed leaves its review.
   loops.push({ id: "loop0", key: `${one.id}/build/root` });
-  records.set(keptKey("loop0"), { history: ["### Round 1, review: 6/10, revise\nnothing was built"] });
+  records.set(keptKey("loop0"), { ...kept, history: ["### Round 1, review: 6/10, revise\nnothing was built"] });
   assert.match(await left(), /left no change in a repository[^]*6\/10/);
   loops.pop();
 
@@ -45,7 +47,7 @@ try {
   await home(root, "program/p", ["epic/11111111"]).run();
   assert.equal(git("status", "--porcelain"), "");
   loops.push({ id: "loop1", key: `${one.id}/build/root` });
-  records.set(keptKey("loop1"), { history: ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"] });
+  records.set(keptKey("loop1"), { ...kept, history: ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"] });
 
   // The second, stopped before it took anything over: the first one's work is still named, with its stash.
   git("switch", "-qc", "epic/22222222");
@@ -72,7 +74,7 @@ try {
   // is its own loop.
   const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1" };
   loops.push(three);
-  records.set(keptKey(three.id), { history: ["### Round 2, review: 7/10, revise\nmore"] });
+  records.set(keptKey(three.id), { ...kept, history: ["### Round 2, review: 7/10, revise\nmore"] });
   git("switch", "-qc", "milestone/p-m1-3");
   commit("three");
   git("switch", "-q", "program/p");

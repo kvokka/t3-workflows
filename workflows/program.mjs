@@ -6,6 +6,7 @@
 //   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 //
 // Its design and its input: program/README.md. What the workflows share: README.md.
+import { discardCopies } from "./lib/run-files.mjs";
 import { versions } from "./lib/versions.mjs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -49,6 +50,7 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* drainChildren(end.id);
+        yield* discardCopies(end.id);
         if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
         const id = input.program ?? end.id.slice(0, 8);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.

@@ -32,7 +32,7 @@ export const planOf = (ctx) =>
     const turn = (tag, returns, brief) => Effect.gen(function* () {
       const session = yield* persist(
         tag,
-        (name, more, correction) => attempt(name, {
+        (name, more, correction) => attempt(run.id, name, {
           ...(correction || planner ? { thread: correction ?? planner } : { project: input.root, workspace: inRoot, model: architect, title: `${headline} · architect` }),
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,

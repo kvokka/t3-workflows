@@ -7,11 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fromText } from "./step.mjs";
-import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, git, records, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
 const previousTemp = process.env.TMPDIR;
-process.env.TMPDIR = tmp;
+process.env.HOME = process.env.TMPDIR = tmp;
 const names = ["root", "prices", "stock", "web", "mobile"];
 const worktrees = Object.fromEntries(names.map((repo) => [repo, join(tmp, "o", repo)]));
 const root = worktrees.root;
@@ -90,14 +90,17 @@ Object.assign(T3, {
     const value = answers[name] ?? (name.endsWith("-review") ? { fixes: [], note: "" } : {
       contracts: [...brief.matchAll(/^### Seam (\d+)/gm)].map(([, n]) => row(Number(n), `${name}-item${n}`)).reverse(),
     });
-    assert.equal(returns.validate(value), true, name);
+    assert.equal(validate(returns, value), true, name);
     return { outcome: "done", value };
   }) },
-  start: ({ name }, { epic, task }) => Effect.sync(() => {
+  start: ({ name }, { epic, task, worktree }) => Effect.sync(() => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     loops.set(epic.repo, task);
-    records.set(`run-results/${epic.repo}`, { disposition: "passed", head: "tested", outcome: "passed", summary: "done" });
+    records.set(`run-results/${epic.repo}`, {
+      disposition: "passed", outcome: "passed", summary: "done", score: 10,
+      worktree, branch: git(worktree, "branch", "--show-current"), head: git(worktree, "rev-parse", "HEAD"), rootHead: epic.rootHead,
+    });
     return { runId: epic.repo };
   }),
 });
@@ -216,10 +219,10 @@ try {
 }
 
 for (const numbers of [[1], [1, 1], [1, 3], [1, 2, 3]]) {
-  assert.match(sideResult([1, 2], false).validate({ contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
+  assert.match(validate(sideResult([1, 2], false), { contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
 }
-assert.match(sideResult([1], true).validate({ contracts: [row(1, "built", ["unknown"])] }), /Only consumers/);
-assert.match(seamReview(["web"]).validate({ fixes: [{ repo: "outside", fix: "check" }] }), /side/);
+assert.match(validate(sideResult([1], true), { contracts: [row(1, "built", ["unknown"])] }), /Only consumers/);
+assert.match(validate(seamReview(["web"]), { note: "", fixes: [{ repo: "outside", fix: "check" }] }), /side/);
 
 // The root goes first only while it has no task; with one, a seam it uses holds it back like any other.
 const seams = [{ provider: "api", consumers: ["web", "root"] }];

@@ -6,6 +6,7 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
+import { discardCopies } from "./lib/run-files.mjs";
 import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
@@ -36,6 +37,7 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* drainChildren(end.id);
+        yield* discardCopies(end.id);
         if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
         yield* confirmCleanup(end.id);
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;

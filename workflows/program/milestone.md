@@ -115,6 +115,8 @@ system you record where the root keeps the owner's decisions, in the commit of t
 
 ## Your result
 
+Submit a question, a stop, a completion claim or a work plan. Only a work plan has a nonblank
+`title` and `task`, and only that plan takes `qa`, `e2e`, `review`, `fresh` or `decisions`.
 Submit it once. A turn that ends while your background work still runs submits nothing; the workflow waits through
 {{quiet}} of silence.
 

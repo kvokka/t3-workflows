@@ -199,15 +199,13 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 | an epic that ended or was cancelled without passing, or is retired | a new epic [goes on with its work](epic/README.md#going-on-after-an-epic) |
 | an epic that passed; a review loop that ended | nothing: the reply says so |
 
-- **Nothing names an epic or a run.** The issue does: a program builds one milestone at a time, and a command to stop, or
-  to run a failed step again, on the issue of a milestone, or on one its epic made in the root, is for the program. What
-  starts a new run goes on the program's or the epic's own issue. A sub-issue stays with its parent
-  even after that run ends. A program stop follows automatic handoffs. The successor checks it
-  before planning, and an immediate stop also cancels successors already running. An explicit
-  replacement starts a new chain. Commands use the full run id in the start comment before tags appear.
-- A start or resume reserves the issue before reading it. A paused command keeps the reservation.
-  Check the run named in the reply and use `t3 workflow resume <run>` to retry it. After a lost
-  start reply, the command finds its run by the exact workflow and comment key.
+- Commands on a milestone or repository sub-issue target the parent program or epic, even after
+  the run ends. Start a replacement on the parent's own issue. The start comment identifies the
+  run before it has a tag. A stop follows automatic handoffs. Successors check it before planning.
+  An immediate stop also cancels active successors. An explicit restart starts a new chain.
+- Starts and resumes reserve the issue across pauses. Retry a paused command with
+  `t3 workflow resume <run>` using the id in the reply. If the start reply was lost, the command
+  finds its run by workflow and exact comment key.
 - **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
   the request. On a pull request, or edited into an older comment, a command does nothing.
 - **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
@@ -367,9 +365,9 @@ and leaves the PRs as they stand. Workflow pushes send only the requested branch
 | PRs being marked ready and the changes the run confirmed | T3's store, `pulls/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
 | A loop’s CI and check logs | `$TMPDIR/review-loop-<id>/` |
-| A [large session brief](#limits) or a loop’s shared rules | `$TMPDIR/t3-brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
-| What a stand's scripts printed | `$TMPDIR/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
-| QA's evidence of a milestone | `$TMPDIR/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
+| A [large session brief](#limits) or a loop’s shared rules | `~/.t3/workflow-files/<run>/scratch/brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
+| What a stand's scripts printed | `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
+| QA's evidence of a milestone | `~/.t3/workflow-files/<run>/epic-<EPIC_ID>/<stand>/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
 
 `<id>` is the first eight characters of the run's id, a program's of its first run; `t3 workflow store list <prefix>`
 shows the store. The keys of the runs a run starts:
@@ -398,7 +396,8 @@ with your changes before starting another run.
 including context, owner replies and retry diagnostics. A [review loop](review-loop/README.md#a-round)
 first shortens log output and can link its shared rules. If the message still exceeds the limit,
 the session gets a path to the full original brief with instructions to read it before acting.
-Keep these private, read-only files accessible to sessions on the server until the run ends.
+The files are private and read-only. They survive a pause and are removed by `onEnd` with any remaining
+QA publication copies. Original QA evidence and stand logs stay outside the scratch directory.
 
 T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
 attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread
@@ -456,9 +455,12 @@ The tests need no T3, only node, git and the `timeout` and `tail` of GNU coreuti
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
 
-CI also runs workflow contract tests with Effect installed in a temporary directory. See
-`t3-workflows.yaml` for the command. The test runtime copies stored values and its replay helper
-checks names within a pass and reuses saved results across passes.
+CI repeats the whole suite with `T3_TEST_EFFECT` pointing to a temporary installation of Effect.
+See [t3-workflows.yaml](../../../.github/workflows/t3-workflows.yaml) for the commands.
+Real Schema codecs check step results and store reads and writes, including after a pause.
+Both modes simulate T3 and GitHub. The replay helper checks step names within each pass and reuses
+saved results across passes. Neither mode runs T3’s scheduler.
+
 To exercise QA delivery with the managed Git hooks and secret scanner, run from the repository root
 
 ```sh

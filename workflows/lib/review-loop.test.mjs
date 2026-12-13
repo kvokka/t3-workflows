@@ -6,11 +6,11 @@ import { mock } from "node:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertReviewBrief, fakeStep, records } from "./test-runtime.mjs";
+import { assertReviewBrief, fakeStep, records, validate } from "./test-runtime.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "loop-"));
 const tmp = process.env.TMPDIR;
-process.env.TMPDIR = root;
+process.env.HOME = process.env.TMPDIR = root;
 const project = join(root, "o", "paint");
 mkdirSync(project, { recursive: true });
 const writeGate = (command) => writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
@@ -35,7 +35,7 @@ T3.step = fakeStep((name, options, body) => {
   if (name in steps) return Effect.succeed(steps[name]);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: steps.override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
-  if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { hints: [] } });
+  if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);
 });
 T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
@@ -63,7 +63,7 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
   // T3 accepts corrections on this same call. Only the final failure reaches agent.try's caller.
   for (const value of Array.isArray(session) ? session : [session]) {
-    const problem = returns.validate(value);
+    const problem = validate(returns, value);
     if (problem === true) return { outcome: "done", value };
     corrections.push(problem);
   }
@@ -78,6 +78,9 @@ mock.method(childProcess, "execFile", (file, args, opts, done) => {
 });
 syncBuiltinESMExports();
 const loop = (await import("../review-loop.mjs")).default;
+const { Kept, keptKey } = await import("./review-loop-continue.mjs");
+const saved = T3.store.entry(keptKey("loop-test"), Kept);
+const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git") };
 const run = (agents, results = {}, input = {}) => {
   writeGate("check");
   briefs = {};
@@ -85,7 +88,7 @@ const run = (agents, results = {}, input = {}) => {
   corrections = [];
   sessions = agents;
   steps = {
-    setup: { outcome: "done", value: { base: "b", branch: "main", worktree: project } },
+    setup: { outcome: "done", value: setup },
     budgets: { outcome: "done", value: { ci: 900, test: 20 } },
     "end-head": clean.head, override: input.ci,
     "end-tree": clean,
@@ -151,17 +154,12 @@ try {
   assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "reviewer-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
   assert.match(briefs["reviewer-2"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-2"], /palette trace/);
-  const kept = records.get("review-loop/runs/loop-test");
+  const kept = (await saved.get.run()).value;
   await run({ "coder-3": done, "reviewer-3": pass },
     { inherit: { outcome: "done", value: { ...kept, ended: "passed" } } }, { continue: "previous" });
   assert.match(briefs["reviewer-3"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-3"], /palette trace/);
 
-  const entry = T3.store.entry;
-  T3.store.entry = (key, schema) => {
-    const slot = entry(key, schema);
-    return { ...slot, set: (value) => slot.set(structuredClone(value)) };
-  };
   // A cancelled first CI or unanswered question leaves the just-finished report in the store.
   for (const waiting of [false, true]) {
     owner = [];
@@ -170,17 +168,17 @@ try {
     await assert.rejects(run({ "coder-1": waiting ? { ...blocked, report: "progress" } : feedback },
       { "ci-1": new Error("cancelled during CI") }), /cancelled/);
     T3.ask = original;
-    const checkpoint = structuredClone(records.get("review-loop/runs/loop-test"));
+    const checkpoint = (await saved.get.run()).value;
     assert.equal(checkpoint.round, 1);
     assert.match(checkpoint.history[0], waiting ? /progress.*Which colour/s : /check the palette/);
-    await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: checkpoint } }, { continue: "previous" });
+    await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: { ...checkpoint, ended: "cancelled" } } }, { continue: "previous" });
     assert.ok(calls.includes("ci-2"));
     assert.ok(briefs["coder-2"].includes(checkpoint.history[0]));
   }
 
   // A new run never takes credit for a previous attempt, even if the SHA is unchanged.
   const resume = async (ended) => {
-    const snapshot = structuredClone(records.get("review-loop/runs/loop-test"));
+    const snapshot = (await saved.get.run()).value;
     await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: { ...snapshot, ended } } },
       { continue: "previous", task: "try another brush" });
     assert.deepEqual(calls, ["coder-2", "ci-2", "reviewer-2", "summary"]);
@@ -216,7 +214,7 @@ try {
   }, { continue: "previous" });
   assert.match(briefs["reviewer-3"], /At h \(tree dirty or changed\).*mix\.log.*no such file.*latest\.log/s);
   assert.doesNotMatch(briefs["reviewer-3"], /obsolete|(?:mix|blend){100}/);
-  assert.ok(records.get("review-loop/runs/loop-test").evidence.join("\n\n").length <= 8000);
+  assert.ok((await saved.get.run()).value.evidence.join("\n\n").length <= 8000);
 
   const moved = { ...clean, head: "new" };
   await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
@@ -288,7 +286,7 @@ try {
   const { board: rows, declare, unseen } = await import("./requests.mjs");
   const epic = { id: "art", repo: "paint", rules: "", working: ["paint", "client", "palette"] };
   const pending = { to: "paint", id: "swatches", need: "list", why: "selector" };
-  const late = { "board-1": { rows: [] } };
+  const late = { "board-1": { said: "empty", rows: [] } };
   const handoffDone = { ...done, requests: [] };
   const refused = { ...handoffDone, answers: [{ from: "client", id: "swatches", status: "refused", note: "Use the palette" }] };
   const reply = async (results = {}, ciCycles = 1, answer = refused) => {
@@ -336,7 +334,7 @@ try {
   assert.equal(unseen(await rows("art").run(), "paint").length, 0);
 
   // A continuation starts with the history of the stopped run but its own CI and review limits.
-  const inherited = { task: "paint it", ended: "stopped", round: 7, base: "b", answers: [], evidence: [], history: ["### Round 7, review: 8/10\nfix x"] };
+  const inherited = { task: "paint it", ended: "stopped", round: 7, ...setup, feedback: "", answers: [], evidence: [], history: ["### Round 7, review: 8/10\nfix x"] };
   const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { outcome: "done", value: inherited } },
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);

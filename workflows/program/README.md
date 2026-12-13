@@ -76,6 +76,10 @@ It checks local Markdown links in the root repository, plus references by name i
 `CLAUDE.md`. A run interrupted after deletion checks the same source again. If work remains, the architect
 restores the input before continuing. Other goals leave the PRD alone.
 
+Before independent review the workflow requires a clean root at the cited commit. It reuses a successful
+project CI result for the same worktree, SHA and gate commands. Otherwise it runs the root's `ci` under
+the project budget without running `ci-fix`. A failed check or a change to the tree blocks completion.
+
 A failed check returns the reason to the architect within the planning limit. If attempts run out, the program
 ends with the reason and leaves its pull requests in draft.
 
@@ -170,7 +174,8 @@ In both:
   local program. QA masks credentials and measures the file before submission.
   For GitHub, QA keeps each submitted capture within 500 KiB, retaining larger originals separately.
   The workflow records SHA-256 hashes and commits disposable copies under the normal Git hooks.
-  It verifies each committed blob against the input and links the evidence commit on the milestone issue.
+  Before push the entire commit must contain exactly the declared regular files with their original
+  blob hashes and no parents. The milestone issue links that commit. Delivery removes the Git copy.
   A missing file, changed content or a failed push stops the stand before retry. Restore only the original
   file. If a hook rewrites it, repeat QA with a compatible capture. A failed push reuses the saved commit.
 - **Built again.** When a check fails (or the stand does not start, after the loop that repairs its start), and the
@@ -278,14 +283,14 @@ runs in the root's worktree with a bare environment: `PATH`, `HOME`, the user, `
 |---|---|
 | `EPIC_ID` | the name of the milestone's build: the id of its epic, or `<id>-m<n>` of a loop's branch. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
 | `EPIC_ROOT` | the program's worktree of the root, on the milestone's branch |
-| `EPIC_REPO_<NAME>` | the program's worktree of each repository (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_REPO_<NAME>` | each supplied worktree, including `EPIC_REPO_ROOT` without a map (`web-app` becomes `EPIC_REPO_WEB_APP`) |
 | `EPIC_STATE` | Private directory for resource IDs, addresses and logins shared by start, E2E and stop. Keep these out of evidence. |
 | `EPIC_EVIDENCE` | the folder where the program's QA saves its evidence, one per stand of the milestone |
 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
 them: a secret the system needs is the script's own to load.
 
-The program keeps all a stack script printed in `$TMPDIR/stand-<EPIC_ID>/<stand>/`, a folder per stand of the
+The program keeps all a stack script printed in `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/`, a folder per stand of the
 milestone (`<n>-<k>` of its checks, `<n>` of one brought up for the owner), apart from the evidence: `<script>.out`
 (stdout) and `<script>.log` (stderr), files only the server's user reads. The milestone's issue, the owner's question
 and every session get the script's exit code and those paths, with the end of what `stack-e2e` printed and of what a
@@ -293,6 +298,10 @@ script that failed did; of `stack-up` the end of its log only, since its output 
 server: the owner's question shows it in T3. The issue and the thread get the file path. QA reads `stack-up.out` there
 for its doors. The run's page shows what `stack-up`, `stack-e2e` and `stack-down` print while they run, of `stack-up`
 its log only.
+
+A lost startup reply can repeat `stack-up` with the same `EPIC_ID` and `EPIC_STATE`. Find and reuse
+resources created during a partial or complete start. One stop must remove them all and leave other stands up.
+An E2E repair keeps the failed run's output and log. Its retry uses `stack-e2e-<n>-<k>-again` for both files.
 
 `stack-down` runs from a temporary checkout of the commit saved at startup. Its working directory,
 `EPIC_ROOT` and the root's repository variable point there. Keep the stop script and its dependencies
@@ -303,11 +312,10 @@ including after a partial start. A repeated stop must also succeed when the reso
 gets the server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
 starts outlives it.
 
-- `stack-build` asks for the builds `stack-up` will deploy (it pushes each repository's commit to where its CI
-  builds the image) and **returns at once**, without waiting for them. The program runs it as soon as a milestone
-  that gets a stand has passed its build, so the builds run while the end-to-end tests are written. `stack-up` does
-  not rely on it. Started alone, it asks for what is missing and waits. A failure other than exit 75 is noted
-  on the milestone's issue and in its report, and the work goes on.
+- `stack-build` requests missing images by SHA and returns immediately. Skip requests already pending
+  or built. The program orders ahead while tests are written and repeats the order when the writer
+  or a startup repair moves the root. It also orders before an owner preview. Only this script can push.
+  `stack-up` waits for those images. A build request failure other than exit 75 is reported and startup proceeds.
 - `stack-e2e` runs the end-to-end tests against the stand that is up under `EPIC_ID`: the tests its arguments
   name, all of them with none. It starts and stops no stand, and exits non-zero when a test fails; the end of what
   it prints goes on the milestone's issue and to whoever repairs the failure.
@@ -370,9 +378,10 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
   hints stays out of the table. Tokens counts each provider turn once, including child threads. For Claude
   children without turn counts it reads local transcripts. Claude's ledger can also cover compaction and
   background work. Only the excess over recorded native child usage appears below the table, with cache
-  included in input. **Tokens · partial** means some turns or sessions lack full counts. Missing Context
-  events alone leave a dash and do not affect token totals. Run `node ~/.t3/workflows/lib/usage.mjs <runId>`
-  for the tables of any run.
+  included in input. The report includes automatic retries. **Tokens · partial** means a turn, session or
+  attempt lacks full counts. Missing Context events alone leave a dash and do not affect token totals.
+  Context identifies subagents by step and number. Run `node ~/.t3/workflows/lib/usage.mjs <runId>` for
+  the tables of any run. Add `--titles` only for local diagnosis. The titles may contain private details.
 - **A merged milestone** needs room in its closing comment for all accepted commits and the exact remaining
   task. The epic asks its architect to shorten an oversized plan. The program checks the record again
   before merge. Only the accompanying explanation may be shortened, with a visible notice.
@@ -424,6 +433,9 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   A divergent checkout needs the owner to reconcile it. Every accepted SHA must be reachable from the
   corresponding local and remote branches, even after a later drop. Unpublished work and stashes stay on
   their machine. Only a program outside GitHub uses T3's store to track settlement.
+- **Repository names stay in the program.** A milestone may add a repository. It cannot remove,
+  rename or redirect an existing member. The workflow checks the root commit before advancing any
+  branch. Setup and recovery require all names in the program's starting commit records.
 - **Recovery prepares each worktree once.** The history step synchronizes the branches, reads the committed
   map and records the revisions. Setup checks them again before using the map. If one changed, start a new
   recovery to read the current history. Setup returns each checkout to its program branch before listing
@@ -439,6 +451,9 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   the milestone's task). The first session that writes code in a repository merges them into the branch it works on;
   the loop then reviews the whole. The architect starts anew only on the owner's word on the issue (`fresh`). What a
   stop costs is the plan made again and the session it cut off.
+- **Before switching to a loop branch** the program reserves the attempt under
+  `program/<id>/loops/m<n>[.<attempt>]` in T3. Recovery can shelve work even when cancellation
+  prevented dispatch. A guessed branch name alone gives no permission to switch or stash.
 - **A cancellation takes time.** The program waits for the [worktree handoff](../README.md#worktree-ownership)
   before stashing unfinished changes or switching branches. That includes cancelled loops for end-to-end tests
   and stand repairs, even after their parent's status changed to `cancelled`.

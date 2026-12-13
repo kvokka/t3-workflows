@@ -1,8 +1,8 @@
 // What a run that goes on with a program reads and ends first (program.mjs): the program's runs and their tag, the
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
-import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
-import { basesOf, programHead, programMap } from "./program-places.mjs";
+import { Before, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
+import { basesOf, checkMembers, programHead, programMap } from "./program-places.mjs";
 import { recover, syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
@@ -11,11 +11,15 @@ import { LOOP, bullets, childrenOf, drainChildren, git, runsOf, settled, showRun
 const S = Schema;
 
 // The runs that built the program's milestones: epics, and the review loops of a root that is the only repository. A
-// program may hold both, when its root gained or lost a repository on the way: newest first by their keys.
-const milestoneEpics = (id) =>
+// program may hold both, when its root gained a repository on the way: newest first by their keys.
+const milestoneBuilds = (id, branch, root) =>
   Effect.gen(function* () {
     const runs = [...(yield* runsOf({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* runsOf({ workflow: LOOP, keyPrefix: `${id}/m` }))];
-    return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
+    const prefix = `${branch}/loops/`;
+    const reserved = (yield* T3.store.entries(prefix, LoopIntent))
+      .filter(({ value }) => value.root === root)
+      .map(({ key }) => ({ id: "", workflow: LOOP, key: `${id}/${key.slice(prefix.length)}` }));
+    return newestFirst([...runs.filter((r) => MILESTONE_KEY.test(r.key)), ...reserved.filter((r) => !runs.some((k) => k.key === r.key))]);
   });
 
 // What a run that goes on with a program ends first: a run of the program or of its milestone's build that T3 has no version of
@@ -93,7 +97,7 @@ export const Resume = S.Struct({
   report: S.NullOr(S.String),
   before: S.optional(S.NullOr(Before)),
   again: S.NullOr(S.Struct({ ticket: S.String, epic: S.String, how: S.String })),
-  builds: S.optional(S.Array(S.Struct({ id: S.String, workflow: S.String, key: S.String }))),
+  builds: S.optional(S.Array(S.Struct({ id: S.String, workflow: S.String, key: S.String, inferred: S.optional(S.Boolean) }))),
   repos: S.Record(S.String, S.String),
   roadmap: S.String,
   heads: S.Record(S.String, S.String),
@@ -110,6 +114,7 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     const bases = yield* basesOf(root, branch, issue);
     const { repos, roadmap, commit } = yield* programMap(root, branch, bases.root ?? base);
     const paths = { root, ...repos };
+    yield* checkMembers(bases, repos);
     const heads = { root: commit };
     for (const [name, path] of Object.entries(repos)) {
       if (name === "root") continue;
@@ -118,8 +123,8 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     }
     const source = { repos, roadmap, heads };
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
-    const runs = yield* milestoneEpics(id);
-    const latest = runs.length ? attemptOf(runs[0].key).n : 0;
+    const attempts = yield* milestoneBuilds(id, branch, root);
+    const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
     const previous = issue ? yield* historyOf(root, issue, id, milestones, paths, origins, latest) : null;
     const n = issue ? milestones.length : latest;
     if (n === 0) return { ...source, milestone: 1, attempt: 1, report: null, again: null };
@@ -131,18 +136,20 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     const said = ticket ? yield* ownComments(root, ticket) : [];
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.
-    const known = runs.filter((r) => attemptOf(r.key).n === n);
+    const known = attempts.filter((r) => attemptOf(r.key).n === n);
     const tried = said.flatMap((body) => new RegExp(`<!-- t3 program ${id} m${n}\\.(\\d+) `).exec(body)?.[1] ?? []);
     const attempt = Math.max(1, ...known.map((r) => attemptOf(r.key).attempt), ...tried.map(Number));
     const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
-    const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}` })).reverse();
+    // GitHub can recover remote tips without granting permission to shelve an unowned checkout.
+    const loops = issue ? Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}`, inferred: true })).reverse() : [];
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
 
     const last = known[0] ?? told[0];
-    const epic = known[0] ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;
+    const epic = known[0]?.id ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;
     const by = last?.workflow === LOOP ? "loop" : "epic";
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`
+      : last && !last.id ? `the program reserved ${last.key} but no loop was recorded`
       : known[0]
         ? `its ${by} ${last.id} ended ${last.status} without an accepted result`
         : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
@@ -163,6 +170,6 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
       before: prior?.before ?? null,
       again: ticket ? { ticket, epic: last?.id ?? "", how } : null,
       ...source,
-      builds: builds.map(({ id, workflow, key }) => ({ id, workflow, key })),
+      builds: builds.map(({ id, workflow, key, inferred }) => ({ id, workflow, key, ...(inferred && { inferred }) })),
     };
   });

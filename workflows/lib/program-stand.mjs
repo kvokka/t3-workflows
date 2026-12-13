@@ -112,27 +112,33 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       }
       const found = []; // what this stand showed, for the run that builds the milestone again
       // On the milestone's issue and in what the owner and the next architect read.
-      const told = (what, verdict, text) =>
+      const told = (what, verdict, text, suffix = "") =>
         Effect.gen(function* () {
           found.push(`### ${what} ${k + 1}: ${verdict}\n\n${text}`);
           c.shows.push(found.at(-1));
           c.heads.push(`${what} ${k + 1}: ${verdict}`);
           if (ticket)
             yield* step.try(
-              `gh-${what.toLowerCase()}-${tag}`,
+              `gh-${what.toLowerCase()}-${tag}${suffix}`,
               { returns: S.String },
-              comment(input.root, ticket, marker("program", id, m, `${what.toLowerCase()}-${k + 1}`), `## ${what} ${k + 1} of milestone ${n}: ${verdict}\n\n${text}`),
+              comment(input.root, ticket, marker("program", id, m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${n}: ${verdict}\n\n${text}`),
             );
         });
-      let stand = yield* standFor(c, stored, tag, verify());
-      // The builds start now and are not waited for: the stand's start finds them done, or waits for the rest.
-      const asked = stand && looked ? yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, Effect.andThen(verify(), buildsOf(stand))) : null;
-      const need = prerequisite("stack-build", asked);
-      if (need) {
-        yield* told("Builds", "⛔ builds blocked", `\`stack-build\` exited 75:\n\n${need.tail}\n\n${printed(stand, "stack-build")}`);
-        return done({ stand, up: null, blocker: need }, false, "the stand's builds are blocked");
-      }
-      if (asked && asked.code !== 0) yield* told("Builds", "⚠️ not asked for ahead", `\`stack-build\` exited ${asked.code}, so the stand's start asks for them itself:\n\n${asked.tail}\n\n${printed(stand, "stack-build")}`);
+      // Ask ahead while tests are written, then order any missing images at the final revisions.
+      let stand;
+      const prepare = (suffix) => Effect.gen(function* () {
+        const label = tag + suffix;
+        stand = yield* standFor(c, stored, label, verify());
+        if (!stand || !looked) return;
+        const asked = yield* buildsOf(stand, label, verify());
+        if (!asked?.code) return;
+        const blocker = prerequisite("stack-build", asked);
+        yield* told("Builds", blocker ? "⛔ builds blocked" : "⚠️ build request failed",
+          `\`stack-build\` exited ${asked.code}:\n\n${asked.tail}\n\n${printed(stand, "stack-build")}`, suffix);
+        if (blocker) return done({ stand, up: null, blocker }, false, "the stand's builds are blocked");
+      });
+      const blocked = yield* prepare("");
+      if (blocked) return blocked;
       if (write && !writer) {
         writer = yield* loopOf(c, stored, `e2e-write-${n}`, {
           task: fill(prompts.e2e, {
@@ -148,7 +154,10 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           yield* told("E2E", "❌ the tests were not written", `The loop that writes them did not pass: ${writer.said}`);
           return done({ stand: null, up: null }, false);
         }
-        stand = yield* standFor(c, stored, `${tag}-written`, verify());
+        if (stand?.head !== rootHead(stored)) {
+          const blocked = yield* prepare("-written");
+          if (blocked) return blocked;
+        }
       }
       if (!looked) return done(null, false);
       if (stand === null) {
@@ -187,7 +196,8 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           return done({ stand, up }, false);
         }
         if (moved) {
-          stand = yield* standFor(c, stored, `${tag}-fixed`, verify());
+          const blocked = yield* prepare("-fixed");
+          if (blocked) return blocked;
           if (stand === null) return done({ stand: null, up: null }, false, "the root has no script `stack-up` to bring its stand up");
           up = yield* upOf(c, stand, `${tag}-again`, verify());
           text += `\n\nStarted again from its commit: ${start(up)}`;
@@ -206,8 +216,9 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       yield* told("Stand", failed ? "❌ it did not start" : "✅ it is up", `${text}\n\n${printed(stand, "stack-up")}`);
       if (!failed && run.mode !== "none") {
         yield* title(`${m} · the end-to-end tests run · ${milestone.title}`);
+        let output = "stack-e2e";
         const test = (name) => live(name, { returns: S.NullOr(Ran) }, (prints) =>
-          Effect.andThen(verify(), Effect.tap(scriptOn(stand, "stack-e2e", names, prints), verify)));
+          Effect.andThen(verify(), Effect.tap(scriptOn(stand, "stack-e2e", names, prints, output), verify)));
         let tests = yield* test(`e2e-${tag}`);
         if (tests === null) {
           yield* told("E2E", "⛔ nothing runs them", "The root's t3.json has no script named stack-e2e: the end-to-end tests the owner asked for did not run.");
@@ -222,11 +233,11 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
             run: names.map(quoted).join(" "),
             bare: bare(stand),
             stack: doors(stand),
-            out: tests.tail,
+            out: tests.tail + "\n\n" + printed(stand, output),
           });
           const fixed = yield* loopOf(c, stored, `e2e-fix-${tag}`, same ? { continue: writer.runId, task } : {
             task: [
-              task, printed(stand, "stack-e2e"),
+              task,
               `## Milestone task\n\n${milestone.task}\n\n## Requested scenarios\n\n${write}`,
               `## Test work on ${writer.stored.branch}\n\n${writer.said}`,
               `## Rebuild on ${stored.branch}\n\n${stored.summary ?? "(none)"}`,
@@ -236,13 +247,16 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           fix = `\n\n${same ? "The loop that wrote the tests" : `The repair loop on ${stored.branch}`}, given the failure: ${fixed.said}`;
           const moved = rootHead(stored) !== head;
           writer = fixed;
+          if (!fixed.passed || moved) fix += `\n\nFirst run (exit ${tests.code}). ${printed(stand, output)}`;
           if (!fixed.passed) {
             yield* told("E2E", "❌ its repair did not pass", `${tests.tail}${fix}`);
             return done(shown, false);
           }
           // Only a test that changed runs again, its change reviewed: the system on the stand is the one that failed it.
           if (moved) {
-            tests = yield* test(`e2e-${tag}-again`);
+            const retry = `e2e-${tag}-again`;
+            output = `stack-${retry}`;
+            tests = yield* test(retry);
             if (!tests) {
               yield* told("E2E", "⛔ nothing runs them", `The repair left no stack-e2e script.${fix}`);
               return done(shown, false, "the repair left no stack-e2e script");
@@ -250,14 +264,14 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           }
         }
         if (unchecked("stack-e2e", tests)) {
-          yield* told("E2E", "⛔ the end-to-end tests could not run", `\`stack-e2e\` exited ${tests.code}:\n\n${tests.tail}\n\n${printed(stand, "stack-e2e")}${fix}`);
-          return done({ ...shown, blocker: prerequisite("stack-e2e", tests) }, false, "its end-to-end tests could not run");
+          yield* told("E2E", "⛔ the end-to-end tests could not run", `\`stack-e2e\` exited ${tests.code}:\n\n${tests.tail}\n\n${printed(stand, output)}${fix}`);
+          return done({ ...shown, blocker: prerequisite("stack-e2e", tests, output) }, false, "its end-to-end tests could not run");
         }
         failed = tests.code !== 0;
         yield* told(
           "E2E",
           failed ? "❌ the end-to-end tests fail" : "✅ the end-to-end tests pass",
-          `\`stack-e2e\` ran ${testsToRun(run)} and exited ${tests.code}.\n\n${tests.tail}\n\n${printed(stand, "stack-e2e")}${fix}`,
+          `\`stack-e2e\` ran ${testsToRun(run)} and exited ${tests.code}.\n\n${tests.tail}\n\n${printed(stand, output)}${fix}`,
         );
       }
       if (!failed && milestone.qa) {
@@ -307,7 +321,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
             });
             const saved = yield* deliver(`shots-${tag}`, Evidence, evidence(folder, checks, Boolean(c.issue)));
             if (c.issue) {
-              const copy = yield* deliver(`commit-shots-${tag}`, Copy, commitEvidence(folder, saved, branch));
+              const copy = yield* deliver(`commit-shots-${tag}`, Copy, commitEvidence(c.run.id, folder, saved, branch));
               yield* deliver(`gh-shots-${tag}`, S.Void, publish(input.root, copy, branch));
               yield* step(`discard-shots-${tag}`, { returns: S.Void }, discard(copy.path));
               at = `${c.issue.split("/issues/")[0]}/blob/${copy.head}/`;
