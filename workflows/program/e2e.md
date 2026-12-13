@@ -2,9 +2,8 @@
 
 A program builds a goal milestone by milestone, and one milestone was just built, each repository its part, held by
 acceptance tests in its own process. The owner asked for end-to-end tests of it: tests that run the whole system as
-it is deployed, on its stand. You write them here, in the root repository, which holds the scripts that bring the
-system up from the work of every repository. This worktree is on the milestone's branch. The worktrees of the other
-repositories, which you read and never change:
+it is deployed, on its stand. These tests belong in the root repository alongside the scripts that start the
+system. This worktree is on the milestone's branch. The other worktrees are read-only.
 
 {{repos}}
 
@@ -29,8 +28,7 @@ After your loop the workflow runs on the stand: {{run}}.
   no argument runs all, and it exits non-zero when one fails. Reserve exit 75 for missing access, budget or a
   host tool the repository cannot supply. End stderr with the missing item, the link or command to get it and
   setup steps without secrets. The program asks the owner immediately and offers to retry on the same commits.
-  Where the root has no such script, write it and the project's task for end-to-end tests behind it where
-  its rules name one.
+  Where the root lacks that script, the work includes it and any underlying task the project requires.
 - `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
   worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
   `EPIC_REPO_<NAME>`, the worktree of each repository, and `EPIC_EVIDENCE`) and no other variable of yours. It
@@ -38,14 +36,13 @@ After your loop the workflow runs on the stand: {{run}}.
   One that leaves them nowhere `stack-e2e` can read is a fault of the stand, for your report.
 - No end-to-end test is part of the full CI.
 
-## What you change, and what you cannot do now
+## Scope and evidence
 
 - Only the tests, what runs them and their documents. No code of the product and none of the stand: a fault of
   either that you come upon is for your report.
-- Start no stand and run no end-to-end test. Check locally that the tests build, that `stack-e2e`
-  selects tests by name and that a call without names
-  discovers the whole suite, including the tests you wrote. A failing test comes back with its output and
-  the stand running. A rebuilt epic on a different branch gets a new repair loop on that branch.
+- Only the workflow starts the stand and runs end-to-end tests. Local evidence must show that the tests
+  build, that `stack-e2e` selects tests by name and that a call without names discovers the whole suite,
+  including the new tests.
 
 ## The milestone's task
 

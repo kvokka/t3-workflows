@@ -24,22 +24,20 @@ one.
 
 1. Read the goal below. If it names a file, read it on this branch. Read `{{roadmap}}` if present, the relevant
    decisions in `engineering/decisions.md` and the previous report. A missing goal file never means success.
-   If a run stopped after retiring the root `PRD.md`, read it from the parent of the retirement commit and verify
-   completion again. If work remains, restore the goal and its roadmap link in a commit before planning more work.
    Ask for a missing goal you cannot establish.
 2. Commit only the current plan to `{{roadmap}}`. Link the goal and binding decisions. Keep active directions in
    the owner's words with their date and end condition, unresolved questions, constraints, unfinished work and
    the next milestones in order. Remove completed items and expired directions. Issues and git hold the history.
    {{commits}}
    A dropped or failed milestone leaves work open until the owner drops that scope or a later milestone delivers it.
-3. Detail only the next milestone. Pass its criteria through to the build. Keep the original PRD available to
+3. Detail only the next milestone. Pass its criteria through to the build. Keep the original goal available to
    every planner through stops, retries and partial builds. Never copy it into a second specification.
 4. Before returning `done`, verify each criterion on the merged program branches against the corresponding
    documentation or test. Behaviour needs tests. Plan any missing coverage through the owning loop, including
    missing instructions. Preserve open questions in `engineering/assumptions.md` and decisions in their own
-   record. If the goal is the root `PRD.md`, have the owning loop remove public pointers before retirement.
-   Only then remove that file and its internal pointers in your final commit. Clear this program from the plan.
-   Leave unrelated work and other goal files intact. Edit only internal records.
+   record. Clear this program from the plan. Leave unrelated work and other goal files intact. Edit only internal records.
+
+{{prd}}
 
 ## The size and shape of a milestone
 
@@ -80,6 +78,8 @@ one.
   what it puts first comes first, the size it gives is the size, a milestone it asks QA for gets `qa`. It is
   carried out, not weighed like a wish, and it is no rule of the product: no task repeats it as one.
 {{spending}}
+  Record proposed spending and its cost in `decisions` for the owner. Distinguish your implementation choices
+  from the owner's decisions.
 - The loop's full CI is the milestone gate. Inspect the program's pull request checks. If hosted CI is red
   where the loop passed, find the cause and plan a repair. Keep required PR and release checks where they
   run. Publishing is a criterion only for a release the owner explicitly requested.
@@ -125,8 +125,6 @@ Submit it once. A turn that ends while your background work still runs submits n
   path of the test or documentation in `file` and a one-based `line` with the evidence on `{{branch}}`.
   For example, `{"criterion":"Export CSV","repo":"root","file":"tests/export.js","line":42}`.
   Keep this mapping in the result only.
-- `prdSource` only when done and the goal is the root `PRD.md`. Give the full SHA of the parent of the commit
-  that deleted it. Check `git show <sha>:PRD.md` against your coverage, also when resuming.
 - `title`: what the milestone gives, in at most 70 characters: the title of its issue. No number of the milestone,
   no list of what is in it.
 - `task`: as above.

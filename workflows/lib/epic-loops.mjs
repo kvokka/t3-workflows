@@ -31,10 +31,10 @@ export const loopsOf = (ctx) =>
     const { snapshot } = ctx;
     let accepted = snapshot;
     yield* step("rules", { returns: S.String, retry: READ_RETRY }, rootAt(places.root.path, branch, snapshot.head));
-    const givenTo = (...names) => [...new Set(plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules))];
-    const rulesFor = (...names) => {
-      const text = rulesText(accepted.rules, givenTo(...names), places.root.path, accepted.head);
-      if (names.length !== 1 || names[0] === "root") return text;
+    const rulesFor = (names, writing = false) => {
+      const topics = plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules);
+      const text = rulesText(accepted.rules, topics, places.root.path, accepted.head);
+      if (!writing || names[0] === "root") return text;
       return text + "\n\n" + manualChecks(places.root.path, accepted.head);
     };
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
@@ -80,7 +80,7 @@ export const loopsOf = (ctx) =>
               const wait = yield* launch(parent, path, LOOP, prefix + repo, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
-                epic: { id, repo, working, rules: rulesFor(repo), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending },
+                epic: { id, repo, working, rules: rulesFor([repo]), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending },
                 ...next,
                 ...(input.begun && { begun: input.begun }),
                 ...loopLimits(input),
@@ -151,15 +151,13 @@ export const loopsOf = (ctx) =>
           if (owing.length > 0)
             rows = yield* follow(
               `${tag}-requests-${k}`, owing,
-              `Other repositories of the epic wait for this repository's answer to their requests, listed each ` +
-                `round under "The epic": build each or refuse it with the reason, and answer it.`,
+              "Other repositories are waiting for answers to the incoming requests on the board.",
             );
           const acting = working.filter((repo) => unseen(rows, repo).length > 0);
           if (acting.length > 0)
             rows = yield* follow(
               `${tag}-answers-${k}`, acting,
-              `Other repositories answered this repository's requests, listed each round under "The epic": ` +
-                `build on what each \`done\` gives, and do without what was \`refused\`.`,
+              "The work must account for new answers on the board, using what neighbours provided and doing without what they refused.",
             );
           if (owing.length === 0 && acting.length === 0) break;
         }

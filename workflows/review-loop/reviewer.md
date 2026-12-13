@@ -135,6 +135,8 @@ While background work still runs, end the turn without submitting. The workflow 
 {{task}}
 </task>
 
+{{recovery}}
+
 {{program}}
 
 ## CI and checks

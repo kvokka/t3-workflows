@@ -40,3 +40,14 @@ export const loopBriefs = (runId) => {
 export const commitsOf = (workflow, run, issue) =>
   "Each commit message has a subject in the project's convention and a body that sums up what the commit did and why. " +
   `It ends with these trailers, as they are:\n\n${issue ? `Refs: ${issue}\n` : ""}T3-Run: ${workflow} ${run}`;
+
+export const privateHandoff = (text) => text
+  ? "Private handoff. Relevant owner decisions still hold. Keep this text out of commits, questions and public reports." +
+    `\n\n<handoff>\n${text}\n</handoff>`
+  : "";
+
+// The first seam writer or the repository's build coder may need to recover earlier work.
+export const takeOver =
+  "Before new work, check which changes listed for this repository are missing. Merge only missing commits " +
+  "by ID in the order listed, then use `git stash apply <stash>` only for changes still missing. " +
+  "Resolve conflicts preserving both sides and the owner's edits, then commit the result.";

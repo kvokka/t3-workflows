@@ -23,6 +23,7 @@ export const builtSeams = (seams, repo) => seams
     `### ${serves(s)}\n${s.need}`,
     `Serving side in \`${s.provider}\`\n${sideText(s.sides.get(s.provider))}`,
     ...s.consumers.filter((c) => !repo || c === repo).map((c) => `Client in \`${c}\`\n${sideText(s.sides.get(c))}`),
-    ...s.consumers.flatMap((client) => gapsOf([s], client).map((g) => `Check ${client}'s gap ${g.id}: ${g.need}`)),
+    ...s.consumers.filter((client) => !repo || repo === s.provider || repo === client)
+      .flatMap((client) => gapsOf([s], client).map((g) => `${client}'s gap ${g.id}: ${g.need}`)),
   ].filter(Boolean).join("\n\n"))
   .join("\n\n") || "(none: this repository shares no interface in this epic)";

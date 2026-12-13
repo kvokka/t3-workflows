@@ -105,6 +105,8 @@ test("only an epic requires an explicit list, including an intentional withdrawa
   const shown = await setup();
   const schema = coderResult(epic("client"), shown);
   assert.equal(schema.fields.requests, Requests);
+  assert.equal(schema.fields.answers, undefined);
+  assert.equal(schema.fields.resolved, undefined);
   assert.equal(coderResult(null, []).fields.requests, undefined);
   assert.equal(validate(schema, { ...done, requests: [] }), true);
   await ask(shown);
@@ -121,7 +123,8 @@ test("ids are unique per asker and answers must identify one incoming request", 
   assert.match(valid([{ ...csv, to: "client" }, { ...csv, to: "proxy" }]), /unique/);
   assert.match(valid([], [ready, ready]), /once/);
   assert.match(valid([], [{ ...ready, from: "other" }]), /shown/);
-  assert.match(validate(coderResult(epic("other"), shown), { ...done, requests: [], answers: [ready] }), /shown/);
+  assert.match(validate(coderResult(epic("other"), shown), { ...done, requests: [], answers: [ready] },
+    { onExcessProperty: "error" }), /shown|excess property.*"answers"/s);
   await declare("demo", "other", [csv], [], shown).run();
   const both = await read();
   const answers = [ready, { ...ready, from: "other", note: "second" }];

@@ -50,7 +50,7 @@ export const Config = S.Struct({
   ),
 });
 export const Digest = S.Struct({ involved: S.Boolean, digest: S.String });
-export const Plan = S.Struct({
+export const planResult = (reviewed) => S.Struct({
   title: S.String,
   criteria: S.Array(S.String),
   repos: S.Array(S.Struct({ repo: S.String, task: S.String, done: S.String, rules: S.Array(S.String) })),
@@ -59,37 +59,44 @@ export const Plan = S.Struct({
   rest: S.optional(S.String), // what of the request this epic does not build, for a later one; empty when it builds all
   question: S.optional(S.String),
   decisions: S.optional(S.Array(S.String)), // obligations the request does not state, left out of the plan for the owner
-  replies: Replies,
+  ...(reviewed && { replies: Replies }),
 });
 export const seamReview = (sides) =>
   S.Struct({ fixes: S.Array(S.Struct({ repo: S.String, fix: S.String })), note: S.String })
     .check(S.makeFilter(({ fixes }) => fixes.every((f) => sides.includes(f.repo) && f.fix.trim()) ||
       "Give each fix a side of this seam and a non-empty description."));
 
-const Contract = S.Struct({
-  seam: S.Number, summary: S.String, files: S.Array(S.String), checks: S.Array(S.String), gaps: S.Array(S.String),
-  resolved: S.optional(S.Array(S.Struct({ gap: S.String, reason: S.String }))),
-});
-export const sideResult = (previous, serves) => S.Struct({ contracts: S.Array(Contract) })
-  .check(S.makeFilter(({ contracts }) => {
-    const numbers = [...previous.keys()];
-    if (contracts.length !== numbers.length || numbers.some((n) => contracts.filter((c) => c.seam === n).length !== 1))
-      return `Return exactly one contract per seam number (${numbers.join(", ")}).`;
-    if (contracts.some((c) => !c.summary.trim() || [...c.files, ...c.checks, ...c.gaps].some((line) => !line.trim())))
-      return "Give each seam a summary and omit blank entries.";
-    for (const { seam, gaps, resolved = [] } of contracts) {
-      if (serves && (gaps.length || resolved.length)) return "Only consumers report gaps.";
-      const remaining = new Set(previous.get(seam));
-      for (const { gap, reason } of resolved) {
-        if (!remaining.delete(gap) || gaps.includes(gap) || !reason.trim())
-          return `Seam ${seam}: explain each closed gap once using its original text and omit it from gaps.`;
+export const hasOpenGaps = (previous) => [...previous.values()].some((gaps) => gaps?.length);
+export const sideResult = (previous, serves) => {
+  const open = hasOpenGaps(previous);
+  const contract = S.Struct({
+    seam: S.Number, summary: S.String, files: S.Array(S.String), checks: S.Array(S.String),
+    ...(!serves && { gaps: S.Array(S.String) }),
+    ...(open && { resolved: S.optional(S.Array(S.Struct({ gap: S.String, reason: S.String }))) }),
+  });
+  return S.Struct({ contracts: S.Array(contract) })
+    .check(S.makeFilter(({ contracts }) => {
+      const numbers = [...previous.keys()];
+      if (contracts.length !== numbers.length || numbers.some((n) => contracts.filter((c) => c.seam === n).length !== 1))
+        return `Return exactly one contract per seam number (${numbers.join(", ")}).`;
+      for (const { seam, summary, files, checks, gaps, resolved } of contracts) {
+        if (serves && (gaps !== undefined || resolved !== undefined)) return "Only consumers report gaps.";
+        if (!open && resolved !== undefined) return "Only a client with open gaps reports resolutions.";
+        if (!summary.trim() || [...files, ...checks, ...(gaps ?? [])].some((line) => !line.trim()))
+          return "Give each seam a summary and omit blank entries.";
+        if (!open) continue;
+        const remaining = new Set(previous.get(seam));
+        for (const { gap, reason } of resolved ?? []) {
+          if (!remaining.delete(gap) || gaps.includes(gap) || !reason.trim())
+            return `Seam ${seam}: explain each closed gap once using its original text and omit it from gaps.`;
+        }
+        for (const gap of remaining) {
+          if (!gaps.includes(gap)) return `Seam ${seam}: repeat this gap unchanged or explain it in resolved: ${gap}`;
+        }
       }
-      for (const gap of remaining) {
-        if (!gaps.includes(gap)) return `Seam ${seam}: repeat this gap unchanged or explain it in resolved: ${gap}`;
-      }
-    }
-    return true;
-  }));
+      return true;
+    }));
+};
 export const Place = S.Struct({ path: S.String, base: S.String, created: S.Boolean });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });

@@ -57,7 +57,12 @@ const coderFields = {
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
 };
 export const coderResult = (epic, shown) =>
-  S.Struct(epic ? { ...coderFields, requests: Requests, answers: S.optional(Answers), resolved: S.optional(Resolved) } : coderFields)
+  S.Struct({
+    ...coderFields,
+    ...(epic && { requests: Requests }),
+    ...(epic && shown.some((q) => q.to === epic.repo) && { answers: S.optional(Answers) }),
+    ...(epic?.gaps?.length && { resolved: S.optional(Resolved) }),
+  })
     .check(S.makeFilter((value) => {
       if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
       return epic ? validDeclaration(epic, shown, value) : true;

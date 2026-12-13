@@ -1,5 +1,4 @@
-- **Free before paid.** Use a free tool of acceptable quality unless the owner explicitly chose otherwise.
+- **Free before paid.** A suitable free tool takes priority unless the owner explicitly chose otherwise.
   A roadmap entry alone does not authorize spending. Consider the forge's CI and registry for a public project,
-  a service's free tier and the machine already in use. For an image, build for its target platform,
-  publish by SHA and pull it on the stand. Size a paid resource to measured need. Record proposed spending and its cost
-  in `decisions` for the owner. Distinguish your implementation choices from the owner's decisions.
+  a service's free tier and the machine already in use. Images must be built for the target platform, published
+  by SHA and pulled on the stand by that SHA. Paid capacity must match measured need.

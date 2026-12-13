@@ -336,8 +336,8 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
         );
       const again =
         `## Built again\n\nThis milestone was built on \`${stored.branch}\`, and its review passed, but the running ` +
-        `system on its stand showed its task not done. The work goes on from that branch: build what is missing or ` +
-        `wrong, keep what holds.\n\n### What was built\n\n${stored.summary ?? "(no summary)"}` +
+        `system on its stand showed gaps. The repair covers those gaps and preserves working behaviour.\n\n` +
+        `### What was built\n\n${stored.summary ?? "(no summary)"}` +
         `\n\n### What the stand showed\n\n${found.join("\n\n")}`;
       ({ built, stored } = yield* build(`/qa${k + 1}`, again, { built, stored }));
     }

@@ -19,8 +19,11 @@ const commit = (cwd) => {
 const scripts = (cwd, ...scripts) => write(cwd, "t3.json", JSON.stringify({ scripts }));
 const calls = [];
 let code;
+let review;
 T3.agent = { try: (name, { brief }) => Effect.sync(() => {
   calls.push(name);
+  if (name.startsWith("reviewer")) review = brief;
+  if (!name.startsWith("coder")) assert.doesNotMatch(brief, /git clone --shared|Export EPIC_ROOT/);
   const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [], ...code(brief) }
     : name.startsWith("reviewer") ? { score: 9, findings: [], review: "done", observations: [] } : "summary";
   return { outcome: "done", value };
@@ -29,6 +32,7 @@ T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../review-loop.mjs")).default;
 const run = async (id, options, coder = () => ({})) => {
   calls.length = 0;
+  review = undefined;
   code = coder;
   const input = { project, task: "Do work", ciCycles: 1, ...options };
   try {
@@ -96,6 +100,7 @@ ${verify} && echo "$EPIC_ROOT_SHA" >> "$HOME/hooks"`, { mode: 0o755 });
   });
   assert.equal(result.disposition, "passed");
   assert.equal(result.rootHead, head);
+  assert.ok(review.includes(`\`${root}\` at \`${head}\``));
   assert.deepEqual(records.get("review-loop/runs/member").shared, shared);
   assert.equal(git(worktree, "show", "HEAD:source"), "clean");
   for (const name of ["hooks", "request"]) assert.equal(readFileSync(join(tmp, name), "utf8"), head + "\n");

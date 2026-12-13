@@ -35,6 +35,9 @@ T3.step = fakeStep((name, options, body) => {
   }
   return step(name, options, body);
 });
+const { readPrompts } = await import("./shell.mjs");
+const epicPrompts = await readPrompts(new URL("../epic/", import.meta.url), ["architect", "plan-review", "scout"]).run();
+const programPrompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop", "plan-review"]).run();
 const { planOf } = await import("./epic-plan.mjs");
 const { architect } = await import("./program-architect.mjs");
 const { reviewEntry } = await import("./review-loop-history.mjs");
@@ -62,7 +65,7 @@ const epic = async (results, input = {}, choices = []) => {
   const owner = (question) => respond(question, choices);
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
-    prompts: { scout: "", architect: "{{digests}}", "plan-review": "{{answers}} {{topics}}" },
+    prompts: epicPrompts,
     places: { root: { path: "/r" }, web: { path: "/web" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
     names: ["web"], about: () => "", owner, log: [],
   };
@@ -77,7 +80,7 @@ const milestone = (results, epic = {}, choices = []) => {
   const asking = (name, question) => respond(question, choices);
   return architect({
     input: { goal: "g", epic }, run: { id: "findings-test" }, n: 1, headline: "h",
-    setup: { loop: true, repos: {}, places: {} }, prompts: { milestone: "", "plan-review": "" },
+    setup: { loop: true, repos: {}, places: {} }, prompts: programPrompts,
     where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
@@ -109,7 +112,17 @@ await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["bloc
 assert.equal(asked.length, 0);
 assert.equal(calls["plan-2"].thread, "t");
 assert.equal(calls["plan-3"].thread, "t");
-assert.match(calls["plan-2"].brief, /no seam/);
+assert.match(calls["plan-2"].brief, /no seam.*Revise the plan.*`replies`/s);
+const checkSpending = (name) => {
+  assert.match(calls[name].brief, /Free before paid.*Record proposed spending.*`decisions`/s);
+  assert.doesNotMatch(calls[name].brief, /`replies`/);
+  assert.ok(!("replies" in calls[name].returns.fields));
+  assert.ok("replies" in calls[name.replace("-1", "-2")].returns.fields);
+  const review = calls[`${name}-review-1`].brief;
+  assert.match(review, /Free before paid.*Flag avoidable spending/s);
+  assert.doesNotMatch(review, /Record proposed spending/);
+};
+checkSpending("plan-1");
 // Refused by the architect after it, it goes to the owner with the reply and the plan.
 await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-3": done({ ...task, replies: refused("it has one") }) });
 assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
@@ -186,7 +199,8 @@ m = await milestone({
   "milestone-2-review-1": block, "milestone-3": done({ ...first, replies: refused("it can") }),
 });
 assert.equal(calls["milestone-2"].thread, "t");
-assert.match(calls["milestone-2"].brief, /cannot be built/);
+assert.match(calls["milestone-2"].brief, /cannot be built.*Revise the task and roadmap.*`replies`/s);
+checkSpending("milestone-1");
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 

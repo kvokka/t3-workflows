@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { validate } from "./test-runtime.mjs";
 
-const { Milestone, newestFirst } = await import("./program-keys.mjs");
+const { milestoneResult, newestFirst } = await import("./program-keys.mjs");
+const milestone = milestoneResult(true, false);
 
 // The milestone decides, then the attempt, then the build after QA, however large the one after it is.
 const order = ["p/m2", "p/m1.1000", "p/m1.2/qa1", "p/m1.2", "p/m1/qa100", "p/m1/qa99", "p/m1"];
@@ -13,11 +14,11 @@ const plan = { ...draft, title: "Export", task: "Export CSV" };
 const finish = { done: true, note: "Done", coverage: [{ criterion: "CSV", repo: "root", file: "guide", line: 1 }] };
 for (const valid of [plan, { ...plan, title: "🐈".repeat(70) }, { ...draft, question: "Which format?" },
   { ...draft, stop: "Cancel" }, finish])
-  assert.equal(validate(Milestone, valid), true);
+  assert.equal(validate(milestone, valid), true);
 for (const invalid of [draft, { ...plan, title: "  " }, { ...plan, title: "🐈".repeat(71) }, { ...plan, task: "\t" },
   { ...draft, question: "  " }, { ...draft, question: "Ask?", stop: "Stop" }, { ...finish, question: "More?" },
   { ...finish, task: "do more" }, { ...finish, coverage: [] }, { ...plan, prdSource: "abc" }])
-  assert.notEqual(validate(Milestone, invalid), true);
+  assert.notEqual(validate(milestone, invalid), true);
 
 const { architect } = await import("./program-architect.mjs");
 T3.agent = { try: () => Effect.succeed({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }) };

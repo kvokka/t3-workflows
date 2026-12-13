@@ -20,6 +20,8 @@ const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
   ({ provider, consumers, need: `Get ${provider}`, afterPrevious });
 const independent = ["root", "prices", "stock"].map((name) => link(name));
 const plan = { title: "Inventory", root: "", criteria: ["Items listed"], repos, seams: independent };
+// T3 checks the closed output schema at submission, before the workflow filter.
+const closed = { onExcessProperty: "error" };
 const briefs = new Map();
 const models = new Map();
 const custom = (model) => ({ instanceId: "local", model });
@@ -88,14 +90,19 @@ Object.assign(T3, {
     active.delete(project);
     if (answers[name] === null) return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
     const value = answers[name] ?? (name.endsWith("-review") ? { fixes: [], note: "" } : {
-      contracts: [...brief.matchAll(/^### Seam (\d+)/gm)].map(([, n]) => row(Number(n), `${name}-item${n}`)).reverse(),
+      contracts: [...brief.matchAll(/^### Seam (\d+)/gm)].map(([, n]) => {
+        const result = row(Number(n), `${name}-item${n}`);
+        if (!/\/(use|fix-consumer)/.test(name)) delete result.gaps;
+        return result;
+      }).reverse(),
     });
-    assert.equal(validate(returns, value), true, name);
+    assert.equal(validate(returns, value, closed), true, name);
     return { outcome: "done", value };
   }) },
   start: ({ name }, { epic, task, worktree }) => Effect.sync(() => {
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
+    assert.doesNotMatch(epic.rules, /git clone --shared|Export EPIC_ROOT/);
     loops.set(epic.repo, task);
     if (epic.id === "repairs" && epic.repo === "web")
       assert.deepEqual(epic.gaps, [
@@ -156,8 +163,14 @@ try {
   assert.deepEqual(models.get("plan-1"), ARCHITECT);
   assertReviewBrief(briefs.get("plan-1-review-1"));
   assertReviewBrief(briefs.get("seam-1-review"));
+  assert.match(briefs.get("seam-1-web/use"), /git clone --shared/);
+  assert.doesNotMatch(briefs.get("seam-1-root/serve"), /git clone --shared/);
+  assert.doesNotMatch(briefs.get("seam-2-review"), /git clone --shared/);
   assert.match(briefs.get("seam-1-review"), /verify seam-1-root\/serve-item1/);
-  assert.doesNotMatch(briefs.get("seam-1-root/serve"), /Never run tests/);
+  assert.match(briefs.get("seam-1-root/serve"), /Define and version the interface/);
+  assert.doesNotMatch(briefs.get("seam-1-root/serve"), /Never run tests|Build the client|`gaps`|resolved|Fix only/);
+  assert.match(briefs.get("seam-1-web/use"), /Build the client.*In `gaps`/s);
+  assert.doesNotMatch(briefs.get("seam-1-web/use"), /Define and version|resolved|Fix only/);
   assert.deepEqual(models.get("seam-1-review"), SEAM_REVIEWER);
   assert.deepEqual(models.get("seam-1-root/serve"), SEAM);
   assert.equal(loops.size, 5);
@@ -177,7 +190,12 @@ try {
       row(3, "counts", ["quantity", "unit"]),
       { ...row(2, "money"), resolved: [{ gap: "currency", reason: "price.ts now returns ISO codes" }] },
     ] },
-  }, independent, input);
+  }, independent, { ...input, begun: "Private branch history" });
+  const recipients = (text) => [...briefs].filter(([, brief]) => brief.includes(text)).map(([name]) => name);
+  assert.deepEqual(recipients("Give each repository with commits or stashes"), ["plan-1"]);
+  assert.deepEqual(recipients("git stash apply"), [
+    "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve", "seam-1-web/use", "seam-1-mobile/use",
+  ]);
   assert.match(briefs.get("summary"), /review of the seam 1\s+\(no review: .*review of the seam 2.*repair prices/s);
   assert.match(stats.get("seam-1-reviews").reason, /invalid interval for seam-2-review/);
   assert.deepEqual(models.get("plan-1"), input.architect);
@@ -185,7 +203,12 @@ try {
   assert.deepEqual(models.get("seam-1-root/serve"), input.seam);
   assert.deepEqual(models.get("seam-1-web/use"), custom("web"));
   assert.deepEqual(models.get("seam-2-web/fix-consumer"), custom("web"));
-  assert.match(briefs.get("seam-2-prices/gaps"), /web.*currency/s);
+  assert.match(briefs.get("seam-2-prices/gaps"), /web.*currency.*Address the reported gaps/s);
+  assert.match(briefs.get("seam-2-prices/fix-provider"), /Fix only the review findings/);
+  assert.doesNotMatch(briefs.get("seam-2-prices/fix-provider"), /Address the reported gaps|In `gaps`|resolved/);
+  assert.match(briefs.get("seam-2-web/fix-consumer"), /Fix only.*resolved\[\]\.gap/s);
+  assert.match(briefs.get("seam-3-mobile/fix-consumer"), /Fix only.*In `gaps`/s);
+  assert.doesNotMatch(briefs.get("seam-3-mobile/fix-consumer"), /resolved/);
   assert.doesNotMatch(briefs.get("seam-2-prices/gaps"), /quantity/);
   assert.match(briefs.get("seam-3-stock/gaps"), /quantity/);
   assert.match(briefs.get("seam-2-web/fix-consumer"), /prices\/fix-provider.*currency.*repair web.*Seam 3.*quantity/s);
@@ -194,6 +217,7 @@ try {
   assert.match(loops.get("web"), /money\.ts.*verify money.*currency: price\.ts now returns ISO codes.*counts\.ts.*verify counts.*quantity.*unit/s);
   assert.doesNotMatch(loops.get("web"), /old\.ts|list\.ts/);
   assert.match(loops.get("stock"), /unit/);
+  assert.doesNotMatch(loops.get("mobile"), /quantity|unit/);
   assert.doesNotMatch(loops.get("prices"), /unit/);
 
   for (const next of [link("web", ["mobile"]), link("root"), link("prices", ["root"]), link("prices", ["web"], true)]) {
@@ -232,7 +256,8 @@ try {
 for (const numbers of [[1], [1, 1], [1, 3], [1, 2, 3]]) {
   assert.match(validate(sideResult(new Map([[1], [2]]), false), { contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
 }
-assert.match(validate(sideResult(new Map([[1]]), true), { contracts: [row(1, "built", ["unknown"])] }), /Only consumers/);
+assert.match(validate(sideResult(new Map([[1]]), true), { contracts: [row(1, "built", ["unknown"])] }, closed), /Only consumers|excess property.*"gaps"/s);
+assert.match(validate(sideResult(new Map([[1]]), false), { contracts: [{ ...row(1, "client"), resolved: [] }] }, closed), /open gaps|excess property.*"resolved"/s);
 const repair = sideResult(new Map([[2, ["currency", "tax"]]]), false);
 const response = (resolved) => validate(repair, { contracts: [{ ...row(2, "money", ["tax"]), resolved }] });
 assert.match(response([]), /currency/);
