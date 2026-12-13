@@ -17,7 +17,7 @@ const c = (id, body, authorAssociation = "MEMBER", seen = false) => ({
     { content: "EYES", viewerHasReacted: seen },
   ],
 });
-const read = fresh(
+const { comments: read } = fresh(
   [
     c(1, "read by an earlier run", "MEMBER", true),
     c(2, `a run's own report\n\n${marker("program", "abc", "m1", "report")}`),
@@ -26,14 +26,11 @@ const read = fresh(
     c(5, "x".repeat(9000), "OWNER"),
     c(6, "/t3 stop"), // a command to the workflows
   ],
-  20,
 );
 assert.deepEqual(read.map((r) => r.id), [4, 5]);
 assert.equal(read[0].body, "new, from the owner");
 // A long one is cut, and says so and how to read it whole.
 assert.match(read[1].body, /^x{4000}\n\n\(.* 4000 of its 9000 characters.*gh issue view 'https:\/\/github\.com\/o\/r\/issues\/1#issuecomment-5'/);
-// The oldest unread comments come first.
-assert.deepEqual(fresh([c(1, "a"), c(2, "b"), c(3, "c")], 2).map((r) => r.id), [1, 2]);
 // The issues a program's pull request closes: merged milestones and their repositories' issues, nothing dropped or open.
 const i = (url, stateReason, subs = []) => ({ url, stateReason, subIssues: { nodes: subs } });
 assert.deepEqual(
@@ -82,7 +79,9 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
 syncBuiltinESMExports();
 assert.equal((await issueComments("/tmp/o/r", "issue").run()).comments.nodes.length, 102);
 assert.equal((await readAsked("/tmp/o/r", "issue").run()).found.id, "abc");
-assert.deepEqual((await unread("/tmp/o/r", "issue").run()).map((x) => x.id), pages[0].slice(1, 21).map((x) => x.id));
+const batch = await unread("/tmp/o/r", "issue").run();
+assert.equal(batch.remaining, 81);
+assert.deepEqual(batch.comments.map((x) => x.id), pages[0].slice(1, 21).map((x) => x.id));
 assert.equal(await comment("/tmp/o/r", "issue", "<!-- t3 epic abc end -->", "report").run(), "posted-1");
 assert.equal((await foundIssue("/tmp/o/r", "<!-- t3 epic abc -->").run()).url, "real");
 assert.deepEqual(await abandon("/tmp/o/r", "issue", "<!-- t3 epic abc end -->", "<!-- t3 epic abc ", "end").run(), ["real"]);

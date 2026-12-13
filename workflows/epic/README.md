@@ -113,7 +113,9 @@ flowchart TD
    take and why; the next review sees both. Two reviews at most (`PLAN_REVIEWS`); one without a blocking finding ends
    them, and the draft after the last one is not reviewed again. A blocking finding the architect refuses with no
    review to follow stands: the owner is asked, with what is disputed, the risk, the reason and the cost as the
-   architect gives them, and approves, answers or stops. One it took, however often it was found, asks no one. The
+   architect gives them, and approves, answers or stops. A separate clarification leaves the dispute open.
+   The next proposal still needs that decision if the refusal stands. Reviewers see the owner's answers
+   alongside the original request. A finding the architect took asks no one. The
    desirable findings of the last review ask no one: they stand under each repository's task and under the plan on
    the issue. Each enabled round requires at least one valid result. An empty findings list counts.
    The plan names any missing reviewers. If everyone fails, [session recovery](../README.md#limits) handles
@@ -226,7 +228,7 @@ leaves branches. With it:
   is blocked by the issues of the repositories that serve it. When the root alone has a task, there is no
   sub-issue: the epic's issue is that task's, and the plan on it says the same.
 - **Where the work stands** is the status of the issues: the epic's is "In progress" from the plan on and "In
-  review" once it passed and its pull requests are open; a repository's is "In progress" until its pull request
+  review" once it passed and all required pull requests are ready; a repository's is "In progress" until its pull request
   closes it.
 - **At the end**, unless the epic was cancelled, once the plan stood: `epic/<id>` is pushed in the root and in each
   repository where it has commits, with one pull request into the default branch, ready when the epic passed and a
@@ -236,6 +238,8 @@ leaves branches. With it:
   owner owes, then the details), what the plan left for a later epic, the pull requests in the order to merge (a
   serving repository before those that use it, and first of all a root without a task). The run's result names each
   repository's issue and pull request.
+- A repository with no new commits needs no pull request. If a required push or pull request fails,
+  resume the paused step. The run keeps the review results and completed deliveries.
 - **`push: false`** leaves the branches where they are and opens no pull request.
 
 ## Going on after an epic

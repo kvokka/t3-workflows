@@ -65,8 +65,6 @@ const DONE =
 export const completed = (nodes) => nodes.filter((n) => n.stateReason === "COMPLETED").flatMap((n) => [n.url, ...completed(n.subIssues?.nodes ?? [])]);
 export const doneUnder = (cwd, issue) =>
   Effect.map(json(cwd, "api", "graphql", "-f", `query=${DONE}`, "-f", `url=${issue}`), (r) => completed(r.data.resource.subIssues.nodes));
-// Those of `urls` that are issues of the repository of `cwd`.
-export const ofRepo = (cwd, urls) => Effect.map(gh(cwd, "repo", "view", "--json", "url", "--jq", ".url"), (repo) => urls.filter((u) => u.startsWith(`${repo}/issues/`)));
 
 // What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
 // "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository
@@ -97,7 +95,7 @@ export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
 // marker, and one a run has read carries its 👀 (`markRead`). A command to the workflows is none of them. A passer-by's comment on a public issue decides nothing.
-// One longer than `WHOLE` is cut, so that `limit` of them fit a brief (T3 refuses one over 120,000 characters), and says
+// One longer than `WHOLE` is cut, so that `COMMENT_BATCH` of them fit a brief (T3 refuses one over 120,000 characters), and says
 // so, with the command that prints it whole.
 const WHOLE = 4000;
 const said = ({ url, body }) =>
@@ -125,20 +123,27 @@ export const issueComments = (cwd, issue) =>
     } while (cursor);
     return { ...result, comments: { nodes } };
   });
-export const Said = S.Array(S.Struct({ id: S.String, by: S.String, at: S.String, body: S.String }));
-export const fresh = (comments, limit) =>
-  comments
-    .filter(
-      (c) =>
-        !(c.viewerDidAuthor && c.body.includes("<!-- t3 ")) &&
-        !isCommand(c.body) &&
-        ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
-        !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
-    )
-    .slice(0, limit)
-    .map((c) => ({ id: c.id, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) }));
-export const unread = (cwd, issue) =>
-  Effect.map(issueComments(cwd, issue), (r) => fresh(r.comments.nodes, 20));
+export const COMMENT_BATCH = 20;
+export const Said = S.Struct({
+  comments: S.Array(S.Struct({ id: S.String, url: S.String, by: S.String, at: S.String, body: S.String })),
+  remaining: S.Number,
+});
+export const fresh = (comments, shown = new Set()) => {
+  const next = comments.filter(
+    (c) =>
+      !shown.has(c.id) && !(c.viewerDidAuthor && c.body.includes("<!-- t3 ")) &&
+      !isCommand(c.body) &&
+      ["OWNER", "MEMBER", "COLLABORATOR"].includes(c.authorAssociation) &&
+      !c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted),
+  );
+  const batch = next.slice(0, COMMENT_BATCH);
+  return {
+    comments: batch.map((c) => ({ id: c.id, url: c.url, by: c.author?.login ?? "someone", at: c.createdAt, body: said({ url: c.url, body: c.body.trim() }) })),
+    remaining: next.length - batch.length,
+  };
+};
+export const unread = (cwd, issue, shown) =>
+  Effect.map(issueComments(cwd, issue), (r) => fresh(r.comments.nodes, shown));
 // 👀 on each of the comments: the owner sees it reached a session, and no later run reads it again. A reaction that
 // fails costs only that: the comment is read once more. How many were made.
 export const markRead = (cwd, ids) =>
@@ -243,19 +248,51 @@ export const hasCommits = (cwd, head, base) =>
 export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
   Effect.gen(function* () {
     if (!(yield* hasCommits(cwd, head, base))) return false;
-    yield* git(cwd, "push", "origin", `${head}:refs/heads/${branch}`);
+    yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`);
     return true;
   });
 
-// The open pull request of `branch` into the repository's default branch, opened or brought up to date; its address.
-export const pullRequest = (cwd, branch, { title, body, draft }) =>
+// Preview failures are shown alongside links. Once the work passed, T3 must retry any missing delivery
+// without repeating the review, pushes or pull requests it already journalled.
+export const delivery = (required, name, returns, body) =>
+  required ? Effect.map(step(name, { returns }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns }, body);
+
+const fields = "url,state,isDraft,headRefName,headRefOid,headRepository,baseRefName";
+const targetOf = (cwd) => json(cwd, "repo", "view", "--json", "id,url,defaultBranchRef");
+const matches = (p, target, branch) =>
+  p.state === "OPEN" && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
+  target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
+const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be open from this repository's ${branch} at ${head} into its default branch`));
+
+// Create as draft. The ready step reads GitHub again after the last edit, including on replay.
+export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
-    const text = [title.slice(0, 200), body.slice(0, LIMIT)];
-    const [open] = yield* json(cwd, "pr", "list", "--head", branch, "--state", "open", "--json", "url,isDraft");
-    if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--title", text[0], "--body", text[1], ...(draft ? ["--draft"] : []));
-    yield* gh(cwd, "pr", "edit", open.url, "--title", text[0], "--body", text[1]);
-    if (open.isDraft !== draft) yield* gh(cwd, "pr", "ready", open.url, ...(draft ? ["--undo"] : []));
+    const target = yield* targetOf(cwd);
+    const base = target.defaultBranchRef.name;
+    const text = ["--title", title.slice(0, 200), "--body", body(target.url).slice(0, LIMIT)];
+    const list = yield* json(cwd, "pr", "list", "--head", branch, "--base", base, "--state", "open", "--json", fields);
+    const open = list.find((p) => matches(p, target, branch));
+    if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
+    if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
+    yield* gh(cwd, "pr", "edit", open.url, ...text);
+    if (draft && !open.isDraft) yield* gh(cwd, "pr", "ready", open.url, "--undo");
     return open.url;
+  });
+
+// A ready request from a previous attempt costs only a read. No issue enters review on a partial set.
+export const readyPulls = (branch, pulls) =>
+  Effect.gen(function* () {
+    for (const { path, head, url } of pulls) {
+      const target = yield* targetOf(path);
+      const read = () => json(path, "pr", "view", url, "--json", fields);
+      const valid = (p) => p.url === url && matches(p, target, branch) && p.headRefOid === head;
+      const open = yield* read();
+      if (!valid(open)) return yield* mismatch(url, branch, head);
+      if (!open.isDraft) continue;
+      yield* gh(path, "pr", "ready", url);
+      const ready = yield* read();
+      if (!valid(ready) || ready.isDraft) return yield* mismatch(url, branch, head);
+    }
   });
 
 // The root and the repositories with a task (`tasked`) in the order to merge them: one that serves a seam before those

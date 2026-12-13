@@ -1,8 +1,65 @@
 // The issue a program opens itself and the issue of a milestone, a sub-issue of the program's (program.mjs).
-import { foundIssue, subIssue, subIssues } from "./github.mjs";
+import { Issue, foundIssue, marker, ownIssue, readIssue, subIssue, subIssues } from "./github.mjs";
+import { settledOf } from "./program-keys.mjs";
+import { git } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
 
-export const programBody = (goal, branch) =>
+const programBody = (goal, branch) =>
   `The goal: ${goal}\n\nBuilt milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`;
+
+// Pin the history before creating an issue. null means local, a missing URL means the
+// program has to find or create its issue, even after a lost response or a restart.
+const History = Schema.Struct({ url: Schema.optional(Schema.NullOr(Schema.String)) });
+const history = (id) => T3.store.entry(`program/${id}/issue`, History);
+
+const onGitHub = (root) => Effect.gen(function* () {
+  if (!(yield* git(root, "remote")).split("\n").includes("origin")) return false;
+  // Git expands insteadOf aliases. Accept both ssh://git@host/path and git@host:path.
+  const origin = yield* git(root, "remote", "get-url", "origin");
+  const host = /^(?:\w+:\/\/)?(?:[^/@]+@)?([^/:]+)[:/]/.exec(origin)?.[1].toLowerCase();
+  return host === "github.com" || host === "ssh.github.com" || (!!host && host === process.env.GH_HOST);
+});
+
+export const programIssue = ({ root, issue, goal }, id, headline) => Effect.gen(function* () {
+  const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(root, issue)) : null;
+  const { url } = yield* step("history", { returns: History }, Effect.gen(function* () {
+    const entry = history(id);
+    let saved = yield* entry.get;
+    if (Option.isNone(saved)) {
+      if (Option.isSome(yield* settledOf(id, 1).get))
+        return yield* Effect.fail(new Error(`Program ${id} has local milestone history but no history setting`));
+      const source = supplied ? { url: supplied.url } : (yield* onGitHub(root)) ? {} : { url: null };
+      saved = yield* entry.update((current) => Option.getOrNull(current) ?? source);
+    }
+    if (supplied && saved.value.url !== supplied.url)
+      return yield* Effect.fail(new Error(`Program ${id} cannot switch its history to ${issue}`));
+    return saved.value;
+  }));
+  if (supplied || url === null) return supplied;
+  if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(root, url));
+  // The step may have saved the URL but lost its journal result.
+  return yield* step("issue", { returns: Issue }, Effect.gen(function* () {
+    const known = Option.getOrNull(yield* history(id).get);
+    if (!known || known.url === null) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
+    if (known.url) return yield* readIssue(root, known.url);
+    const made = yield* ownIssue(root, marker("program", id), headline, programBody(goal, `program/${id}`));
+    if (!made.url) return yield* Effect.fail(new Error(`GitHub returned no issue URL for program ${id}`));
+    const saved = yield* history(id).update((current) => {
+      const held = Option.getOrNull(current);
+      return held?.url === undefined ? { url: made.url } : held;
+    });
+    if (saved.value.url !== made.url)
+      return yield* Effect.fail(new Error(`Program ${id} already reports to ${saved.value.url}`));
+    return made;
+  }));
+});
+
+export const cancelIssue = ({ root, issue }, id) => Effect.gen(function* () {
+  const saved = yield* history(id).get;
+  if (Option.isNone(saved)) return issue ?? null;
+  if (saved.value.url !== undefined) return saved.value.url;
+  return (yield* foundIssue(root, marker("program", id)))?.url ?? null;
+});
 
 const HELD = 100; // the sub-issues GitHub takes under one issue
 

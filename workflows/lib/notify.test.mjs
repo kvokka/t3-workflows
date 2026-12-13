@@ -20,7 +20,7 @@ syncBuiltinESMExports();
 
 const journal = [];
 T3.step = fakeStep((name, _options, body) => Effect.map(body, (result) => {
-  journal.push(result.outcome === "failed" ? [name, "failed", result.reason] : [name, "done"]);
+  journal.push(result?.outcome === "failed" ? [name, "failed", result.reason] : [name, "done"]);
   return result;
 }));
 T3.ask = (name, spec) => {
@@ -82,11 +82,13 @@ const attempt = async (reason, answer, expected, previous = thread) => {
     asked = spec;
     return Effect.succeed(answer && { value: { choice: answer, reason: "verified" } });
   };
-  const result = await persist("coder-1", (name, more, correction) => {
+  const result = persist("coder-1", (name, more, correction) => {
     started.push({ name, more, correction });
     return Effect.succeed({ outcome: "failed", reason: reason + " PRIVATE-detail", thread: previous });
   }, { ...tell, where: "PRIVATE-path", who: "PRIVATE-who" }).run();
-  assert.equal(result, null);
+  if (previous && (!state || state.activeRunId || state.status === "running"))
+    await assert.rejects(result, /Agent stop unconfirmed/);
+  else assert.equal(await result, null);
   assert.deepEqual(started.map((s) => s.name), expected);
   const publicCalls = calls.splice(0).filter(({ args }) => ["send", "comment"].includes(args[1]));
   assert.equal(publicCalls.length, 2);

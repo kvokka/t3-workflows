@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { scriptsIn } from "./project.mjs";
 import { live } from "./live.mjs";
 import { step } from "./step.mjs";
+import { versions } from "./versions.mjs";
 
 const S = Schema;
 const MAX_OUTPUT = 64 << 20;
@@ -139,10 +140,37 @@ export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: wo
 // A waited run keeps its own searchable row and id, including when it stops. The caller uses the id
 // to read its result and wait for cancellation cleanup. The child's tag can differ from its parent's.
 export const Waited = S.Struct({ run: S.String, tag: S.String });
+// T3 deduplicates by workflow and key. Reserve that pair before dispatch so even
+// a restart between dispatch and the reply leaves an exact lookup for onEnd.
+const Child = S.Struct({ parent: S.String, workflow: S.String, key: S.String, id: S.NullOr(S.String) });
+const binding = ({ workflow, key }) => T3.store.entry(`children/${workflow}/${key}`, Child);
+const byKey = (workflow, key) => findRun({ workflow, keyPrefix: key }, (r) => r.workflow === workflow && r.key === key);
+const startChild = (parent, workflow, key, input) => Effect.gen(function* () {
+  const entry = binding({ workflow, key });
+  const saved = yield* T3.store.transaction(Effect.gen(function* () {
+    const prior = Option.getOrNull(yield* entry.get);
+    if (prior) return prior;
+    // start returns an earlier run even when somebody else started it.
+    const other = yield* byKey(workflow, key);
+    if (other) return yield* Effect.fail(new Error(`${workflow} ${key} is already run ${other.id} outside this handoff`));
+    const link = { parent, workflow, key, id: null };
+    yield* entry.set(link);
+    return link;
+  }));
+  if (saved.parent !== parent) return yield* Effect.fail(new Error(`${workflow} ${key} already belongs to run ${saved.parent}`));
+  if (saved.id) return saved.id;
+  const id = yield* startRun(workflow, key, input);
+  yield* entry.set({ ...saved, id });
+  return id;
+});
+const forgetChild = (parent, child) => binding(child).update((old) => {
+  const current = Option.getOrNull(old);
+  return current?.parent === parent ? undefined : current ?? undefined;
+});
 // An epic shares its tag with its loops. A program has its own tag and gives its builds the milestone tag.
 export const child = ({ parentTag, ...waited }, name, workflow, key, input, every = LOOK) =>
   Effect.gen(function* () {
-    const runId = yield* step(`${name}/start`, { returns: S.String }, startRun(workflow, key, { ...input, waited }));
+    const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(waited.run, workflow, key, { ...input, waited }));
     const { outcome } = yield* live(name, { returns: Ended }, (prints) => endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, prints, every), every);
     return { runId, outcome };
   });
@@ -156,7 +184,11 @@ const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
     for (let before; ; ) {
       const { title, status, detail, endedAt } = yield* findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
       if (endedAt !== null) {
-        if (status === "cancelled") yield* settled(runId, { every });
+        if (status === "cancelled") {
+          yield* settled(runId, { every });
+          yield* drainChildren(runId);
+        }
+        yield* forgetChild(waiting, { workflow, key });
         yield* Effect.promise(() => rm(said, { force: true }));
         return { title, outcome: status };
       }
@@ -169,29 +201,70 @@ const endOf = (waiting, parentTag, runId, workflow, key, prints, every) =>
       yield* Effect.promise(() => delay(every));
     }
   });
-// Cancellation is visible before scripts drain. T3 starts cleanup after in-flight steps,
-// and can still be retrying an agent interrupt. A retired definition gets no onEnd.
+// T3 keeps the thread id on its agent step, even when cancellation cuts the body
+// off before it can check the turn. A failed step does not prove a successful stop.
+export const stopUnconfirmed = (reason) => /could not be stopped|may still be at work/.test(reason);
+export const idle = (thread, id) =>
+  thread?.threadId === id && thread.activeRunId === null &&
+  ["completed", "failed", "interrupted", "cancelled", "rolled_back", "idle"].includes(thread.status) &&
+  !thread.pendingBackgroundTasks?.length;
+
+export const confirmStop = (id) => Effect.gen(function* () {
+  if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
+  const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"], homedir());
+  if (shown.code !== 0 || !idle(JSON.parse(shown.stdout).thread, id))
+    return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
+});
+
+// A restart can precede the cancelled run's first onEnd. Its definition is gone
+// only if the server has replaced it. Leave a long cleanup to the next resume.
 export const settled = (runId, { every = LOOK, shown } = {}) =>
   Effect.gen(function* () {
-    const began = Date.now() - process.uptime() * 1000;
-    for (;;) {
+    for (let n = 0; ; n++) {
       const { run, steps } = shown ?? (yield* showRun(runId));
       shown = undefined;
-      if (["completed", "stopped", "skipped"].includes(run.status)) return;
-      if (run.status !== "cancelled") return yield* Effect.fail(new Error(`Run ${runId} is ${run.status}`));
+      const cancelled = run.status === "cancelled";
+      if (!cancelled && !["completed", "stopped", "skipped"].includes(run.status))
+        return yield* Effect.fail(new Error(`Run ${runId} is ${run.status}`));
       const end = steps.find((s) => s.name === "onEnd");
       if (end?.status === "failed") return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${runId}`));
-      if (!steps.some((s) => s.kind === "agent" && s.status === "running") &&
-          (end ? end.status === "completed" : steps.every((s) => Date.parse(s.startedAt) < began))) return;
+      const retired = !end && run.version < versions[run.workflow];
+      const agents = steps.filter((s) => s.kind === "agent");
+      if ((!cancelled || retired || end?.status === "completed") && !agents.some((s) => s.status === "running")) {
+        const failed = agents.filter((s) => s.status === "failed" && (s.threadId || stopUnconfirmed(s.detail)));
+        for (const id of new Set(failed.map((s) => s.threadId))) yield* confirmStop(id);
+        return;
+      }
+      if (n >= 60) return yield* Effect.fail(new Error(`Cleanup pending: t3 workflow show ${runId}`));
       yield* Effect.promise(() => delay(every));
     }
   });
-// A cancelled parent may never reach its next step. Look again for children after
-// its last start has drained, including loops already marked cancelled by a stop.
-export const drainLoops = (parent) => Effect.gen(function* () {
-  for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${parent}/` })) {
-    if (loop.endedAt === null) yield* T3.cancel(loop.id, `The run ${parent} that started it ended`);
-    if (loop.endedAt === null || loop.status === "cancelled") yield* settled(loop.id);
+// Only an outstanding start can lack an id. Never substitute another attempt
+// of the same milestone for the run that this parent actually started.
+export const childrenOf = (parent) => Effect.gen(function* () {
+  const children = [];
+  for (const { value } of yield* T3.store.entries("children/", Child)) {
+    if (value.parent !== parent) continue;
+    const { workflow, key, id } = value;
+    const run = yield* byKey(workflow, key);
+    if (id && run?.id !== id) return yield* Effect.fail(new Error(`Cannot verify ${workflow} ${key} as run ${id}`));
+    children.push({ link: value, run });
+  }
+  return children;
+});
+
+// Cancel every outstanding child before waiting for any one cleanup. A retired
+// epic cannot run its own onEnd, so finish its handoffs here as well.
+export const drainChildren = (parent) => Effect.gen(function* () {
+  const children = yield* childrenOf(parent);
+  for (const { run } of children)
+    if (run?.endedAt === null) yield* T3.cancel(run.id, `The run ${parent} that started it ended`);
+  for (const { link, run } of children) {
+    if (run?.endedAt === null || run?.status === "cancelled") {
+      yield* settled(run.id);
+      yield* drainChildren(run.id);
+    }
+    yield* forgetChild(parent, link);
   }
 });
 export const resultOf = (runId, schema) => T3.store.entry(`run-results/${runId}`, schema);

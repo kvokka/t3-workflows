@@ -25,8 +25,13 @@ const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.
 const { step } = T3;
 Object.assign(T3, {
   step: fakeStep((name, opts, body) => {
+    if (name.endsWith("/stopped")) return Effect.succeed(null);
     if (name.includes("/diagnosis-")) return Effect.succeed({ dead: true, details: "failed" });
-    return /^loop-build-[^/]+$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, opts, body);
+    return step(name, opts, body);
+  }),
+  runs: ({ workflow, keyPrefix: key }) => Effect.sync(() => {
+    const id = key.split("/").at(-1);
+    return loops.has(id) ? [{ id, workflow, key, status: "completed", endedAt: "now", title: "Built" }] : [];
   }),
   ask: () => Effect.succeed({ value: { choice: "stop" } }),
   stop: (reason) => Effect.fail(new Error(reason)),

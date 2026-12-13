@@ -10,6 +10,8 @@ The Docker count comes from `docker ps` in the current context, filtered by the 
 the stand ID. A positive count warrants checking the matching containers. Zero leaves other project names, Docker
 contexts and resources unaccounted for. A terminal run with zero matches can leave a stale record.
 
-Temporary log names come from `$TMPDIR/stand-<id>/<milestone>-<check>/` for the attempt in the saved stand.
-The workflow writes them after a script exits. A log can outlive its run or be reused by a later run on the same
-branch. The report reads directory entries only and omits stored environments, result values and log contents.
+Temporary log names come from `$TMPDIR/stand-<id>/<attempt>/` for the saved stand. An owner preview uses
+`<milestone>` or `<milestone>-again<round>`. A check uses `<milestone>-<check>`, with `-written` after
+writing the tests or `-fixed` after repairing startup. The workflow writes the files after a script exits.
+A retry of `stack-down` appends to its output and log. A log can outlive its run or be reused by a later run
+on the same branch. The report reads directory entries only and omits stored environments, result values and log contents.

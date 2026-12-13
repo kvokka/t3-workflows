@@ -1,5 +1,8 @@
 // Exercise the whole loop with scripted agents, CI, worktree snapshots and owner answers.
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +37,7 @@ T3.step = fakeStep((name, options, body) => {
 });
 T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
   calls.push(name);
-  if (name === "summary") return { outcome: "done", value: "the summary" };
+  if (name === "summary") return sessions.summary ?? { outcome: "done", value: "the summary" };
   if (thread) {
     assert.equal(thread.threadId, name.split("-again")[0]);
     assert.equal(model, undefined);
@@ -47,6 +50,7 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
   assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
   const session = sessions[name];
+  if (session?.outcome === "failed") return session;
   if (typeof session === "function") return { outcome: "done", value: session() };
   if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
   // T3 accepts corrections on this same call. Only the final failure reaches agent.try's caller.
@@ -244,7 +248,32 @@ try {
     { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*add green.*fix x/s);
   assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);
+
+  // The owner's choice cannot establish that a failed interrupt stopped the writer.
+  const thread = { threadId: "painting", status: "running", activeRunId: "brush" };
+  mock.method(childProcess, "execFile", (file, args, _opts, done) => {
+    assert.equal(file, "t3");
+    assert.deepEqual(args.slice(0, 3), ["thread", "show", "painting"]);
+    done(null, JSON.stringify({ thread }), "");
+  });
+  syncBuiltinESMExports();
+  const failed = { outcome: "failed", reason: "the agent's turn was cut short: its turn could not be stopped", thread };
+  for (const choice of ["stop", null, "again"]) {
+    owner = [choice && { value: { choice } }];
+    await assert.rejects(run({ "coder-1": failed }), /Agent stop unconfirmed.*painting/);
+    assert.deepEqual(owner, []);
+    assert.deepEqual(calls, ["coder-1"]);
+  }
+  await assert.rejects(run({ "coder-1": done, "reviewer-1": pass, summary: failed }), /Agent stop unconfirmed/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
+  thread.status = "interrupted";
+  thread.activeRunId = null;
+  owner = [{ value: { choice: "stop" } }];
+  assert.match(await run({ "coder-1": failed }), /owner ended the run/);
+  assert.deepEqual(calls, ["coder-1", "summary"]);
 } finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
   rmSync(root, { recursive: true, force: true });
 }
 

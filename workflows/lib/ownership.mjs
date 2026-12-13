@@ -3,7 +3,7 @@
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { git, settled, showRun } from "./shell.mjs";
+import { Stand, git, settled, showRun } from "./shell.mjs";
 
 export const canonical = (path) => Effect.tryPromise({
   try: async () => {
@@ -58,6 +58,8 @@ export const claim = (path, { id, parent }) => Effect.gen(function* () {
     if (shown.run.endedAt === null)
       return yield* Effect.fail(new Error(`${path} belongs to run ${other} (${shown.run.status})`));
     yield* settled(other, { shown });
+    if ((yield* T3.store.entries(`stands/${other}/`, Stand)).length)
+      return yield* Effect.fail(new Error(`${path} still belongs to a stand of run ${other}. Check t3 workflow show ${other}`));
     stack.pop();
   }
   if (parent) {

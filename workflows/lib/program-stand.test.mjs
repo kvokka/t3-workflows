@@ -33,12 +33,12 @@ Object.assign(T3, {
       started[name] = input;
       built.push({ id: name, key, workflow, status: "completed", endedAt: "then" });
       const passed = loops[name]();
-      records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: "", head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD") });
+      records.set(`run-results/${name}`, { disposition: passed ? "passed" : "stopped", outcome: "its end", summary: `Report from ${name}`, head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD") });
       return { runId: name };
     }),
 });
 const { checkOf, verdictOf } = await import("./program-stand.mjs");
-const { bare, stopStands } = await import("./program-stack.mjs");
+const { bare } = await import("./program-stack.mjs");
 const { settle } = await import("./program-merge.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
 
@@ -53,6 +53,7 @@ const root = join(tmp, "o", "product");
 mkdirSync(root, { recursive: true });
 const qaPrompt = readFileSync(new URL("../program/qa.md", import.meta.url), "utf8");
 const home = mkdtempSync(join(tmpdir(), "program-home-")); // where the program's worktrees go
+process.env.TMPDIR = tmp;
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (file, text) => (writeFileSync(join(root, file), text), git("add", "-A"), git("commit", "-qm", file), git("rev-parse", "HEAD"));
 const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries({ ci: "true", ...all }).map(([name, command]) => ({ name, command })) }));
@@ -119,7 +120,7 @@ try {
   const programHead = git("rev-parse", "program/p");
   let askedForStopped = false;
   const stopped = await settle({
-    ...at.c, read: {}, where: "", stored: end.stored,
+    ...at.c, where: "", stored: end.stored,
     passed: false, fell: false, blocked: null, round: 0, shown: end.shown, outcome: "stopped",
     publish: () => Effect.succeed(""), status: () => Effect.void,
     asking: () => Effect.sync(() => (askedForStopped = true, { value: { choice: "drop", reason: "" } })),
@@ -149,8 +150,8 @@ try {
   // A failed teardown leaves the original stop command and evidence intact. It cannot start the repaired stand.
   at = run(15, { qa: true }, { "stack-up": "exit 1", "stack-down": "exit 3" });
   loops = { "stand-fix-15-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
-  end = await check(at);
-  assert.match(end.blocked, /old stand could not be stopped/);
+  await assert.rejects(check(at), /did not stop: .* exited 3/);
+  assert.ok(steps.has("stand-down-15-1-red/retry"));
   assert.equal(records.get(`stands/run15/${id}-m15`).down, "exit 3");
   assert.ok(!steps.has("stand-up-15-1-again"));
 
@@ -176,7 +177,7 @@ try {
   assert.equal(end.blocked, null);
   const merged = await settle({
     ...at.c, stored: end.stored, passed: true, fell: false, round: 1, shown: end.shown, changes: end.next.changes,
-    read: {}, outcome: "checked again", publish: () => Effect.succeed(""), status: () => Effect.void,
+    outcome: "checked again", publish: () => Effect.succeed(""), status: () => Effect.void,
     asking: (name, spec) => Effect.sync(() => {
       assert.equal(name, "owner-merge-14-again1");
       assert.ok(spec.facts.join("\n").includes(`root: ${before} → ${repair}`));
@@ -188,24 +189,34 @@ try {
   assert.equal(git("rev-parse", "program/p"), repair);
   assert.notEqual(git("rev-parse", at.stored.branch), repair);
 
-  // The stand's record goes only when the stand stopped, and one that did not is told.
-  const held = () => [...records.keys()].filter((key) => key.startsWith("stands/run3"));
-  assert.equal(held().length, 1);
-  records.get(held()[0]).down = "echo why; exit 3";
-  assert.match((await stopStands("run3").run()).said, /did not stop: .* exited 3: why/);
-  records.get(held()[0]).down = "true";
-  assert.equal((await stopStands("run3").run()).stopped, true);
-  assert.deepEqual([held().length, await stopStands("run3").run()], [0, null]);
-
   // The line a loop is given runs a command as the stand does, without the variables of its own shell.
   process.env.ONLY_HERE = "1";
   const stand = { env: { PATH: process.env.PATH, EPIC_ID: "it's" } };
   assert.equal(execFileSync("sh", ["-c", `${bare(stand)} 'echo "$EPIC_ID" "\${ONLY_HERE-none}" "$@"' sh 'a b'`], { encoding: "utf8" }), "it's none a b\n");
 
+  // Neither the owner's drop nor an automatic merge can hand off a live stand.
+  for (const [n, choice] of [[19, "drop"], [20, "merge"]]) {
+    const calls = join(tmp, `calls-${n}`);
+    const before = git("rev-parse", "program/p");
+    at = run(n, { qa: true }, { "stack-up": `echo up >> '${calls}'`, "stack-down": `echo down >> '${calls}'; exit 3` });
+    qa = states("pass");
+    end = await check(at);
+    const attempt = settle({
+      ...at.c, stored: end.stored, passed: choice === "merge", fell: false, blocked: null, round: 0, shown: end.shown,
+      publish: () => Effect.succeed(""), status: () => Effect.void, asking: () => Effect.succeed({ value: { choice } }),
+    });
+    await assert.rejects(attempt.run(), /did not stop: .* exited 3/);
+    assert.equal(readFileSync(calls, "utf8"), "up\ndown\ndown\n");
+    assert.equal(git("branch", "--show-current"), end.stored.branch);
+    assert.equal(git("rev-parse", "program/p"), before);
+    assert.ok(!records.has(`program/p/m${n}`));
+    assert.ok(records.has(`stands/run${n}/${id}-m${n}`));
+  }
+
   // The first milestone that falls on its stand is merged unasked; the next one that does goes to the owner.
   const asked = [];
   const settled = async (n, checks) => {
-    at = run(n, { qa: true }, { "stack-up": "true", "stack-down": n === 4 ? "exit 3" : "true" });
+    at = run(n, { qa: true }, { "stack-up": "true", "stack-down": n === 4 ? `test -e '${tmp}/retry' || { touch '${tmp}/retry'; exit 3; }` : "true" });
     if (n === 5) {
       const api = join(tmp, "o", "api");
       git("clone", "-q", "-b", "program/p", root, api);
@@ -217,7 +228,7 @@ try {
     assert.ok(brief.includes(root));
     if (n === 5) assert.ok(brief.includes(at.c.setup.places.api));
     return settle({
-      ...at.c, branch: "program/p", read: {}, where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
+      ...at.c, branch: "program/p", where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
       blocked: end.blocked, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
       asking: (name, spec) => Effect.sync(() => (asked.push([name, [spec.decide, spec.why, ...spec.facts].join("\n")]), { value: { choice: "drop", reason: "not worth it" } })),
     }).run();
@@ -226,7 +237,8 @@ try {
   assert.deepEqual(asked, []);
   assert.equal(git("rev-parse", "program/p"), git("rev-parse", `milestone/${id}-m4`));
   assert.equal(records.get("program/p/m4").fell, true);
-  assert.deepEqual(at.c.heads.slice(-1), ["⚠️ The stand 4 did not stop"]);
+  assert.match(at.c.heads.at(-1), /Cleanup succeeded on retry/);
+  assert.ok(!records.has(`stands/run4/${id}-m4`));
   // A run that goes on with the program gives its architect what the run that settled the milestone gives the next.
   const goesOn = () => resumeOf("p", "program/p", root, undefined, null, [], "resume").run();
   let resumed = await goesOn();
@@ -252,6 +264,51 @@ try {
   assert.equal((await settled(7, states("blocked"))).choice, "merge");
   assert.equal(asked.length, 1);
 
+  // QA sends a build back. Only the new epic changes branches under the test writer.
+  for (const [n, epic] of [[21, true], [22, false]]) {
+    at = run(n, { task: "Export orders", qa: true, e2e: { write: "Check CSV", run: ["export"] } }, {
+      "stack-up": "true", "stack-down": "true",
+      "stack-e2e": "test ! -e rebuilt || test -e repaired || { echo 'columns differ'; exit 1; } #",
+    });
+    at.c.prompts["e2e-red"] = readFileSync(new URL("../program/e2e-red.md", import.meta.url), "utf8");
+    if (epic) {
+      at.stored.branch = "epic/A";
+      git("switch", "-qc", at.stored.branch);
+    }
+    qa = states("fail");
+    const writer = `e2e-write-${n}`;
+    const fix = `e2e-fix-${n}-2`;
+    const branch = epic ? "epic/B" : at.stored.branch;
+    let base;
+    loops = {
+      [writer]: () => (commit("scenario", "CSV"), true),
+      [fix]: () => {
+        assert.equal(git("branch", "--show-current"), branch);
+        assert.equal(git("show", "HEAD:scenario"), "CSV");
+        commit("repaired", "test repair");
+        return true;
+      },
+    };
+    end = await check(at, (suffix, report, { stored }) => Effect.sync(() => {
+      assert.equal(suffix, "/qa1");
+      assert.match(report, /QA 1: ❌/);
+      if (epic) git("switch", "-qc", branch, stored.branch);
+      base = commit("rebuilt", "QA repair");
+      qa = states("pass");
+      return { built: { runId: "rebuilt" }, stored: { ...stored, branch, summary: "CSV updated", repos: [{ repo: "root", head: base }] } };
+    }));
+    assert.deepEqual(Object.keys(started), [writer, fix]);
+    assert.equal(started[fix].base, base);
+    assert.match(started[fix].task, /columns differ/);
+    if (epic) {
+      assert.ok(!("continue" in started[fix]));
+      for (const detail of ["Export orders", "Check CSV", `Report from ${writer}`, "CSV updated", "stand-B/21-2/stack-e2e.log"])
+        assert.ok(started[fix].task.includes(detail), detail);
+    } else assert.equal(started[fix].continue, writer);
+    assert.ok(steps.has(`e2e-${n}-2-again`));
+    assert.deepEqual([end.stored.branch, end.stored.disposition, end.failed, end.blocked], [branch, "passed", false, null]);
+  }
+
   // An interrupted check gives no verdict on the work. Neither the start nor the tests get a repair loop.
   for (const [n, stepName] of [[8, "stand-up-8-1"], [9, "e2e-9-1"]]) {
     cut = stepName;
@@ -266,9 +323,5 @@ try {
 } finally {
   rmSync(tmp, { recursive: true });
   rmSync(home, { recursive: true });
-  for (const n of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16]) {
-    const left = join(tmpdir(), `stand-${id}-m${n}`);
-    if (existsSync(left)) rmSync(left, { recursive: true });
-  }
 }
 console.log("ok");

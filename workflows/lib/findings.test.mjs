@@ -47,14 +47,14 @@ const refused = (reason) => [{ dispute: "a check", risk: "it breaks", reason, co
 const textOf = ({ facts, folded }) => [...facts, ...Object.values(folded)].join("\n");
 
 // The plan of an epic by the results of its sessions: `{ plan, outline, questions }`.
-const epic = async (results, input = {}) => {
+const epic = async (results, input = {}, choices = []) => {
   sessions = { "scout-web": done({ involved: true, digest: "web" }), ...results };
   asked = [];
   calls = {};
-  const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: answer }));
+  const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: choices.shift() ?? answer }));
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
-    prompts: { scout: "", architect: "{{digests}}", "plan-review": "" },
+    prompts: { scout: "", architect: "{{digests}}", "plan-review": "{{answers}}" },
     places: { root: { path: "/r" } }, repos: { web: { path: "/web" } }, inRepo: () => ({}),
     names: ["web"], about: () => "", owner, log: [],
   };
@@ -104,6 +104,23 @@ assert.match(calls["plan-2"].brief, /no seam/);
 // Refused by the architect after it, it goes to the owner with the reply and the plan.
 await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-3": done({ ...task, replies: refused("it has one") }) });
 assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
+
+// Clarifying the currency neither accepts a dispute nor dismisses the reviewer's finding.
+const currency = { choice: "answer", reason: "EUR" };
+const clarify = { ...task, question: "Which currency?" };
+for (const next of [task, { ...task, replies: refused("the check exists") }]) {
+  got = await epic({
+    ...twice, "plan-2-review-1": review(["blocking", "no check"]),
+    "plan-3": done({ ...clarify, replies: refused("the check exists") }), "plan-4": done(next),
+  }, {}, [currency, { choice: "stop" }]);
+  assert.match(calls["plan-4"].brief, /EUR/);
+  assert.equal(asked.length, 2);
+  assert.match(asked[0], /Which currency/);
+  assert.match(asked[1], /the check exists.*no check/s);
+  assert.match(got.stop, /owner ended/);
+}
+await epic({ "plan-1": done(clarify), "plan-2": done(task), "plan-2-review-1": review() }, {}, [currency]);
+assert.match(calls["plan-2-review-1"].brief, /Which currency.*EUR/s);
 
 // No valid answer stops the round before approval or a build, including on a revised plan.
 got = await epic({ "plan-1": done(task), "plan-1-review-1": dead }, { approvePlan: true });

@@ -21,7 +21,6 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "gh" && args.join(" ").includes("url title body viewerDidAuthor"))
     return done(null, JSON.stringify({ data: { resource: { url: issue, title: "build", body: "", viewerDidAuthor: false } } }), "");
   if (file === "gh" && args[0] === "api") return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), "");
-  if (file === "gh" && args[0] === "pr") return done(null, args[1] === "list" ? "[]" : "pull", "");
   if (file === "gh" && args[1] === "comment" && args.at(-1).includes("<!-- input ")) {
     assert.doesNotMatch(args.at(-1), /feature|worktrees|planReviewers/);
     return done(null, "saved", "");
@@ -78,30 +77,6 @@ try {
   await assert.rejects(run("nogit", { root: tmp, base: "main" }), /git rev-parse in .*not a git repository/);
   assert.equal(records.get("run-results/nogit").disposition, "stopped");
   assert.deepEqual(told.splice(0).map(([to]) => to), [issue, thread]);
-
-  // The branch moved after a loop passed. Both the PR and the program get the commit the loop reviewed.
-  const { finishOf } = await import("./epic-finish.mjs");
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
-  const remote = join(tmp, "o", "remote");
-  git("init", "-q", "--bare", remote);
-  git("remote", "add", "origin", remote);
-  const branch = "epic/test";
-  git("switch", "-qc", branch);
-  const base = git("rev-parse", "HEAD");
-  const commit = (message) => git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--allow-empty", "-qm", message);
-  commit("reviewed");
-  const head = git("rev-parse", "HEAD");
-  commit("later");
-  await finishOf({
-    input: { root, worktrees: { root } }, run: { id: "test" }, id: "test", branch, issue, task: "build", headline: "build",
-    prompts: { summary: "" }, log: [], places: { root: { path: root, base } }, tickets: {},
-    last: { root: { result: { disposition: "passed", head } } }, plan: { ...plan, repos: [{ repo: "root", task: "build", done: "built" }] },
-  }, "passed", "reviewed").run();
-  const [published] = records.get("run-results/test").repos;
-  assert.equal(published.pull, "pull");
-  assert.equal(published.head, head);
-  assert.equal(git("--git-dir", remote, "rev-parse", branch), head);
-  assert.notEqual(git("rev-parse", branch), head);
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

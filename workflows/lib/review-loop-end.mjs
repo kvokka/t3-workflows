@@ -1,10 +1,11 @@
 // The end of a run of review-loop.mjs: a summary of the whole task, sent to the thread that started the run, and the
 // run's result in the store.
+import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { LoopResult, Tree, fill, notify, resultOf, tree } from "./shell.mjs";
 import { step } from "./step.mjs";
 
-const { agent, stop } = T3;
+const { stop } = T3;
 const S = Schema;
 
 // `finish` and `end` of a run. `state` gives its task, headline and last result of the CI as they stand when the run
@@ -27,7 +28,7 @@ export const ending = ({ input, run, prompts, keep, workspaceOf, history, answer
           else outcome = `not passed: the tree changed after the gate (${reviewedHead} to ${at.head}, ${at.dirty} uncommitted paths)`;
         }
         where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
-        const summed = yield* agent.try("summary", {
+        const summed = yield* oneShot("summary", {
           project: input.project,
           workspace: workspaceOf(setup),
           model: input.summarizer ?? SUMMARIZER,

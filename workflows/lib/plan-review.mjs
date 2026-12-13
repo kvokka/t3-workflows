@@ -1,6 +1,6 @@
 // An epic's plan and a milestone built directly by a loop share the same review rounds.
 import { QUIET, REVIEW_TIMEOUT } from "./sessions.mjs";
-import { persist } from "./persist.mjs";
+import { checkTurn, persist } from "./persist.mjs";
 import { Findings, validFindings, findingsText, repliesText, weighing } from "./findings.mjs";
 import { bullets } from "./shell.mjs";
 
@@ -65,7 +65,9 @@ export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, sessi
       });
     const key = (i) => `${name}-review-${i + 1}`;
     const reviews = yield* Effect.all(reviewers.map((_, i) => start(key(i), i)), { concurrency: "unbounded" });
-    if (!reviews.some((r) => r.outcome === "done")) {
+    const recover = !reviews.some((r) => r.outcome === "done");
+    for (let i = recover ? 1 : 0; i < reviews.length; i++) yield* checkTurn(key(i), reviews[i]);
+    if (recover) {
       const result = yield* persist(
         key(0),
         (step, more, correction) => start(step, 0, more, correction),

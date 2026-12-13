@@ -42,7 +42,8 @@ After your loop the workflow runs on the stand: {{run}}.
   either that you come upon is for your report.
 - The stand is not up: its builds run while you write. Start no stand and run no end-to-end test. Check what needs
   none: that the tests build, and that `stack-e2e` selects them by name. When the workflow has run them, a test that
-  failed comes back to this loop with what it printed and the stand running.
+  failed comes back with its output and the stand running. A rebuilt epic on a different branch gets a new
+  repair loop on that branch.
 
 ## The milestone's task
 

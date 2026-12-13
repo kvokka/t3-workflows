@@ -3,6 +3,7 @@
 // No model reads a comment.
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
+import { versions } from "./lib/versions.mjs";
 import { Comment, commandOf, readAsked, readComment } from "./lib/commands.mjs";
 import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
 import { release } from "./lib/ownership.mjs";
@@ -54,7 +55,7 @@ const askedOf = (root, url) =>
 export default workflow(
   "github-comment",
   {
-    version: 10,
+    version: versions["github-comment"],
     payload: WebhookRequest,
     onEnd: (_, end) => release(end.id),
     // One run per comment, however often GitHub sends it.
@@ -102,7 +103,7 @@ export default workflow(
           return yield* step(
             "cancel",
             { returns: S.Void },
-            Effect.flatMap(runTree(found, live), (tree) => Effect.asVoid(Effect.all(tree.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`))))),
+            Effect.flatMap(runTree(live), (tree) => Effect.asVoid(Effect.all(tree.map((id) => T3.cancel(id, `The owner stopped it: ${said.url}`))))),
           );
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
         yield* step("stop", { returns: S.Void }, Effect.asVoid(Effect.all(live.map((id) => stopOf(id).set(said.url)))));
@@ -114,7 +115,7 @@ export default workflow(
       let settings = command === PROGRAM ? { goal } : {};
       if (going) {
         if (!found) return yield* reply("Nothing was started on this issue: `/t3 program` or `/t3 epic` starts it.");
-        const stuck = yield* step("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(found, live));
+        const stuck = yield* step("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
           if (changes) return yield* reply("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");

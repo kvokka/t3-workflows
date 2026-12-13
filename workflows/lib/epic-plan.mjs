@@ -65,6 +65,8 @@ export const planOf = (ctx) =>
     let reviewed = 0; // the rounds of review the plan had
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     let found = UNREVIEWED;
+    let disputed = [];
+    const answers = [];
     let expansions = 0;
     for (let n = 1; n <= PLANS + PLAN_REVIEWS + expansions && plan === null; n++) {
       const brief = n > 1
@@ -99,10 +101,13 @@ export const planOf = (ctx) =>
         (draft.root ? `\n\nChanged in the root: ${draft.root}` : "") +
         (draft.rest?.trim() ? `\n\nNot built by this epic, for a later one: ${draft.rest.trim()}` : "") +
         (draft.decisions?.length ? `\n\nFor the owner, left out of the plan:\n${bullets(draft.decisions)}` : "");
+      // A clarification may come with a refusal. Keep it until a fresh review or an explicit
+      // response to the findings (an empty list means the architect took them all).
+      if (draft.replies) disputed = draft.replies;
       // A plan with an open question waits for the owner's answer before it is reviewed.
       if (!draft.question && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
-        if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
+        if (disputed.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(disputed)}`;
         const review = yield* reviewOf({
           name: `plan-${n}`,
           tell,
@@ -113,6 +118,7 @@ export const planOf = (ctx) =>
           brief: fill(prompts["plan-review"], {
             task,
             repos: about(names),
+            answers: answers.join("\n") || "(none)",
             digests: scouts.digests(),
             plan: text,
             waits: draft.seams.flatMap((s, i) => s.afterPrevious ? [i + 1] : []).join(", ") || "(none)",
@@ -130,6 +136,7 @@ export const planOf = (ctx) =>
         });
         if (review.stop) return review;
         found = review.found;
+        disputed = [];
         if (review.back) {
           ({ earlier, said } = review.back);
           continue;
@@ -153,7 +160,7 @@ export const planOf = (ctx) =>
           }
         : planQuestion({
             found,
-            replies: draft.replies,
+            replies: disputed,
             approve: input.approvePlan,
             about: [`## ${draft.title}`, bullets(draft.repos.map((r) => `\`${r.repo}\`: ${r.done}`)), ...found.missing].join("\n\n"),
             plan: shown,
@@ -165,8 +172,11 @@ export const planOf = (ctx) =>
         const choice = Option.isSome(answer) ? answer.value.choice : draft.question ? "answer" : "approve";
         if (choice === "stop") return { stop: "the owner ended the run at the plan" };
         if (choice === "answer") {
-          // The owner has spoken on what stood: the next plan is not held to it again.
-          found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
+          if (Option.isSome(answer)) answers.push(`- Asked about ${draft.question || shown}\n  The owner answered: ${answer.value.reason}`);
+          if (!draft.question) {
+            found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
+            disputed = [];
+          }
           said = Option.isSome(answer)
             ? `The owner answered: ${answer.value.reason}`
             : "The owner left it unanswered: decide it yourself and say what you chose.";

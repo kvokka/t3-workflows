@@ -6,24 +6,25 @@
 //   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 //
 // Its design and its input: program/README.md. What the workflows share: README.md.
+import { versions } from "./lib/versions.mjs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ASKS, Issue, abandon, comment, foundIssue, gh, madeBy, marker, ownIssue, push, readIssue, sign } from "./lib/github.mjs";
+import { ASKS, abandon, comment, gh, madeBy, marker, push, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
-import { milestoneIssue, programBody } from "./lib/program-issue.mjs";
+import { cancelIssue, milestoneIssue, programIssue } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup, stopOf, tagOf } from "./lib/program-keys.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { release } from "./lib/ownership.mjs";
 import { setupOf } from "./lib/program-places.mjs";
-import { stopStands } from "./lib/program-stack.mjs";
+import { stopOnCancel } from "./lib/program-stack.mjs";
 import { FAILED, UNCHECKED } from "./lib/program-told.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { bullets, drainLoops, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { bullets, drainChildren, exec, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
 import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -40,20 +41,19 @@ const headlineOf = (root, goal) =>
 export default workflow(
   "program",
   {
-    version: 45,
+    version: versions.program,
     payload: Payload,
     asks: ASKS,
-    // A cancelled run cleans up after itself (T3 cancels the run it waits for with it): the stand it brought up goes
-    // down, and the program's issue and `thread` are told what happened and how to go on. An epic tells its own issue.
+    // A cancelled run drains its build and stops its own stand. The notice goes
+    // to the program's issue and `thread` with how to go on. An epic tells its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
+        yield* drainChildren(end.id);
         if (end.outcome !== "cancelled") return yield* release(end.id);
         const id = input.program ?? end.id.slice(0, 8);
-        yield* drainLoops(end.id);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
-        const down = yield* stopStands(end.id);
-        // As in the body: a root where the issue cannot be looked for (one not on GitHub) has none to tell.
-        const issue = input.issue ?? (yield* Effect.orElseSucceed(foundIssue(input.root, marker("program", id)), () => null))?.url;
+        const down = yield* stopOnCancel(end.id);
+        const issue = yield* cancelIssue(input, id);
         const text =
           `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
           "The run it waited for, if any, is cancelled with it. " +
@@ -72,32 +72,15 @@ export default workflow(
       const headline = yield* step("headline", { returns: S.String }, headlineOf(input.root, input.goal));
       if (input.thread) yield* subject({ threadId: input.thread });
       yield* T3.tags([tagOf(id)]);
-      // A program given no issue opens its own; one that cannot be opened (a root not on GitHub) holds nothing back.
-      const read = yield* step.try(
-        "issue",
-        { returns: Issue, retry: input.issue ? READ_RETRY : undefined },
-        input.issue
-          ? readIssue(input.root, input.issue)
-          : ownIssue(
-              input.root,
-              marker("program", id),
-              headline,
-              programBody(input.goal, branch),
-            ),
-      );
-      const issue = read.outcome === "done" ? read.value.url : null;
+      const read = yield* programIssue(input, id, headline);
+      const issue = read?.url ?? null;
       // An issue the program opened itself carries its marker: it is named as the program is and typed as an epic,
       // also one opened under another name. An issue the owner gave keeps its title and type.
-      const own = issue !== null && read.value.viewerDidAuthor && read.value.body.includes(marker("program", id));
-      const named = own ? headline : (read.value?.title ?? headline);
+      const own = issue !== null && read.viewerDidAuthor && read.body.includes(marker("program", id));
+      const named = own ? headline : (read?.title ?? headline);
       if (own) {
-        if (read.value.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
+        if (read.title !== headline) yield* step.try("gh-title", { returns: S.String }, gh(input.root, "issue", "edit", issue, "--title", headline));
         yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
-      }
-      if (input.issue && read.outcome === "failed") {
-        const reason = `the issue ${input.issue} cannot be read: ${read.reason}`;
-        yield* notify("notify", input.thread, `The program ${id} cannot go on: ${reason}`);
-        return yield* stop(reason);
       }
       const going = input.program && input.milestone === undefined;
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
@@ -173,12 +156,11 @@ export default workflow(
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
         `${setup.roadmap} in ${setup.worktree}.` +
-        (issue ? ` The program on GitHub: ${issue}` : ` It is not on GitHub: ${read.reason}`);
+        (issue ? ` The program on GitHub: ${issue}` : ` The program keeps its history in T3.`);
 
-      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, again, publish, end, asking });
+      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking });
       if (milestone.done) {
-        const pulls = yield* land(true, milestone.note);
-        yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${pulls}`);
+        yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${milestone.pulls}`);
         return { program: id, milestones: n - 1, branch, note: milestone.note };
       }
 
@@ -274,7 +256,6 @@ export default workflow(
         settled = yield* settle({
           ...qa,
           changes: checked.next.changes,
-          read,
           where,
           stored,
           passed,
@@ -297,7 +278,7 @@ export default workflow(
       // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
       // is shown by its summary.
-      const pulls = choice === "merge" ? yield* publish(`m${n}`, false, { published: true }) : "";
+      const pulls = choice === "merge" ? yield* publish(`m${n}`, { published: true }) : "";
       const short =
         [
           `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
@@ -334,7 +315,6 @@ export default workflow(
             ? Effect.succeed(null)
             : Effect.andThen(release(run.id), startRun(PROGRAM, `${id}/m${n + 1}`, {
                 ...input,
-                ...(issue ? { issue } : {}),
                 program: id,
                 milestone: n + 1,
                 milestones: left - 1,

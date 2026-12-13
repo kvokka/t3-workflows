@@ -8,13 +8,13 @@ import { recover, setupOf } from "./program-places.mjs";
 import { syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, drainLoops, hasBranch, runsOf, settled, showRun } from "./shell.mjs";
+import { LOOP, bullets, childrenOf, drainChildren, hasBranch, runsOf, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
 // The runs that built the program's milestones: epics, and the review loops of a root that is the only repository. A
 // program may hold both, when its root gained or lost a repository on the way: newest first by their keys.
-export const milestoneEpics = (id) =>
+const milestoneEpics = (id) =>
   Effect.gen(function* () {
     const runs = [...(yield* runsOf({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* runsOf({ workflow: LOOP, keyPrefix: `${id}/m` }))];
     return newestFirst(runs.filter((r) => MILESTONE_KEY.test(r.key)));
@@ -26,60 +26,59 @@ export const milestoneEpics = (id) =>
 // owner. Refused while any other run of the program is under way.
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
-    const runs = [...(yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) })), ...(yield* milestoneEpics(id))];
-    const busy = [];
-    const cancelled = [];
-    for (const { id, endedAt, status } of runs) {
-      if (id === self) continue;
-      if (endedAt !== null) {
-        if (status === "cancelled") cancelled.push(id);
+    const pending = [];
+    for (const parent of yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) })) {
+      if (parent.id === self) continue;
+      const current = parent.endedAt === null ? (yield* showRun(parent.id)).run : parent;
+      if (current.status === "cancelled") {
+        yield* settled(parent.id);
+        yield* drainChildren(parent.id);
+        // Cancellation can leave a stand behind, including one from a failed recovery.
+        yield* stopStands(parent.id);
         continue;
       }
-      const { run } = yield* showRun(id);
-      if (run.status === "cancelled") cancelled.push(id);
-      else if (run.endedAt === null) busy.push({ ...run, id });
-    }
-    for (const id of cancelled) {
-      yield* settled(id);
-      yield* drainLoops(id);
-    }
-    if (busy.length === 0) return [];
-    const retired = busy.filter((r) => r.retired);
-    for (const parent of busy.filter((r) => r.workflow !== LOOP))
-      for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${parent.id}/` })) {
-        if (loop.endedAt !== null) continue;
-        const { run } = yield* showRun(loop.id);
-        if (run.retired) retired.push({ ...run, id: loop.id });
+      if (current.endedAt !== null) continue;
+
+      // A retired child stops only its own family. A build still working for a
+      // retired program can leave useful work, so wait for it before replanning.
+      const busy = [{ ...current, id: parent.id }];
+      const retired = current.retired ? [...busy] : [];
+      for (const owner of busy) {
+        if (owner.workflow === LOOP) continue;
+        for (const { run } of yield* childrenOf(owner.id)) {
+          if (run?.endedAt !== null) continue;
+          const child = (yield* showRun(run.id)).run;
+          if (child.endedAt !== null) continue;
+          const row = { ...child, id: run.id };
+          if (child.retired) retired.push(row);
+          if (run.key.startsWith(`${id}/m`) && MILESTONE_KEY.test(run.key)) busy.push(row);
+        }
       }
-    // One milestone's build runs at a time, and its program's run waits for it: one of them retired stops both. A
-    // program's run retired while its build still works is waited for: the build's end may be good work.
-    // shortcut: a build that ends after its program's run was retired is planned again; take its result over (the
-    // owner's merge question) once that happens.
-    if (!retired.some((r) => r.workflow !== PROGRAM) && busy.some((r) => !r.retired))
-      return yield* Effect.fail(
-        new Error(
-          `the program ${id} is still under way: ` +
-            busy
-              .map((r) => `${r.workflow} ${r.id} (${r.status}${r.retired ? ", which T3 cannot go on with" : r.status === "paused" ? `: resume it, \`t3 workflow resume ${r.id}\`` : ""})`)
-              .join(", "),
-        ),
-      );
-    const why = (r) =>
-      r.retired
+      if (!retired.some((r) => r.workflow !== PROGRAM) && busy.some((r) => !r.retired))
+        return yield* Effect.fail(
+          new Error(
+            `the program ${id} is still under way: ` +
+              busy
+                .map((r) => `${r.workflow} ${r.id} (${r.status}${r.retired ? ", which T3 cannot go on with" : r.status === "paused" ? `: resume it, \`t3 workflow resume ${r.id}\`` : ""})`)
+                .join(", "),
+          ),
+        );
+      // Cancel a build with its own reason before its parent can cancel it.
+      for (const run of busy.reverse()) pending.push({ run, retired });
+    }
+    const ended = [];
+    for (const { run: r, retired } of pending) {
+      const reason = r.retired
         ? `the T3 server restarted without ${r.workflow}@${r.version}, the version the run started on, so it cannot go on ` +
           `(it was ${r.status}${r.detail ? `: ${r.detail}` : ""})`
         : `it waited for ${retired.map((x) => `${x.workflow} ${x.id}`).join(", ")}, which cannot go on`;
-    const ended = [];
-    // The build first: a program's run cancelled first would cancel it with its own reason.
-    for (const r of [...busy.filter((r) => r.workflow !== PROGRAM), ...busy.filter((r) => r.workflow === PROGRAM)]) {
-      const reason = why(r);
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
       yield* settled(r.id);
-      if (r.workflow !== LOOP) yield* drainLoops(r.id);
-      if (r.retired && r.workflow === PROGRAM) {
+      if (r.workflow !== LOOP) yield* drainChildren(r.id);
+      if (r.workflow === PROGRAM) {
         const down = yield* stopStands(r.id);
-        if (down) line += `; ${down.said}`;
+        if (down) line += `; ${down}`;
       }
       ended.push(line);
     }

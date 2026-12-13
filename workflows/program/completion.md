@@ -2,7 +2,8 @@
 
 {{reviewPolicy}}
 
-Read the original goal, the roadmap and relevant decisions on the merged program branches.
+Read the original goal, the roadmap and relevant decisions at the exact commits listed below.
+Use those commits for all evidence, even if a local branch moves.
 {{source}}
 Check each criterion against the code and what the cited tests or documentation actually prove. Look for open
 obligations and unresolved failures or missing checks in the milestone reports, including earlier milestones.

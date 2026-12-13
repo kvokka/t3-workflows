@@ -29,10 +29,10 @@ function containers(id) {
 }
 
 function logsOf(id, evidence) {
-  // program-stand names each attempt <milestone>-<check>. Only list fixed script names in that attempt.
+  // Owner previews use the round, checks use an attempt number and may reread scripts after a loop.
   if (typeof evidence !== "string" || basename(dirname(evidence)) !== `epic-${id}`) return "unknown (missing attempt)";
   const tag = basename(evidence);
-  if (!/^\d+-\d+$/.test(tag)) return "unknown (invalid attempt)";
+  if (!/^\d+(?:-again\d+|-\d+(?:-written|-fixed)?)?$/.test(tag)) return "unknown (invalid attempt)";
   try {
     const files = readdirSync(join(tmpdir(), `stand-${id}`, tag), { withFileTypes: true })
       .filter((file) => file.isFile() && /^stack-(build|up|e2e|down)\.(out|log)$/.test(file.name))

@@ -4,6 +4,7 @@
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
 //
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
+import { versions } from "./lib/versions.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CODER, REVIEWER, existingWorktree } from "./lib/sessions.mjs";
@@ -33,7 +34,7 @@ const label = (text, full) => full || text.length <= 200 ? text : `${text.slice(
 export default workflow(
   LOOP,
   {
-    version: 40,
+    version: versions["review-loop"],
     payload: Payload,
     asks: ASKS,
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.

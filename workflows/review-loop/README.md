@@ -231,6 +231,9 @@ raises a budget: it is the owner's.
 ## The end
 
 A run ends when review passes, the owner stops it or the next required check would exceed its limit.
+If an interrupt is unconfirmed, the run checks the previous thread before starting another session,
+including the summary. A busy or unreadable thread pauses the run and keeps its checkout reserved.
+See [worktree ownership](../README.md#worktree-ownership).
 A low score never passes by exhaustion. A summarizer then writes, from every report and review of the run, one
 summary of the whole task (what is done, what stays open, what the owner decided, what comes next), which the run
 sends to `thread` with `t3 thread send`. The result (how it ended, the branch, `HEAD`, the score, the summary) is in

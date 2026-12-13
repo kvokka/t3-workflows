@@ -34,7 +34,9 @@ A workflow starts another by name with `T3.start`. A program starts its next mil
 waits for a build, or an epic waits for a loop, `child` in `lib/shell.mjs` keeps the run id for continuation,
 accounting and the full result in the store, even when the child stops. Each child has its own searchable row in
 **All runs**. The waiting step shows progress and passes on cancellation. After a child is cancelled it waits for
-the child's steps to settle before returning the worktree.
+the child's steps to settle before returning the worktree. The parent reserves the workflow and exact key
+before dispatch and records the returned run id. Cancellation also checks this record when the waiting step
+never began. A lost start reply can be recovered by the reserved pair.
 
 `T3.invoke` groups a child's questions under its parent. Its result gives the value on completion and a reason
 on stop or cancellation. The caller also needs the child id and a way to wait for cleanup after cancellation.
@@ -51,8 +53,10 @@ It cannot prevent edits by hand or from a different server.
 A program or epic lends a tree to the child it waits for. The parent's `/start` step must name that child.
 When the child finishes, the parent owns the tree again. A program hands off its trees before starting
 the next milestone. After cancellation, reuse waits for cleanup and any agent stops still pending in T3.
-A retired definition has no cleanup step. The run's steps must predate this server process and no agent may
-still be running. A failed cleanup is visible in `t3 workflow show <run>` and blocks reuse.
+A restart can precede the first cleanup attempt. A cancellation on the registered version still needs a
+completed `onEnd`. A retired definition cannot run that step. Either way, a failed agent step can still hold a
+writer. The workflow checks the thread id in the journal and waits for a terminal state with no active turn
+or background tasks. Failed cleanup and outstanding stands block reuse. Inspect `t3 workflow show <run>`.
 
 ## Preparing a project
 
@@ -251,7 +255,9 @@ A question has no deadline: a run waits for its answer, and so does the run that
 For a stuck session the issue and watcher get the failure class, the action and a link to the run on the local
 T3 server. The provider error, last messages and worktree details stay in T3. Keep them private.
 T3 corrects a rejected submission in its own thread. If it still needs help, `again` asks that thread
-for the result alone. For other failures `again` confirms that the previous session has ended.
+for the result alone. After other failures the workflow checks that the thread stopped, including when you
+choose `stop` or withdraw. If that check pauses, inspect `t3 thread show <thread>` and resume the failed step
+once the thread is idle.
 
 ### What you see, and what to do
 
@@ -286,12 +292,15 @@ GitHub is reached through `gh`, run in each repository's own checkout, which is 
 (`lib/github.mjs`). A step may run twice and makes nothing twice: what a run made carries a hidden marker
 (`<!-- t3 epic <run> <repository> -->`), and a step looks for it, for the branch's open pull request or for the
 relation before it writes. The workflow reads every page of comments and checks that its own account wrote
-the issue or comment carrying a marker. An `issue` that cannot be read ends an epic or a program. A sub-issue that cannot be made
+the issue or comment carrying a marker. An unreadable `issue` ends an epic and pauses a program. A sub-issue that cannot be made
 pauses them, and so does an epic's plan that cannot be posted; a program's comment on its plan that fails stands in the
 journal alone, and the milestone is built. The issue of a milestone that cannot be closed pauses the program: it is the
 record that the milestone is settled. A merged milestone also waits for its accepted commits on every
-participating origin. The program checks the commits again on recovery. Publishing previews and opening
-pull requests remain best effort.
+participating origin. The program checks the commits again on recovery. A failed draft preview stays in the journal.
+For a passed standalone epic or a completed program, delivery to GitHub must succeed for every changed
+repository before the issue can enter review. A paused step retries the missing delivery. The workflow
+checks the PR's source repository, branch, commit and default target branch before marking it ready and
+checks again afterwards. Workflow pushes send only the requested branch, even with `push.followTags` enabled.
 
 ## Where things are
 
@@ -301,6 +310,8 @@ pull requests remain best effort.
 | A program's work | the branch `program/<id>` of the root and of every repository, each with a worktree, `~/.t3/worktrees/<repository>/program-<id>`; a milestone that a review loop builds, `milestone/<program id>-m<n>[-<attempt>]` there |
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
+| A child awaiting cleanup | T3's store, `children/<workflow>/<key>` with the parent and child run ids |
+| A program's history location | T3's store, `program/<id>/issue` with the issue URL, a pending lookup or local mode |
 | The board of requests | T3's store, `epic/<id>/board` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
@@ -351,7 +362,7 @@ failures and missing results all go to the owner. A second failure also goes to 
 | What is counted | At most | Then |
 |---|---|---|
 | rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist). A newly scouted group adds a planning turn | the epic ends without a plan |
-| rounds of planning of a milestone | 3 including replies to the owner and corrections after a failed goal check, 5 where the milestone's task is reviewed | the program ends |
+| rounds of planning of a milestone | 3 including replies to the owner and corrections after a failed goal check, 5 where the milestone's task is reviewed, plus a turn for each extra batch of comments waiting at the start | the program ends |
 | reviews of a plan | 2 | it is built, or the owner is asked when the architect refuses a blocking finding |
 | full CI cycles of a loop | `ciCycles`, default 15 | a green result can still reach review, another required cycle [ends the run](review-loop/README.md#the-end) |
 | independent reviews of a loop | `reviews`, default 3 | the final review must pass |
@@ -389,7 +400,7 @@ JSON. Give a read `retry: READ_RETRY` for one more try on failure or exception. 
 `step.try` returns a failure. Leave it off any step that can write, publish, start a run or cancel one. A run
 paused at a failed step has its own [resume policy](#what-you-see-and-what-to-do).
 
-Raise a workflow's `version` when its body changes, also by a change of `lib/` that renames, adds or reorders the
+Raise a workflow's `version` in [lib/versions.mjs](lib/versions.mjs) when its body changes, also by a change of `lib/` that renames, adds or reorders the
 steps a helper makes (`persist`, `child`, `live`, a phase in `lib/<workflow>-*.mjs`): then that of every workflow that imports
 it.
 

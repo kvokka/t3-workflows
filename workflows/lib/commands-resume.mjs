@@ -3,12 +3,11 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { readConfig, worktreePath } from "./epic-repos.mjs";
-import { EPIC, PROGRAM, branchOf } from "./program-keys.mjs";
+import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { recover, shelve } from "./program-places.mjs";
-import { milestoneEpics } from "./program-resume.mjs";
 import { claim, verifyTree } from "./ownership.mjs";
-import { LOOP, drainLoops, exec, findRun, git, runsOf, settled, showRun } from "./shell.mjs";
+import { childrenOf, drainChildren, exec, findRun, git, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -16,19 +15,17 @@ const S = Schema;
 // run T3 no longer has the version of cancels no more. `paused`: those of them a failed step holds; `retired`: whether
 // T3 no longer has the version of one.
 export const Stuck = S.Struct({ tree: S.Array(S.String), paused: S.Array(S.String), retired: S.Boolean });
-export const runTree = ({ workflow, id }, live) =>
+export const runTree = (live) =>
   Effect.gen(function* () {
-    const builds = workflow === PROGRAM ? (yield* milestoneEpics(id)).filter((r) => r.endedAt === null) : [];
-    const tree = new Set([...live, ...builds.map((r) => r.id)]);
-    // A program can have its own stand and e2e loops as well as the loops of its milestone's epic.
-    for (const parent of [...tree])
-      for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${parent}/` }))
-        if (loop.endedAt === null) tree.add(loop.id);
+    const tree = new Set(live);
+    for (const parent of tree)
+      for (const { run } of yield* childrenOf(parent))
+        if (run?.endedAt === null) tree.add(run.id);
     return [...tree];
   });
-export const stuckOf = (found, live) =>
+export const stuckOf = (live) =>
   Effect.gen(function* () {
-    const tree = yield* runTree(found, live);
+    const tree = yield* runTree(live);
     const known = [];
     for (const id of tree) known.push((yield* showRun(id)).run);
     return {
@@ -50,7 +47,7 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
     for (const id of ids) {
       const previous = yield* findRun({ workflow: EPIC }, (r) => r.id === id);
       if (previous?.endedAt === null || previous?.status === "cancelled") yield* settled(id);
-      yield* drainLoops(id);
+      yield* drainChildren(id);
     }
     const epics = ids.map((id) => ({ id, workflow: EPIC }));
     const { repos } = yield* readConfig(root, true, base);

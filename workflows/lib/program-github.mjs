@@ -1,8 +1,9 @@
 // What a run of a program tells (program.mjs): the thread that started it, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { comment, doneUnder, hasCommits, marker, ofRepo, pullRequest, push, questions, sign, subIssues } from "./github.mjs";
-import { bullets, notify } from "./shell.mjs";
+import { Said, unread, comment, delivery, doneUnder, hasCommits, marker, pullRequest, push, questions, readyPulls, sign, subIssues } from "./github.mjs";
+import { verifyGoal } from "./program-completion.mjs";
+import { bullets, git, notify } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { stop } = T3;
@@ -17,63 +18,86 @@ export const reporting = (c) => {
   const status = (name, of, to) => (of ? step.try(name, { returns: S.String }, sign(input.root, of, { status: to })) : Effect.void);
   // After a merge the accepted commits are already on origin. Opening drafts must not push
   // a local branch which could have moved since then. Plan previews and final edits still need a push.
-  const branches = (tag, published) =>
+  const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
       // epic.json may name the root itself, as `root`: it is pushed once.
       for (const [name, path] of Object.entries({ root: input.root, ...c.setup.repos })) {
-        const base = input.base ?? "HEAD";
-        const check = published ? hasCommits(path, `refs/heads/${branch}`, base) : push(path, branch, base);
-        const result = yield* step.try(`gh-branch-${tag}-${name}`, { returns: S.Boolean }, check);
+        const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
+          const head = goal ? goal.heads[name] : yield* git(path, "rev-parse", `refs/heads/${branch}`);
+          const base = goal ? goal.bases[name] : input.base ?? "HEAD";
+          const changed = yield* (published ? hasCommits(path, head, base) : push(path, branch, base, head));
+          return changed ? head : null;
+        }));
         pushed.push({ name, path, ...result });
       }
       return pushed;
     });
   // The program's branches on GitHub and a pull request per repository from each, a draft while the goal is not
   // reached; the list of them, for the issue, the owner and the thread.
-  const publish = (tag, reached, { published = false } = {}) =>
+  const deliver = (tag, { published = false, goal, shown } = {}) =>
     Effect.gen(function* () {
-      if (issue === null || c.setup === null) return "";
+      if (issue === null || c.setup === null) return { pulls: "" };
       const pulls = [];
-      const live = (yield* branches(tag, published)).filter((p) => p.outcome === "failed" || p.value);
+      const ready = [];
+      const live = (yield* branches(tag, published, goal)).filter((p) => p.outcome === "failed" || p.value);
       const listed = yield* step.try(`gh-milestones-${tag}`, { returns: S.Array(S.String), retry: READ_RETRY }, subIssues(input.root, issue));
       const milestones = listed.outcome === "done" ? bullets(listed.value) : "";
       // The merge of a pull request closes the program's issue only when it lands the whole program: the goal
       // reached, one pull request, and an issue that is the program's own. Until then no body holds a word
       // that closes it, so a merge midway, or of one repository of several, leaves it open.
-      const closes = reached && own && live.length === 1;
+      const closes = goal && own && live.length === 1;
       // Each pull request closes, and so links, the issues of its own repository that the merged milestones closed.
       const done = yield* step.try(`gh-done-${tag}`, { returns: S.Array(S.String), retry: READ_RETRY }, doneUnder(input.root, issue));
-      for (const { name, path, outcome, reason } of live) {
+      for (const { name, path, outcome, reason, value: head } of live) {
         const opened =
           outcome === "failed"
             ? { outcome, reason }
-            : yield* step.try(
-                `gh-pull-${tag}-${name}`,
-                { returns: S.String },
-                Effect.flatMap(ofRepo(path, done.outcome === "done" ? done.value : []), (mine) =>
-                  pullRequest(path, branch, {
-                    title: named,
-                    draft: !reached,
-                    body:
-                      `What the program \`${id}\` built in this repository: its branch holds the milestones merged so far.\n\n` +
+            : yield* delivery(
+                goal, `gh-pull-${tag}-${name}`, S.String,
+                pullRequest(path, branch, head, {
+                  title: named,
+                  draft: !goal,
+                  body: (repo) => {
+                    const mine = done.outcome === "done" ? done.value.filter((u) => u.startsWith(`${repo}/issues/`)) : [];
+                    return `What the program \`${id}\` built in this repository: its branch holds the milestones merged so far.\n\n` +
                       (milestones ? `The milestones of the program:\n\n${milestones}\n\n` : "") +
                       mine.map((url) => `Closes ${url}\n`).join("") +
-                      `${mine.length ? "\n" : ""}${closes ? "Closes" : "Part of"} ${issue}.`,
-                  }),
-                ),
+                      `${mine.length ? "\n" : ""}${closes ? "Closes" : "Part of"} ${issue}.`;
+                  },
+                }),
               );
+        if (goal) ready.push({ path, head, url: opened.value });
         pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`}`);
       }
-      return `\n\n🔀 **Pull requests${reached ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}`;
+      if (goal) {
+        // A failed delivery can resume long after review. A read saved before the
+        // pause says nothing about instructions that arrived during it.
+        const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
+          const latest = yield* unread(input.root, issue, shown);
+          if (latest.comments.length) return latest;
+          yield* verifyGoal(c, goal);
+          yield* readyPulls(branch, ready);
+          return latest;
+        }));
+        if (pending.comments.length) return { pending };
+        if (ready.length) {
+          const latest = yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
+          if (latest.comments.length) return { pending: latest };
+          yield* status("gh-status-end", issue, "In review");
+        }
+      }
+      return { pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
     });
+  const publish = (tag, options) => Effect.map(deliver(tag, options), (result) => result.pulls);
   // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its
   // result, for the thread.
-  const land = (reached, note) =>
+  const land = (goal, note, round, shown) =>
     Effect.gen(function* () {
-      if (issue === null || c.setup === null) return "";
-      const list = yield* publish("end", reached);
-      if (reached) yield* status("gh-status-end", issue, "In review");
+      if (goal) yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
+      if (issue === null || c.setup === null) return { pulls: "" };
+      const result = yield* deliver(goal ? `end-${round}` : "end", { goal, shown });
+      if (result.pending) return result;
       yield* step.try(
         "gh-end",
         { returns: S.String },
@@ -81,13 +105,13 @@ export const reporting = (c) => {
           input.root,
           issue,
           marker("program", id, "end", run.id),
-          `## The program \`${id}\`: ${reached ? "the goal is reached" : `ended at milestone ${n}`}\n\n${reached ? "🏁" : "⏸️"} ${note}${list}`,
+          `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${result.pulls}`,
         ),
       );
-      return list;
+      return result;
     });
   const end = (reason) =>
-    Effect.flatMap(land(false, reason), (pulls) => Effect.flatMap(tell("notify", `${reason}${pulls}`), () => stop(reason)));
+    Effect.flatMap(land(null, reason), ({ pulls }) => Effect.flatMap(tell("notify", `${reason}${pulls}`), () => stop(reason)));
 
   const asking = questions(input.root, issue, run.id, input);
   return { tell, status, publish, land, end, asking };

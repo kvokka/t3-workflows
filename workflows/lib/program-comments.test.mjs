@@ -1,0 +1,94 @@
+// A comment must reach a planning turn before the goal can pass or GitHub gets a receipt.
+import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { mock } from "node:test";
+import { fakeStep } from "./test-runtime.mjs";
+
+const issue = "https://github.com/o/product/issues/1";
+const comment = (n) => ({
+  id: String(n), url: `${issue}#issuecomment-${n}`, createdAt: "today", authorAssociation: "OWNER",
+  author: { login: "owner" }, reactionGroups: [], body: `instruction #${n}.`,
+});
+const done = { done: true, note: "Export complete", coverage: [{ criterion: "Report", repo: "root", file: "guide", line: 1 }] };
+const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
+let messages, turns, plans, reviews, receipts, unavailable, pending;
+mock.method(childProcess, "execFile", (file, args, options, callback) => {
+  if (file === "git") {
+    if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
+    if (args[0] === "cat-file") return callback(null, "Report", "");
+    throw new Error(args.join(" "));
+  }
+  assert.equal(file, "gh");
+  assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
+  if (args[3].includes("addReaction")) {
+    receipts.push(args.at(-1).slice(3));
+    return callback(null, "", "");
+  }
+  assert.ok(args.includes(`url=${issue}`));
+  if (unavailable) return callback({ code: 1 }, "", "service unavailable");
+  const comments = { nodes: messages, pageInfo: { hasNextPage: false } };
+  callback(null, JSON.stringify({ data: { resource: { comments } } }), "");
+});
+syncBuiltinESMExports();
+const step = T3.step;
+T3.step = fakeStep((name, options, body) => {
+  if (name.startsWith("heard")) assert.deepEqual(options.retry, { times: 1 });
+  return step(name, options, body);
+});
+T3.agent = { try: (name, { brief }) => Effect.sync(() => {
+  const review = name.startsWith("completion-");
+  (review ? reviews : plans).push(brief);
+  const action = turns.shift();
+  assert.ok(action, `unexpected ${name}`);
+  return { outcome: "done", thread: "t", value: typeof action === "function" ? action() : action };
+}) };
+const { architect } = await import("./program-architect.mjs");
+const run = (count, ...answers) => {
+  unavailable = false;
+  turns = answers;
+  messages = Array.from({ length: count }, (_, i) => comment(i + 1));
+  plans = [];
+  reviews = [];
+  receipts = [];
+  const root = "/tmp/o/product";
+  return architect({
+    input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
+    setup: { worktree: root, repos: {}, places: { root } },
+    land: () => Effect.succeed({ pulls: "", pending }),
+    prompts: { milestone: "{{said}}", completion: "{{comments}}" }, end: (reason) => Effect.fail(new Error(reason)),
+  }).run();
+};
+
+assert.ok((await run(21, done, done, { gaps: [] })).done);
+assert.doesNotMatch(plans[0], /#21\./);
+assert.match(plans[1], /#21\./);
+assert.doesNotMatch(plans[1], /#20\./);
+assert.equal(reviews.length, 1);
+assert.match(reviews[0], /#1\..*#21\./s);
+assert.deepEqual(receipts, messages.map((c) => c.id));
+
+// Remaining messages still belong to the next milestone when the architect plans a build.
+assert.equal((await run(41, done, build)).done, false);
+assert.deepEqual(receipts, messages.slice(0, 40).map((c) => c.id));
+assert.deepEqual(reviews, []);
+
+const duringReview = () => {
+  messages.push(comment(2));
+  return { gaps: [] };
+};
+assert.equal((await run(1, done, duringReview, build)).done, false);
+assert.match(plans[1], /#2\./);
+assert.deepEqual(receipts, ["1", "2"]);
+
+await assert.rejects(run(1, done, () => {
+  unavailable = true;
+  return { gaps: [] };
+}), /service unavailable/);
+assert.deepEqual(receipts, []);
+assert.equal(plans.length, 1);
+
+pending = { comments: [comment(2)], remaining: 0 };
+assert.equal((await run(1, done, { gaps: [] }, build)).done, false);
+assert.match(plans[1], /#2\./);
+assert.deepEqual(receipts, ["1", "2"]);
