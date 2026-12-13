@@ -31,6 +31,8 @@ Follow the [test rules](rules-tests.md#what-to-run-and-when) before running a co
 
 Show the same scenario in the PR and to the owner. Show a fault where you report it. Use the `before-after:before-after`
 skill for repeatable terminal and browser comparisons on trusted commits. Keep shared checkouts in place.
+If delegating a comparison, give only the assigned helper the skill name, both commit IDs, the scenario
+and access limits. Review both images and, for terminal captures, both exit codes before sharing.
 For plain CLI output you may quote the command and result verbatim in a fenced block. Show visual behaviour
 and rendered comments with actual screenshots. Use synthetic data and check for private material before
 sharing. Keep trial files outside the change.

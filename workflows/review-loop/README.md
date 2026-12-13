@@ -40,6 +40,10 @@ Both `helper` and [`writer`](#published-text) keep their [configured settings](.
 For other native subagents the coder chooses low, medium or high reasoning effort before delegating.
 It checks the evidence and resolves any gaps even when a subagent reports success.
 
+For a visual comparison the coder can use [before-after](../../README.md#subagents) itself or assign the
+capture to `helper` on Codex or `coder:helper` on Claude. The reviewer inspects the resulting evidence.
+QA captures the running stand alone.
+
 When a message exceeds [T3’s limit](../README.md#limits), the loop first shortens log output,
 keeping the commit and log paths. If necessary, it links a read-only copy of the wave’s shared rules.
 The task, owner answers and blocking findings stay in the message. If the remaining brief still cannot fit,

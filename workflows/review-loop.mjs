@@ -248,6 +248,7 @@ export default workflow(
           ).join("") + (shown.length < ran.length ? ` Another ${ran.length - shown.length} skipped for the same reason.` : "");
       };
       const first = (inherited?.round ?? 0) + 1;
+      const helper = CODER.instanceId === "claude-coder" ? "coder:helper" : "helper";
       // Stand and E2E loops inherit the history after the build has taken over the work.
       const recoverWork = begun && (input.epic || MILESTONE_KEY.test(input.waited?.key));
       const told = (round, rows, reviewEvidence) => ({
@@ -305,7 +306,7 @@ export default workflow(
           `coder-${round}`,
           (name, more, correction) =>
             session(name, `coder r${round}`, CODER, CODER_TIMEOUT, coderResult(input.epic && { ...input.epic, gaps }, board),
-              prompts.coder, { ...told(round, board), codex: prompts.codex?.trim() ?? "", returned }, more, correction),
+              prompts.coder, { ...told(round, board), codex: prompts.codex?.trim() ?? "", helper, returned }, more, correction),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);

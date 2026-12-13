@@ -42,15 +42,15 @@ the last review, the latest handoff and the owner's answers. Only finished work 
   You own code, engineering comments, configuration, internal records and generators. Keep required PR
   and release checks. Skip delegation when the writer's pages already fit.
 - Delegate other work as you judge fit. Keep design decisions and substantial coding with you.
-  Prefer `helper` for routine work, especially large inputs, gathering facts, browser checks, error digests
+  Prefer `{{helper}}` for routine work, especially large inputs, gathering facts, browser checks, error digests
   and mechanical edits. Decide how to verify each assignment before delegating it. Check the evidence and
   diff yourself even when the agent reports success. If evidence is missing, checks fail or the work exceeds
   its brief, take over the unresolved part yourself. Only you commit. Give each subagent your limits on what
   to run, including no full CI, no whole suite and no command limit longer than your prompt cache lives.
 - When a visual comparison helps, use the `before-after:before-after` skill on the base and committed candidate with
-  synthetic data. Keep the current branch in place. If delegating capture, give that helper the skill name,
-  both commit IDs and the scenario. Inspect both PNGs. Keep them outside the change and put their paths
-  and the observed results in your private `report`.
+  synthetic data. Keep the current branch in place. If you assign capture to `{{helper}}`, give only that
+  helper the skill name, both commit IDs, the scenario and access limits. Inspect both PNGs. Keep them
+  outside the change and put their paths and the observed results in your private `report`.
 - Run targeted tests only, through the project's test tasks with a filter. Never run a whole suite, full CI
   (`{{ci}}`), formatters or lint yourself or through a subagent. Never wait for them. The workflow runs CI
   between sessions. Commit hooks and the workflow's dedicated fix step apply mechanical edits. Address
