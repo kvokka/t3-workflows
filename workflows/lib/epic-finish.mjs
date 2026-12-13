@@ -2,8 +2,9 @@
 // for the run that waits for it, the worktrees it no longer needs, and the thread told.
 import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
-import { comment, delivery, marker, mergeOrder, pullRequest, push, readyPulls, sign } from "./github.mjs";
-import { bullets, fill, git, loopPassed, notify, numbered, resultOf } from "./shell.mjs";
+import { comment, delivery, marker, mergeOrder, pullRequest, push, setPulls, sign } from "./github.mjs";
+import { bullets, fill, git, loopPassed, notify, numbered, publicStep, resultOf } from "./shell.mjs";
+import { rootAt } from "./epic-rules.mjs";
 import { removeWorktree } from "./epic-repos.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
 import { needs } from "./epic-text.mjs";
@@ -15,6 +16,7 @@ const S = Schema;
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
     const { input, run, id, branch, task, headline, issue, prompts, log, places, last, tickets, config, plan } = ctx;
+    const pinned = plan && !plan.repos.some((r) => r.repo === "root") ? ctx.snapshot.head : null;
     const repos = [];
     for (const [repo, place] of Object.entries(places)) {
       const result = last[repo]?.result;
@@ -22,7 +24,7 @@ export const finishOf = (ctx, disposition, outcome) =>
         repo,
         path: repo === "root" ? input.root : config.value.repos[repo].path,
         worktree: place.path,
-        head: loopPassed(result) ? result.head : yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD")),
+        head: repo === "root" && pinned ? pinned : loopPassed(result) ? result.head : yield* step(`end-tree-${repo}`, { returns: S.String }, git(place.path, "rev-parse", "HEAD")),
         issue: tickets[repo] ?? null,
         pull: null,
       });
@@ -31,7 +33,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     let brief = null;
     const rest = plan?.rest?.trim() || null;
     if (places.root) {
-      const summed = yield* oneShot("summary", {
+      const summed = yield* oneShot(run.id, "summary", {
         project: input.root,
         workspace: existingWorktree(places.root.path, branch),
         model: input.summarizer ?? SUMMARIZER,
@@ -52,9 +54,10 @@ export const finishOf = (ctx, disposition, outcome) =>
         }),
       });
       if (summed.outcome === "done") brief = { done: summed.value.done, owner: summed.value.owner };
-      summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.reason})`;
+      summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.notice})`;
     }
     // A passed epic waits for each changed repository. A failed build still reports its available drafts.
+    if (pinned) yield* step("accepted-root", { returns: S.String }, rootAt(places.root.path, branch, pinned));
     const pulls = new Map();
     if (issue && plan) {
       const required = disposition === "passed";
@@ -65,7 +68,10 @@ export const finishOf = (ctx, disposition, outcome) =>
       for (const repo of landing) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);
-        const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, push(repo.worktree, branch, places[name].base, repo.head));
+        const pushed = yield* delivery(required, `gh-push-${name}`, S.Boolean, Effect.andThen(
+          name === "root" && pinned ? rootAt(repo.worktree, branch, pinned) : Effect.void,
+          push(repo.worktree, branch, places[name].base, repo.head),
+        ));
         if (pushed.outcome === "done" && !pushed.value) continue;
         const opened =
           pushed.outcome === "failed"
@@ -84,19 +90,22 @@ export const finishOf = (ctx, disposition, outcome) =>
                 }),
               );
         if (opened.outcome === "done") repo.pull = opened.value;
-        pulls.set(name, opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`);
+        const failedStep = pushed.outcome === "failed" ? `gh-push-${name}` : `gh-pull-${name}`;
+        pulls.set(name, opened.outcome === "done" ? opened.value : publicStep(run.id, failedStep, "Pull request unavailable"));
       }
       if (required && pulls.size) {
         const ready = landing.filter((r) => r.pull).map((r) => ({ path: r.worktree, head: r.head, url: r.pull }));
-        yield* step("gh-ready", { returns: S.Void }, readyPulls(branch, ready));
+        yield* step("gh-ready", { returns: S.Void }, setPulls(branch, ready));
       }
-      yield* step.try(
-        "gh-end",
-        { returns: S.String },
+    }
+    if (issue) {
+      yield* delivery(
+        !input.waited, "gh-end", S.String,
         comment(
           input.root,
           issue,
-          marker("epic", run.id, "end"),
+          marker("epic", run.id, "end", disposition),
+          !plan ? `The epic \`${id}\` stopped: ${outcome}` :
           `## The epic \`${id}\` ${disposition}: ${outcome}\n\n${disposition === "passed" ? "✅" : "⚠️"} ${summary ?? ""}\n\n` +
             (rest ? `🧩 **Not built here, for a later epic**\n\n${rest}\n\n` : "") +
             (input.push === false
@@ -107,7 +116,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       );
       // The owner's turn: the pull requests wait for their review. Under a program the issue is a milestone's,
       // and the program says where it stands.
-      if (required && pulls.size)
+      if (disposition === "passed" && pulls.size)
         yield* step.try("gh-review", { returns: S.String }, sign(input.root, issue, { status: "In review" }));
     }
     yield* step(

@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, fakeStep, records } from "./test-runtime.mjs";
+import { git, fakeAge, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "epic-input-"));
 const root = join(tmp, "o", "root");
@@ -36,7 +36,7 @@ const plan = { title: "build", root: "", criteria: ["built"], seams: [], repos: 
 Object.assign(T3, {
   subject: () => Effect.void,
   stop: (reason) => Effect.fail(new Error(reason)),
-  agent: { try: (name) => Effect.succeed(name === "plan-1" ? { outcome: "done", value: plan } : { outcome: "failed", reason: "no session" }) },
+  agent: { try: (name) => Effect.succeed(name === "plan-1" ? { outcome: "done", value: plan } : { outcome: "failed", reason: "PRIVATE-provider-error" }) },
 });
 
 try {
@@ -71,7 +71,10 @@ try {
     assert.equal(result.outcome, reason);
     assert.deepEqual(result.repos.map((r) => r.repo), prepared);
     assert.deepEqual(told.map(([to]) => to), [issue, thread]);
-    for (const [, message] of told.splice(0)) assert.ok(message.includes(reason));
+    for (const [, message] of told.splice(0)) {
+      assert.ok(message.includes(reason));
+      assert.doesNotMatch(message, /PRIVATE-provider-error/);
+    }
   };
 
   await stopped("missing", { base: "feature" }, `the base "feature" names no commit in ${root}`, []);
@@ -99,18 +102,40 @@ try {
     const runId = `attempt-${started.length}`;
     runs.push({ id: runId, workflow, key, title: "Build", status: started.length === 4 ? "completed" : "stopped", endedAt: "then" });
     if (started.length === 2) records.set(keptKey(runId), { task: input.task });
-    else records.set(`run-results/${runId}`, started.length === 4
-      ? { disposition: "passed", outcome: "passed" } : { disposition: "stopped", outcome: "setup failed" });
+    else records.set(`run-results/${runId}`, {
+      worktree: api, branch: "epic/trial", head: git(api, "rev-parse", "HEAD"), score: null, summary: null,
+      ...(started.length === 4
+      ? { disposition: "passed", outcome: "passed" } : { disposition: "stopped", outcome: "setup failed" }),
+    });
     return { runId };
   });
+  git(root, "switch", "-qc", "epic/trial");
+  const { snapshotOf } = await import("./epic-rules.mjs");
+  const snapshot = await snapshotOf(root, "epic/trial").run();
+  mkdirSync(join(root, "engineering/system"), { recursive: true });
+  writeFileSync(join(root, "engineering/system/rules.md"), "New rules");
+  await assert.rejects(snapshotOf(root, "epic/trial").run(), /uncommitted/);
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "docs: commit rules");
+  await assert.rejects(snapshotOf(root, "epic/trial", snapshot.head).run(), /Expected a clean/);
+  await assert.rejects(snapshotOf(root, "other").run(), /Expected a clean other/);
+  const accepted = await snapshotOf(root, "epic/trial").run();
+  const { finishOf } = await import("./epic-finish.mjs");
+  await assert.rejects(finishOf({
+    input: { root, thread }, id: "trial", issue, run: { id: "moved" }, branch: "epic/trial", snapshot, plan,
+    prompts: { summary: "" }, log: [], places: { root: { path: root } }, last: {}, tickets: {},
+  }, "passed", "passed").run(), /Expected a clean/);
+  assert.ok(!records.has("run-results/moved"));
+  assert.deepEqual(told, []);
   const { wave, settle } = await loopsOf({
-    input: {}, run: { id: "parent" }, id: "trial", branch: "epic/trial", plan, working: ["api"], repos: { api: { path: api } },
+    input: {}, run: { id: "parent" }, id: "trial", snapshot: accepted, branch: "epic/trial", plan, working: ["api"], repos: { api: { path: api } },
     places: { root: { path: root }, api: { path: api, base: "initial" } }, last: {}, tickets: {}, log: [],
     owner: () => Effect.succeed(reasons.length ? { value: { choice: "more", reason: reasons.shift() } } : null),
   }).run();
   await settle("build", await wave("build", { api: "paint" }).run()).run();
   assert.equal(started.length, 4);
-  assert.equal(started[0].epic.rootHead, execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim());
+  assert.equal(started[0].epic.rootHead, accepted.head);
+  assert.match(started[0].epic.rules, /New rules/);
   assert.deepEqual(started[0].epic.working, ["api"]);
   assert.equal(started[1].continue, undefined);
   assert.equal(started[1].base, "initial");
@@ -129,7 +154,7 @@ try {
   });
   const members = { api: { path: api }, "more-1-api": { path: root } };
   const trial = await loopsOf({
-    input: {}, run: { id: "other" }, id: "test", branch: "epic/test", plan, working: Object.keys(members), repos: members,
+    input: {}, run: { id: "other" }, id: "test", snapshot: accepted, branch: "epic/trial", plan, working: Object.keys(members), repos: members,
     places: { root: { path: root }, ...members }, last: {}, tickets: {}, log: [],
   }).run();
   await trial.wave("build", { api: "a", "more-1-api": "b" }).run();

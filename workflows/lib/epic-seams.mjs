@@ -127,7 +127,7 @@ export const seamsOf = (ctx) =>
     const seamReviewer = input.seamReviewer === undefined ? SEAM_REVIEWER : input.seamReviewer;
     const review = (s) => {
       const sides = [s.provider, ...s.consumers];
-      return oneShot(reviewName(s), {
+      return oneShot(run.id, reviewName(s), {
         project: repos[s.provider].path,
         workspace: inRepo(s.provider),
         model: seamReviewer,
@@ -164,7 +164,7 @@ export const seamsOf = (ctx) =>
           if (result.outcome === "done") s.fixes = result.value.fixes;
           log.push(`# The review of the seam ${s.number}\n\n` + (result.outcome === "done"
             ? `${result.value.note}\n\n${bullets(s.fixes.map((f) => `\`${f.repo}\`: ${f.fix}`))}`
-            : `(no review: ${result.reason})`));
+            : `(no review: ${result.notice})`));
         }
         yield* turn(batch, "fix-provider", (s) => fixesFor(s, s.provider).length ? [s.provider] : []);
         yield* turn(batch, "fix-consumer", (s) => s.consumers.filter((repo) => fixesFor(s, repo).length));

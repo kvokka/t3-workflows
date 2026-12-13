@@ -71,6 +71,10 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
   }
 });
 
+// Failure details belong to the journal. Public reports name the failing step and how to inspect it.
+export const runLink = (runId, label) => `[${label}](http://localhost:3773/workflows?run=${encodeURIComponent(runId)})`;
+export const publicStep = (runId, name, kind) => `${kind}. Inspect ${runLink(runId, name)} in T3.`;
+
 // onEnd propagates a send failure. A body step journals it and lets the run go on.
 export const send = (thread, text) =>
   Effect.flatMap(exec("t3", ["thread", "send", thread, `${text}\n\nGive the owner this in the language you speak with them. Do nothing else.`], homedir()), (r) =>
@@ -306,6 +310,11 @@ export const standOf = (runId) => T3.store.entry(`stands/${runId}`, Stand);
 export const onStand = (stand, command, prints) => runScript(command, stand.cwd, { env: stand.env, prints });
 
 export const LOOP = "review-loop";
+// The store is written before onEnd. A cancelled run can leave a complete-looking report.
+export const childResult = ({ runId, outcome }, schema) => Effect.map(readResult(runId, schema), (result) => {
+  if (outcome === "completed") return result;
+  return outcome === "stopped" && result?.disposition === "stopped" ? result : null;
+});
 export const loopPassed = (result) => result?.disposition === "passed";
 export const loopFields = {
   ciCycles: S.optional(S.Number),

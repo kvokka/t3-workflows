@@ -1,10 +1,9 @@
 // The architect's decision to finish, on program branches of disposable repositories.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { assertReviewBrief } from "./test-runtime.mjs";
+import { git, assertReviewBrief } from "./test-runtime.mjs";
 
 const { readPrompts } = await import("./shell.mjs");
 const { ARCHITECT } = await import("./sessions.mjs");
@@ -27,8 +26,6 @@ const tmp = mkdtempSync(join(tmpdir(), "program-completion-"));
 const root = join(tmp, "o", "product");
 const peer = join(tmp, "o", "service");
 const branch = "program/p";
-const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const write = (cwd, file, body) => {
   mkdirSync(dirname(join(cwd, file)), { recursive: true });
   writeFileSync(join(cwd, file), body);
@@ -39,7 +36,7 @@ const commit = (cwd) => {
   return git(cwd, "rev-parse", "HEAD");
 };
 const roadmap = "plan/current.txt";
-const setup = { worktree: root, places: { root, service: peer }, repos: { service: peer }, roadmap };
+const setup = { bases: {}, worktree: root, places: { root, service: peer }, repos: { service: peer }, roadmap };
 const plan = { done: false, title: "Build", task: "Export", note: "In progress" };
 const address = { criterion: "Export", repo: "service", file: "tests/export.js", line: 3 };
 const done = { done: true, title: "", task: "", note: "Export verified", coverage: [address] };
@@ -60,7 +57,7 @@ try {
     git(cwd, "init", "-qb", "main");
     git(cwd, "config", "core.hooksPath", "/dev/null");
     write(cwd, "README.md", "Product manual");
-    commit(cwd);
+    setup.bases[cwd === root ? "root" : "service"] = commit(cwd);
     git(cwd, "switch", "-qc", branch);
   }
   write(peer, address.file, "\n\ntest('export', verifyExport);\n");
@@ -93,7 +90,7 @@ try {
     assert.equal(reviewBriefs.length, 1);
   }
   reviews = [{ outcome: "failed", reason: "unavailable" }];
-  await assert.rejects(run(text, done), /Completion review failed: unavailable/);
+  await assert.rejects(run(text, done), /Completion review failed: Session state unknown.*completion-1/);
   reviews = [{ outcome: "done", value: { gaps: [""] } }];
   await assert.rejects(run(text, done), /invalid gaps/);
   reviews = [];
@@ -126,6 +123,7 @@ try {
   write(root, roadmap, "No open work");
   write(root, "engineering/rules-docs.md", "Keep the root `PRD.md` until completion.");
   write(root, "README.md", "[Other brief](docs/PRD.md)");
+  git(root, "branch", "-f", "main", "HEAD");
   const closed = await run(goal, finish, () => { commit(root); return finish; });
   assert.match(briefs[1], /plan\/current.txt/);
   assert.ok(closed.note.includes(source));

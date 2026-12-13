@@ -8,7 +8,7 @@ import { records } from "./test-runtime.mjs";
 
 const tmp = process.env.TMPDIR = process.env.HOME = mkdtempSync(join(tmpdir(), "stand-contract-"));
 const root = join(tmp, "o", "store");
-const { standFor, upOf, scriptOn, stopStands, doorsOf } = await import("./program-stack.mjs");
+const { standUp, scriptOn, stopStands, doorsOf } = await import("./program-stack.mjs");
 const git = (...args) => execFileSync("git", args, { cwd: root });
 try {
   mkdirSync(root, { recursive: true });
@@ -26,9 +26,12 @@ try {
   git("add", "t3.json");
   git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "test: stand");
   const start = async (id) => {
-    const c = { setup: { places: { root }, repos: {} }, run: { id } };
-    const stand = await standFor(c, { branch: `epic/${id}` }, "1").run();
-    const up = await upOf(c, stand, "1", Effect.void).run();
+    const branch = `epic/${id}`;
+    const worktree = join(tmp, "o", id);
+    git("worktree", "add", "-qb", branch, worktree);
+    const c = { setup: { places: { root: worktree }, repos: {} }, run: { id } };
+    const repos = [{ repo: "root", head: git("rev-parse", branch).toString().trim() }];
+    const { stand, up } = await standUp(c, { branch, repos }, "1").run();
     assert.equal(up.code, id === "partial" ? 75 : 0);
     assert.doesNotMatch(up.tail, /trial-login/);
     assert.doesNotMatch(readFileSync(join(tmp, `stand-${id}/1/stack-up.log`), "utf8"), /trial-login/);

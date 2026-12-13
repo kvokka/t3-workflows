@@ -6,7 +6,7 @@ import { fill } from "./shell.mjs";
 
 const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
 
-export const scoutsOf = ({ input, task, branch, places, worktree, repos, names, about, inRepo, prompts, headline }, turn) =>
+export const scoutsOf = ({ input, run, task, branch, places, worktree, repos, names, about, inRepo, prompts, headline }, turn) =>
   Effect.gen(function* () {
     const root = places.root.path;
     let candidates = names;
@@ -27,7 +27,7 @@ export const scoutsOf = ({ input, task, branch, places, worktree, repos, names, 
       for (const name of fresh) places[name] ??= yield* worktree(name);
       const results = yield* Effect.all(
         fresh.map((name) =>
-          oneShot(`scout-${name}`, {
+          oneShot(run.id, `scout-${name}`, {
             project: repos[name].path,
             workspace: inRepo(name),
             model: input.scout ?? SCOUT,
@@ -44,7 +44,7 @@ export const scoutsOf = ({ input, task, branch, places, worktree, repos, names, 
         const name = fresh[i];
         const text = result.outcome === "done"
           ? `${result.value.involved ? "" : " (its scout holds it is not involved)"}\n${result.value.digest}`
-          : `\n(no digest: ${result.reason})`;
+          : `\n(no digest: ${result.notice})`;
         found.set(name, `### \`${name}\`${text}`);
       });
       return fresh.map((name) => found.get(name)).join("\n\n");

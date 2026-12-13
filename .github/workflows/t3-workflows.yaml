@@ -7,10 +7,16 @@ on:
     paths:
     - .github/workflows/t3-workflows.yaml
     - homedir/dot_t3/workflows/**
+    - homedir/dot_claude/skills/project-bootstrap/**
+    - homedir/dot_agents/skills/symlink_project-bootstrap
+    - homedir/dot_agents/skills/project-bootstrap/**
   pull_request:
     paths:
     - .github/workflows/t3-workflows.yaml
     - homedir/dot_t3/workflows/**
+    - homedir/dot_claude/skills/project-bootstrap/**
+    - homedir/dot_agents/skills/symlink_project-bootstrap
+    - homedir/dot_agents/skills/project-bootstrap/**
 
 jobs:
   test:
@@ -21,3 +27,8 @@ jobs:
         with:
           node-version: lts/*
       - run: node --test homedir/dot_t3/workflows/lib/*.test.mjs
+      - name: Check workflow contracts with T3's Effect codecs
+        run: |
+          export T3_TEST_EFFECT="$RUNNER_TEMP/codecs"
+          npm install --prefix "$T3_TEST_EFFECT" --ignore-scripts effect@4.2.0
+          node --test homedir/dot_t3/workflows/lib/{program-flow,program-qa,epic,pulls}.test.mjs

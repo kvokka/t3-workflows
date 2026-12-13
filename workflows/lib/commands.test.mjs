@@ -77,10 +77,11 @@ const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } =
 });
 const link = ({ id, workflow, key, parent }) => records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
 // What the workflow does on the comment `body`; `truth` is what GitHub has in place of what the request says.
-const on = async (body, { truth = {}, ...request } = {}) => {
+const on = async (body, { truth = {}, result, ...request } = {}) => {
   calls = [];
   cancelled.clear();
   records.clear();
+  if (result) records.set("run-results/e1", result);
   runs.filter((r) => r.parent).forEach(link);
   said = { node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" }, ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
@@ -381,10 +382,26 @@ const retired = await on("/t3 resume");
 assert.deepEqual(retired.slice(1, 3).map(([what, id]) => [what, id]), [["cancel", "e1"], ["start", "epic"]]);
 assert.deepEqual(retired[2][2], { ...rest, begun });
 // One that passed has nothing left.
-runs = [run("epic", "e1", { endedAt: "then" })];
-issue.comments.nodes.push(made("## The epic `e1` passed: the loops passed\n\n<!-- t3 epic e1 end -->"));
+const success = { disposition: "passed", branch: "epic/e1", repos: [], summary: "", outcome: "done" };
+runs = [run("epic", "e1", { endedAt: "then", status: "completed" })];
+const conflict = async (result) => {
+  await on("/t3 resume", { result });
+  assert.match(replies()[0], /Conflicting final records/);
+  assert.deepEqual(calls.map(([op]) => op), ["seen", "reply"]);
+};
+await conflict(success);
+issue.comments.nodes.push(made("Finished\n\n<!-- t3 epic e1 end passed -->"));
+await on("/t3 resume", { result: success });
+assert.match(replies()[0], /passed: nothing/);
+await conflict({ ...success, disposition: "failed" });
+runs[0].status = "cancelled";
+await conflict(success);
+runs = [];
 await on("/t3 resume");
 assert.match(replies()[0], /passed: nothing/);
+assert.deepEqual(calls.map(([op]) => op), ["seen", "reply"]);
+issue.comments.nodes.push(made("<!-- t3 epic e1 end cancelled -->"));
+await conflict();
 // The issue of one repository of an epic is not the epic's; nothing is nobody's.
 issue = at(made("<!-- t3 epic e1 api -->"));
 await on("/t3 resume");

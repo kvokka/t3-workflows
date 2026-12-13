@@ -1,9 +1,9 @@
 // What a run of a program tells (program.mjs): the thread that started it, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { Said, unread, comment, delivery, doneUnder, hasCommits, marker, pullRequest, push, questions, readyPulls, sign, subIssues } from "./github.mjs";
+import { Said, unread, comment, delivery, doneUnder, hasCommits, marker, pullRequest, push, questions, setPulls, sign, subIssues } from "./github.mjs";
 import { verifyGoal } from "./program-completion.mjs";
-import { bullets, git, notify } from "./shell.mjs";
+import { bullets, git, notify, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { stop } = T3;
@@ -25,7 +25,7 @@ export const reporting = (c) => {
       for (const [name, path] of Object.entries({ root: input.root, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
           const head = goal ? goal.heads[name] : yield* git(path, "rev-parse", `refs/heads/${branch}`);
-          const base = goal ? goal.bases[name] : input.base ?? "HEAD";
+          const base = c.setup.bases[name];
           const changed = yield* (published ? hasCommits(path, head, base) : push(path, branch, base, head));
           return changed ? head : null;
         }));
@@ -49,10 +49,10 @@ export const reporting = (c) => {
       const closes = goal && own && live.length === 1;
       // Each pull request closes, and so links, the issues of its own repository that the merged milestones closed.
       const done = yield* step.try(`gh-done-${tag}`, { returns: S.Array(S.String), retry: READ_RETRY }, doneUnder(input.root, issue));
-      for (const { name, path, outcome, reason, value: head } of live) {
+      for (const { name, path, outcome, value: head } of live) {
         const opened =
           outcome === "failed"
-            ? { outcome, reason }
+            ? { outcome }
             : yield* delivery(
                 goal, `gh-pull-${tag}-${name}`, S.String,
                 pullRequest(path, branch, head, {
@@ -68,7 +68,8 @@ export const reporting = (c) => {
                 }),
               );
         if (goal) ready.push({ path, head, url: opened.value });
-        pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : `no pull request: ${opened.reason}`}`);
+        const failedStep = outcome === "failed" ? `gh-branch-${tag}-${name}` : `gh-pull-${tag}-${name}`;
+        pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : publicStep(run.id, failedStep, "Pull request unavailable")}`);
       }
       if (goal) {
         // A failed delivery can resume long after review. A read saved before the
@@ -77,15 +78,16 @@ export const reporting = (c) => {
           const latest = yield* unread(input.root, issue, shown);
           if (latest.comments.length) return latest;
           yield* verifyGoal(c, goal);
-          yield* readyPulls(branch, ready);
+          yield* setPulls(branch, ready);
           return latest;
         }));
-        if (pending.comments.length) return { pending };
-        if (ready.length) {
-          const latest = yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
-          if (latest.comments.length) return { pending: latest };
-          yield* status("gh-status-end", issue, "In review");
+        const latest = pending.comments.length || !ready.length ? pending :
+          yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, shown));
+        if (latest.comments.length) {
+          if (ready.length) yield* step(`gh-drafts-${tag}`, { returns: S.Void }, setPulls(branch, ready, issue));
+          return { pending: latest };
         }
+        if (ready.length) yield* status("gh-status-end", issue, "In review");
       }
       return { pulls: `\n\n🔀 **Pull requests${goal ? "" : " (drafts)"}**\n\n${pulls.join("\n") || "(none: no repository has commits)"}` };
     });

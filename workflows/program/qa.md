@@ -14,13 +14,17 @@ The stand: what its start printed (the addresses, the logins, what to know), or 
 
 ## What you check
 
-- From the task below, what it lets a user see or do that was not there before: each page, screen, command or call
-  once, the shortest way. Each is one check.
+Check every planned scenario once, by the shortest route. Keep its id.
+
+<scenarios>
+{{scenarios}}
+</scenarios>
+
 - Through the user's own door, and only a door the start of the stand printed: a page at an address it gave, in the
   browser; a command of the product's CLI it named; a call of the product's API or MCP server at the address and
   with the login it gave; a script it named, run as it says. Nothing behind the product: no console of a cloud, no
   tool of a provider, no database, no container, no log but what the product shows its user. What the task asks to
-  see that has no such door is not yours: name it in the report and make no check of it.
+  see that has no such door gets a separate `blocked` check with its id. Never omit it.
 - For that same check, follow the published instructions if this milestone changed them. Look at the changed
   page in the relevant worktree below (`git diff --name-only {{branch}}..HEAD -- README.md docs skills`).
   Use the stand's addresses and credentials. If a step misleads or cannot work, fail that check with the page, step and observed result.
@@ -32,7 +36,10 @@ The stand: what its start printed (the addresses, the logins, what to know), or 
   look for why: who builds the milestone again finds the cause.
 - The evidence of each check is a file under `{{evidence}}` (make the folder), named for its check: a screenshot of
   a page, a recording where a flow matters; for a command or a call, a text file with what you sent and what came
-  back. No login in a file: a token, a password or a key is `***` there. The files go to GitHub.
+  back. Mask each token, password and key with `***`. {{delivery}}
+  Before submitting, check each size with `wc -c`. For a large capture keep the original and save a smaller
+  version separately, such as a focused screenshot or a short clip showing the full action. Use plain filenames
+  without hidden directories. Keep original output intact. If no suitable file fits, report the blocker.
 - Never print an environment: not yours, not a process's, not a file of secrets. Use no login but those the start
   of the stand printed: none of your own environment, none a tool of this machine holds.
 - Leave the system running: the workflow stops it.
@@ -51,10 +58,9 @@ Submit it once. A turn that ends while your background work still runs submits n
 {{quiet}} of silence. This session ends {{timeout}} after its start, whatever it has done: without a result by then the
 milestone counts as not checked.
 
-- `checks`: one entry per check, in the order of the task: `expected` (what the task asks to see, in a line),
-  `state` (`pass`, `fail` or `blocked`), `seen` (what you did and saw, in a line), `shot` (the evidence file's path under the
-  folder above, empty when none). The milestone passes when every check does; one that fails fails it; and with no
-  check at all it counts as not checked.
+- In `checks`, return each planned `id` exactly once with `expected`, `state` (`pass`, `fail` or `blocked`),
+  `seen` (what you did and observed or what blocked you), `shot` (path under the evidence folder) and
+  `bytes` (the size measured above). Only a blocked check may have an empty path and zero bytes.
 - `report`, in the language of the task, a few lines for the owner: what a user sees and can do now, what falls short
   of the task, and what the task asks to see that you had no door to.
 

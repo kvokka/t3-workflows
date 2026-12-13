@@ -1,12 +1,11 @@
 // Selection and expansion through the epic body, with temporary repositories and T3 stand-ins.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { records } from "./test-runtime.mjs";
+import { git, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(os.tmpdir(), "scout-"));
 const owner = join(tmp, "o");
@@ -14,8 +13,6 @@ const root = join(owner, "root");
 const a = join(owner, "a");
 const b = join(owner, "b");
 const ci = '{"scripts":[{"name":"ci","command":"true"}]}';
-const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
-  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const commit = (cwd) => {
   git(cwd, "add", ".");
   git(cwd, "commit", "-qm", "change");

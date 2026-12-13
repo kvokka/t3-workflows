@@ -3,7 +3,7 @@
 import { Model } from "./sessions.mjs";
 import { EpicResult, epicOptions } from "./epic-schema.mjs";
 import { Replies } from "./findings.mjs";
-import { LOOP, LoopResult, readResult } from "./shell.mjs";
+import { LOOP, LoopResult, childResult } from "./shell.mjs";
 
 const S = Schema;
 
@@ -68,6 +68,7 @@ export const Setup = S.Struct({
   worktree: S.String,
   roadmap: S.String,
   repos: S.Record(S.String, S.String),
+  bases: S.Record(S.String, S.String),
   places: S.Record(S.String, S.String),
   loop: S.Boolean,
   left: S.NullOr(S.String),
@@ -81,6 +82,8 @@ const E2ERun = S.Struct({ mode: S.Literals(["none", "all", "named"]), names: S.o
 export const testsToRun = ({ mode, names }) =>
   mode === "named" ? names.map((name) => `\`${name}\``).join(", ") : mode === "all" ? "all tests" : "no tests";
 
+export const scenarios = (qa) => qa?.map(({ id, action }) => `- ${id}: ${action}`).join("\n") ?? "(none)";
+
 export const Milestone = S.Struct({
   done: S.Boolean, // the goal is reached: no further milestone
   title: S.String,
@@ -90,7 +93,9 @@ export const Milestone = S.Struct({
   coverage: S.optional(S.Array(S.Struct({ criterion: S.String, repo: S.String, file: S.String, line: S.Number }))),
   prdSource: S.optional(S.String), // the parent of the commit retiring this goal's PRD.md
   review: S.optional(S.Boolean), // the owner can see or try something new after it; without it, they can
-  qa: S.optional(S.Boolean), // QA uses what it built on its stand, as a user would; without it, no QA runs
+  qa: S.optional(S.Array(S.Struct({ id: S.String, action: S.String })).check(S.makeFilter((list) =>
+    (list.length > 0 && list.every(({ id, action }) => /^[a-z0-9_-]{1,32}$/.test(id) && action.trim()) &&
+      new Set(list.map((x) => x.id)).size === list.length) || "List each required QA action with a unique short id, or omit qa."))),
   // Without an owner request, omit e2e. An empty write still allows a run of existing tests.
   e2e: S.optional(S.Struct({ write: S.String, run: E2ERun })),
   decisions: S.optional(S.Array(S.String)), // obligations the goal does not state, left out for the owner to take on
@@ -104,7 +109,7 @@ export const Ran = S.Struct({ said: S.String, code: S.Number, timedOut: S.Boolea
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
 // when it left none. A loop builds the whole milestone in the root.
 export const builtOf = (run, root) =>
-  Effect.map(readResult(run.id, run.workflow === LOOP ? LoopResult : EpicResult), (left) => {
+  Effect.map(childResult({ runId: run.id, outcome: run.status }, run.workflow === LOOP ? LoopResult : EpicResult), (left) => {
     if (left === null || run.workflow !== LOOP) return left;
     return {
       disposition: left.disposition,

@@ -6,17 +6,16 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep } from "./test-runtime.mjs";
+import { git, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "publish-"));
 process.env.HOME = tmp;
-const { execFile, execFileSync } = childProcess;
-const git = (path, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args], { cwd: path, encoding: "utf8", stdio: "pipe" }).trim();
+const { execFile } = childProcess;
 const issue = "https://github.com/o/shop/issues/1";
 const ticket = "https://github.com/o/shop/issues/2";
 const branch = "program/aaaa";
 const milestone = { url: ticket, title: "Export", body: "<!-- t3 program aaaa m1 -->", viewerDidAuthor: true, state: "OPEN" };
-const comments = [];
+const comments = [], historyRows = [];
 let cut = true;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
@@ -25,9 +24,13 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   assert.equal(file, "gh");
   if (args[0] === "api") {
     const resource = args.join(" ").includes("comments(first:")
-      ? { comments: { nodes: args.includes(`url=${ticket}`) ? comments : [], pageInfo: { hasNextPage: false } } }
+      ? { comments: { nodes: args.includes(`url=${ticket}`) ? comments : historyRows, pageInfo: { hasNextPage: false } } }
       : { subIssues: { nodes: [milestone] } };
     return done(null, JSON.stringify({ data: { resource } }), "");
+  }
+  if (args[2] === issue && args[1] === "comment") {
+    historyRows.push({ viewerDidAuthor: true, body: args.at(-1) });
+    return done(null, "saved", "");
   }
   assert.equal(args[2], ticket);
   if (args[1] === "comment") comments.push({ body: args.at(-1), url: "comment", viewerDidAuthor: true });
@@ -40,8 +43,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
 });
 syncBuiltinESMExports();
 T3.runs = () => Effect.succeed([]);
-const journal = new Map();
-T3.step = fakeStep((name, _, body) => journal.has(name) ? Effect.succeed(journal.get(name)) : Effect.map(body, (x) => (journal.set(name, x), x)));
+const history = replay();
 const { settle } = await import("./program-merge.mjs");
 const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
@@ -60,7 +62,11 @@ try {
     git(path, "add", ".");
     git(path, "commit", "-qm", "base");
     git(path, "push", "-q", "origin", "main");
-    git(path, "branch", branch);
+  }
+  const initial = await setupOf(paths.root, branch, "main", "first", undefined, issue).run();
+  assert.equal(historyRows.length, 1);
+  for (const [repo, path] of Object.entries(paths)) {
+    git(path, "worktree", "remove", initial.places[repo]);
     git(path, "switch", "-qc", "epic/bbbb");
     git(path, "commit", "--allow-empty", "-qm", repo);
     repos.push({ path, repo, head: git(path, "rev-parse", "HEAD") });
@@ -68,10 +74,10 @@ try {
     git(path, "tag", "-a", "demo", "-m", "local release");
     git(path, "commit", "--allow-empty", "-qm", "unreviewed");
   }
-  const run = () => settle({
+  const run = () => history.run(settle({
     input: { root: paths.root }, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
     setup: { places: paths }, stored: { repos, branch: "epic/bbbb" }, milestone: { title: "Export" }, outcome: "passed", passed: true, fell: false, shows: [],
-  }).run();
+  }));
   const hook = join(origins.api, "hooks", "pre-receive");
   git(origins.api, "config", "core.hooksPath", join(origins.api, "hooks"));
   writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
@@ -82,17 +88,19 @@ try {
   assert.equal(comments.length, 0);
   assert.equal(milestone.state, "OPEN");
 
+  process.env.HOME = join(tmp, "new");
   const fresh = join(tmp, "new", "o", "root");
   for (const repo of ["root", "api"]) git(tmp, "clone", "-q", "--single-branch", origins[repo], join(tmp, "new", "o", repo));
   const resume = (id = "resume") => resumeOf("aaaa", branch, fresh, undefined, issue, [], id).run();
   const open = await resume();
   assert.equal(open.milestone, 1);
-  const setup = () => setupOf(fresh, branch, undefined, "resume", open).run();
+  const setup = () => setupOf(fresh, branch, undefined, "resume", open, issue).run();
   const { places } = await setup();
   git(places.api, "commit", "-qm", "another commit", "--allow-empty");
   await assert.rejects(setup(), /api changed during recovery/);
   git(places.api, "switch", "-qc", "other");
   git(places.api, "branch", "-f", branch, open.heads.api);
+  git(places.api, "switch", branch);
   rmSync(hook);
   // A later commit in the first origin must survive replay.
   git(paths.root, "commit", "--allow-empty", "-qm", "owner");
@@ -112,6 +120,14 @@ try {
   await assert.rejects(resume("competitor"), /belongs to run resume/);
   assert.equal(git(fresh, "rev-parse", branch), repos[0].head);
   assert.equal((await resume()).milestone, 2);
+  git(fresh, "switch", "-qc", "inspect", branch);
+  git(fresh, "branch", "-f", "main", branch);
+  for (const base of [undefined, "main"])
+    assert.deepEqual((await setupOf(fresh, branch, base, "resume", undefined, issue).run()).bases, initial.bases);
+  assert.equal(historyRows.length, 1);
+  historyRows[0].lastEditedAt = "now";
+  await assert.rejects(setupOf(fresh, branch, "main", "resume", undefined, issue).run(), /Missing starting commit/);
+  delete historyRows[0].lastEditedAt;
   assert.equal(git(fresh, "rev-parse", branch), later);
   assert.equal(git(join(fresh, "../api"), "rev-parse", branch), repos[1].head);
 

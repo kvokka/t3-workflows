@@ -6,9 +6,9 @@ import { COMMENT_BATCH, Said, markRead, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
 import { oneShot, persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
-import { PLAN_REVIEWS, UNREVIEWED, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
+import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Goal, checkGoal, prdGoal } from "./program-completion.mjs";
-import { CompletionReview, Milestone, testsToRun } from "./program-keys.mjs";
+import { CompletionReview, Milestone, scenarios, testsToRun } from "./program-keys.mjs";
 import { loopLimits, bullets, fill } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -101,6 +101,7 @@ export const architect = (c) =>
       );
       if (planned === null) return yield* end(`the owner ended the program or withdrew the question when the architect gave no result. ${where}`);
       planner = planned.thread;
+      found = answered(found, planned.value);
       if (planned.value.question) {
         const pulls = yield* publish(`ask-milestone-${k}`);
         const answer = yield* asking(`owner-milestone-${k}`, {
@@ -130,7 +131,7 @@ export const architect = (c) =>
           continue;
         }
         if (draft.done) {
-          const review = yield* oneShot(`completion-${k}`, {
+          const review = yield* oneShot(run.id, `completion-${k}`, {
             project: input.root,
             workspace,
             model: input.architect ?? ARCHITECT,
@@ -151,7 +152,7 @@ export const architect = (c) =>
               coverage: check.value.coverage,
             }),
           });
-          if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.reason}. ${where}`);
+          if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.notice} ${where}`);
           if (review.value.gaps.some((gap) => !gap.trim()))
             return yield* end(`Completion review returned invalid gaps. ${where}`);
           if (review.value.gaps.length) {
@@ -169,7 +170,7 @@ export const architect = (c) =>
       }
       if (reviewed < PLAN_REVIEWS && reviewers.length > 0 && !draft.stop) {
         reviewed++;
-        if (draft.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(draft.replies)}`;
+        if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
         const review = yield* reviewOf({
           name: `milestone-${k}`,
           tell,
@@ -191,7 +192,7 @@ export const architect = (c) =>
             title: draft.title,
             task: draft.task,
             stand:
-              `\`qa\`: ${draft.qa === true}. \`e2e\`: ` +
+              `QA scenarios:\n${scenarios(draft.qa)}\n\`e2e\`: ` +
               (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${testsToRun(draft.e2e.run)}` : "(none asked for)"),
             decisions: draft.decisions?.length ? bullets(draft.decisions) : "(none)",
             said: [comments(), ...answers].join("\n"),
@@ -219,7 +220,6 @@ export const architect = (c) =>
         setup.loop && !draft.stop
           ? planQuestion({
               found,
-              replies: draft.replies,
               approve: input.epic?.approvePlan,
               about: [`## Milestone ${n}: ${draft.title}`, draft.note.trim(), ...found.missing].filter(Boolean).join("\n\n"),
               plan: task,
@@ -238,7 +238,7 @@ export const architect = (c) =>
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
         if (choice === "answer") {
           // The owner has spoken on what stood: the next plan is not held to it again.
-          found = { ...found, findings: found.findings.filter((f) => f.weight !== "blocking") };
+          found = resolved(found);
           said = `The owner answered: ${answer.value.reason}`;
           answers.push(`- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${draft.task}\n</plan>\n  answered: ${answer.value.reason}`);
           continue;

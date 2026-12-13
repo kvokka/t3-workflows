@@ -61,6 +61,6 @@ export const buildOf = (c) => (suffix, more, before) =>
         ...(input.thread ? { watcher: input.thread } : {}),
       },
     );
-    const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult), retry: READ_RETRY }, builtOf({ id: built.runId, workflow, key }, input.root));
+    const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult), retry: READ_RETRY }, builtOf({ id: built.runId, status: built.outcome, workflow, key }, input.root));
     return { built, stored };
   });

@@ -1,21 +1,19 @@
 // Real repositories, fake T3. Every call that could inspect the server goes through this stub.
 import assert from "node:assert/strict";
-import childProcess, { execFileSync } from "node:child_process";
+import childProcess from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { versions } from "./versions.mjs";
-import { records } from "./test-runtime.mjs";
+import { git, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "owner-"));
 const project = join(tmp, "o", "paint");
 const other = join(tmp, "o", "other");
 const alias = join(tmp, "alias");
 const worktree = join(tmp, "o", "topic");
-const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
-  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const runs = new Map();
 let threadPath, writer;
 const { execFile } = childProcess;
