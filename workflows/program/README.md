@@ -373,6 +373,9 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   the milestone's task). The first session that writes code in a repository merges them into the branch it works on;
   the loop then reviews the whole. The architect starts anew only on the owner's word on the issue (`fresh`). What a
   stop costs is the plan made again and the session it cut off.
+- **A cancellation takes time.** The program waits for the [worktree handoff](../README.md#worktree-ownership)
+  before stashing unfinished changes or switching branches. That includes cancelled loops for end-to-end tests
+  and stand repairs, even after their parent's status changed to `cancelled`.
 - **It refuses to start while a run of the program is under way.** A paused one is resumed instead. One that T3
   [retired](../README.md#changing-the-workflows), of the program or of its milestone's build, never goes on: the new
   run cancels it, with the run that waits for it and the loops it started, stops the stand it left up, and says on the program's

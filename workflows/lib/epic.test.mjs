@@ -57,6 +57,7 @@ try {
   const run = (id, input) => epic.body({ root, issue, thread, planReviewers: [], worktrees: { root, api }, ...input }, { id }).run();
   const stopped = async (id, input, reason, prepared) => {
     await assert.rejects(run(id, input), { message: reason });
+    await epic.onEnd({}, { id, outcome: "stopped" }).run();
     const result = records.get(`run-results/${id}`);
     assert.equal(result.disposition, "stopped");
     assert.equal(result.outcome, reason);

@@ -1,0 +1,135 @@
+// Real repositories, fake T3. Every call that could inspect the server goes through this stub.
+import assert from "node:assert/strict";
+import childProcess, { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mock } from "node:test";
+import { records } from "./test-runtime.mjs";
+
+const tmp = mkdtempSync(join(tmpdir(), "owner-"));
+const project = join(tmp, "o", "paint");
+const other = join(tmp, "o", "other");
+const alias = join(tmp, "alias");
+const worktree = join(tmp, "o", "topic");
+const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
+  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+const runs = new Map();
+let threadPath;
+const { execFile } = childProcess;
+mock.method(childProcess, "execFile", (file, args, options, done) => {
+  if (file === "git") return execFile(file, args, options, done);
+  assert.equal(file, "t3");
+  if (args[0] === "thread") return done(null, JSON.stringify({ thread: { worktreePath: threadPath } }), "");
+  const reply = runs.get(args[2]);
+  assert.ok(reply, args[2]);
+  done(null, JSON.stringify(typeof reply === "function" ? reply() : reply), "");
+});
+syncBuiltinESMExports();
+
+const { claim, release } = await import("./ownership.mjs");
+const { worktreeOf } = await import("./epic-repos.mjs");
+const { placeOf } = await import("./review-loop-setup.mjs");
+const { inherit, keptKey } = await import("./review-loop-continue.mjs");
+const { settled } = await import("./shell.mjs");
+const place = (id, extra = {}, previous) => placeOf({ project, worktree, ...extra }, previous, id).run();
+const parent = (id, child) => runs.set(id, {
+  run: { status: "waiting", endedAt: null },
+  steps: [{ name: "build/start", status: "completed", result: child }],
+});
+const cancelled = (steps) => ({ run: { status: "cancelled", workflow: "review-loop" }, steps });
+
+try {
+  for (const root of [project, other]) {
+    mkdirSync(root, { recursive: true });
+    git(root, "init", "-qb", "main");
+    git(root, "config", "core.hooksPath", "/dev/null");
+    git(root, "commit", "--allow-empty", "-qm", "start");
+  }
+  git(project, "worktree", "add", "-qb", "topic", worktree);
+  symlinkSync(worktree, alias);
+  threadPath = other;
+  await assert.rejects(place("wrong", { thread: "thread", worktree: undefined }), /not a worktree/);
+  mkdirSync(join(worktree, "sub"));
+  await assert.rejects(place("wrong", { worktree: join(worktree, "sub") }), /not a Git root/);
+
+  // Two aliases can pass the initial read together. The atomic update decides the winner.
+  for (const id of ["a", "b"]) runs.set(id, { run: { status: "paused", endedAt: null }, steps: [] });
+  const claims = await Promise.allSettled([place("a"), place("b", { worktree: alias })]);
+  assert.equal(claims.filter((c) => c.status === "fulfilled").length, 1);
+  assert.match(claims.find((c) => c.status === "rejected").reason.message, /belongs to run|Another run claimed/);
+  const first = claims[0].value ? "a" : "b";
+  const setup = claims.find((c) => c.value).value;
+  assert.equal(setup.worktree, worktree);
+  assert.deepEqual(await place(first), setup);
+  await assert.rejects(place("third"), /paused/);
+  await assert.rejects(place("forged", { waited: { run: first } }), /did not hand/);
+  await release(first).run();
+
+  records.set(keptKey(first), { ...setup, task: "paint", history: [], answers: [], round: 1 });
+  runs.set(first, cancelled([{ name: "onEnd", status: "completed" }]));
+  const previous = await inherit(first).run();
+  assert.deepEqual(await place("next", { worktree: alias }, previous), setup);
+  await release("next").run();
+  await assert.rejects(place("wrong", { worktree: project }, previous), /Continue in/);
+  await assert.rejects(place("wrong", {}, { ...previous, common: other }), /original repository/);
+  git(worktree, "switch", "-qc", "changed");
+  await assert.rejects(place("wrong", {}, previous), /Continue in/);
+  git(worktree, "switch", "-q", "topic");
+  git(worktree, "switch", "--orphan", "separate");
+  git(worktree, "commit", "--allow-empty", "-qm", "unrelated");
+  git(worktree, "branch", "-m", "topic", "original");
+  git(worktree, "branch", "-m", "topic");
+  await assert.rejects(place("wrong", { base: "HEAD" }, previous), /does not descend/);
+  await release("wrong").run();
+
+  const file = join(worktree, "uncommitted");
+  writeFileSync(file, "owner edit");
+  const epic = { id: "feature", repo: "root" };
+  await assert.rejects(place("fake", { epic }), /uncommitted/);
+  await release("fake").run();
+  const prepare = () => worktreeOf(project, "epic/feature", "main", alias, { id: "feature" }).run();
+  await assert.rejects(prepare(), /uncommitted/);
+  assert.equal(git(worktree, "branch", "--show-current"), "topic");
+  assert.equal(git(project, "branch", "--list", "epic/feature"), "");
+  assert.equal(readFileSync(file, "utf8"), "owner edit");
+  rmSync(file);
+  await release("feature").run();
+
+  // Program → epic → loop. The next dependent loop can start only after its sibling settles.
+  await claim(worktree, { id: "program" }).run();
+  parent("program", "feature");
+  const build = () => worktreeOf(project, "epic/feature", "main", alias, { id: "feature", parent: "program" }).run();
+  await build();
+  await build();
+  writeFileSync(file, "seam");
+  parent("feature", "loop");
+  const child = { epic, waited: { run: "feature" } };
+  assert.equal((await place("loop", child)).branch, "epic/feature");
+  runs.set("loop", { run: { status: "waiting", endedAt: null }, steps: [] });
+  await assert.rejects(place("other", child), /belongs to run loop/);
+  runs.set("loop", cancelled([{ name: "onEnd", status: "completed" }]));
+  parent("feature", "more");
+  await place("more", child);
+  await release("more").run();
+  await release("feature").run();
+  await assert.rejects(place("outsider"), /belongs to run program/);
+  await release("program").run();
+
+  const now = new Date().toISOString();
+  const script = { name: "ci", status: "failed", startedAt: now };
+  const cleanup = (status) => ({ name: "onEnd", status, startedAt: now });
+  const pending = [[script], [cleanup("running")], [cleanup("completed"), { kind: "agent", status: "running" }], [cleanup("completed")]];
+  runs.set("draining", () => cancelled(pending.shift()));
+  await settled("draining", { every: 1 }).run();
+  assert.equal(pending.length, 0);
+  runs.set("retired", cancelled([{ ...script, startedAt: new Date(0).toISOString() }]));
+  await settled("retired", { every: 1 }).run();
+  runs.set("broken", cancelled([cleanup("failed")]));
+  await assert.rejects(settled("broken", { every: 1 }).run(), /Cleanup failed/);
+} finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
+  rmSync(tmp, { recursive: true, force: true });
+}

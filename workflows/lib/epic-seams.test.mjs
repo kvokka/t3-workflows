@@ -24,7 +24,10 @@ let answers;
 const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
 const { step } = T3;
 Object.assign(T3, {
-  step: fakeStep((name, opts, body) => /^loop-build-[^/]+$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, opts, body)),
+  step: fakeStep((name, opts, body) => {
+    if (name.includes("/diagnosis-")) return Effect.succeed({ dead: true, details: "failed" });
+    return /^loop-build-[^/]+$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, opts, body);
+  }),
   ask: () => Effect.succeed({ value: { choice: "stop" } }),
   stop: (reason) => Effect.fail(new Error(reason)),
   agent: { try: (name, { brief, returns, project, model }) => Effect.promise(async () => {
@@ -38,7 +41,7 @@ Object.assign(T3, {
     active.add(project);
     await Promise.resolve();
     active.delete(project);
-    if (answers[name] === null) return { outcome: "failed", reason: "a timeout" };
+    if (answers[name] === null) return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
     const value = answers[name] ?? (name.endsWith("-review") ? { fixes: [], note: "" } : {
       contracts: [...brief.matchAll(/^### Seam (\d+)/gm)].map(([, n]) => row(Number(n), `${name}-item${n}`)).reverse(),
     });
@@ -64,6 +67,7 @@ const build = async (id, given = {}, seams = independent, input = {}) => {
   answers = given;
   plan.seams = seams;
   await epic.body({ root, task: "List items", planReviewers: [], worktrees, ...input }, { id }).run();
+  await epic.onEnd({}, { id, outcome: "completed" }).run();
   return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
 

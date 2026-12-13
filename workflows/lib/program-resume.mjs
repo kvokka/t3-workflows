@@ -8,7 +8,7 @@ import { recover, setupOf } from "./program-places.mjs";
 import { syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, hasBranch, runsOf, showRun } from "./shell.mjs";
+import { LOOP, bullets, drainLoops, hasBranch, runsOf, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -28,18 +28,34 @@ export const endStuck = (id, self) =>
   Effect.gen(function* () {
     const runs = [...(yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) })), ...(yield* milestoneEpics(id))];
     const busy = [];
-    for (const { id, endedAt } of runs) {
-      if (id === self || endedAt !== null) continue;
+    const cancelled = [];
+    for (const { id, endedAt, status } of runs) {
+      if (id === self) continue;
+      if (endedAt !== null) {
+        if (status === "cancelled") cancelled.push(id);
+        continue;
+      }
       const { run } = yield* showRun(id);
-      if (run.endedAt === null) busy.push({ ...run, id });
+      if (run.status === "cancelled") cancelled.push(id);
+      else if (run.endedAt === null) busy.push({ ...run, id });
+    }
+    for (const id of cancelled) {
+      yield* settled(id);
+      yield* drainLoops(id);
     }
     if (busy.length === 0) return [];
     const retired = busy.filter((r) => r.retired);
+    for (const parent of busy.filter((r) => r.workflow !== LOOP))
+      for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${parent.id}/` })) {
+        if (loop.endedAt !== null) continue;
+        const { run } = yield* showRun(loop.id);
+        if (run.retired) retired.push({ ...run, id: loop.id });
+      }
     // One milestone's build runs at a time, and its program's run waits for it: one of them retired stops both. A
     // program's run retired while its build still works is waited for: the build's end may be good work.
     // shortcut: a build that ends after its program's run was retired is planned again; take its result over (the
     // owner's merge question) once that happens.
-    if (!retired.some((r) => r.workflow !== PROGRAM) && retired.length < busy.length)
+    if (!retired.some((r) => r.workflow !== PROGRAM) && busy.some((r) => !r.retired))
       return yield* Effect.fail(
         new Error(
           `the program ${id} is still under way: ` +
@@ -59,9 +75,9 @@ export const endStuck = (id, self) =>
       const reason = why(r);
       yield* T3.cancel(r.id, `the run ${self} goes on with the program: ${reason}`);
       let line = `${r.workflow} ${r.id}: ${reason}`;
-      if (r.retired) {
-        for (const loop of yield* runsOf({ workflow: LOOP, keyPrefix: `${r.id}/` }))
-          if (loop.endedAt === null) yield* T3.cancel(loop.id, `the run ${r.id} that started it cannot go on: ${reason}`);
+      yield* settled(r.id);
+      if (r.workflow !== LOOP) yield* drainLoops(r.id);
+      if (r.retired && r.workflow === PROGRAM) {
         const down = yield* stopStands(r.id);
         if (down) line += `; ${down.said}`;
       }
@@ -82,11 +98,11 @@ export const Resume = S.Struct({
   again: S.NullOr(S.Struct({ ticket: S.String, epic: S.String, how: S.String })),
   left: S.optional(S.NullOr(S.String)),
 });
-export const resumeOf = (id, branch, root, base, issue, ended) =>
+export const resumeOf = (id, branch, root, base, issue, ended, self) =>
   Effect.gen(function* () {
     const origins = new Map();
     const sync = (name, path) => Effect.gen(function* () {
-      if (issue) origins.set(name, yield* syncProgram(path, branch));
+      if (issue) origins.set(name, yield* syncProgram(path, branch, self));
       else yield* recover(path, [branch]);
     });
     yield* sync("root", root);
@@ -124,7 +140,7 @@ export const resumeOf = (id, branch, root, base, issue, ended) =>
         ? `its ${by} ${last.id} ended ${last.status}${last.detail ? ` (${last.detail})` : ""} with no result`
         : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
     // The folders back on the program's branch first: what a stopped session had not committed goes to a stash.
-    const { places } = yield* setupOf(root, branch, base);
+    const { places } = yield* setupOf(root, branch, base, self);
     const left = yield* leftOf(places, branch, builds);
     // The milestone before this one, as the first attempt was told of it.
     const prior = issue ? previous : yield* settledAt(root, issue, id, n - 1);

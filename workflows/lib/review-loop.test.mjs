@@ -25,6 +25,7 @@ T3.stop = (reason) => Effect.succeed(reason);
 let owner, briefs, sessions, steps, calls, corrections;
 T3.step = fakeStep((name, options, body) => {
   if (/^ci-\d+$/.test(name)) calls.push(name);
+  if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (name in steps) return Effect.succeed(steps[name]);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed(green);
@@ -34,14 +35,17 @@ T3.step = fakeStep((name, options, body) => {
 T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() => {
   calls.push(name);
   if (name === "summary") return { outcome: "done", value: "the summary" };
-  assert.equal(thread, undefined);
-  assert.deepEqual(model, name.startsWith("coder-")
+  if (thread) {
+    assert.equal(thread.threadId, name.split("-again")[0]);
+    assert.equal(model, undefined);
+    assert.doesNotMatch(brief, /paint it/);
+  } else assert.deepEqual(model, name.startsWith("coder-")
     ? { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] }
     : { instanceId: "claude-coder", model: "claude-fable-5-2", options: [{ id: "effort", value: "high" }] });
   assert.ok(name in sessions, `unexpected session ${name}`);
   briefs[name] = brief;
   const session = sessions[name];
-  if (name.startsWith("coder-")) return { outcome: "done", value: typeof session === "function" ? session() : session };
+  if (typeof session === "function") return { outcome: "done", value: session() };
   if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
   // T3 accepts corrections on this same call. Only the final failure reaches agent.try's caller.
   for (const value of Array.isArray(session) ? session : [session]) {
@@ -49,7 +53,7 @@ T3.agent = { try: (name, { brief, model, thread, returns }) => Effect.sync(() =>
     if (problem === true) return { outcome: "done", value };
     corrections.push(problem);
   }
-  return { outcome: "failed", reason: `the agent's result did not fit: ${corrections.at(-1)}` };
+  return { outcome: "failed", thread: { threadId: name }, reason: `the agent's result did not fit: ${corrections.at(-1)}` };
 }) };
 const loop = (await import("../review-loop.mjs")).default;
 const run = (agents, results = {}, input = {}) => {
@@ -145,8 +149,13 @@ try {
   await checked([{ ...pass, score: 11 }, { ...bug, findings: [{ weight: "blocking", text: " " }] }, pass]);
   assert.match(corrections[0], /score must be a number/);
   assert.match(corrections[1], /findings must have text/);
+  await run({ "coder-1": [{ ...blocked, question: " " }, done], "reviewer-1": pass }, {}, one);
+  assert.match(corrections[0], /blocked requires a meaningful question/);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
+  owner = [{ value: { choice: "again" } }];
   await run({ "coder-1": { ...blocked, question: " " }, "coder-1-again": done, "reviewer-1": pass }, {}, one);
   assert.match(briefs["coder-1-again"], /blocked requires a meaningful question/);
+  assert.deepEqual(owner, []);
   for (const at of [moved, { ...clean, dirty: 1 }]) {
     const changed = await run({ "coder-1": done, "reviewer-1": pass }, { "end-tree": at });
     assert.match(changed.outcome, /^not passed: the tree changed/);
@@ -163,7 +172,7 @@ try {
   assert.match(await run({ "coder-1": { ...done, requests: [] } }, board, { ciCycles: 1, epic: { id: "art", repo: "paint", rules: "" } }),
     /CI limit reached.*swatches/);
 
-  // Opening a round cannot acknowledge an answer. Two malformed handoffs and an owner stop leave it due.
+  // Opening a round cannot acknowledge an answer. An invalid handoff and an owner stop leave it due.
   const { board: rows, declare, unseen } = await import("./requests.mjs");
   const request = { to: "palette", id: "mix", need: "colours", why: "preview" };
   const epic = { id: "art", repo: "paint", rules: "" };
@@ -171,7 +180,7 @@ try {
   await declare("art", "palette", [], [{ from: "paint", id: "mix", status: "done", note: "use blue" }], await rows("art").run()).run();
   const invalid = { ...blocked, question: " ", requests: [request] };
   owner = [{ value: { choice: "stop" } }];
-  assert.match(await run({ "coder-1": invalid, "coder-1-again": invalid }, {}, { epic }), /owner ended the run/);
+  assert.match(await run({ "coder-1": invalid }, {}, { epic }), /owner ended the run/);
   assert.equal(unseen(await rows("art").run(), "paint").length, 1);
 
   // CI feedback records the answer the coder saw. A clean confirmation can use that same CI cycle.

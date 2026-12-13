@@ -47,7 +47,7 @@ try {
     git(old, "push", "-q", "origin", branch);
   }
   git(tmp, "clone", "-q", "--single-branch", "-b", "main", origin, root);
-  const goesOn = () => resumeOf("aaaa", "program/aaaa", root, undefined, ISSUE, []).run();
+  const goesOn = () => resumeOf("aaaa", "program/aaaa", root, undefined, ISSUE, [], "resume").run();
 
   // A merged milestone is followed by the next one, which hears what became of it; a word of a passer-by is none.
   milestones = [milestone(1), { ...milestone(99), viewerDidAuthor: false }];
@@ -96,7 +96,7 @@ try {
 
   // No answer of the remote is no word that it has no work.
   git(root, "remote", "set-url", "origin", join(tmp, "gone"));
-  await assert.rejects(resumeOf("bbbb", "program/bbbb", root, undefined, ISSUE, []).run(), /git ls-remote/);
+  await assert.rejects(resumeOf("bbbb", "program/bbbb", root, undefined, ISSUE, [], "resume").run(), /git ls-remote/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

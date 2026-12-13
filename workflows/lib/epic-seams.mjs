@@ -44,16 +44,18 @@ export const seamsOf = (ctx) =>
       const label = `${numbers.length === 1 ? "seam" : "seams"} ${numbers.join(", ")}`;
       return persist(
         `seam-${numbers[0]}-${repo}/${phase}`,
-        (step, more) =>
+        (step, more, correction) =>
           agent.try(step, {
-            project: repos[repo].path,
-            workspace: inRepo(repo),
-            model: repos[repo].coder ?? input.seam ?? SEAM,
-            title: `${headline} · ${label} ${repo}`,
+            ...(correction ? { thread: correction } : {
+              project: repos[repo].path,
+              workspace: inRepo(repo),
+              model: repos[repo].coder ?? input.seam ?? SEAM,
+              title: `${headline} · ${label} ${repo}`,
+            }),
             timeout: SESSION_TIMEOUT,
             quiet: QUIET,
             returns: sideResult(numbers, serves),
-            brief: fill(prompts.seam, {
+            brief: correction ? more : fill(prompts.seam, {
               task, criteria, repo, branch,
               role: serves ? "serves" : "uses",
               contracts: group.map((s) => contract(s, repo)).join("\n\n"),
@@ -85,7 +87,7 @@ export const seamsOf = (ctx) =>
       }
       const jobs = [...groups];
       const results = yield* Effect.all(jobs.map(([repo, group]) => side(phase, repo, group)), { concurrency: "unbounded" });
-      if (results.includes(null)) return yield* end("the owner ended the run when a session of a seam died");
+      if (results.includes(null)) return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
       for (const [i, [repo, group]] of jobs.entries()) {
         const { contracts } = results[i].value;
         for (const s of group) {

@@ -63,7 +63,15 @@ globalThis.T3 = {
     transaction: (body) => body,
     entry: (key) => ({
       get: effect(() => records.has(key) ? { value: records.get(key) } : null),
-      update: (f) => effect(() => { records.set(key, f(records.has(key) ? { value: records.get(key) } : null)); }),
+      update: (f) => effect(() => {
+        const value = f(records.has(key) ? { value: records.get(key) } : null);
+        if (value === undefined) {
+          records.delete(key);
+          return null;
+        }
+        records.set(key, value);
+        return { value };
+      }),
       set: (value) => effect(() => { records.set(key, value); }),
       delete: effect(() => { records.delete(key); }),
     }),

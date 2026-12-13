@@ -40,6 +40,20 @@ the child's steps to settle before returning the worktree.
 on stop or cancellation. The caller also needs the child id and a way to wait for cleanup after cancellation.
 A cancellation can reach the caller while the child's scripts still run.
 
+## Worktree ownership
+
+Each checkout has one writer among these workflows on the server. `lib/ownership.mjs` records the run ids
+in T3's store under `worktrees<absolute real path>`. The atomic update rejects a competing claim even through a
+symlink. A replay by the same run keeps the claim. A paused run also keeps it, since it can resume at any time.
+Leave that checkout alone until the run finishes. This coordination covers workflows sharing the T3 store.
+It cannot prevent edits by hand or from a different server.
+
+A program or epic lends a tree to the child it waits for. The parent's `/start` step must name that child.
+When the child finishes, the parent owns the tree again. A program hands off its trees before starting
+the next milestone. After cancellation, reuse waits for cleanup and any agent stops still pending in T3.
+A retired definition has no cleanup step. The run's steps must predate this server process and no agent may
+still be running. A failed cleanup is visible in `t3 workflow show <run>` and blocks reuse.
+
 ## Preparing a project
 
 Invoke `$project-bootstrap` explicitly in the main Codex client or `/project-bootstrap` in Claude.
@@ -232,8 +246,12 @@ A question has no deadline: a run waits for its answer, and so does the run that
 | the architect refuses a blocking finding of the last review of its plan, or `approvePlan` | `owner-<k>`, `owner-plan-<k>` | the plan stands approved |
 | loops of an epic did not pass | `owner-<k>` | the epic goes on with them as they are |
 | a milestone to merge | `owner-merge-<n>`, then `owner-merge-<n>-again<round>` | the program ends, the milestone not merged |
-| a session died twice | `<step>/stuck-<k>` | a new session starts |
-| a brief is too large | `<step>/too-large-<k>` | T3 refuses it again, and the question comes back: only `stop` ends it |
+| a session gave no result, including a brief too large to start | `<step>/stuck-<k>` | the run stops |
+
+For a stuck session the issue and watcher get the failure class, the action and a link to the run on the local
+T3 server. The provider error, last messages and worktree details stay in T3. Keep them private.
+T3 corrects a rejected submission in its own thread. If it still needs help, `again` asks that thread
+for the result alone. For other failures `again` confirms that the previous session has ended.
 
 ### What you see, and what to do
 
@@ -241,7 +259,7 @@ A question has no deadline: a run waits for its answer, and so does the run that
 |---|---|---|
 | `paused` | a step of the run failed, the start of another run (`<step>/start`) among them; T3 tells no one. The failed step and its error are in `t3 workflow show <run>` | Fix the cause. T3 runs the step again by itself after 5, 20 and 80 minutes, then no more; `/t3 resume` on its [issue](#commands-on-an-issue) or `t3 workflow resume <run>` runs it at once. Never cancel it to make it go on: a cancelled run is never resumed |
 | `"retired": true` in `t3 workflow list --json`, or "Version … is not registered" from `resume` | the server [restarted without its version](#changing-the-workflows); the run never goes on | A program, also when it is its milestone's build: start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program). A loop of your own: cancel it, then [`continue`](review-loop/README.md#continue). An epic of your own: [go on from it](epic/README.md#going-on-after-an-epic) |
-| "A session died twice" or "A brief is too large", listed as "Run is stuck" | a session died twice, or T3 refused a brief as too large | Read the reason, repair its cause (a provider's limit, a login) and answer `again`. A brief that is too large: `stop`, and start with a shorter task |
+| "Run is stuck" | a session needs a decision | Read the diagnostics in T3. Verify the previous session has ended and repair the cause before choosing `again`. For an oversized brief, choose `stop` and start with a shorter task |
 | a question | the run waits for it, without a limit | Answer it, or withdraw it to leave it to the run |
 | "⛔ Not checked" in a milestone's report | its build passed, its stand could not be looked at | Read in the same line what became of its work. Merged: the next milestone repairs it and has it checked, and only what no agent can give (an access, a budget, a tool of the host), which the report names, is yours. Dropped, on your word: it is not in the program, and its work stays on the branch named |
 | "❌ Not done" in a milestone's report | its stand showed the task not done, or its build did not pass and you were asked | The same: merged, the next milestone repairs it; dropped, its work is left on its branch |
@@ -310,9 +328,14 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 
 ## Limits
 
+T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
+attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread
+reports `failed` and no active run. Manual stops, timeouts, uncertain stops, unknown states, start
+failures and missing results all go to the owner. A second failure also goes to the owner.
+
 | What runs | At most | Then |
 |---|---|---|
-| a coder | 2 hours | it counts as dead: a new session goes on, told why, and when that one dies too, the owner is asked (`lib/persist.mjs`) |
+| a coder | 2 hours | T3 requests a stop and the owner is asked before another session starts |
 | a reviewer of a loop; an architect; a session of a seam | 1 hour | the same |
 | a scout | 30 minutes | the architect is told that its digest is missing |
 | a review of a plan, of a seam | 30 minutes | the run goes on without it and says so |
@@ -335,7 +358,7 @@ once the work is merged (`git worktree remove`, `git branch -d`).
 | builds of a milestone again after its stand | 2 | it [fell on its stand](program/README.md#the-owner-and-the-program) |
 | milestones | `milestones` from a run on, default 10; on GitHub also the 100 sub-issues one issue takes, those already under the program's issue included, whoever made them (a milestone planned again keeps its own) | the program ends: [`"program": "<id>"`](program/README.md#going-on-with-a-program) goes on after the first limit, a new program with `base` on `program/<id>` after the second |
 
-- A round of planning is one turn of the architect's thread. A session that dies in it is followed by another, and while
+- A round of planning is one turn of the architect's thread. A retry can follow a failed turn, and while
   a long review runs a turn that keeps the thread's cache warm may come between: neither counts.
 - A branch that adds a file under `.github/workflows/` needs a token with the `workflow` scope to be pushed.
 - [Stand diagnostics](lib/stand-diagnostics.md) reports independent evidence about remaining resources without changing them.

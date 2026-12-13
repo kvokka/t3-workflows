@@ -13,7 +13,7 @@ export const scoutsOf = ({ input, task, branch, places, repos, names, about, inR
       let brief = fill(prompts.select, { task, repos: about(names), root, branch, quiet: QUIET });
       for (let n = 1; ; n++) {
         const selection = yield* turn(`select-${n}`, Selection, brief);
-        if (!selection) return { stop: "the owner ended the run when the architect died" };
+        if (!selection) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
         candidates = selection.repos;
         if (candidates.length && new Set(candidates).size === candidates.length && candidates.every((name) => names.includes(name))) break;
         if (n === PLANS) return { stop: "the architect gave no valid selection of repositories" };

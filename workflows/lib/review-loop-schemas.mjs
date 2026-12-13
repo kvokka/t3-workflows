@@ -49,10 +49,12 @@ const coderFields = {
   process: S.optional(S.Array(S.String)), // what the workflow failed to give the session
   checks: S.optional(S.Array(Check)), // runs for the workflow to make after the session, after the CI
 };
-export const coderResult = (epic, shown) => epic
-  ? S.Struct({ ...coderFields, requests: Requests, answers: S.optional(Answers) })
-      .check(S.makeFilter((value) => validDeclaration(epic.repo, shown, value)))
-  : S.Struct(coderFields);
+export const coderResult = (epic, shown) =>
+  S.Struct(epic ? { ...coderFields, requests: Requests, answers: S.optional(Answers) } : coderFields)
+    .check(S.makeFilter((value) => {
+      if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
+      return epic ? validDeclaration(epic.repo, shown, value) : true;
+    }));
 
 const ReviewResult = S.Struct({
   score: S.Number,
@@ -73,4 +75,5 @@ export const reviewResult = (passScore) => ReviewResult.check(S.makeFilter(({ sc
 }));
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
-export const Setup = S.Struct({ base: S.String, branch: S.String, worktree: S.String });
+export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String };
+export const Setup = S.Struct({ ...locationFields, project: S.String });

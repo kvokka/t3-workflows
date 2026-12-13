@@ -137,10 +137,12 @@ there what a question withdrawn unanswered leaves to the run. Read them, tell th
 - **Without asking**: list what waits for the user (`t3 workflow questions`) and give it to them; resume a `paused` run
   once its cause is fixed (`t3 workflow resume <run>`). Never cancel a run to make it go on.
 - **Only on the user's word**: answer a question, with the command in the message the run sent, or withdraw it; `again`
-  about a milestone means that the user repaired the cause.
+  about a milestone means that the user repaired the cause. For a stuck session, keep diagnostics in T3.
+  Verify the previous session has ended before a retry. Withdrawal stops that run.
 - **Only on the user's word**: stop a program midway (a pause, the machine, a change of the workflows). Cancel the run
   of `program` itself, `t3 workflow cancel <run> --reason "<why>"`, never the epic's or a loop's and never the T3
-  process. Once the user says so, go on with the program as above.
+  process. Leave the worktrees alone through cancellation cleanup, including the stand and end-to-end loops.
+  Once the user says so, go on with the program as above.
 - **A program that is retired, or whose milestone's build is**: go on with it as above. When the new run refuses
   because a build still works, wait for that build, or cancel the run the refusal names on the user's word.
 - **An epic of its own** that ended, was cancelled or is retired: "Going on after an epic" in

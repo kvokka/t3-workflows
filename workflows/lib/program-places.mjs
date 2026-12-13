@@ -40,14 +40,14 @@ export const recover = (path, names) =>
 // per repository holds the builds of the whole program. All of it is made once and found again by the runs after.
 // A root without epic.json, or whose epic.json names no repository but the root itself, is the whole product: no
 // epic plans across repositories there, and a review loop of the root builds each milestone (`loop`).
-export const setupOf = (root, branch, base) =>
+export const setupOf = (root, branch, base, id) =>
   Effect.gen(function* () {
     const config = yield* readConfig(root, false, (yield* hasBranch(root, branch)) ? branch : base);
     const repos = Object.fromEntries(Object.entries(config.repos).map(([name, repo]) => [name, repo.path]));
     const alone = Object.keys(repos).every((name) => name === "root");
     const places = {};
     for (const [name, path] of Object.entries({ ...repos, root })) {
-      places[name] = yield* prepareWorktree(path, branch, base);
+      places[name] = yield* prepareWorktree(path, branch, base, undefined, { id });
       yield* home(places[name], branch);
     }
     yield* Effect.tryPromise({ try: () => checkProjects(places.root, places), catch: (cause) => cause });

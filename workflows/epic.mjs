@@ -9,8 +9,9 @@
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { bullets, fill, findRun, loopPassed, readPrompts, send } from "./lib/shell.mjs";
+import { bullets, drainLoops, fill, findRun, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
+import { release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { sideText, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
@@ -26,14 +27,15 @@ const S = Schema;
 export default workflow(
   "epic",
   {
-    version: 39,
+    version: 40,
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
     // the thread hears of it.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        if (end.outcome !== "cancelled") return;
+        if (end.outcome !== "cancelled") return yield* release(end.id);
+        yield* drainLoops(end.id);
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
         const text =
           `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
@@ -114,7 +116,7 @@ export default workflow(
         step(
           `worktree-${name}`,
           { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
-          worktreeOf(repo, branch, input.base, input.worktrees?.[name]),
+          worktreeOf(repo, branch, input.base, input.worktrees?.[name], { id: run.id, parent: input.waited?.run }),
         ),
         (place) => place.stop ? end(place.stop) : Effect.succeed(place),
       );

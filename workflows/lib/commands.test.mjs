@@ -13,6 +13,8 @@ const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // t
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 const { execFile, execFileSync } = childProcess;
 let issue, said, runs, calls;
+const cancelled = new Set();
+const cleanup = new Map();
 const replies = () => calls.filter(([what]) => what === "reply").map(([, body]) => body);
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
@@ -22,7 +24,9 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
     const row = runs.find((r) => r.id === args[2]);
     assert.ok(row);
     const { id: runId, key, ...rest } = row;
-    return done(null, JSON.stringify({ run: { runId, status: "waiting", ...rest }, steps: [] }), "");
+    const status = cleanup.get(runId);
+    if (status) calls.push(["cleanup", runId, status]);
+    return done(null, JSON.stringify({ run: { runId, status: "waiting", ...rest, ...(cancelled.has(runId) ? { status: "cancelled", endedAt: "now" } : {}) }, steps: status ? [{ name: "onEnd", status }] : [] }), "");
   }
   if (line.startsWith("workflow resume")) return calls.push(["wake", args.at(-1)]), done(null, "", "");
   assert.equal(file, "gh");
@@ -51,7 +55,7 @@ Object.assign(T3, {
       .slice(0, limit)
       .map(({ retired, version, ...summary }) => summary);
   }),
-  cancel: (id) => later(() => void calls.push(["cancel", id])),
+  cancel: (id) => later(() => { cancelled.add(id); calls.push(["cancel", id]); }),
   start: ({ name }, input) => later(() => (calls.push(["start", name, input]), { runId: "abcdef0123456789" })),
 });
 
@@ -71,6 +75,7 @@ const asked = (body, { login = "kvokka", action = "created", repo = "o/shop" } =
 // What the workflow does on the comment `body`; `truth` is what GitHub has in place of what the request says.
 const on = async (body, { truth = {}, ...request } = {}) => {
   calls = [];
+  cancelled.clear();
   records.clear();
   said = { node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "kvokka" }, ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
@@ -209,13 +214,27 @@ runs = [...recent, ...runs];
 deep[1].status = "paused";
 assert.deepEqual((await on("/t3 resume")).slice(0, 2), [["seen"], ["wake", "l1"]]);
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"], ["cancel", "l1"]]);
+cancelled.clear();
 const { endStuck } = await import("./program-resume.mjs");
 await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way/);
 Object.assign(deep[0], { version: 7, retired: true });
 calls = [];
 assert.match((await endStuck("a1b2c3d4", "new").run())[0], /epic@7/);
 assert.deepEqual(calls, [["cancel", "e1"], ["cancel", "l1"], ["cancel", "r2"]]);
-runs = runs.slice(recent.length).filter((r) => !deep.includes(r));
+// Cancellation status alone cannot authorize a restart. A failed cleanup stays visible.
+// The next attempt must still find a dependent loop after its parent was marked cancelled.
+const stand = run("review-loop", "stand", { key: "r2/stand-fix-4-1", status: "cancelled", endedAt: "then" });
+const writer = run("review-loop", "writer", { key: "r2/e2e-write-4" });
+runs = [run("program", "r2", { tags: top.tags, status: "cancelled", endedAt: "then" }), stand, writer];
+cleanup.set("stand", "failed");
+await assert.rejects(endStuck("a1b2c3d4", "new").run(), /Cleanup failed.*stand/);
+cleanup.set("stand", "completed");
+calls = [];
+await endStuck("a1b2c3d4", "new").run();
+assert.deepEqual(calls, [["cleanup", "stand", "completed"], ["cancel", "writer"]]);
+cleanup.clear();
+cancelled.clear();
+runs = [top];
 // So a stop does from the issue of a milestone, and from one the milestone's epic made.
 issue = at(made("Milestone 4\n\n<!-- t3 program a1b2c3d4 m4 -->"), [made("<!-- t3 epic e1 plan -->")]);
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"]]);
@@ -266,6 +285,13 @@ const chosen = { push: false, task: "private task", base: "stable", architect: m
   approvePlan: true, passScore: 8, reviews: 1, ciCycles: 5, seamReviewer: null };
 issue.comments.nodes.push(await save("epic", "e1", { ...chosen, watcher: "gone", thread: "gone",
   waited: {}, worktrees: { api }, begun: "old state", token: "private" }));
+const leftover = run("review-loop", "leftover", { key: "e1/build/api", endedAt: "then", status: "cancelled" });
+runs.push(leftover);
+cleanup.set("leftover", "failed");
+await assert.rejects(on("/t3 resume"), /Cleanup failed.*leftover/);
+assert.match(git(api, "status", "--porcelain"), /open/);
+assert.ok(!calls.some(([what]) => what === "start"));
+cleanup.clear();
 const went = await on("/t3 resume");
 const [, [, again, { begun, ...rest }]] = went;
 assert.equal(again, "epic");
