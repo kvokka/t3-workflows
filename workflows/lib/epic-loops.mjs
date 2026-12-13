@@ -4,6 +4,7 @@ import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, readResult } from "./shell.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
 import { SystemRules, rulesOf, rulesStamp, rulesText } from "./epic-rules.mjs";
+import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { title } = T3;
@@ -43,13 +44,22 @@ export const loopsOf = (ctx) =>
         yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
             Effect.gen(function* () {
-              const before = last[repo]?.runId;
+              // A loop cut off before setup never saved its task. Replay that input, including
+              // unanswered follow-ups, until a new snapshot takes over.
+              const before = last[repo];
+              const kept = before && (yield* step(
+                `loop-${tag}-${repo}/snapshot`,
+                { returns: S.Boolean, retry: READ_RETRY },
+                Effect.map(T3.store.entry(keptKey(before.runId), Kept).get, Option.isSome),
+              ));
+              const source = kept ? { continue: before.runId } : before?.source ?? { base: places[repo].base };
+              const pending = [source.task, task].filter(Boolean).join("\n\n## The epic's follow-up\n\n");
+              const next = pending ? { ...source, task: pending } : source;
               const ran = yield* child({ run: run.id, tag: input.waited?.tag ?? branch }, `loop-${tag}-${repo}`, LOOP, `${run.id}/${tag}/${repo}`, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
-                epic: { id, repo, rules: rulesFor(repo), rulesRoot: places.root.path, rulesStamp: stamp },
-                task,
-                ...(before ? { continue: before } : { base: places[repo].base }),
+                epic: { id, repo, working, rules: rulesFor(repo), rulesRoot: places.root.path, rulesStamp: stamp },
+                ...next,
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
@@ -59,7 +69,7 @@ export const loopsOf = (ctx) =>
                 { returns: S.NullOr(LoopResult), retry: READ_RETRY },
                 readResult(ran.runId, LoopResult),
               );
-              last[repo] = { runId: ran.runId, result: stored, outcome: ran.outcome };
+              last[repo] = { ...ran, result: stored, source: next };
             }),
           ),
           { concurrency: "unbounded" },

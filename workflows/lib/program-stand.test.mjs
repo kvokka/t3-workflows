@@ -98,13 +98,13 @@ try {
     "e2e-fix-3-1": () => (commit("green", "1"), false),
   };
   at = run(3, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
-  at.c.input.epic = { ciCycles: 6, reviews: 2, passScore: 9.5 };
+  at.c.input.epic = { ciCycles: 6, reviews: 2 };
   let builds = 0;
   end = await check(at, (_, __, last) => Effect.sync(() => (builds++, last)));
   assert.equal(builds, 0);
   assert.ok(!steps.has("e2e-3-1-again"));
-  for (const { ciCycles, reviews, passScore } of Object.values(started))
-    assert.deepEqual({ ciCycles, reviews, passScore }, at.c.input.epic);
+  for (const { ciCycles, reviews } of Object.values(started))
+    assert.deepEqual({ ciCycles, reviews }, at.c.input.epic);
   assert.equal(end.stored.disposition, "stopped");
   assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
   assert.deepEqual([end.failed, end.blocked], [false, null]);

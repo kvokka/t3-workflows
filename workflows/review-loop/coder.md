@@ -1,6 +1,6 @@
 # Coder
 
-You are the coder. Session {{round}}. {{progress}}. The review needs {{passScore}}/10 and no blocking findings.
+You are the coder. Session {{round}}. {{progress}}. Resolve every blocking finding before the next review.
 
 Use Codex's native goal. Call `create_goal` once with a short objective in your own words naming this task and
 the handoff below. Keep the full requirements in this brief. On an automatic continuation, pursue the same goal.

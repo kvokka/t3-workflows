@@ -1,4 +1,4 @@
-// Worktree input that stops an epic, through its body with real git and local stand-ins for GitHub and T3.
+// Worktree setup and another wave after failure, with real git and local stand-ins for GitHub and T3.
 import assert from "node:assert/strict";
 import childProcess, { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, records } from "./test-runtime.mjs";
+import { fakeAge, fakeStep, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "epic-input-"));
 const root = join(tmp, "o", "root");
@@ -42,6 +42,15 @@ Object.assign(T3, {
 
 try {
   const { default: epic } = await import("../epic.mjs");
+  const { default: program } = await import("../program.mjs");
+  const { step } = T3;
+  T3.step = fakeStep((name) => assert.fail(`unexpected step before checking limits: ${name}`));
+  for (const limits of [{ ciCycles: -1 }, { reviews: 0 }, { reviews: 1.5 }]) {
+    await assert.rejects(epic.body({ root, issue, ...limits }, { id: "epic" }).run(), /positive integers/);
+    await assert.rejects(program.body({ root, goal: "build", epic: limits }, { id: "program" }).run(), /positive integers/);
+  }
+  await assert.rejects(program.body({ root, goal: "build", milestones: 0 }, { id: "program" }).run(), /milestones/);
+  T3.step = step;
   for (const cwd of [root, api]) {
     mkdirSync(cwd, { recursive: true });
     const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
@@ -78,6 +87,38 @@ try {
   await assert.rejects(run("nogit", { root: tmp, base: "main" }), /git rev-parse in .*not a git repository/);
   assert.equal(records.get("run-results/nogit").disposition, "stopped");
   assert.deepEqual(told.splice(0).map(([to]) => to), [issue, thread]);
+
+  // The first setup fails. A retry leaves a snapshot but no result. The next setup fails again.
+  const { loopsOf } = await import("./epic-loops.mjs");
+  const { keptKey } = await import("./review-loop-continue.mjs");
+  const started = [];
+  const reasons = ["use blue", "add white", "drop red"];
+  T3.start = (_, input) => Effect.sync(() => {
+    started.push(input);
+    const runId = `attempt-${started.length}`;
+    if (started.length === 2) records.set(keptKey(runId), { task: input.task });
+    else records.set(`run-results/${runId}`, started.length === 4
+      ? { disposition: "passed", outcome: "passed" } : { disposition: "stopped", outcome: "setup failed" });
+    return { runId };
+  });
+  T3.step = fakeStep((name, _, body) => /^loop-.*-api$/.test(name) ? Effect.succeed({ outcome: "stopped" }) : body);
+  const { wave, settle } = await loopsOf({
+    input: {}, run: { id: "parent" }, id: "trial", branch: "epic/trial", plan, working: ["api"], repos: { api: { path: api } },
+    places: { root: { path: root }, api: { path: api, base: "initial" } }, last: {}, tickets: {}, log: [],
+    owner: () => Effect.succeed(reasons.length ? { value: { choice: "more", reason: reasons.shift() } } : null),
+  }).run();
+  await settle("build", await wave("build", { api: "paint" }).run()).run();
+  T3.step = step;
+  assert.equal(started.length, 4);
+  assert.deepEqual(started[0].epic.working, ["api"]);
+  assert.equal(started[1].continue, undefined);
+  assert.equal(started[1].base, "initial");
+  assert.match(started[1].task, /^paint.*use blue$/s);
+  assert.equal(started[2].continue, "attempt-2");
+  assert.equal(started[2].task, "add white");
+  assert.equal(started[3].continue, "attempt-2");
+  assert.equal(started[3].base, undefined);
+  assert.match(started[3].task, /^add white.*drop red$/s);
 
   // The branch moved after a loop passed. Both the PR and the program get the commit the loop reviewed.
   const { finishOf } = await import("./epic-finish.mjs");

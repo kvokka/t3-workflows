@@ -26,11 +26,23 @@ const prefix = "review-loop/hints/";
 const book = (project) => T3.store.entry(prefix + digest(project), Book);
 const read = (entry) => Effect.map(entry.get, (row) => Option.getOrNull(row) ?? { revision: "", notes: [] });
 const replace = (entry, notes) => entry.set({ revision: randomUUID(), notes });
+const unconfirmed = (n) => !n.confirmations.length && !n.withdrawn.length;
+const prune = (entry, notes, remove) => {
+  const kept = notes.filter((n) => !remove(n));
+  if (kept.length === notes.length) return Effect.void;
+  return kept.length ? replace(entry, kept) : entry.delete;
+};
 
 // The journal owns the counts. Bridge only the gap between a store commit and its acknowledgement.
 // The loop writes serially, so only its last write can still be waiting for acknowledgement.
 const receipt = (id) => T3.store.entry(`review-loop/receipt/${id}`, S.Struct({ name: S.String, counts: Counts }));
-export const clearReceipt = (id) => receipt(id).delete;
+// Private offers have no readers after this run. Release their keys without losing a withdrawal.
+export const finishLessons = (project, id) => T3.store.transaction(Effect.gen(function* () {
+  const entry = book(project);
+  const { notes } = yield* read(entry);
+  yield* prune(entry, notes, (n) => n.run === id && unconfirmed(n));
+  yield* receipt(id).delete;
+}));
 const once = (run, name, prepare) => step.try(name, { returns: Counts }, Effect.gen(function* () {
   const last = receipt(run.id);
   const previous = Option.getOrNull(yield* last.get);
@@ -50,10 +62,8 @@ const sweep = Effect.gen(function* () {
   let expiredUnused = 0;
   for (const { key, value } of yield* T3.store.entries(prefix, Book)) {
     const entry = T3.store.entry(key, Book);
-    const notes = value.notes.filter((n) => n.expires > now);
-    expiredUnused += value.notes.filter((n) => n.expires <= now && !n.confirmations.length && !n.withdrawn.length).length;
-    if (!notes.length) yield* entry.delete;
-    else if (notes.length !== value.notes.length) yield* replace(entry, notes);
+    expiredUnused += value.notes.filter((n) => n.expires <= now && unconfirmed(n)).length;
+    yield* prune(entry, value.notes, (n) => n.expires <= now);
   }
   return { expiredUnused };
 });
@@ -308,6 +318,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
         const confirmation = { ...here, run: run.id, proof, at, expires };
         changed.set(n.id, { ...n, expires: Math.max(n.expires, expires), confirmations: [...n.confirmations, confirmation] });
         counts.confirmed++;
+        if (n.run !== run.id) counts.reused++;
       }
     }
     counts.accepted++;
@@ -318,7 +329,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
 };
 
 const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
-  const counts = { proposed: observations.length, accepted: 0, rejected: observations.length, confirmed: 0, withdrawn: 0 };
+  const counts = { proposed: observations.length, accepted: 0, rejected: observations.length, confirmed: 0, reused: 0, withdrawn: 0 };
   const reports = observations.slice(0, 3).flatMap((r, i) => valid(r, session)
     ? [{ ...r, index: i + 1, files: r.files && [...new Set(r.files)].sort() }] : []);
   if (!reports.length || ctx.setup.branch === "HEAD") return Effect.succeed(counts);

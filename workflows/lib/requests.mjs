@@ -11,11 +11,11 @@ export const Answers = S.Array(
   S.Struct({ from: S.String, id: S.String, status: S.Literals(["done", "refused"]), note: S.String }),
 );
 // The asker names a request once across all neighbours. Different askers can use the same id.
-export const validDeclaration = (repo, shown, { requests, answers = [] }) => {
+export const validDeclaration = ({ repo, working }, shown, { requests, answers = [] }) => {
   const ids = new Set();
   for (const { id, to } of requests) {
     if (!id || id.trim() !== id || ids.has(id)) return "Use a unique, nonempty request id without surrounding spaces.";
-    if (!to || to.trim() !== to || to === repo) return "Address each request to another repository.";
+    if (to === repo || !working.includes(to)) return "Address each request to another repository with a task in this epic.";
     ids.add(id);
   }
   const answered = new Set();

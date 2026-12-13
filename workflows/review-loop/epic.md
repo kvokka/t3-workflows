@@ -7,6 +7,7 @@ each by its own review loop. The task below names the other repositories, their 
 - A file of a seam (the interface the task lists as agreed) changes only for a request below that its repository
   answered `done`, and then compatibly: what a neighbour already builds on keeps working.
 - The coder returns in `requests` everything this repository still needs from its neighbours, every round.
+  Only neighbours with a task in this epic can receive requests. The allowed recipients are {{working}}.
   Each request has an `id` (a short name unique across all neighbours, without surrounding spaces), `to`
   (the repository), `need` (what it must do, checkable from its side) and `why` (where the code or reader
   instructions need it, `file:line`). The coder repeats unchanged requests exactly, omits withdrawn requests

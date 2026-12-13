@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { Payload as Epic, epicOptions } from "./epic-schema.mjs";
 import { comment, marker } from "./github.mjs";
 import { Payload as Program } from "./program-keys.mjs";
+import { invalidLimits } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const fields = (schema, names) => Object.fromEntries(names.map((name) => [name, schema.fields[name]]));
@@ -64,5 +65,8 @@ export const restore = ({ workflow, id }, issue, saved, changes) =>
       const epic = changes.epic && { ...settings.epic, ...changes.epic };
       Object.assign(settings, changes, epic ? { epic } : {});
     }
-    return yield* Schema.decodeEffect(options[workflow])(settings);
+    const validated = yield* Schema.decodeEffect(options[workflow])(settings);
+    const invalid = invalidLimits({ ...validated, ...validated.epic });
+    if (invalid) return yield* Effect.fail(new Error(invalid));
+    return validated;
   });
