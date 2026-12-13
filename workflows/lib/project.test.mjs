@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { records } from "./test-runtime.mjs";
 import { configOf } from "./epic-repos.mjs";
+import { rulesOf, rulesText } from "./epic-rules.mjs";
 import { setupOf } from "./program-places.mjs";
 import { resumeOf } from "./program-resume.mjs";
 
@@ -167,6 +168,13 @@ try {
     writeFileSync(join(feature, topics, file), body);
   }
   const bases = { root: commit(feature), worker: commit(member) };
+  // Both the member's coder and its read-only reviewer receive the selected topics.
+  const rules = await rulesOf(feature).run();
+  const brief = (topics) => rulesText(rules, topics, feature, bases.root);
+  assert.doesNotMatch(brief([]), /EPIC_ROOT_SHA/);
+  assert.match(brief(["checks"]), /EPIC_ROOT_SHA/);
+  assert.doesNotMatch(template("pointer.md") + brief(["checks"]), /git clone --shared|checkpoint unfinished work|reasoning_effort/);
+  assert.match(template("development.md"), /git clone --shared.*EPIC_ROOT_SHA/s);
   const handoff = ok(check([...system, "--t3"], [project(root), project(worker)]));
   assert.match(handoff, /Program route at feature: epic/);
   assert.match(handoff, /registered in T3/);

@@ -28,8 +28,8 @@ Verify a bad subject fails specifically at Conventional Commit, a valid subject 
 and a failing existing guard still blocks. Verify gitleaks runs. Do not put a secret in a fixture.
 For a member with shared checks, exercise a staged `ci-fix` change and its actual commit hook in the
 linked worktree. Require the same verified root SHA in both phases and in CI. Confirm the hook
-refuses a missing or mismatched root. Follow the [shared check rules](rules-system-topics.md)
-for manual commits and seam work.
+refuses a missing or mismatched root. Exercise the member's [manual commit instructions](development.md#manual-commits-with-shared-checks)
+against the [shared check rules](rules-system-topics.md).
 
 ## Configure the gate
 
@@ -131,6 +131,9 @@ requires the epic route and a matching map. For a single repository with shared 
 shared rules. Both modes check any shared files present on either side. A missing gate, invalid
 topic or mismatch in the map, scripts, rules, overview or topics fails handoff, including ignored
 files. Commit the intended inputs and check the launch base again.
+
+For a standalone loop in a member with shared checks, include the root main checkout and full SHA
+from this check as `shared.root` and `shared.head` in the launch instructions.
 
 Add equivalent checks to the project's CI using its own test framework. A job with one checkout can
 validate local scripts, map syntax, field types, names and topic conditions. Verify Git paths and member

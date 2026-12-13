@@ -27,6 +27,16 @@ filter with the cases it selects. Include measured times where available.>
 
 Follow the [test rules](rules-tests.md#what-to-run-and-when) before running a command.
 
+## Manual commits with shared checks
+
+<Keep this section only in members that run shared checks.>
+
+Use the root checkout and full SHA supplied with the assignment or selected by the project's base check.
+Ask for missing inputs before committing. Clone the root into a temporary directory with
+`git clone --shared --no-checkout`, check out that SHA detached there and export the path as `EPIC_ROOT`
+and SHA as `EPIC_ROOT_SHA`. Verify a clean checkout at that commit before running hooks. Remove the
+temporary clone afterwards.
+
 ## Stand
 
 <Keep this section in the repository that runs the stand. Link the commands and their tests.
