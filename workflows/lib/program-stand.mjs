@@ -202,6 +202,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       let text = start(up);
       // A start that failed is a defect of the root's code: a new loop repairs its cause, and the stand starts again.
       if (up.code !== 0 && !unchecked("stack-up", up)) {
+        yield* standDown(c, `${tag}-red`);
         const head = rootHead(stored);
         const fixed = yield* loopOf(
           c,
@@ -227,7 +228,6 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
           return done({ stand, up }, false);
         }
         if (moved) {
-          yield* standDown(c, `${tag}-red`);
           stand = yield* standFor(c, stored, `${tag}-fixed`);
           if (stand === null) return done({ stand: null, up: null }, false, "the root has no script `stack-up` to bring its stand up");
           up = yield* upOf(c, stand, `${tag}-again`, verify());

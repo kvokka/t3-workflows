@@ -18,7 +18,7 @@ export const Payload = S.Struct({
   thread: S.optional(S.String), // the thread that starts the run: the run works in its place and reports to it
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
   // The wave gives the session its selection of rules and the loop a way to check all of them.
-  epic: S.optional(S.Struct({ id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String, rulesStamp: S.String })),
+  epic: S.optional(S.Struct({ id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String, rootHead: S.String, rulesStamp: S.String })),
   waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
   watcher: S.optional(S.String), // the thread that watches the run from above (an epic's): told likewise, instead of `thread`

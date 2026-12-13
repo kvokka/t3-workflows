@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { mock } from "node:test";
+import { promisify } from "node:util";
 import { records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "program-told-"));
@@ -15,11 +15,13 @@ const { execFile, execFileSync } = childProcess;
 const ISSUE = "https://github.com/o/shop/issues/1";
 let milestones, comments;
 let maps = 0, homes = 0;
-mock.method(childProcess, "execFile", (file, args, options, done) => {
+// Observe both the CLI helper's promise calls and the workflow shell's callback calls.
+const execAsync = promisify(execFile);
+childProcess.execFile = (file, args, options, done) => {
   if (file === "git") {
     if (args[0] === "ls-tree" && args.at(-1) === "epic.json") maps++;
     if (args.join(" ") === "rev-parse --abbrev-ref HEAD") homes++;
-    return execFile(file, args, options, done);
+    return done ? execFile(file, args, options, done) : execAsync(file, args, options);
   }
   assert.equal(file, "gh");
   if (args.some((a) => a.includes("comments(first:"))) {
@@ -27,12 +29,13 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
     return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: comments[issue] ?? [] } } } }), "");
   }
   return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
-});
+};
+childProcess.execFile[promisify.custom] = childProcess.execFile;
 syncBuiltinESMExports();
 T3.runs = () => Effect.succeed([]);
 const { setupOf } = await import("./program-places.mjs");
 const { resumeOf } = await import("./program-resume.mjs");
-const { settledAt } = await import("./program-told.mjs");
+const { closureMark, settledAt } = await import("./program-told.mjs");
 
 const git = (cwd, ...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const ours = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
@@ -57,10 +60,12 @@ try {
 
   // A merged milestone is followed by the next one, which hears what became of it; a word of a passer-by is none.
   milestones = [milestone(1), { ...milestone(99), viewerDidAuthor: false }];
+  const accepted = [{ repo: "root", head: git(origin, "rev-parse", "program/aaaa") }];
+  const proofOf = (fell, rest) => closureMark("aaaa", "m1", "merge", fell, accepted, rest);
   comments = {
     [`${ISSUE}1`]: [
-      ours("Merged into `program/aaaa`:\n\n- `root` at " + git(origin, "rev-parse", "program/aaaa") + "\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n<!-- t3 program aaaa m1 closed 1 -->"),
-      ours("Dropped\n\n<!-- t3 program aaaa m1 closed 1 -->", false),
+      ours("Merged into `program/aaaa`:\n\n- `root` at " + git(origin, "rev-parse", "program/aaaa") + "\n\nnot done: the loops passed; its stand showed the task not done\n\nThe owner said: go on\n\n🧩 **Built in part.** Left for a later milestone:\n\nthe cart\n\n" + proofOf(true, "the cart")),
+      ours("Dropped\n\n" + closureMark("aaaa", "m1", "drop", false, [], null), false),
     ],
     [ISSUE]: [ours("## Milestone 1 merged\n\nIt sells.\n\n<details>tokens</details>\n\n<!-- t3 program aaaa m1 report -->")],
   };
@@ -70,6 +75,12 @@ try {
   assert.match(next.report, /^Milestone 1: a step: merged\.[^]*issues\/11[^]*The owner said: go on[^]*the cart[^]*It sells\.$/);
   assert.equal(git(root, "rev-parse", "program/aaaa"), git(origin, "rev-parse", "program/aaaa"));
   assert.equal((await settledAt(root, ISSUE, "aaaa", 1).run()).fell, true);
+  const rest = "remaining\n<details>open</details>\nwork";
+  comments[`${ISSUE}1`].push(ours("The owner said: go on\nnot checked: QA blocked\n\n" + proofOf(false, rest)));
+  const verdict = await settledAt(root, ISSUE, "aaaa", 1).run();
+  assert.equal(verdict.fell, false);
+  assert.equal(verdict.before.rest, rest);
+  comments[`${ISSUE}1`].pop();
   // A missing predecessor cannot count as a green stand.
   await assert.rejects(settledAt(root, ISSUE, "aaaa", 2).run(), /Cannot verify the verdict of milestone 2/);
 
@@ -108,13 +119,15 @@ try {
   proof.lastEditedAt = "later";
   await assert.rejects(goesOn(), /Cannot verify.*milestone 1/);
   delete proof.lastEditedAt;
-  proof.body = proof.body.replace("closed 1", "closed 2");
+  proof.body = closureMark("aaaa", "m1", "merge", true, [...accepted, ...accepted], null);
   await assert.rejects(goesOn(), /Cannot verify.*milestone 1/);
 
   // No answer of the remote is no word that it has no work.
   git(root, "remote", "set-url", "origin", join(tmp, "gone"));
   await assert.rejects(resumeOf("bbbb", "program/bbbb", root, undefined, ISSUE, [], "resume").run(), /git ls-remote/);
 } finally {
+  childProcess.execFile = execFile;
+  syncBuiltinESMExports();
   rmSync(tmp, { recursive: true, force: true });
 }
 console.log("ok");

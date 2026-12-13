@@ -36,10 +36,14 @@ const { placeOf } = await import("./review-loop-setup.mjs");
 const { inherit, keptKey } = await import("./review-loop-continue.mjs");
 const { settled } = await import("./shell.mjs");
 const place = (id, extra = {}, previous) => placeOf({ project, worktree, ...extra }, previous, id).run();
-const parent = (id, child) => runs.set(id, {
-  run: { status: "waiting", endedAt: null },
-  steps: [{ name: "build/start", status: "completed", result: child }],
-});
+const parent = (id, child) => {
+  const workflow = id === "program" ? "epic" : "review-loop";
+  records.set(`children/${workflow}/${id}`, { parent: id, id: child, workflow, key: id });
+  runs.set(id, {
+    run: { status: "waiting", endedAt: null },
+    steps: [],
+  });
+};
 const cancelled = (steps) => ({ run: { status: "cancelled", workflow: "review-loop", version: versions["review-loop"] }, steps });
 
 try {
@@ -103,12 +107,26 @@ try {
   // Program → epic → loop. The next dependent loop can start only after its sibling settles.
   await claim(worktree, { id: "program" }).run();
   parent("program", "feature");
-  const build = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature", parent: "program" }).run();
+  const build = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature", parent: "program", key: "program", workflow: "epic" }).run();
   await build();
   await build();
   writeFileSync(file, "seam");
   parent("feature", "loop");
-  const child = { epic, waited: { run: "feature" } };
+  const child = { epic, waited: { run: "feature", key: "feature" } };
+  const { awaitHandoff } = await import("./ownership.mjs");
+  const slot = records.get("children/review-loop/feature");
+  slot.id = null;
+  T3.runs = () => Effect.succeed([{ workflow: "review-loop", key: "feature", id: "loop" }]);
+  const handoff = (id) => awaitHandoff(child.waited, "review-loop", id).run();
+  await assert.rejects(handoff("intruder"), /Cannot verify/);
+  let waits = 0;
+  T3.sleep = () => Effect.sync(() => {
+    assert.deepEqual(records.get(`worktrees${worktree}`), ["program", "feature"]);
+    if (++waits === 5) slot.id = "loop";
+  });
+  await handoff("loop");
+  assert.equal(waits, 5);
+  await assert.rejects(handoff("intruder"), /No reservation/);
   assert.equal((await place("loop", child)).branch, "epic/feature");
   runs.set("loop", { run: { status: "waiting", endedAt: null }, steps: [] });
   await assert.rejects(place("other", child), /belongs to run loop/);
@@ -152,6 +170,8 @@ try {
   }
   runs.set("broken", cancelled([cleanup("failed")]));
   await assert.rejects(settled("broken", { every: 1 }).run(), /Cleanup failed/);
+  records.set("cleanup/broken", true);
+  await settled("broken").run();
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

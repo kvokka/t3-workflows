@@ -49,6 +49,8 @@ the last review and subsequent reports, and the owner's answers. Only finished w
   between sessions. Commit hooks and the workflow's dedicated fix step apply mechanical edits. Address
   remaining findings from the logs. Use `git add` with explicit paths and plain `git commit` so the hooks
   can stage their fixes. If CI timed out, make the slow tests faster first.
+- Paid, live and load scenarios need an explicit owner request even after an edit. This applies to
+  subagents and `checks` too. Leave the full documentation check to CI.
 - For a run outside CI that outlives your prompt cache, use `checks`. The workflow runs it after CI and passes
   its output along. Stay with work only you can drive, such as a service you start and probe. What a test did in the last full CI, and how long it took, you read in the
   log for that attempt (the CI result names each attempt's exit code and file), not by running it. A test whose time you do

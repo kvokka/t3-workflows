@@ -24,6 +24,7 @@ let active, cleanup, lost;
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "git") return execFile(file, args, options, done);
+  if (file === "t3" && args[2] === parent) return done(null, JSON.stringify({ run: { endedAt: null }, steps: [] }), "");
   assert.deepEqual([file, ...args], ["t3", "workflow", "show", active.id, "--json"]);
   calls.push(cleanup);
   done(null, JSON.stringify({ run: active, steps: [{ name: "onEnd", status: cleanup }] }), "");
@@ -107,6 +108,39 @@ test("a replay after the start reply was lost can recover the same run", async (
   cleanup = "completed";
   await assert.rejects(start(), /wait interrupted/);
   await finish();
+});
+
+test("the child can complete setup after a lost dispatch reply and a delayed retry", async () => {
+  const { child } = await import("./shell.mjs");
+  const { claim } = await import("./ownership.mjs");
+  const { default: loop } = await import("../review-loop.mjs");
+  const { step } = T3;
+  const input = { task: "Apply colour", project: root, worktree: root };
+  const start = () => child({ run: parent, tag: "m1" }, "loop-1", "review-loop", key, input).run();
+  active = undefined;
+  lost = true;
+  await claim(root, { id: parent }).run();
+  await assert.rejects(start(), /reply lost/);
+  let waits = 0;
+  T3.sleep = () => Effect.promise(async () => {
+    assert.deepEqual(records.get(`worktrees${root}`), [parent]);
+    if (++waits === 3) {
+      lost = false;
+      await assert.rejects(start(), /wait interrupted/);
+    }
+  });
+  T3.step = fakeStep((name, options, body) => name === "ci-command" ? Effect.fail(new Error("setup completed")) : step(name, options, body));
+  try {
+    const waited = { run: parent, key, tag: "m1" };
+    await assert.rejects(loop.body({ ...input, waited }, { id: "mine" }).run(), /setup completed/);
+    assert.equal(waits, 3);
+    assert.deepEqual(records.get(`worktrees${root}`), [parent, "mine"]);
+    assert.equal(records.get("review-loop/runs/mine").worktree, root);
+    cleanup = "completed";
+    await finish();
+  } finally {
+    T3.step = step;
+  }
 });
 
 test("a conflicting child id or a duplicate start by another parent cannot authorize cancellation", async () => {

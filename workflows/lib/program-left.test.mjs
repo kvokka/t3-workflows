@@ -2,7 +2,7 @@
 // a git repository, without T3: `node lib/program-left.test.mjs`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { records } from "./test-runtime.mjs";
@@ -13,7 +13,9 @@ const { keptKey } = await import("./review-loop-continue.mjs");
 const { leftOf } = await import("./program-left.mjs");
 const { home } = await import("./program-places.mjs");
 
-const root = mkdtempSync(join(tmpdir(), "program-left-"));
+const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "program-left-"));
+const root = join(tmp, "o", "store");
+mkdirSync(root, { recursive: true });
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (text) => (writeFileSync(join(root, "f"), text), git("add", "-A"), git("commit", "-qm", text));
 try {
@@ -21,6 +23,7 @@ try {
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "t");
   commit("merged");
+  git("config", "status.showUntrackedFiles", "no");
   const places = { root };
   const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
   const left = () => leftOf(places, "program/p", [two, one]).run();
@@ -39,7 +42,7 @@ try {
   git("switch", "-q", "epic/11111111");
   assert.throws(() => git("merge", "program/p"));
   writeFileSync(join(root, "untracked"), "work");
-  await home(root, "program/p").run();
+  await home(root, "program/p", ["epic/11111111"]).run();
   assert.equal(git("status", "--porcelain"), "");
   loops.push({ id: "loop1", key: `${one.id}/build/root` });
   records.set(keptKey("loop1"), { history: ["### Round 1, coder: done\nold", "### Round 1, review: 8/10, revise\nfix it"] });
@@ -76,7 +79,36 @@ try {
   const mixed = await leftOf(places, "program/p", [three, two, one]).run();
   assert.match(mixed, /the branch `milestone\/p-m1-3`: 1 commits/);
   assert.ok(mixed.includes("7/10") && !mixed.includes("8/10"));
+
+  const name = "milestone/p-m1-3";
+  git("init", "--bare", "-q", join(root, ".git", "mirror"));
+  git("remote", "add", "origin", join(root, ".git", "mirror"));
+  git("push", "origin", name);
+  const previous = git("rev-parse", name);
+  const remote = git("-C", ".git/mirror", "-c", "user.name=t", "-c", "user.email=t@example.org",
+    "commit-tree", `${previous}^{tree}`, "-p", previous, "-m", "test: remote owner edit");
+  git("-C", ".git/mirror", "update-ref", `refs/heads/${name}`, remote, previous);
+  git("branch", "-f", name, "program/p");
+  const local = git("rev-parse", name);
+  const report = () => leftOf(places, "program/p", [three]).run();
+  assert.ok((await report()).includes(remote));
+  assert.equal(git("rev-parse", name), local);
+  git("switch", name);
+  commit("another attempt");
+  const divergent = await report();
+  assert.match(divergent, /diverged/);
+  for (const sha of [remote, git("rev-parse", name)]) assert.ok(divergent.includes(sha));
+
+  writeFileSync(join(root, ".git/info/exclude"), "ignored\n");
+  writeFileSync(join(root, "ignored"), "local state");
+  writeFileSync(join(root, "new"), "unfinished");
+  await assert.rejects(home(root, "program/p", ["epic/unrelated"]).run(), /Unexpected branch/);
+  assert.equal(readFileSync(join(root, "new"), "utf8"), "unfinished");
+  await home(root, "program/p", [name]).run();
+  assert.equal(git("stash", "show", "--name-only"), "new");
+  assert.equal(readFileSync(join(root, "ignored"), "utf8"), "local state");
+  assert.equal(git("status", "--porcelain", "-uall"), "");
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true });
 }
 console.log("ok");

@@ -118,7 +118,8 @@ In both:
   on its own branch (an epic's `epic/<id>`, by `worktrees` of its input; a loop's `milestone/<id>-m<n>`): the
   milestones follow one another, so one folder holds their builds, and a milestone starts on the build cache of the
   one before. After a merge or a drop the folder is back on `program/<id>`; what a milestone left uncommitted goes to
-  a stash named after its branch.
+  a stash named after its branch. This includes untracked files regardless of Git's display settings.
+  Ignored files stay in place. A conflicting checkout or unexpected branch stops the switch.
 - **A milestone built in part.** The epic's architect may plan the first part of a milestone that works end to end,
   and names what it left out (`rest` of its plan). The milestone is merged and closed like any other, with what was
   left out in its closing comment, in its report and before the architect of the next milestone, whose issue names the
@@ -260,6 +261,7 @@ runs in the root's worktree with a bare environment: `PATH`, `HOME`, the user, `
 | `EPIC_ID` | the name of the milestone's build: the id of its epic, or `<id>-m<n>` of a loop's branch. Everything the stack creates carries it (a compose project, a port range, the data), so the stacks of two epics run at once and `stack-down` removes this one whole |
 | `EPIC_ROOT` | the program's worktree of the root, on the milestone's branch |
 | `EPIC_REPO_<NAME>` | the program's worktree of each repository (`web-app` becomes `EPIC_REPO_WEB_APP`) |
+| `EPIC_STATE` | Private directory for resource IDs, addresses and logins shared by start, E2E and stop. Keep these out of evidence. |
 | `EPIC_EVIDENCE` | the folder where the program's QA saves its evidence, one per stand of the milestone |
 
 The server's own environment stays out, since it holds the server's secrets and what the stack starts would carry
@@ -274,7 +276,12 @@ server: the owner's question shows it in T3. The issue and the thread get the fi
 for its doors. The run's page shows what `stack-up`, `stack-e2e` and `stack-down` print while they run, of `stack-up`
 its log only.
 
-`stack-build`, `stack-e2e` and `stack-down` run in the root's worktree with the environment of `stack-up`; `stack-build`
+`stack-down` runs from a temporary checkout of the commit saved at startup. Its working directory,
+`EPIC_ROOT` and the root's repository variable point there. Keep the stop script and its dependencies
+in that commit. Use `EPIC_ID` and the resource identifiers saved in `EPIC_STATE` during startup,
+including after a partial start. A repeated stop must also succeed when the resources are gone.
+
+`stack-build` and `stack-e2e` run in the root's worktree with the environment of `stack-up`. `stack-build`
 gets the server's GitHub token besides (`GITHUB_TOKEN`, `GH_TOKEN`), since its push asks for the builds and nothing it
 starts outlives it.
 
@@ -296,14 +303,14 @@ starts outlives it.
   failed on, then the fix that turns it green; a test harness that runs the scripts unlike the stand is repaired with
   it. A longer wait, a retry, a step skipped, `|| true` or a looser check is no repair, and the task the reviewer
   reads says so. A cause no code gives it leaves unchanged and reports: the milestone then counts as not checked. When
-  the loop passed and moved the root, what the failed start left is stopped and `stack-up` runs once more; a start
+  the loop passed and moved the root, `stack-up` runs once more. A start
   that still fails counts as above. The loop is no build of the milestone again.
 - Before a stand check, each worktree must be clean and on the milestone branch at the expected commit.
   A mismatch pauses the step. Only `again` for an ordinary stand failure can include new commits.
 - A loop that writes or repairs tests or repairs the stand must pass at the clean worktree HEAD it reports. If it stops or
   its reported head differs, its work stays on the milestone branch for the owner to decide; it is not treated as a
-  stand failure to merge automatically. After a repair, the old stand is stopped with its own command before the
-  commands are read again for a new start. A failed stop prevents a restart.
+  stand failure to merge automatically. Cleanup precedes a startup repair and any question about exit 75.
+  A failed stop prevents repair or restart. An interactive acceptance question keeps a working stand up.
 - `stack-down` must be idempotent and exit 0 only once the stand is gone. A failure goes on the milestone's
   issue. The run retries the saved stop command once. A further failure pauses the run before any merge,
   drop, rebuild or handoff. Fix the cause and resume the failed step. Cancellation also retries the stop.
@@ -360,7 +367,9 @@ origin or an explicit issue the program keeps its history in T3, even if an orig
 - **A question to the owner** is laid out [as every one is](../README.md#questions-to-the-owner); the architect's has the
   program's pull requests too. That of a milestone to merge says why it is asked (it did not pass, with its outcome, its
   stand could not be checked, or the owner asked to see it), and has what its stand showed, the milestone's issue and
-  its diff over `program/<id>` (its branch is pushed for that).
+  its diff over `program/<id>`. The comparison fixes both commits by SHA. The milestone push
+  publishes both, even before the first program push. Without a difference in any repository
+  there is no merge choice or extra preview.
 - **The run that ends the program** (the goal reached, the limit of milestones, a stop) brings the pull requests up
   to date. The program records each branch tip before checking citations and gives those commits to the
   reviewer. It checks them again before publication and at the ready step. A changed branch pauses delivery.
@@ -386,7 +395,8 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
 - **GitHub says where the program stands** (`lib/program-told.mjs`). Recovery checks the sequence of
   milestone sub-issues and the workflow's closing comments. A manual close as not planned counts as a drop.
   A completed milestone needs the workflow account's unedited closing record and the full list of accepted
-  commits. A gap, missing proof or missing commit stops recovery. Check the named issue and branch.
+  commits. The unedited closing marker records merge or drop, the stand failure flag, the accepted
+  revisions and the exact remaining task. Owner prose cannot change that record. A gap, missing proof or missing commit stops recovery. Check the named issue and branch.
   Restore the published history or reopen a manually completed milestone to plan it again.
 - **A new clone** fetches the program branches from origin. A stale local branch advances only by fast-forward.
   A divergent checkout needs the owner to reconcile it. Every accepted SHA must be reachable from the
@@ -402,7 +412,8 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   last one merged or dropped that the run which settled it wrote, the owner's reason in it. If a run ends
   between merging the work and closing the issue, the next run plans the open milestone again.
 - **Its build goes on with the work begun:** the branches of all its attempts, the owner's commits on them too, the
-  stash of what a session had not committed, and the last review of each loop (`lib/program-left.mjs` puts them under
+  local and remote tips by SHA (including divergence without moving the local attempt),
+  the stash of what a session had not committed, and the last review of each loop (`lib/program-left.mjs` puts them under
   the milestone's task). The first session that writes code in a repository merges them into the branch it works on;
   the loop then reviews the whole. The architect starts anew only on the owner's word on the issue (`fresh`). What a
   stop costs is the plan made again and the session it cut off.

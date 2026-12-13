@@ -67,6 +67,7 @@ mkdirSync(root, { recursive: true });
 const qaPrompt = readFileSync(new URL("../program/qa.md", import.meta.url), "utf8");
 const home = mkdtempSync(join(tmpdir(), "program-home-")); // where the program's worktrees go
 process.env.TMPDIR = tmp;
+process.env.HOME = home;
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (file, text) => (writeFileSync(join(root, file), text), git("add", "-A"), git("commit", "-qm", file), git("rev-parse", "HEAD"));
 const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries({ ci: "true", ...all }).map(([name, command]) => ({ name, command })) }));
@@ -155,14 +156,14 @@ try {
 
   // A writer can add the stand and a repair can replace both its start and its stop.
   loops = {
-    "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": "touch old-down" }), true),
-    "stand-fix-11-1": () => (scripts({ "stack-up": "touch new-up", "stack-down": "true" }), true),
+    "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": 'touch "$TMPDIR/old-down"' }), true),
+    "stand-fix-11-1": () => (assert.ok(existsSync(join(tmp, "old-down"))), scripts({ "stack-up": "touch new-up", "stack-down": "true" }), true),
   };
   at = run(11, { qa: true, e2e: { write: "a test", run: { mode: "none" } } }, {});
   qa = states("pass");
   end = await check(at);
   assert.equal(end.failed, false);
-  assert.ok(existsSync(join(root, "old-down")));
+  assert.ok(existsSync(join(tmp, "old-down")));
   assert.ok(existsSync(join(root, "new-up")));
   assert.ok(!steps.has("e2e-11-1"));
 
@@ -177,6 +178,7 @@ try {
   loops = { "stand-fix-15-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
   await assert.rejects(check(at), /did not stop: .* exited 3/);
   assert.ok(steps.has("stand-down-15-1-red/retry"));
+  assert.ok(!started["stand-fix-15-1"]);
   assert.equal(records.get(`stands/run15/${id}-m15`).down, "exit 3");
   assert.ok(!steps.has("stand-up-15-1-again"));
 
@@ -213,6 +215,7 @@ try {
         end: (reason) => Effect.succeed({ choice: "stop", reason }),
         asking: (name, spec) => Effect.sync(() => {
           asked = true;
+          assert.ok(!records.has(`stands/run${n}/${id}-m${n}`));
           assert.equal(name, `owner-merge-${n}${round ? "-again" + round : ""}`);
           assert.deepEqual(spec.choices.map((x) => x.value), ["again", "stop"]);
           assert.ok(spec.why.includes(script) && spec.why.includes("75"));
@@ -355,7 +358,6 @@ try {
   // So does one that plans a milestone again, of the one before it.
   built.push({ id: "b6", key: "p/m6", workflow: "review-loop", status: "cancelled" });
   git("switch", "-q", "--detach");
-  process.env.HOME = home;
   resumed = await goesOn();
   assert.deepEqual([resumed.milestone, resumed.attempt], [6, 2]);
   assert.ok(resumed.report.endsWith(dropped.report));

@@ -15,7 +15,7 @@ let cancels;
 let parents, children;
 Object.assign(T3, {
   step: (name, _options, body) => Effect.map(body, (value) => (steps.set(name, value), value)),
-  start: ({ name }, input, { key }) => Effect.sync(() => (assert.deepEqual([name, input, key], ["loop", { task: "t", waited }, run.key]), { runId: run.id })),
+  start: ({ name }, input, { key }) => Effect.sync(() => (assert.deepEqual([name, input, key], ["loop", { task: "t", waited: { ...waited, key } }, run.key]), { runId: run.id })),
   runs: ({ status, tag, workflow, keyPrefix, limit, before }) =>
     Effect.sync(() => {
       if (status) assert.deepEqual([status, tag], ["cancelled", parentTag ?? waited.tag]);

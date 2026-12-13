@@ -6,6 +6,14 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { parseArgs, promisify } from "node:util";
 
+export const STATUS = ["status", "--untracked-files=all"];
+export const TREE_STATUS = ["--no-optional-locks", ...STATUS, "--porcelain=v2", "--branch", "--no-ahead-behind"];
+export const stateOf = (stdout, cwd) => {
+  const head = /^# branch\.oid (.+)$/m.exec(stdout)?.[1];
+  const branch = /^# branch\.head (.+)$/m.exec(stdout)?.[1];
+  if (!head || !branch) throw new Error(`Cannot read Git status in ${cwd}`);
+  return { head, branch, dirty: stdout.split("\n").filter((line) => line && !line.startsWith("#")).length };
+};
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const text = (x) => typeof x === "string" && x.trim().length > 0;
 const parse = (source, file) => {
@@ -27,10 +35,33 @@ const parse = (source, file) => {
 const optional = (cause) => {
   if (cause.code !== "ENOENT") throw cause;
 };
+const blob = async (cwd, commit, file) => (await git("git", ["cat-file", "blob", `${commit}:${file}`], { cwd })).stdout;
+
+export const commitOf = async (cwd, base) => {
+  try {
+    return (await git("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], { cwd })).stdout.trim();
+  } catch (cause) {
+    if (cause.code === 1) throw new Error(`the base "${base}" names no commit in ${cwd}`);
+    throw new Error(`git rev-parse in ${cwd}: ${cause.stderr?.trim() || cause.message}`);
+  }
+};
+const mapSource = async (root, commit) => {
+  if (!commit) return readFile(join(root, "epic.json"), "utf8").catch(optional);
+  const { stdout } = await git("git", ["ls-tree", "--name-only", commit, "--", "epic.json"], { cwd: root });
+  if (stdout) return blob(root, commit, "epic.json");
+};
+export const mapAt = async (root, required, base = "HEAD") => {
+  const commit = await commitOf(root, base);
+  const source = await mapSource(root, commit);
+  if (required && source === undefined) throw new Error(`${root} has no readable epic.json`);
+  return { ...await projectMap(root, source), commit };
+};
+export const loopOnly = (repos) => Object.keys(repos).every((name) => name === "root");
+
 export const scriptsIn = async (cwd, commit) => {
   const file = commit ? `${cwd}@${commit}:t3.json` : join(cwd, "t3.json");
   const source = commit
-    ? (await git("git", ["cat-file", "blob", `${commit}:t3.json`], { cwd })).stdout
+    ? await blob(cwd, commit, "t3.json")
     : await readFile(file, "utf8").catch(optional);
   if (source === undefined) return [];
   const { scripts = [] } = parse(source, file);
@@ -118,12 +149,15 @@ export const projectMap = async (root, source) => {
 };
 
 export const TOPICS = "engineering/system/rules";
-export const topicsIn = async (root) => {
-  const listed = await readdir(join(root, TOPICS)).catch(optional) ?? [];
+export const topicsIn = async (root, commit) => {
+  const listed = commit
+    ? (await git("git", ["ls-tree", "-z", "--name-only", commit, "--", `${TOPICS}/`], { cwd: root })).stdout
+        .split("\0").map((file) => file.slice(TOPICS.length + 1))
+    : await readdir(join(root, TOPICS)).catch(optional) ?? [];
   const topics = [];
   for (const name of listed.filter((n) => n.endsWith(".md")).sort()) {
     const file = `${TOPICS}/${name}`;
-    const text = await readFile(join(root, file), "utf8");
+    const text = commit ? await blob(root, commit, file) : await readFile(join(root, file), "utf8");
     const when = /^When: (.*)$/m.exec(text)?.[1].trim();
     if (!when) throw new Error(`${file} has no line "When: <the tasks it binds>": no task could be given it`);
     topics.push({ name: name.slice(0, -3), file, when, text });
@@ -138,10 +172,19 @@ export const checkProjects = async (root, places) => {
 
 // Read the map and root files here. Resolve its paths from the main checkout, just as a run will.
 const check = async () => {
-  const { values } = parseArgs({ options: { worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { base: { type: "string" }, worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
   const root = process.cwd();
   const [{ path: main }] = await worktreesIn(root);
-  const { repos } = await projectMap(main, await readFile(join(root, "epic.json"), "utf8").catch(optional));
+  const local = await mapSource(root);
+  const selected = values.base === undefined ? null : await mapAt(main, false, values.base);
+  const { repos } = selected ?? await projectMap(main, local);
+  const differences = [];
+  if (selected) {
+    console.log(`Program route at ${values.base}: ${loopOnly(repos) ? "review-loop" : "epic"}`);
+    if (local !== await mapSource(main, selected.commit)) differences.push("root/epic.json");
+    const topics = await topicsIn(main, selected.commit);
+    if (JSON.stringify(topics) !== JSON.stringify(await topicsIn(root))) differences.push(`root/${TOPICS}`);
+  }
   const projects = { root: { path: main }, ...repos };
   const places = { root };
   for (const entry of values.worktree ?? []) {
@@ -154,12 +197,19 @@ const check = async () => {
     const cwd = places[name] ??= await realpath(path);
     if (cwd !== path && await commonDir(cwd) !== await commonDir(path))
       throw new Error(`${cwd} is not a worktree of ${path}`);
-    const { stdout: status } = await git("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd });
-    const head = /^# branch\.oid (.+)$/m.exec(status)[1];
-    const changes = /^[^#]/m.test(status) ? " + local changes" : "";
+    const { head, dirty } = stateOf((await git("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
+    const changes = dirty ? " + local changes" : "";
     console.log(`${name}  ${path}${cwd === path ? "" : `\n  checking ${cwd}`}\n  ${head}${changes}`);
+    if (selected) {
+      const commit = name === "root" ? selected.commit : await commitOf(path, values.base);
+      console.log(`  starts at ${commit}${commit === head ? "" : " (different from working HEAD)"}`);
+      await gateIn(path, commit);
+      if (await blob(path, commit, "t3.json") !== await readFile(join(cwd, "t3.json"), "utf8").catch(optional))
+        differences.push(`${name}/t3.json`);
+    }
   }
-  await checkProjects(root, places);
+  if (differences.length) throw new Error(`Working files differ from ${values.base}: ${differences.join(", ")}`);
+  if (!selected) await checkProjects(root, places);
   if (!values.t3) return;
   if (process.stdin.isTTY) throw new Error("Pipe the T3 project list as a JSON array to --t3");
   const listed = await json(process.stdin);

@@ -62,7 +62,7 @@ try {
       assert.equal(name, "review-loop");
       const { ciCycles, reviews } = input;
       assert.deepEqual({ ciCycles, reviews }, limits);
-      assert.deepEqual(input.waited, { run: "parent", tag: "m1" });
+      assert.deepEqual(input.waited, { run: "parent", tag: "m1", key });
       const { worktree } = input;
       const scripts = [
         { name: "ci", command: "true" },

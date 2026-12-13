@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
-import { exec, git, tree } from "./shell.mjs";
+import { LOOP, exec, git, tree } from "./shell.mjs";
 
 export const placeOf = (input, inherited, id) =>
   Effect.gen(function* () {
@@ -17,7 +17,7 @@ export const placeOf = (input, inherited, id) =>
     if (!(yield* worktrees(project)).some((entry) => entry.path === worktree))
       return yield* Effect.fail(new Error(`${worktree} is not registered in ${project}`));
     const parent = input.waited?.run;
-    yield* claim(worktree, { id, parent });
+    yield* claim(worktree, { id, parent, workflow: LOOP, key: input.waited?.key });
     const branch = yield* git(worktree, "branch", "--show-current");
     if (!branch) return yield* Effect.fail(new Error(`${worktree} has a detached HEAD: check out the working branch first`));
     if (inherited && (inherited.common !== common || inherited.worktree !== worktree || inherited.branch !== branch))

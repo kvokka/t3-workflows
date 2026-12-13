@@ -13,15 +13,15 @@ import { weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { missingResult, persist } from "./lib/persist.mjs";
-import { LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
+import { confirmCleanup, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { Budgets, Candidate, Checked, Ci, Gate, budgetsOf, candidate, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
+import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { attempt, loopBriefs } from "./lib/brief.mjs";
 import { coderEntry, reviewEntry, sinceReview } from "./lib/review-loop-history.mjs";
 import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
-import { release } from "./lib/ownership.mjs";
+import { awaitHandoff, release } from "./lib/ownership.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -43,6 +43,7 @@ export default workflow(
       Effect.gen(function* () {
         yield* finishLessons(input.project, end.id);
         if (end.outcome !== "cancelled") return yield* release(end.id);
+        yield* confirmCleanup(end.id);
         if (input.waited) return;
         const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
         if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
@@ -52,6 +53,9 @@ export default workflow(
   },
   (input, run) =>
     Effect.gen(function* () {
+      if (input.waited) yield* awaitHandoff(input.waited, LOOP, run.id);
+      else if (input.issue) yield* step("gh-start", { returns: S.String },
+        comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
       const { ciCycles, reviews } = loopLimits(input);
       const prompts = yield* step(
         "prompts",
@@ -103,7 +107,6 @@ export default workflow(
         run,
         prompts,
         budget,
-        keep,
         workspaceOf,
         history,
         answers,
@@ -257,13 +260,13 @@ export default workflow(
             ? answer.value.reason
             : "(the owner left it unanswered: decide it yourself and say what you chose)";
           answers.push(`### Round ${round}, ${who} asked: ${asked}\n${text}`);
+          yield* keep(`answer-${round}`);
           returned = `The owner answered a question of ${who} of round ${round}: it is the last of the owner's answers.`;
           return true;
         });
 
       for (let round = first; ; round++) {
         yield* title(`${progress()} · ${headline}`);
-        yield* keep(round);
         reached = round;
         const board = input.epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(input.epic.id, input.epic.repo))).rows : [];
 
@@ -280,6 +283,7 @@ export default workflow(
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
         const c = coded.value;
         history.push(coderEntry(round, c));
+        yield* keep(`coder-${round}`);
         if (input.epic)
           yield* step(
             `board-save-${round}`,
@@ -297,7 +301,7 @@ export default workflow(
           : yield* step.try(`gate-${round}`, { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
         let ciRun = null;
         if (green && c.status === "done") {
-          const now = yield* step(`confirm-${round}`, { returns: Candidate, retry: READ_RETRY }, candidate(setup.worktree));
+          const now = yield* step(`confirm-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));
           if (now.branch !== setup.branch) return yield* end(`Expected ${setup.branch}, found ${now.branch || "detached HEAD"}.`, setup);
           if (now.head === green.head && !now.dirty && gate.outcome === "done" && gate.value.ci === ci && gate.value.fix === fix)
             ciRun = green;
@@ -312,6 +316,7 @@ export default workflow(
           yield* title(`${progress()} · ${headline}`);
           if (gate.outcome === "failed") {
             error = lastCi = feedback = returned = gate.reason;
+            yield* keep(`gate-${round}`);
             if (tested === ciCycles) return yield* exhausted("CI");
             continue;
           }
@@ -319,8 +324,9 @@ export default workflow(
           ciRun = yield* live(
             `ci-${round}`,
             { returns: Ci },
-            (prints) => ciOf(round, { ci, fix, logs, setup, budgets, prints }),
+            (prints) => ciOf(round, { ci, fix, project: !input.ci, epic: input.epic, logs, setup, budgets, prints }),
           );
+          ({ ci, fix } = ciRun);
           lastCi = ciText(ciRun, true);
           evidence.push(`Round ${round}. ${ciText(ciRun, false)}`);
           error = ciRun.code || ciRun.timedOut || !ciRun.stable ? ciRun.excerpt : "";
@@ -344,16 +350,17 @@ export default workflow(
           evidence[evidence.length - 1] += links;
           feedback += links;
         }
-        const ready = yield* step(`ready-${round}`, { returns: Candidate, retry: READ_RETRY }, candidate(setup.worktree));
+        const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));
         if (ciRun.branch !== setup.branch || ready.branch !== setup.branch)
           return yield* end(`Expected ${setup.branch}, CI started on ${ciRun.branch || "detached HEAD"} and the worktree is on ${ready.branch || "detached HEAD"}.`, setup);
-        if (ready.head !== ciRun.head || ready.dirty) {
+        const changed = ready.head !== ciRun.head || ready.dirty;
+        if (changed) {
           const state = `\nAfter checks: ${ready.head}, ${ready.dirty} uncommitted paths.`;
           lastCi += state;
           feedback += state;
         }
-        if (runs.length || ready.head !== ciRun.head || ready.dirty) yield* keep(`checks-${round}`);
-        if (ciRun.code !== 0 || ciRun.timedOut || !ciRun.stable || ready.head !== ciRun.head || ready.dirty) {
+        if (runs.length || changed) yield* keep(`checks-${round}`);
+        if (ciRun.code !== 0 || ciRun.timedOut || !ciRun.stable || changed) {
           returned = ciRun.phase === "ci-fix" ? "Automatic lint fixes failed. Inspect the cause and the remaining diff."
             : ciRun.code !== 0 || ciRun.timedOut
               ? "The full CI is red. Fix its cause before review."
@@ -394,11 +401,13 @@ export default workflow(
         score = r.score;
         blocking = weighing(r.findings, "blocking");
         history.push(reviewEntry(round, r));
+        yield* keep(`review-${round}`);
         yield* learn(review.name, r.observations, review.brief);
 
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         const short = [
           blocking.length > 0 && "the review holds blocking findings",
+          now.branch !== setup.branch && `expected ${setup.branch}, found ${now.branch}`,
           now.head !== ciRun.head && `HEAD moved after the CI ran (${ciRun.head} to ${now.head})`,
           now.dirty > 0 && `${now.dirty} paths are not committed`,
         ].filter(Boolean);

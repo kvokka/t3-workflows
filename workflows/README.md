@@ -57,12 +57,15 @@ creator (the full epic run id or the program branch) and the original path. A wr
 not grant permission to remove a checkout or stash someone else's changes. If a different checkout
 occupies the expected path, save your work and free that path and branch before retrying.
 
-A program or epic lends a tree to the child it waits for. The parent's `/start` step must name that child.
+A program or epic lends a tree to the child it waits for. The child checks its reservation before setup.
+If the parent loses the start reply, the child waits until a retry records its exact run ID for that
+workflow and key. Another run cannot use the reservation.
 When the child finishes, the parent owns the tree again. A program hands off its trees before starting
 the next milestone. After cancellation, reuse waits for cleanup and any agent stops still pending in T3.
-A restart can precede the first cleanup attempt. A cancellation on the registered version still needs a
-completed `onEnd`. A retired definition cannot run that step. Either way, a failed agent step can still hold a
-writer. The workflow checks the thread id in the journal and waits for a terminal state with no active turn
+A restart can precede the first cleanup attempt. A cancelled run records `cleanup/<run id>` after
+its children, stands and sessions have settled, before delivery. A failed notification stays in
+`onEnd` for T3 to retry. With that receipt, failed delivery allows reuse. A retired definition cannot
+run that step. A failed agent step can still hold a writer. The workflow checks the thread id in the journal and waits for a terminal state with no active turn
 or background tasks. Failed cleanup and outstanding stands block reuse. Inspect `t3 workflow show <run>`.
 
 ## Preparing a project
@@ -81,7 +84,9 @@ these areas. Keep `.writer-guard` opt-in.
 Run `node ~/.t3/workflows/lib/project.mjs` from the prepared root or its linked worktree. It reads the
 working map there and resolves paths from the main checkout. Repeat `--worktree name=/path` to check
 members in their own worktrees. It reports the paths, HEADs and local changes without running scripts.
-On the launch host add `--t3` and supply a JSON array of projects from `t3_project_list` on stdin.
+For handoff add `--base <ref>` (use `--base HEAD` for the default). It resolves the launch commits in
+the mapped main checkouts, prints the program route and checks the working map, commands and rule
+topics against those commits, including ignored inputs. On the launch host add `--t3` and supply a JSON array of projects from `t3_project_list` on stdin.
 The check matches active `workspaceRoot` entries against mapped project paths, including the root.
 The workflows read the committed map from `base` or HEAD and the program's branch
 when continuing. They check the selected projects and topic headers before planning. Each project has one
@@ -194,7 +199,9 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 
 - **Nothing names an epic or a run.** The issue does: a program builds one milestone at a time, and a command to stop, or
   to run a failed step again, on the issue of a milestone, or on one its epic made in the root, is for the program. What
-  starts a new run goes on the program's or the epic's own issue.
+  starts a new run goes on the program's or the epic's own issue. A sub-issue stays with its parent
+  even after that run ends. During a program handoff commands also find the next milestone by key
+  before its tag appears.
 - **Only the logins of `OWNERS`** in `github-comment.mjs` are obeyed, and who wrote what is read from GitHub, not from
   the request. On a pull request, or edited into an older comment, a command does nothing.
 - **No agent gets a comment that begins with `/t3`.** It is marked with 👀 when it is taken up, and one that is no
@@ -311,7 +318,7 @@ a build cancelled alone ends its program.
 
 `program` and `epic` take `issue`, the URL of an issue in the root repository (`gh` reads no `<owner>/<repo>#<n>`),
 and show their work there: [an epic's](epic/README.md#github), [a program's](program/README.md#github). `review-loop`
-only asks and tells on the issue it is given. The root and its repositories belong to one owner: a sub-issue cannot
+posts its start on its issue before standalone work. Child loops keep their parent's route. The root and its repositories belong to one owner: a sub-issue cannot
 hang under an issue of another owner. GitHub offers types and statuses of issues to the repositories of an
 organization; where it has none, the step that sets them fails in the journal and holds nothing back.
 

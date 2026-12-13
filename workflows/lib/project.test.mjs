@@ -72,6 +72,43 @@ try {
   write(member, "t3.json", gate);
   assert.match(ok(check(args)), /local changes/);
 
+  const launch = [...args, "--base", "feature"];
+  fails(check(launch), /differ.*worker\/t3.json/);
+  git(member, "restore", "t3.json");
+  const selected = ok(check([...launch, "--t3"], [{ workspaceRoot: root }, { workspaceRoot: worker }]));
+  assert.match(selected, /registered in T3/);
+  assert.match(selected, /Program route at feature: epic/);
+  for (const revision of [rootSha, sha]) assert.ok(selected.includes(`starts at ${revision}`));
+  const mismatch = check(["--base", "HEAD"]);
+  fails(mismatch, /differ.*epic.json/);
+  assert.match(mismatch.stdout, /HEAD: review-loop/);
+  const topics = "engineering/system/rules";
+  mkdirSync(join(feature, topics), { recursive: true });
+  writeFileSync(join(feature, topics, "gate.md"), "Invalid header");
+  commit(feature);
+  writeFileSync(join(feature, topics, "gate.md"), "When: CI");
+  fails(check(launch), /gate.md has no line/);
+  commit(feature);
+  ok(check(launch));
+  git(feature, "config", "status.showUntrackedFiles", "no");
+  writeFileSync(join(feature, "note"), "draft");
+  assert.match(ok(check(launch)), /local changes/);
+  git(root, "restore", "t3.json");
+  writeFileSync(join(root, ".git/info/exclude"), "epic.json\n");
+  write(root, "epic.json", { repos: { root: repos.root } });
+  ok(check([], undefined, root));
+  fails(check(["--base", "HEAD"], undefined, root), /differ.*epic.json/);
+  writeFileSync(join(root, ".git/info/exclude"), "");
+  write(member, "t3.json", gate);
+
+  const only = join(tmp, "o", "one");
+  git(tmp, "init", "-qb", "main", only);
+  writeFileSync(join(only, ".gitignore"), "t3.json\n");
+  write(only, "t3.json", gate);
+  commit(only);
+  ok(check([], undefined, only));
+  fails(check(["--base", "HEAD"], undefined, only), /t3.json/);
+
   const registered = [...args, "--t3"];
   const project = (workspaceRoot) => ({ workspaceRoot });
   assert.match(ok(check(registered, [project(root), project(worker)])), /registered in T3/);

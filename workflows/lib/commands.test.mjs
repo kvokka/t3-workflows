@@ -202,6 +202,16 @@ assert.match(replies()[0], /Nothing runs/);
 runs = [run("program", "a1b2c3d4abc")];
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "a1b2c3d4abc"]]);
 
+runs = [
+  run("program", "old", { tags: ["program-a1b2c3d4"], endedAt: "then" }),
+  run("program", "new", { key: "a1b2c3d4/m2", status: "paused" }),
+  run("program", "other", { key: "a1b2c3d4/m2-other" }),
+];
+await on("/t3 stop");
+assert.equal(records.get("program-stops/new"), URL + "#issuecomment-7");
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "new"]]);
+assert.deepEqual((await on("/t3 resume"))[1], ["wake", "new"]);
+
 // A stop waits for the milestone; a shouted one does not. Both find the run by the program's tag, ended runs left out.
 runs = [run("program", "r2", { tags: ["program-a1b2c3d4"] }), run("program", "r1", { tags: ["program-a1b2c3d4"], endedAt: "then" }), run("program", "other")];
 for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
@@ -379,6 +389,23 @@ assert.match(replies()[0], /passed: nothing/);
 issue = at(made("<!-- t3 epic e1 api -->"));
 await on("/t3 resume");
 assert.match(replies()[0], /belongs to the epic `e1`/);
+for (const start of ["/t3 epic", "/t3 program"]) {
+  await on(start);
+  assert.match(replies()[0], /belongs to the epic `e1`/);
+  assert.ok(!calls.some(([what]) => what === "start"));
+}
+const { default: loop } = await import("../review-loop.mjs");
+issue = at(made("Task", false));
+calls = [];
+T3.step = fakeStep((name, _, body) => name === "prompts" ? Effect.fail(new Error("cut")) : body);
+await assert.rejects(loop.body({ project: root, issue: URL }, { id: "deed" }).run(), /cut/);
+T3.step = previousStep;
+issue.comments.nodes.push(made(replies()[0]), made("<!-- t3 ask deed owner-coder-1 -->"));
+runs = [run("review-loop", "deed", { status: "paused" })];
+assert.deepEqual((await on("/t3 resume"))[1], ["wake", "deed"]);
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "deed"]]);
+await on("/t3 stop");
+assert.match(replies()[0], /review-loop.*deed/);
 issue = at(made("New", false));
 await on("/t3 resume");
 assert.match(replies()[0], /Nothing was started/);

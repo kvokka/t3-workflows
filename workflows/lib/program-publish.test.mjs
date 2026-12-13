@@ -70,7 +70,7 @@ try {
   }
   const run = () => settle({
     input: { root: paths.root }, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
-    setup: { places: paths }, stored: { repos }, milestone: { title: "Export" }, outcome: "passed", passed: true, shows: [],
+    setup: { places: paths }, stored: { repos, branch: "epic/bbbb" }, milestone: { title: "Export" }, outcome: "passed", passed: true, fell: false, shows: [],
   }).run();
   const hook = join(origins.api, "hooks", "pre-receive");
   git(origins.api, "config", "core.hooksPath", join(origins.api, "hooks"));

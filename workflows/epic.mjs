@@ -10,9 +10,9 @@ import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, send } from "./lib/shell.mjs";
+import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, send } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
-import { release } from "./lib/ownership.mjs";
+import { awaitHandoff, release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
 import { builtSeams, seamLines } from "./lib/epic-text.mjs";
 import { finishOf } from "./lib/epic-finish.mjs";
@@ -37,6 +37,7 @@ export default workflow(
       Effect.gen(function* () {
         yield* drainChildren(end.id);
         if (end.outcome !== "cancelled") return yield* release(end.id);
+        yield* confirmCleanup(end.id);
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
         const text =
           `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
@@ -50,6 +51,7 @@ export default workflow(
   },
   (input, run) =>
     Effect.gen(function* () {
+      if (input.waited) yield* awaitHandoff(input.waited, "epic", run.id);
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
       const id = run.id.slice(0, 8);
@@ -119,7 +121,7 @@ export default workflow(
         step(
           `worktree-${name}`,
           { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
-          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: input.waited?.run }),
+          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: input.waited?.run, workflow: "epic", key: input.waited?.key }),
         ),
         (place) => place.stop ? end(place.stop) : Effect.succeed(place),
       );

@@ -1,12 +1,12 @@
 // What a run that goes on with a program reads and ends first (program.mjs): the program's runs and their tag, the
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
-import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, branchOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
-import { programHead, programMap, recover } from "./program-places.mjs";
-import { syncProgram } from "./program-publish.mjs";
+import { Before, EPIC, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
+import { programHead, programMap } from "./program-places.mjs";
+import { recover, syncProgram } from "./program-publish.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, childrenOf, drainChildren, runsOf, settled, showRun } from "./shell.mjs";
+import { LOOP, bullets, childrenOf, drainChildren, git, runsOf, settled, showRun } from "./shell.mjs";
 
 const S = Schema;
 
@@ -102,6 +102,7 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
   Effect.gen(function* () {
     const origins = new Map();
     const sync = (name, path) => Effect.gen(function* () {
+      yield* git(path, "worktree", "prune");
       if (issue) origins.set(name, yield* syncProgram(path, branch, self));
       else yield* recover(path, [branch]);
     });
@@ -135,7 +136,6 @@ export const resumeOf = (id, branch, root, base, issue, ended, self) =>
     const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
     const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}` })).reverse();
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
-    for (const path of Object.values(paths)) yield* recover(path, builds.map(branchOf));
 
     const last = known[0] ?? told[0];
     const epic = known[0] ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;

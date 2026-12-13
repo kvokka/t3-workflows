@@ -110,6 +110,7 @@ try {
   }).run();
   await settle("build", await wave("build", { api: "paint" }).run()).run();
   assert.equal(started.length, 4);
+  assert.equal(started[0].epic.rootHead, execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim());
   assert.deepEqual(started[0].epic.working, ["api"]);
   assert.equal(started[1].continue, undefined);
   assert.equal(started[1].base, "initial");
@@ -119,6 +120,22 @@ try {
   assert.equal(started[3].continue, "attempt-2");
   assert.equal(started[3].base, undefined);
   assert.match(started[3].task, /^add white.*drop red$/s);
+
+  const names = new Set();
+  T3.step = fakeStep((name, _, body) => {
+    assert.ok(!names.has(name), name);
+    names.add(name);
+    return body;
+  });
+  const members = { api: { path: api }, "more-1-api": { path: root } };
+  const trial = await loopsOf({
+    input: {}, run: { id: "other" }, id: "test", branch: "epic/test", plan, working: Object.keys(members), repos: members,
+    places: { root: { path: root }, ...members }, last: {}, tickets: {}, log: [],
+  }).run();
+  await trial.wave("build", { api: "a", "more-1-api": "b" }).run();
+  await trial.wave("build-more-1", { api: "c" }).run();
+  for (const path of ["loop/build/more-1-api", "loop/build-more-1/api"])
+    for (const suffix of ["", "/start", "/result"]) assert.ok(names.has(path + suffix));
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

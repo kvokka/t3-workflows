@@ -1,3 +1,5 @@
+# Repair a failed stand start
+
 The milestone's build passed, and the start of its stand failed: `{{up}}` exited {{code}}. The stand's start is code of
 this repository, the root, on the milestone's branch, and its loops' gate passed with it: a start that fails is a
 defect that gate should have caught. Find its cause in the code and repair the cause, not the symptom.
@@ -25,15 +27,15 @@ When the cause is something no code of the repositories gives (an access, a budg
 nothing, and say in your report what is missing and where the owner gets it: after a loop that changed nothing the
 milestone counts as not checked, and your report goes to who plans the next one.
 
-To see the start fail yourself, run it in this worktree as the workflow does, with the stand's environment and nothing
-of your shell's (a variable it lacks is a cause), then stop what it left:
+The workflow stopped the failed start before this repair. Reproduce the failure with service doubles in a
+filtered test. Model these commands and their environment without touching live resources or saved state.
 
 ```sh
 {{start}}
 {{stop}}
 ```
 
-After your loop the workflow stops what the failed start left and starts the stand once more from your commit.
+After a passing repair the workflow starts the stand again from your commit.
 
 ## What the start printed
 

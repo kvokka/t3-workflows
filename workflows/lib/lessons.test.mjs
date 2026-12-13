@@ -304,7 +304,7 @@ try {
   const { execFile } = childProcess;
   const spy = mock.method(childProcess, "execFile", (file, args, ...rest) => {
     if (file === "git" && args[0] === "merge-base") checks++;
-    if (file === "git" && args[0] === "status" && race && ++statuses === 2) write("tasks.sh", "stale");
+    if (file === "git" && args.includes("status") && race && ++statuses === 2) write("tasks.sh", "stale");
     return execFile(file, args, ...rest);
   });
   syncBuiltinESMExports();
@@ -352,7 +352,7 @@ try {
     epic = input.epic;
     return { runId: "child" };
   });
-  T3.step = fakeStep((name, options, body) => /^loop-.*-app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body));
+  T3.step = fakeStep((name, options, body) => /^loop\/[^/]+\/app$/.test(name) ? Effect.succeed({ outcome: "completed" }) : step(name, options, body));
   const lintLoop = async (tag) => {
     await wave(tag, { app: "Lint the module" }).run();
     assert.doesNotMatch(epic.rules, /Clippy/);
@@ -378,7 +378,7 @@ try {
     if (name.endsWith("/diagnosis-1")) return Effect.succeed({ dead: true, details: "the previous attempt failed" });
     if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
     if (name === "ci-1") return Effect.succeed({
-      code: 0, seconds: 1, head, branch: "main", phase: "ci", timedOut: false,
+      ci: "check", code: 0, seconds: 1, head, branch: "main", phase: "ci", timedOut: false,
       stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [],
     });
     if (name === "lessons-reviewer-1-again") return record(name, options, body);
@@ -423,6 +423,10 @@ try {
   await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
   assert.equal(book().revision, updated);
   assert.match(await recall(nextLoop), /next\/coder-1\/1@/);
+  process.env.PATH = `${root}:${process.env.PATH}`;
+  writeFileSync(join(root, "t3"), `#!/bin/sh
+echo '{"steps":[]}'
+`, { mode: 0o755 });
   await loop.onEnd(input, { id: "next", outcome: "cancelled" }).run();
   assert.equal(book().notes.length, 1);
 } finally {

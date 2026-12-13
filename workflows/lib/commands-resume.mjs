@@ -2,9 +2,10 @@
 // work an ended epic leaves for the epic that goes on with it.
 import { homedir } from "node:os";
 import { madeFor, readConfig } from "./epic-repos.mjs";
+import { STATUS } from "./project.mjs";
 import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
-import { recover, shelve } from "./program-places.mjs";
+import { shelve } from "./program-places.mjs";
 import { claim, verifyTree, worktrees } from "./ownership.mjs";
 import { childrenOf, drainChildren, exec, findRun, git, settled, showRun } from "./shell.mjs";
 
@@ -54,7 +55,7 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
     const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
     const branches = epics.map(branchOf);
     for (const path of new Set(Object.values(places))) {
-      yield* recover(path, branches);
+      yield* git(path, "worktree", "prune");
       for (const { path: tree, branch } of yield* worktrees(path)) {
         const i = branches.indexOf(branch);
         if (i < 0) continue;
@@ -64,7 +65,7 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
           return yield* Effect.fail(new Error(`${tree} moved off ${branch} during recovery`));
         if (yield* madeFor(tree, `epic/${ids[i]}`)) yield* shelve(tree, branch);
         else {
-          const status = yield* git(tree, "status", "--porcelain", "--untracked-files=normal");
+          const status = yield* git(tree, ...STATUS, "--porcelain");
           if (status) return yield* Effect.fail(new Error(
             `Uncommitted changes in ${tree} on ${branch}. Commit the work to carry forward or stash it yourself, then resume.\n${status}`,
           ));

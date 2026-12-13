@@ -42,7 +42,7 @@ try {
   for (const workflow of ["epic", "program"]) {
     const branch = `${workflow}/test`;
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
-    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow)).run();
+    const prepare = (resume) => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow, resume)).run();
     await assert.rejects(prepare(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
@@ -54,9 +54,15 @@ try {
     assert.ok((await worktreesIn(root)).some((entry) => entry.path === path && entry.lock === "owner"));
     assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     if (workflow === "program") {
-      assert.deepEqual(await worktreeOf(root, "epic/milestone", head, path, { id: workflow }).run(), { path, base: head, created: false });
-      assert.equal(git(path, "branch", "--show-current"), "epic/milestone");
-      assert.deepEqual(await prepare(), result);
+      assert.deepEqual(await worktreeOf(root, "epic/build001", head, path, { id: workflow }).run(), { path, base: head, created: false });
+      assert.equal(git(path, "branch", "--show-current"), "epic/build001");
+      T3.runs = () => Effect.succeed([]);
+      const resume = {
+        roadmap: result.roadmap, repos: {}, heads: { root: head },
+        builds: [{ id: "build001", workflow: "epic", key: "test/m1" }],
+      };
+      await assert.rejects(prepare(), /Unexpected branch/);
+      assert.deepEqual(await prepare(resume), result);
       assert.equal(git(path, "branch", "--show-current"), branch);
       assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     } else {

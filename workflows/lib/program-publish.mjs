@@ -1,9 +1,30 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { madeFor, worktreePath } from "./epic-repos.mjs";
 import { claim, verifyTree, worktrees } from "./ownership.mjs";
-import { exec, git, hasBranch } from "./shell.mjs";
+import { changesIn, exec, git, hasBranch } from "./shell.mjs";
 
-const ancestor = (path, from, to) =>
+// Fetch attempt tips together. Create missing local branches without moving existing ones.
+export const recover = (path, names) =>
+  Effect.gen(function* () {
+    const tips = new Map();
+    if (!names.length || (yield* exec("git", ["remote", "get-url", "origin"], path)).code !== 0) return tips;
+    // A missing exact ref would fail the whole fetch. Prefix patterns allow missing attempts.
+    // Trust only exact destinations reported by this fetch, including up-to-date refs.
+    const refs = new Map(names.map((name) => [`refs/remotes/origin/${name}`, name]));
+    const specs = [...refs].map(([ref, name]) => `refs/heads/${name}*:${ref}*`);
+    const fetched = yield* exec("git", ["fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune",
+      "--no-write-fetch-head", "--refmap=", "origin", ...specs], path);
+    if (fetched.code) return yield* Effect.fail(new Error(`git fetch origin in ${path}: ${fetched.out.trim()}`));
+    for (const line of fetched.stdout.trimEnd().split("\n")) {
+      const [, sha, ref] = line.slice(2).split(" ");
+      if (refs.has(ref)) tips.set(refs.get(ref), sha);
+    }
+    for (const [name, tip] of tips)
+      if (!(yield* hasBranch(path, name))) yield* git(path, "branch", name, tip);
+    return tips;
+  });
+
+export const ancestor = (path, from, to) =>
   Effect.gen(function* () {
     const result = yield* exec("git", ["merge-base", "--is-ancestor", from, to], path);
     if (result.code > 1) return yield* Effect.fail(new Error(`Cannot check ${from} in ${path}: ${result.out.trim()}`));
@@ -41,7 +62,6 @@ export const publishHeads = (branch, repos) =>
 // owner's checkout. A program can have local work after the last published milestone.
 export const syncProgram = (path, branch, self) =>
   Effect.gen(function* () {
-    yield* git(path, "worktree", "prune");
     const tip = yield* remoteTip(path, branch);
     if (!tip) return null;
     if (!(yield* hasBranch(path, branch))) {
@@ -61,9 +81,9 @@ export const syncProgram = (path, branch, self) =>
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* verifyTree(path, cwd);
       yield* claim(cwd, { id: self });
-      if (!(yield* madeFor(cwd, branch)) || (yield* git(cwd, "branch", "--show-current")) !== branch || (yield* git(cwd, "status", "--porcelain")))
+      if (!(yield* madeFor(cwd, branch)) || (yield* git(cwd, "branch", "--show-current")) !== branch || (yield* changesIn(cwd)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
-      yield* git(cwd, "merge", "--ff-only", tip);
+      yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }
     return tip;
   });

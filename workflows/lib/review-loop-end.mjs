@@ -2,7 +2,7 @@
 // run's result in the store.
 import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
-import { LoopResult, Tree, fill, notify, resultOf, tree } from "./shell.mjs";
+import { LoopResult, fill, notify, resultOf, tree } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const { stop } = T3;
@@ -10,24 +10,15 @@ const S = Schema;
 
 // `finish` and `end` of a run. `state` gives its task, headline and last result of the CI as they stand when the run
 // ends; `history` and `answers` grow in place.
-export const ending = ({ input, run, prompts, budget, keep, workspaceOf, history, answers, state }) => {
+export const ending = ({ input, run, prompts, budget, workspaceOf, history, answers, state }) => {
   // The end of every run: a summary of the whole task, for `thread` and the run's result.
   const finish = (outcome, setup, reviewedHead) =>
     Effect.gen(function* () {
       const { task, headline, lastCi, feedback, score } = state();
       let summary = null;
-      let where = "";
-      let head = null;
-      let disposition = "stopped";
+      let head = reviewedHead ?? null;
       if (setup) {
-        yield* keep("end");
-        const at = yield* step("end-tree", { returns: Tree }, tree(setup.worktree));
-        head = reviewedHead ?? at.head;
-        if (reviewedHead) {
-          if (at.head === reviewedHead && !at.dirty) disposition = "passed";
-          else outcome = `not passed: the tree changed after the gate (${reviewedHead} to ${at.head}, ${at.dirty} uncommitted paths)`;
-        }
-        where = ` The work is in ${setup.worktree}, on ${setup.branch}, at ${at.head}.`;
+        if (!head) head = yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head));
         const render = (ci) => fill(prompts.summary, {
           outcome,
           ...setup,
@@ -47,24 +38,23 @@ export const ending = ({ input, run, prompts, budget, keep, workspaceOf, history
         });
         summary = summed.outcome === "done" ? summed.value : `(no summary: ${summed.reason})`;
       }
-      // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this
-      // step once T3 does.
+      // Check inside the write step so a resume cannot reuse a journalled tree inspection.
+      outcome = yield* step("result", { returns: S.String }, Effect.gen(function* () {
+        let disposition = "stopped";
+        let verdict = outcome;
+        if (reviewedHead) {
+          const at = yield* tree(setup.worktree);
+          if (at.branch === setup.branch && at.head === reviewedHead && !at.dirty) disposition = "passed";
+          else verdict = `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`;
+        }
+        yield* resultOf(run.id, LoopResult).set({
+          disposition, outcome: verdict, worktree: setup?.worktree ?? null, branch: setup?.branch ?? null,
+          head, score, summary,
+        });
+        return verdict;
+      }));
+      const where = setup ? ` The work is in ${setup.worktree}, on ${setup.branch}, at ${head}.` : "";
       yield* notify("notify", input.thread, `The review-loop run ${run.id} (${headline}) has ended: ${outcome}.${where}\n\n${summary ?? ""}`);
-      yield* step(
-        "result",
-        { returns: S.Void },
-        Effect.asVoid(
-          resultOf(run.id, LoopResult).set({
-            disposition,
-            outcome,
-            worktree: setup?.worktree ?? null,
-            branch: setup?.branch ?? null,
-            head,
-            score,
-            summary,
-          }),
-        ),
-      );
       return { outcome, summary, head };
     });
   const end = (reason, setup) =>

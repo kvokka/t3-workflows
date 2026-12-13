@@ -3,32 +3,21 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
-import { exec, git, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
-import { gateIn, projectMap } from "./project.mjs";
+import { git, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
+import { commitOf, gateIn, mapAt } from "./project.mjs";
 
-export const commitOf = (repo, base) => Effect.gen(function* () {
-  const ref = yield* exec("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`], repo);
-  if (ref.code === 1) return yield* Effect.fail(new Error(`the base "${base}" names no commit in ${repo}`));
-  if (ref.code !== 0) return yield* Effect.fail(new Error(`git rev-parse in ${repo}: ${ref.out.trim()}`));
-  return ref.stdout.trim();
-});
+export const resolveCommit = (repo, base) =>
+  Effect.tryPromise({ try: () => commitOf(repo, base), catch: (cause) => cause });
 
 // Paths are relative to the main checkout even when a different commit supplies the map.
-export const readConfig = (root, required, base = "HEAD") =>
-  Effect.gen(function* () {
-    const commit = yield* commitOf(root, base);
-    const listed = yield* git(root, "ls-tree", "--name-only", commit, "--", "epic.json");
-    const source = listed ? yield* git(root, "show", `${commit}:epic.json`) : undefined;
-    if (required && source === undefined) return yield* Effect.fail(new Error(`${root} has no readable epic.json`));
-    const map = yield* Effect.tryPromise({ try: () => projectMap(root, source), catch: (cause) => cause });
-    return { ...map, commit };
-  });
+export const readConfig = (root, required, base) =>
+  Effect.tryPromise({ try: () => mapAt(root, required, base), catch: (cause) => cause });
 
 // Journal the commits before setup or planning. A later draft can add any project to the scouts.
 export const configOf = (root, base = "HEAD") => Effect.gen(function* () {
   const { repos, commit } = yield* readConfig(root, true, base);
   for (const [name, repo] of Object.entries(repos)) {
-    repo.base = name === "root" ? commit : yield* commitOf(repo.path, base);
+    repo.base = name === "root" ? commit : yield* resolveCommit(repo.path, base);
     yield* Effect.tryPromise({
       try: () => gateIn(repo.path, repo.base),
       catch: (cause) => new Error(`${name} at ${repo.base} in ${repo.path}: ${cause.message}`),
@@ -96,7 +85,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
       }
       yield* git(repo, "worktree", "unlock", path);
     }
-    if (place && (yield* git(path, "rev-parse", "--abbrev-ref", "HEAD")) !== branch) yield* git(path, "switch", branch);
+    if (place && (yield* git(path, "rev-parse", "--abbrev-ref", "HEAD")) !== branch) yield* git(path, "switch", "--no-overwrite-ignore", branch);
     return path;
   });
 
