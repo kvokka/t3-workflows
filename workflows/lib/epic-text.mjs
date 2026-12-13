@@ -3,10 +3,11 @@ import { bullets } from "./shell.mjs";
 
 // The groups of a report to the owner, each led by one sign.
 export const needs = (owner) => (owner.length > 0 ? `🙋 **Needs the owner**\n\n${bullets(owner)}\n\n` : "");
-export const sideText = ({ summary, files, checks }) => [
+export const sideText = ({ summary, files, checks, resolved = [] }) => [
   summary,
   files.length && `Files\n${bullets(files.map((file) => `\`${file}\``))}`,
   checks.length && `Checks\n${bullets(checks)}`,
+  resolved.length && `Resolved gaps\n${bullets(resolved.map(({ gap, reason }) => `${gap}: ${reason}`))}`,
 ].filter(Boolean).join("\n\n");
 const serves = (s) => `\`${s.provider}\` serves ${s.consumers.map((c) => `\`${c}\``).join(", ")}`;
 export const seamLines = (seams) => bullets(seams.map((s) => `${serves(s)}: ${s.need}`)) || "(none)";

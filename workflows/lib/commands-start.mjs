@@ -1,29 +1,62 @@
 // A paused command gives up its concurrency slot. Reserve before reading the
 // issue so that no other start can act on a journalled view of a free issue.
-import { findRun, startRun } from "./shell.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { includeSuccessors } from "./program-stop.mjs";
+import { findRun, retiredWithoutCleanup, showRun, startRun } from "./shell.mjs";
 
 const S = Schema;
-const Claim = S.Struct({
+export const Claim = S.Struct({
   owner: S.NullOr(S.String), key: S.String, workflow: S.optional(S.String), program: S.optional(S.String),
 });
 const slot = (issue) => T3.store.entry(`github-starts/${encodeURIComponent(issue)}`, Claim);
+export const reservation = (issue) => Effect.map(slot(issue).get, Option.getOrNull);
 const lookup = ({ workflow, key }) =>
   findRun({ workflow, keyPrefix: key }, (r) => r.key === key && r.workflow === workflow);
 
-export const reserve = (issue, owner, key) => T3.store.transaction(Effect.gen(function* () {
-  const entry = slot(issue);
-  const held = Option.getOrNull(yield* entry.get);
-  if (held?.owner === owner) return null;
-  if (held?.owner) return `Another command holds this issue. Check \`t3 workflow show ${held.owner}\` and resume it if paused.`;
-  if (held) {
-    const run = yield* lookup(held);
-    if (run?.endedAt === null) return `The ${held.workflow} \`${run.id}\` is still under way on this issue.`;
-  }
-  yield* entry.set({ owner, key });
-  return null;
-}));
+// Keep the veto through another command taking the issue. A replay can be at
+// dispatch or already at the step posting its start marker.
+const veto = (owner) => T3.store.entry(`github-stops/${owner}`, S.Struct({ key: S.String, url: S.String }));
+export const preventStart = ({ owner, key }, url) => veto(owner).set({ key, url });
+const stopped = (owner, key) => Effect.map(veto(owner).get, (saved) =>
+  Option.getOrNull(saved)?.key === key ? saved.value.url : null);
+export const unlessStopped = (owner, key, action) =>
+  Effect.flatMap(stopped(owner, key), (stop) => stop ? Effect.succeed(null) : action);
 
-export const dispatch = (owner, workflow, key, input) => Effect.gen(function* () {
+// Cancellation releases the command slot while an accepted start can still be
+// in flight. The step and onEnd both reconcile a lost reply before cleanup.
+const cancelStopped = ({ owner, key, workflow }) => Effect.gen(function* () {
+  const url = yield* stopped(owner, key);
+  if (!url) return;
+  const run = yield* lookup({ workflow, key });
+  if (run?.endedAt === null) yield* T3.cancel(run.id, `The owner stopped it: ${url}`);
+});
+
+export const reserve = (issue, owner, key, going) => Effect.gen(function* () {
+  const held = yield* reservation(issue);
+  if (held?.owner === owner) return null;
+  if (held?.owner) {
+    const { run, steps } = yield* showRun(held.owner);
+    const retired = run.retired || retiredWithoutCleanup(run, steps.find((s) => s.name === "onEnd"));
+    if (!retired && steps.some((s) => s.name === "start" && s.status === "running"))
+      return `Start still in progress. Check \`t3 workflow show ${held.owner}\`.`;
+    if (run.endedAt === null && !retired && !(yield* stopped(held.owner, held.key)))
+      return `Another command holds this issue. Check \`t3 workflow show ${held.owner}\` and resume it if paused.`;
+  }
+  if (held?.workflow) {
+    const pending = yield* pendingStart(held);
+    if (pending && !(going && (yield* showRun(pending.live[0])).run.retired))
+      return `The ${held.workflow} \`${pending.live[0]}\` is still under way on this issue.`;
+  }
+  // onEnd can release a cancelled command while we inspect it. A retired
+  // command, once cancelled, never runs onEnd at all.
+  const next = yield* slot(issue).update((current) =>
+    isDeepStrictEqual(Option.getOrNull(current), held) ? { owner, key } : Option.getOrNull(current) ?? undefined);
+  if (Option.getOrNull(next)?.owner !== owner)
+    return yield* Effect.fail(new Error(`The start reservation changed for ${issue}`));
+  return null;
+});
+
+export const dispatch = (owner, workflow, key, input) => unlessStopped(owner, key, Effect.gen(function* () {
   const entry = slot(input.issue);
   const held = yield* entry.update((current) => {
     const claim = Option.getOrNull(current);
@@ -33,17 +66,21 @@ export const dispatch = (owner, workflow, key, input) => Effect.gen(function* ()
   if (Option.getOrNull(held)?.owner !== owner || held.value.key !== key || held.value.workflow !== workflow)
     return yield* Effect.fail(new Error(`Lost the start reservation for ${input.issue}`));
   const prior = yield* lookup(held.value);
-  return prior?.id ?? (yield* startRun(workflow, key, input));
-});
+  if (prior) return prior.id;
+  return yield* Effect.ensuring(startRun(workflow, key, input), Effect.orDie(cancelStopped(held.value)));
+}));
 
-// A stop can arrive before the reply on the issue, even after a lost start response.
-export const pendingStart = (issue) => Effect.gen(function* () {
-  const held = Option.getOrNull(yield* slot(issue).get);
-  if (!held?.workflow) return null;
+// A stop or resume can arrive before the reply on the issue, even after a lost start response.
+export const pendingStart = (held) => Effect.gen(function* () {
   const run = yield* lookup(held);
-  if (run?.endedAt !== null) return null;
-  const id = held.workflow === "program" ? held.program ?? run.id.slice(0, 8) : run.id;
-  return { workflow: held.workflow, id, started: run.id, part: false };
+  if (!run) return null;
+  const program = held.workflow === "program";
+  const id = program ? held.program ?? run.id.slice(0, 8) : run.id;
+  const found = { workflow: held.workflow, id, started: run.id, part: false };
+  const current = run.endedAt === null ? [run.id] : [];
+  const chains = [run.id];
+  const live = program ? yield* includeSuccessors(id, chains, current) : current;
+  return live.length ? { found, live, chains } : null;
 });
 
 // Only a completed command has delivered its marker. Keep an interrupted
@@ -51,10 +88,12 @@ export const pendingStart = (issue) => Effect.gen(function* () {
 export const finishCommand = (end) => Effect.gen(function* () {
   for (const { key, value } of yield* T3.store.entries("github-starts/", Claim)) {
     if (value.owner !== end.id) continue;
+    if (value.workflow) yield* cancelStopped(value);
     yield* T3.store.entry(key, Claim).update((current) => {
       const claim = Option.getOrNull(current);
-      if (claim?.owner !== end.id) return claim ?? undefined;
+      if (!isDeepStrictEqual(claim, value)) return claim ?? undefined;
       if (claim.workflow && end.outcome !== "completed") return { ...claim, owner: null };
     });
   }
+  yield* veto(end.id).delete;
 });

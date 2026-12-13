@@ -52,7 +52,7 @@ const run = (goal, ...answers) => {
   }).run();
 };
 try {
-  process.env.HOME = tmp;
+  process.env.HOME = process.env.TMPDIR = tmp;
   process.env.PATH = tmp + ":" + process.env.PATH;
   writeFileSync(join(tmp, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
   for (const cwd of [root, peer]) {
@@ -61,7 +61,8 @@ try {
     git(cwd, "config", "core.hooksPath", "/dev/null");
     write(cwd, "README.md", "Product manual");
     write(cwd, "t3.json", JSON.stringify({ scripts: [
-      { name: "ci", command: 'echo checked >> "$HOME/checks"; ! grep -q broken README.md' },
+      { name: "ci", command: cwd === root ? 'echo checked >> "$HOME/checks"; ! grep -q broken README.md'
+        : 'echo "$EPIC_ROOT_SHA" >> "$HOME/pairs"; test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && test ! -f "$EPIC_ROOT/reject-service"' },
       { name: "ci-fix", command: "exit 9" },
     ] }));
     if (cwd === root) write(cwd, "epic.json", '{"repos":{"root":{"path":"."},"service":{"path":"../service"}}}');
@@ -90,6 +91,10 @@ try {
     assert.match(briefs[1], /workflow refused/);
   }
   await assert.rejects(run(text, ...Array(3).fill({ ...done, coverage: [] })), /coverage/);
+  assert.equal((await run(text, done, plan)).done, false);
+  assert.match(briefs[1], /Expected a clean program/);
+  git(peer, "switch", "-q", branch);
+  rmSync(join(peer, "untracked.js"));
   for (const gap of ["Missing import criterion", "Unresolved owner obligation", "QA result was not checked"]) {
     reviews = [{ outcome: "done", value: { gaps: [gap] } }];
     const next = await run(text, done, plan);
@@ -131,9 +136,21 @@ try {
   assert.equal(ci.code, 0);
   assert.ok((await run(text, done)).done);
   assert.equal(checks(), 4);
-  await checkedGate(root).set({ head: ci.head, ci: "different", log: ci.log }).run();
+  await checkedGate(root, branch).set({ head: ci.head, ci: "different", log: ci.log }).run();
   assert.ok((await run(text, done)).done);
   assert.equal(checks(), 5);
+
+  // The service was built in an earlier milestone. A new shared gate invalidates its proof.
+  const pairs = () => readFileSync(join(tmp, "pairs"), "utf8").trim().split("\n");
+  assert.equal(pairs().length, 3);
+  write(root, "reject-service", "changed check");
+  const rejected = commit(root);
+  assert.equal((await run(text, done, plan)).done, false);
+  assert.match(briefs[1], /service CI.*failed/);
+  assert.equal(reviewBriefs.length, 0);
+  assert.equal(pairs().at(-1), rejected);
+  git(root, "rm", "-q", "reject-service");
+  commit(root);
 
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);
   // A different goal file can finish with the root's unrelated PRD and its links still in place.

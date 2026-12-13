@@ -86,18 +86,23 @@ try {
   writeFileSync(join(folder, "test.md"), "When:   ");
   commit(root);
   await assert.rejects(epic.body({ root, task: "build" }, { id: "invalid" }).run(), /When:/);
-  assert.deepEqual(calls.splice(0).map(([name]) => name), ["summary"]);
+  assert.deepEqual(calls, []);
+  assert.equal(git(root, "branch", "--list", "epic/invalid"), "");
   await epic.onEnd({}, { id: "invalid", outcome: "stopped" }).run();
   writeFileSync(join(folder, "test.md"), "When: testing");
   commit(root);
 
   writeFileSync(join(a, "t3.json"), "{}");
-  await epic.body({ root, task: "build", ciCycles: 7, reviews: 4, approvePlan: true, planReviewers: [] }, { id: "selected" }).run();
+  const begun = "private owner decision";
+  await epic.body({ root, task: "build", begun, ciCycles: 7, reviews: 4, approvePlan: true, planReviewers: [] }, { id: "selected" }).run();
   // Ask before validating an incomplete plan or scouting more repositories. Only a runnable plan reaches approval.
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), [
     "select-1", "select-2", "scout-a", "plan-1", "owner-1", "plan-2", "owner-2", "plan-3", "plan-4", "scout-b", "plan-5", "owner-3",
   ]);
   const seen = Object.fromEntries(calls);
+  assert.ok(seen["plan-1"].brief.includes(begun));
+  assert.equal(loop.begun, begun);
+  for (const publicText of [loop.task, seen.summary.brief, seen["owner-3"].data.body]) assert.ok(!publicText.includes(begun));
   for (const name of ["select-2", "plan-1", "plan-2", "plan-3", "plan-4", "plan-5"]) assert.equal(seen[name].thread, "architect");
   assert.match(seen["plan-1"].brief, /7 full CI cycles and 4 reviews/);
   assert.match(seen["owner-1"].data.body, /Who owns the missing guide/);

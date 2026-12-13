@@ -1,6 +1,6 @@
 // The full CI of review-loop.mjs and the checks its coders request: the project's CI command and budgets of time, a run
 // into its log, and what a session is shown of that log.
-import { STATUS, gateIn } from "./project.mjs";
+import { STATUS, commitOf, gateIn } from "./project.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { Tree, exec, runScript, tree, withSnapshot } from "./shell.mjs";
@@ -75,11 +75,11 @@ export const Ci = S.Struct({
 });
 
 export const Gate = S.Struct({ ci: S.String, fix: S.optional(S.String) });
-// A program can finish on the root loop's exact gate without running it twice.
-export const checkedGate = (worktree) => T3.store.entry(`checked-gate${worktree}`,
-  S.Struct({ ...Gate.fields, head: S.String, log: S.String }));
-export const ciOfProject = (project) => Effect.tryPromise({
-  try: () => gateIn(project),
+// A program can reuse a loop's CI only on the same branch, commits and commands.
+export const checkedGate = (worktree, branch) => T3.store.entry(`ci-proof/${encodeURIComponent(branch)}${worktree}`,
+  S.Struct({ ...Gate.fields, head: S.String, rootHead: S.optional(S.String), log: S.String }));
+export const ciOfProject = (project, head) => Effect.tryPromise({
+  try: async () => gateIn(project, head ?? await commitOf(project, "HEAD"), true),
   catch: (cause) => new Error(`No CI command for ${project} (${cause.message}). Define one ci script in t3.json or pass "ci" for a standalone run.`),
 });
 
@@ -99,10 +99,12 @@ const commitFixes = (cwd, env) => Effect.gen(function* () {
 
 // Repeat the fix phase after each commit. Only a clean fixed point can start the full gate.
 // Its duration is evidence for this SHA, never permission to run suites in a session.
-const withRoot = (epic, run) => !epic || epic.repo === "root" ? run() :
-  withSnapshot(epic.rulesRoot, epic.rootHead, (root) =>
-    run({ ...process.env, EPIC_ROOT: root, EPIC_ROOT_SHA: epic.rootHead }));
-export const ciOf = (round, options) => withRoot(options.epic, (env) => cycle(round, options, env));
+const withRoot = ({ epic, setup }, run) => {
+  const shared = epic && epic.repo !== "root" ? { root: epic.rulesRoot, head: epic.rootHead } : setup.shared;
+  return shared ? withSnapshot(shared.root, shared.head, (root) =>
+    run({ ...process.env, EPIC_ROOT: root, EPIC_ROOT_SHA: shared.head })) : run();
+};
+export const ciOf = (round, options) => withRoot(options, (env) => cycle(round, options, env));
 const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, budgets, prints }, env) =>
   Effect.gen(function* () {
     const folder = yield* folderOf(logs, `ci-${round}`);
@@ -114,7 +116,7 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
     });
     if (branch && start.branch !== branch)
       return yield* Effect.fail(new Error(`Expected ${branch} in ${worktree}, found ${start.branch}`));
-    if (project) ({ ci, fix } = yield* ciOfProject(worktree));
+    if (project) ({ ci, fix } = yield* ciOfProject(worktree, start.head));
     if (fix && !start.dirty) {
       for (;;) {
         const run = yield* logged(fix, join(folder, `fix-${previous.length + 1}.log`), worktree, budgets.ci, prints, env);
@@ -136,25 +138,27 @@ const cycle = (round, { ci, fix, project, logs, setup: { worktree, branch }, bud
           return yield* result("ci-fix", run, false, "\nThe fix commit did not leave a new clean HEAD");
         previous.push({ ...run, head: start.head });
         start = next;
-        const gate = yield* Effect.catch(ciOfProject(worktree), (cause) => Effect.succeed({ error: cause.message }));
+        const gate = yield* Effect.catch(ciOfProject(worktree, start.head), (cause) => Effect.succeed({ error: cause.message }));
         if (gate.error) return yield* result("ci-fix", run, false, `\n${gate.error}`);
         ({ ci, fix } = gate);
         if (!fix) break;
       }
     }
-    if (project && !env) yield* checkedGate(worktree).delete;
+    const proof = project && checkedGate(worktree, start.branch);
+    if (proof) yield* proof.delete;
     const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints, env);
     const end = yield* tree(worktree);
     const stable = unchanged(start, end);
-    if (project && !env && stable && !run.code && !run.timedOut)
-      yield* checkedGate(worktree).set({ head: start.head, ci, ...(fix && { fix }), log: run.log });
+    if (proof && stable && !run.code && !run.timedOut)
+      yield* proof.set({ head: start.head, ...(env && { rootHead: env.EPIC_ROOT_SHA }), ci, ...(fix && { fix }), log: run.log });
     const changes = stable ? "" : (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
     return yield* result("ci", run, stable, stable ? "" : `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`);
   });
 
 // A check can run after a failed gate or another check that changed the tree. Record its own revision.
-export const checksOf = (round, runs, { epic, logs, setup: { worktree }, prints }) => withRoot(epic, (env) =>
+export const checksOf = (round, runs, options) => withRoot(options, (env) =>
   Effect.gen(function* () {
+    const { logs, setup: { worktree }, prints } = options;
     const ran = [];
     const folder = yield* folderOf(logs, `checks-${round}`);
     for (const [i, k] of runs.entries()) {

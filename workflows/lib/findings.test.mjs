@@ -45,14 +45,21 @@ const review = (...findings) => done({ findings: findings.map(([weight, text]) =
 const task = { title: "T", criteria: ["works"], repos: [{ repo: "web", task: "build it", done: "it runs", rules: [] }], seams: [], root: "" };
 const answer = { choice: "approve" };
 const refused = (reason) => [{ dispute: "a check", risk: "it breaks", reason, cost: "a day" }];
-const textOf = ({ facts, folded }) => [...facts, ...Object.values(folded)].join("\n");
+const respond = ({ facts, folded = {}, choices }, replies) => {
+  asked.push([...facts, ...Object.values(folded)].join("\n"));
+  const { expected, ...value } = replies.shift() ?? answer;
+  const offered = choices.map((c) => c.value);
+  if (expected) assert.deepEqual(offered, expected);
+  assert.ok(offered.includes(value.choice));
+  return Effect.succeed({ value });
+};
 
 // The plan of an epic by the results of its sessions: `{ plan, outline, questions }`.
 const epic = async (results, input = {}, choices = []) => {
   sessions = { "scout-web": done({ involved: true, digest: "web" }), ...results };
   asked = [];
   calls = {};
-  const owner = (question) => (asked.push(textOf(question)), Effect.succeed({ value: choices.shift() ?? answer }));
+  const owner = (question) => respond(question, choices);
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
     prompts: { scout: "", architect: "{{digests}}", "plan-review": "{{answers}} {{topics}}" },
@@ -67,7 +74,7 @@ const milestone = (results, epic = {}, choices = []) => {
   sessions = results;
   asked = [];
   calls = {};
-  const asking = (name, question) => (asked.push(textOf(question)), Effect.succeed({ value: choices.shift() ?? answer }));
+  const asking = (name, question) => respond(question, choices);
   return architect({
     input: { goal: "g", epic }, run: { id: "findings-test" }, n: 1, headline: "h",
     setup: { loop: true, repos: {}, places: {} }, prompts: { milestone: "", "plan-review": "" },
@@ -183,7 +190,20 @@ assert.match(calls["milestone-2"].brief, /cannot be built/);
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
 
-for (const [name, plan, run] of [["milestone", first, milestone], ["plan", task, epic]]) {
+for (const [name, plan, run, limit] of [["milestone", first, milestone, 3], ["plan", task, epic, 6]]) {
+  const drafts = Object.fromEntries(Array.from({ length: limit }, (_, i) => [`${name}-${i + 1}`, done(plan)]));
+  const settings = { approvePlan: true, planReviewers: [] };
+  const revisions = Array.from({ length: limit - 1 }, (_, i) => ({ choice: "answer", reason: `change ${i + 1}` }));
+  const last = `${name}-${limit}`;
+  await run(drafts, settings, [...revisions, { choice: "approve", expected: ["approve", "stop"] }]);
+  assert.equal(asked.length, limit);
+  assert.match(asked.at(-1), /last planning turn/);
+  for (const [i, { reason }] of revisions.entries()) assert.ok(calls[`${name}-${i + 2}`].brief.includes(reason));
+  const open = run({ ...drafts, [last]: done(run === epic ? clarify : { done: false, note: "", question: "Where?" }) }, settings, [...revisions]);
+  if (run === epic) assert.match((await open).stop, /no planning turn left/);
+  else await assert.rejects(open, /no planning turn left/);
+  assert.equal(asked.length, limit - 1);
+
   for (const replies of [undefined, []]) {
     await run({
       [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,

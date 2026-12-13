@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import { fakeStep, records } from "./test-runtime.mjs";
+import { fakeStep, projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "cancel-"));
 process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
@@ -23,7 +23,7 @@ const calls = [];
 let active, cleanup, lost;
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   if (file === "t3" && args[2] === parent) return done(null, JSON.stringify({ run: { endedAt: null }, steps: [] }), "");
   assert.deepEqual([file, ...args], ["t3", "workflow", "show", active.id, "--json"]);
   calls.push(cleanup);
@@ -41,6 +41,7 @@ Object.assign(T3, {
     return { runId: active.id };
   }),
   runs: ({ workflow, keyPrefix }) => Effect.sync(() => {
+    if (workflow === "program") return [];
     if (!active) return [{ id: "foreign", workflow, key: "p/m1.2", endedAt: null }];
     assert.equal(workflow, active.workflow);
     assert.equal(keyPrefix, key);

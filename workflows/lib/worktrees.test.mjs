@@ -44,6 +44,10 @@ try {
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
     const prepare = (resume) => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow, resume)).run();
     await assert.rejects(prepare(), /setup in .* exited 1/);
+    // A local edit left while setup was paused cannot replace the committed commands.
+    writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"setup","command":"echo wrong >> attempts","runOnWorktreeCreate":true}]}');
+    await assert.rejects(prepare(), /Working files differ .*t3.json/);
+    git(path, "restore", "t3.json");
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head, created: true }

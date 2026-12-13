@@ -43,8 +43,8 @@ const journal = new Map();
 const record = (name, options, body) => Effect.tap(step(name, options, body), (row) =>
   Effect.sync(() => journal.set(name, row.outcome === "failed" ? row : fromText(row.value))));
 T3.step = fakeStep(record);
-const session = (id, { cwd = project, branch = "main", base = "start", epic, worktree = cwd, query = task, answers = [], ci = "check" } = {}) =>
-  lessons({ input: { project: cwd, epic, ci }, run: { id }, setup: { worktree, branch, base }, task: query, answers });
+const session = (id, { cwd = project, branch = "main", base = "start", epic, shared, worktree = cwd, query = task, answers = [], ci = "check", begun } = {}) =>
+  lessons({ input: { project: cwd, epic, ci }, run: { id }, setup: { worktree, branch, base, shared }, task: query, answers, begun });
 const recall = (who, name = "reviewer-1") => who.recall(name).run();
 const learn = async (who, items = [report], name = "coder-1", brief) => {
   await who.learn(name, items, brief).run();
@@ -116,7 +116,7 @@ try {
   assert.equal(await recall(session("mismatch", { worktree: other })), "(none)");
   assert.match(journal.get("hints-reviewer-1").reason, /another project/);
   assert.equal(await recall(session("detached", { branch: "HEAD" })), "(none)");
-  for (const options of [{ answers: ["Skip integration tests"] }, { ci: "other" }]) {
+  for (const options of [{ answers: ["Skip integration tests"] }, { ci: "other" }, { shared: { head: "root" } }, { begun: "A private answer" }]) {
     assert.equal(await recall(session("policy", options)), "(none)");
     assert.equal(journal.get("hints-reviewer-1").invalidated, 0);
   }
@@ -193,6 +193,34 @@ try {
   write("tasks.sh", script);
   commit("restore the filter");
   assert.equal(await recall(session("restored")), "(none)");
+
+  // The pointer stays unchanged while an existing guide acquires a new binding rule.
+  const guide = { cwd: other };
+  writeFileSync(join(root, "global"), "AGENTS.md t3-rule\nREADME.md t3-rule\n");
+  git(other, "config", "core.attributesFile", join(root, "global"));
+  write("AGENTS.md", "Follow [development](CONTRIBUTING.md).", other);
+  for (const file of ["CONTRIBUTING.md", "engineering/development.md", " ../build.rst"]) {
+    records.clear();
+    // Trimming the leading space would turn the declared guide into a path outside the Git root.
+    if (file.endsWith(".rst")) write(".gitattributes", `"${file}" t3-rule\n`, other);
+    write(file, "Use the integration filter.", other);
+    commit("guide", other);
+    await share("guide", report, guide);
+    assert.match(await recall(session("unchanged", guide)), /acceptance/);
+    if (file.endsWith(".rst")) {
+      write("README.md", "A product introduction.", other);
+      commit("overview", other);
+      assert.match(await recall(session("unrelated", guide)), /acceptance/);
+    }
+    write(file, "Run integration cases individually.", other);
+    commit("amend guide", other);
+    assert.equal(await recall(session("new-rule", guide)), "(none)", file);
+    assert.equal(journal.get("hints-reviewer-1").shown, 0);
+  }
+  symlinkSync(join(project, "tasks.sh"), join(other, "external"));
+  write(".gitattributes", "external t3-rule\n", other);
+  commit("external guide", other);
+  assert.match((await learn(session("external", guide))).reason, /rules file could not be fingerprinted/);
 
   // Simulate an acknowledgement lost after publication, then a withdrawal racing with confirmation.
   records.clear();
@@ -345,12 +373,6 @@ try {
   const { snapshotOf } = await import("./epic-rules.mjs");
   const branch = git(other, "branch", "--show-current").toString().trim();
   T3.step = step;
-  const { wave } = await loopsOf({
-    branch, snapshot: await snapshotOf(other, branch).run(),
-    input: {}, run: { id: "parent" }, id: "epic", working: ["app", "root"], plan: { repos: [{ repo: "app", rules: [] }] },
-    repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
-    last: {}, tickets: {}, log: [],
-  }).run();
   let epic;
   T3.runs = () => Effect.succeed([]);
   T3.start = (_, input) => Effect.sync(() => {
@@ -359,6 +381,12 @@ try {
   });
   T3.step = fakeStep((name, options, body) => /^loop\/[^/]+\/app$/.test(name) ? Effect.succeed({ title: "Build", outcome: "completed" }) : step(name, options, body));
   const lintLoop = async (tag) => {
+    const { wave } = await loopsOf({
+      branch, snapshot: await snapshotOf(other, branch).run(),
+      input: {}, run: { id: tag }, id: tag, working: ["app", "root"], plan: { repos: [{ repo: "app", rules: [] }] },
+      repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
+      last: {}, tickets: {}, log: [],
+    }).run();
     await wave(tag, { app: "Lint the module" }).run();
     assert.doesNotMatch(epic.rules, /Clippy/);
     return session(tag, { epic, query: "Lint the module" });

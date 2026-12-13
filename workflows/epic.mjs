@@ -11,7 +11,7 @@ import { versions } from "./lib/versions.mjs";
 import { ARCHITECT, existingWorktree } from "./lib/sessions.mjs";
 import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, madeBy, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
 import { Board, board, unseen } from "./lib/requests.mjs";
-import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, send } from "./lib/shell.mjs";
+import { confirmCleanup, bullets, drainChildren, fill, findRun, invalidLimits, loopPassed, readPrompts, cancellation, pendingNotice } from "./lib/shell.mjs";
 import { Config, Payload, Place } from "./lib/epic-schema.mjs";
 import { awaitHandoff, release } from "./lib/ownership.mjs";
 import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
@@ -33,7 +33,7 @@ export default workflow(
     payload: Payload,
     asks: ASKS,
     // A cancelled run, whose loops are cancelled with it: the issue says how the run ended and closes the issues it made,
-    // the thread hears of it.
+    // and T3 keeps the cancellation notice.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* drainChildren(end.id);
@@ -42,14 +42,13 @@ export default workflow(
         yield* confirmCleanup(end.id);
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
         const pulls = yield* cancelledPulls(input.root, end.id);
-        const text =
-          `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${end.reason ?? "No reason was given."}` +
+        const text = (private_) =>
+          `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${cancellation(end, private_)}` +
           (stood ? ` It stood at: ${stood}.` : "") +
           `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
-          "The issues it made for its repositories are closed." + pulls;
-        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), madeBy("epic", end.id), text);
-        // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
-        if (input.thread) yield* send(input.thread, text);
+          "Cleanup closes the issues it made for its repositories." + pulls;
+        if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
+        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), madeBy("epic", end.id), text(false));
         yield* forgetPulls(end.id);
       }),
   },
@@ -65,7 +64,7 @@ export default workflow(
       const request = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
       if (issue && !input.waited) yield* remember("epic", run.id, run.id, issue, { ...input, task: request });
       const task = [request, input.begun].filter(Boolean).join("\n\n");
-      const headline = task.trim().split("\n")[0].slice(0, 70);
+      const headline = request.trim().split("\n")[0].slice(0, 70);
       const architect = input.architect ?? ARCHITECT;
       const prompts = yield* step(
         "prompts",
@@ -96,7 +95,7 @@ export default workflow(
 
       const finish = (disposition, outcome) =>
         finishOf(
-          { input, run, id, branch, task, headline, issue, prompts, log, places, tickets, config, plan, snapshot, last },
+          { input, run, id, branch, task: request, headline, issue, prompts, log, places, tickets, config, plan, snapshot, last },
           disposition,
           outcome,
         );
@@ -110,7 +109,7 @@ export default workflow(
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.root, input.base));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
-      if (!task.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");
+      if (!request.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");
       const { repos } = config.value;
       const names = Object.keys(repos);
       const about = (list) => bullets(list.map((name) => `\`${name}\`: ${repos[name].about}`));
@@ -194,7 +193,7 @@ export default workflow(
             r.repo,
             fill(prompts["repo-task"], {
               title: plan.title,
-              task,
+              task: request,
               criteria,
               repo: r.repo,
               own: r.task,

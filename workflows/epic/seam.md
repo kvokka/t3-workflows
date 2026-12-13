@@ -63,6 +63,9 @@ after your changes so that it can replace your side's earlier answer.
 - In `checks`, give focused results with the revision tested and log path when available. Mark outstanding
   checks for the loop explicitly.
 - `gaps` lists what you still need from this provider. Leave it empty on a serving side.
+- On a client repair, repeat each open gap for that seam verbatim in `gaps` or put its exact text in
+  `resolved[].gap` with a `reason` pointing to the code that covers it or explaining why the need is gone.
+  Add any new needs to `gaps`.
 
 ## The rules of the system
 

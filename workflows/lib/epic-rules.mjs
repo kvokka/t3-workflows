@@ -2,7 +2,8 @@
 // lays it out.
 import { createHash } from "node:crypto";
 import { OVERVIEW, checkedSystem, systemIn } from "./project.mjs";
-import { bullets, tree } from "./shell.mjs";
+import { READ_RETRY, step } from "./step.mjs";
+import { bullets, publicStep, tree } from "./shell.mjs";
 
 const S = Schema;
 
@@ -26,11 +27,28 @@ export const snapshotOf = (path, branch, expected) => Effect.gen(function* () {
   return { head, rules };
 });
 
+export const CHANGED_RULES = "Shared rules changed after plan approval. Start a new epic to review the plan and work under the new rules.";
+
 // Even topics shown only by their When line bind the work. Only the overview is informational.
 export const rulesStamp = ({ always, topics }) => {
   const files = [...always.filter((r) => r.file !== OVERVIEW), ...topics];
   return createHash("sha256").update(JSON.stringify(files.map(({ file, text }) => [file, text]))).digest("hex");
 };
+
+// The epic has its plan snapshot. After a stand repair the program has the commits
+// against which each member was reviewed, possibly from different builds.
+export const ruleFailures = (run, name, root, branch, approved) => Effect.gen(function* () {
+  const checked = yield* step.try(name, { returns: S.Boolean, retry: READ_RETRY }, Effect.gen(function* () {
+    const current = rulesStamp((yield* snapshotOf(root.worktree, branch, root.head)).rules);
+    for (const { head, rules } of approved) {
+      const previous = rules ?? (yield* Effect.tryPromise({ try: () => systemIn(root.worktree, head), catch: (cause) => cause }));
+      if (current !== rulesStamp(previous)) return false;
+    }
+    return true;
+  }));
+  if (checked.outcome === "failed") return [publicStep(run.id, name, "Cannot verify the shared rules")];
+  return checked.value ? [] : [CHANGED_RULES];
+});
 
 // The topics alone, for the plan, which names them and reads none of the text.
 export const Topics = S.Array(S.Struct({ name: S.String, file: S.String, when: S.String }));
@@ -51,3 +69,8 @@ export const rulesText = (rules, given, root, head) => {
       .join("\n\n") || "(none: the root of the system keeps no shared rules)"
   );
 };
+
+export const manualChecks = (root, head) =>
+  `A writer running shared checks or committing manually must clone \`${root}\` with \`git clone --shared --no-checkout\` ` +
+  `into a private temporary directory. Check out \`${head}\` detached there. Export EPIC_ROOT as that directory ` +
+  `and EPIC_ROOT_SHA=${head}. Verify its clean HEAD matches before use and remove the clone afterwards.`;

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fromText } from "./step.mjs";
-import { git, replay, records, validate } from "./test-runtime.mjs";
+import { git, projectCommand, records, replay, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "qa-"));
 const root = join(tmp, "o", "product");
@@ -21,7 +21,7 @@ Object.assign(process.env, {
 mkdirSync(process.env.TMPDIR);
 const comments = [];
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git" || file === "timeout") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   assert.equal(file, "gh");
   if (args[0] === "api") {
     const resource = { comments: { nodes: comments, pageInfo: { hasNextPage: false } } };
@@ -34,14 +34,22 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
 syncBuiltinESMExports();
 
 const history = replay();
-let calls = 0;
-T3.agent = history.agent((name, { brief: folder, returns }) => {
-  calls++;
+const sessions = new Map();
+T3.agent = history.agent((name, { brief, returns }) => {
+  const [folder] = brief.split("\n");
+  assert.ok(!sessions.has(name), `QA ran twice: ${name}`);
+  sessions.set(name, folder);
   writeFileSync(join(folder, "other.txt"), "unrelated\n");
-  if (name !== "qa-2-1") writeFileSync(join(folder, "export.txt"), "exported\n");
+  if (name === "qa-2-1-recapture") assert.match(brief, /ENOENT.*export\.txt/);
+  if (!/^qa-(2|7|8|9)-1$/.test(name)) {
+    const data = name.startsWith("qa-5-") ? "short" : name === "qa-6-1" ? "export  \n" : "exported\n";
+    writeFileSync(join(folder, "export.txt"), data);
+  }
   const checks = [{ id: "export", expected: "Export", state: "pass", seen: "Row exported", shot: "export.txt", bytes: 9 }];
+  if (name === "qa-9-1") checks[0].state = "fail";
   for (const shot of ["../outside.png", "", ".git/hook", "sub/.pre-commit-config.yaml"])
     assert.match(validate(returns, { report: "", checks: [{ ...checks[0], shot }] }), /under/);
+  if (name === "qa-8-1-recapture") Object.assign(checks[0], { state: "blocked", shot: "", bytes: 0 });
   assert.equal(validate(returns, { report: "", checks }), true);
   return { outcome: "done", value: { report: "Checked CSV", checks } };
 });
@@ -91,7 +99,8 @@ try {
     assert.equal(git(origin, "ls-tree", "--name-only", ref), "export.txt");
     assert.equal(git(origin, "show", `${ref}:export.txt`), "exported");
     assert.ok(comments.at(-1).body.includes(`[export.txt](${url}/blob/${head}/export.txt)`));
-    assert.equal(calls, n);
+    assert.ok(!comments.at(-1).body.includes(tmp));
+    assert.ok(sessions.has(`qa-${n}-1`));
   };
 
   assert.equal((await check(1)).failed, false);
@@ -99,13 +108,16 @@ try {
   await stopStands("run1").run();
 
   history.journal.clear();
-  await assert.rejects(check(2), /ENOENT.*export\.txt/);
-  assert.equal(records.has("stands/run2/demo"), false);
-  assert.equal(existsSync(join(folder(2), ".git")), false);
-  assert.equal(git(origin, "branch", "--list", "qa/demo/m2-1"), "");
-  writeFileSync(join(folder(2), "export.txt"), "exported\n");
-  assert.equal((await check(2)).shown, null);
+  assert.equal((await check(2)).failed, false);
   verify(2);
+  assert.match(history.journal.get("shots-2-1").reason, /ENOENT.*export\.txt/);
+  assert.equal(existsSync(join(folder(2), "export.txt")), false);
+  assert.equal(existsSync(join(folder(2), ".git")), false);
+  const fresh = sessions.get("qa-2-1-recapture");
+  assert.notEqual(fresh, folder(2));
+  assert.equal(readFileSync(join(fresh, "export.txt"), "utf8"), "exported\n");
+  assert.doesNotMatch(comments.at(-1).body, /ENOENT/);
+  await stopStands("run2").run();
 
   history.journal.clear();
   git(root, "remote", "set-url", "origin", join(tmp, "o", "missing.git"));
@@ -127,6 +139,58 @@ try {
   assert.equal(existsSync(path), false);
   assert.equal(readFileSync(join(tmp, "events"), "utf8"), "up\ndown\n".repeat(3));
 
+  assert.equal(sessions.size, 4);
+
+  // A second bad capture stops automatic acceptance. Replay cannot extend the budget.
+  history.journal.clear();
+  for (let i = 0; i < 2; i++) {
+    const rejected = await check(5);
+    assert.equal(rejected.stored.disposition, "stopped");
+    assert.match(rejected.stored.outcome, /QA evidence rejected again/);
+    assert.equal(records.has("stands/run5/demo"), false);
+    assert.equal(git(origin, "branch", "--list", "qa/demo/m5-1"), "");
+  }
+  assert.equal(sessions.size, 6);
+  for (const suffix of ["", "-recapture"]) {
+    assert.match(history.journal.get(`shots-5-1${suffix}`).reason, /size changed/);
+    assert.equal(readFileSync(join(sessions.get(`qa-5-1${suffix}`), "export.txt"), "utf8"), "short");
+  }
+  assert.doesNotMatch(comments.at(-1).body, /size changed/);
+
+  // A missing capture cannot turn a performed check into a skip or erase a failure.
+  for (const n of [8, 9]) {
+    history.journal.clear();
+    const rejected = await check(n);
+    assert.equal(rejected.stored.disposition, "stopped");
+    assert.match(rejected.stored.outcome, /could not reproduce/);
+    assert.equal(git(origin, "branch", "--list", `qa/demo/m${n}-1`), "");
+  }
+
+  if (process.env.T3_TEST_HOOKS) {
+    history.journal.clear();
+    await check(6);
+    verify(6);
+    assert.match(history.journal.get("commit-shots-6-1").reason, /Git changed QA evidence|trailing whitespace/i);
+    assert.equal(readFileSync(join(folder(6), "export.txt"), "utf8"), "export  \n");
+    assert.ok(sessions.has("qa-6-1-recapture"));
+    await stopStands("run6").run();
+  }
+
+  // A new capture requires a fresh check of all worktrees before the session.
+  history.journal.clear();
+  const { step } = T3;
+  T3.step = Object.assign((name, options, body) => {
+    if (name === "qa-start-7-1-recapture") writeFileSync(join(root, "dirty"), "");
+    return step(name, options, body);
+  }, { try: step.try });
+  await assert.rejects(check(7), /Expected a clean epic/);
+  assert.ok(!sessions.has("qa-7-1-recapture"));
+  T3.step = step;
+  rmSync(join(root, "dirty"));
+  await stopStands("run7").run();
+  history.journal.clear();
+  const count = sessions.size;
+
   // Delivery stopped the QA stand. Exit 75 on the subsequent preview must pin the retry too.
   writeFileSync(join(tmp, "blocked"), "");
   const c = context(3);
@@ -143,11 +207,10 @@ try {
   assert.equal(decision.choice, "again");
   git(root, "commit", "--allow-empty", "-qm", "test: move the branch during the question");
   await assert.rejects(checkOf(c, {}, stored, null, { ...restored.next, pinned: decision.pinned }).run(), /Expected a clean epic/);
-  assert.equal(calls, 3);
+  assert.equal(sessions.size, count);
 
   // Pause after heads. An unreviewed commit must not get as far as the script on replay.
   history.journal.clear();
-  const { step } = T3;
   T3.step = Object.assign((name, options, body) =>
     name === "stand-up-4-1" ? Effect.fail(new Error("paused")) : step(name, options, body), { try: step.try });
   const fourth = { ...stored, repos: [{ repo: "root", head: git(root, "rev-parse", "HEAD") }] };
@@ -177,10 +240,6 @@ try {
   const text = "output   \nwas  ";
   writeFileSync(output, text);
   const hashes = await evidence(tmp, [{ ...pass, bytes: text.length }], true).run();
-  if (process.env.T3_TEST_HOOKS) {
-    await assert.rejects(commitEvidence("test", tmp, hashes, "qa/demo/m4").run(), /Git changed QA evidence|trailing whitespace/i);
-    assert.equal(readFileSync(output, "utf8"), text);
-  }
   writeFileSync(output, "different");
   await assert.rejects(commitEvidence("test", tmp, hashes, "qa/demo/m4").run(), /original changed/);
 } finally {

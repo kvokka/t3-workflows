@@ -27,8 +27,8 @@ export const Payload = S.Struct({
   begun: S.optional(S.String), // work found on resume, separate from the owner’s task
   issue: S.optional(S.String), // the address of the epic's issue in the root repository: the run reports to it on GitHub
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
-  thread: S.optional(S.String), // the thread that starts the run: it gets the summary
-  watcher: S.optional(S.String), // the thread that watches the run from above (a program's): told when it cannot go on
+  thread: S.optional(S.String), // the thread that starts the run and indexes the summary
+  watcher: S.optional(S.String), // the parent thread under which T3 keeps question notices
   waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
   base: S.optional(S.String), // the branch or commit the epic starts from in every repository; default: each checkout's HEAD
   // The folders the run works in, by repository (`root` for the root), in place of worktrees of its own: the caller
@@ -68,14 +68,27 @@ export const seamReview = (sides) =>
 
 const Contract = S.Struct({
   seam: S.Number, summary: S.String, files: S.Array(S.String), checks: S.Array(S.String), gaps: S.Array(S.String),
+  resolved: S.optional(S.Array(S.Struct({ gap: S.String, reason: S.String }))),
 });
-export const sideResult = (numbers, serves) => S.Struct({ contracts: S.Array(Contract) })
+export const sideResult = (previous, serves) => S.Struct({ contracts: S.Array(Contract) })
   .check(S.makeFilter(({ contracts }) => {
+    const numbers = [...previous.keys()];
     if (contracts.length !== numbers.length || numbers.some((n) => contracts.filter((c) => c.seam === n).length !== 1))
       return `Return exactly one contract per seam number (${numbers.join(", ")}).`;
     if (contracts.some((c) => !c.summary.trim() || [...c.files, ...c.checks, ...c.gaps].some((line) => !line.trim())))
       return "Give each seam a summary and omit blank entries.";
-    return !serves || contracts.every((c) => !c.gaps.length) || "Only consumers report gaps.";
+    for (const { seam, gaps, resolved = [] } of contracts) {
+      if (serves && (gaps.length || resolved.length)) return "Only consumers report gaps.";
+      const remaining = new Set(previous.get(seam));
+      for (const { gap, reason } of resolved) {
+        if (!remaining.delete(gap) || gaps.includes(gap) || !reason.trim())
+          return `Seam ${seam}: explain each closed gap once using its original text and omit it from gaps.`;
+      }
+      for (const gap of remaining) {
+        if (!gaps.includes(gap)) return `Seam ${seam}: repeat this gap unchanged or explain it in resolved: ${gap}`;
+      }
+    }
+    return true;
   }));
 export const Place = S.Struct({ path: S.String, base: S.String, created: S.Boolean });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.

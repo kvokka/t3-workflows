@@ -37,7 +37,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, m, input: { root }
   });
 
 // `build(suffix, more, before)` of a run's context `c`: the run of the key `<id>/<m><suffix>`. `more` goes under the
-// milestone's task: the work begun before, or what the stand showed. `before` is the build this one builds again
+// milestone's task when a stand sends it back. `before` is the build this one builds again
 // (`{ built, stored }`): an epic starts from its branch, a loop continues its run, on the same branch and with its
 // history. `{ built, stored }`: the run, and its result as an epic's (null when it left none).
 export const buildOf = (c) => (suffix, more, before) =>
@@ -65,6 +65,7 @@ export const buildOf = (c) => (suffix, more, before) =>
               ...(ticket ? { issue: ticket } : {}),
             }
           : { ...(input.epic ?? {}), root: input.root, task, base: before?.stored.branch ?? branch, worktrees: setup.places, ...(ticket ? { issue: ticket, push: false } : {}) }),
+        ...(!milestone.fresh && setup.left && { begun: setup.left }),
         ...(input.thread ? { watcher: input.thread } : {}),
       },
     );

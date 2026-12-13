@@ -216,7 +216,7 @@ export const ASKS = { question: "An agent asks", plan: "Plan to approve", work: 
 // own; `why` the run does not decide it, as a sentence; `facts`, what speaks for and against each choice; and `folded`,
 // by its heading, what they may look up (a plan, a summary, folders). An empty one is left out. Of the `data` of a
 // question T3 shows `body` alone, and of a choice's description two lines, about 80 characters. `kind` is one of `ASKS`.
-// The issue and the watching thread get the public question. Only the T3 ask gets `private_`, the stand's addresses and logins.
+// The issue and pending notice get the public question. Only the T3 ask gets `private_`, the stand's addresses and logins.
 export const questions = (cwd, issue, runId, { watcher, thread }) => (name, { title, kind, choices, decide, why, facts = [], folded = {} }, private_ = "") =>
   Effect.gen(function* () {
     const join = (...parts) => parts.filter(Boolean).join("\n\n");
@@ -232,7 +232,7 @@ export const questions = (cwd, issue, runId, { watcher, thread }) => (name, { ti
       );
     if (issue)
       yield* step.try(`gh-${name}`, { returns: S.String }, comment(cwd, issue, marker("ask", runId, name), text(" A comment here does not answer it.")));
-    yield* notify(`notify-${name}`, watcher ?? thread, text(""));
+    yield* notify(`notify-${name}`, watcher ?? thread, runId, text(""));
     return yield* T3.ask(name, { title, kind, choices, data: { body: join(head, private_, issue && `On GitHub: ${issue}`, ...more) } });
   });
 
@@ -286,10 +286,19 @@ export const abandon = (cwd, issue, mark, made, text) =>
 // shortcut: the remote is `origin`; take the address from gh once a checkout names its GitHub remote otherwise.
 export const hasCommits = (cwd, head, base) =>
   Effect.map(git(cwd, "rev-list", "--count", `${base}..${head}`), (count) => count !== "0");
+// A member push can trigger hosted CI. Check origin inside the member's step, even
+// when the root's push was recorded before a pause.
+export const rootFirst = (repos) => repos.toSorted((a, b) => Number(b.repo === "root") - Number(a.repo === "root"));
+export const pushCommit = (cwd, branch, head, root) => Effect.gen(function* () {
+  const ref = `refs/heads/${branch}`;
+  if (root && (root.repo !== "root" || (yield* git(root.path, "ls-remote", "--exit-code", "origin", ref)) !== `${root.head}\t${ref}`))
+    return yield* Effect.fail(new Error(`The required root commit is unavailable on origin/${branch}`));
+  yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
+});
 export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
   Effect.gen(function* () {
     if (!(yield* hasCommits(cwd, head, base))) return false;
-    yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:refs/heads/${branch}`);
+    yield* pushCommit(cwd, branch, head);
     return true;
   });
 

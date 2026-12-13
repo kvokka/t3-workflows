@@ -9,7 +9,7 @@ import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { repoVariable } from "./project.mjs";
-import { Stand, git, onStand, scriptsOf, standOf, tree, withSnapshot } from "./shell.mjs";
+import { Stand, git, onStand, publicStep, scriptsOf, standOf, tree, withSnapshot } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -158,7 +158,7 @@ const tryDown = (runId, prints) =>
       const named = `the stand \`${stand.env.EPIC_ID}\``;
       const down = yield* withSnapshot(stand.cwd, stand.head, (cwd) => {
         const env = { ...stand.env, EPIC_ROOT: cwd, EPIC_REPO_ROOT: cwd };
-        return ran({ ...stand, cwd, env }, "stack-down", stand.down, prints);
+        return ran({ ...stand, lock: stand.cwd, cwd, env }, "stack-down", stand.down, prints);
       });
       if (down.code === 0) yield* T3.store.entry(key, Stand).delete;
       else left.push(`${named} did not stop: \`${stand.down}\` exited ${down.code}: ${down.tail.slice(-500).trim()}\n\n${printed(stand, "stack-down")}`);
@@ -190,7 +190,7 @@ export const standDown = (c, tag) =>
     if (down === null || down.stopped) return;
     const head = `⚠️ The first stop of stand ${tag} failed`;
     if (c.ticket)
-      yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.root, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${down.said}`));
+      yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.root, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
     yield* live(`${name}/retry`, { returns: S.NullOr(S.String) }, (prints) => stopStands(c.run.id, prints));
     c.heads.push(`${head}. Cleanup succeeded on retry.`);
     c.shows.push(`### ${c.heads.at(-1)}\n\n${down.said}`);

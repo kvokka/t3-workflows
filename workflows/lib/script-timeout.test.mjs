@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import "./test-runtime.mjs";
 
 const { runScript } = await import("./shell.mjs");
-const cwd = mkdtempSync(join(tmpdir(), "script-timeout-"));
+const tmp = mkdtempSync(join(tmpdir(), "script-timeout-"));
+const cwd = join(tmp, "o", "project");
+mkdirSync(cwd, { recursive: true });
 const start = `sh -c "trap '' TERM; exec sleep 60" & echo $! > child.pid`;
 const alive = (pid) => {
   try {
@@ -31,6 +34,7 @@ try {
         assert.equal(result.code, code);
         assert.equal(result.timedOut, false);
         assert.equal(alive(pid), true);
+        execFileSync("flock", ["-n", cwd, "true"]); // The service must not keep the writer lock.
       }
     } finally {
       if (alive(pid)) process.kill(pid, "SIGKILL");
@@ -46,5 +50,5 @@ try {
   assert.notEqual(noisy.code, 0);
   assert.match(noisy.out.slice(-100), /output exceeded/);
 } finally {
-  rmSync(cwd, { recursive: true, force: true });
+  rmSync(tmp, { recursive: true, force: true });
 }

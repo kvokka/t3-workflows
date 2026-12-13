@@ -45,7 +45,7 @@ export const CompletionReview = S.Struct({ gaps: S.Array(S.String) });
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project; its epic.json names its other repositories
   goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)
-  thread: S.optional(S.String), // the thread that starts the program: it hears of every milestone
+  thread: S.optional(S.String), // the starting thread indexes all milestone reports in T3
   issue: S.optional(S.String), // the address of the program's issue in the root repository: the program reports to it on GitHub
   autoMerge: S.optional(S.Boolean), // false: the owner looks at each milestone that passed and gives them something to see; default true
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10

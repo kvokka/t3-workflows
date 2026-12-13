@@ -6,10 +6,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { mock } from "node:test";
-import { git, replay, records } from "./test-runtime.mjs";
+import { git, projectCommand, records, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "pulls-"));
-process.env.HOME = tmp;
+process.env.HOME = process.env.TMPDIR = tmp;
 const { execFile } = childProcess;
 const history = replay();
 T3.agent = history.agent(() => ({ outcome: "done", value: { done: "built", owner: [], details: "details" } }));
@@ -19,7 +19,8 @@ const issue = "https://github.com/o/root/issues/1";
 let comments = [], late, moveRoot;
 let branch, fail, pulls, writes, statuses, reports;
 mock.method(childProcess, "execFile", (file, args, { cwd, ...options }, done) => {
-  if (file === "git") return execFile(file, args, { cwd, ...options }, done);
+  if (file === "mise") return done(null, "{}", "");
+  if (file === "tail" || projectCommand(file, args)) return execFile(file, args, { cwd, ...options }, done);
   if (file === "t3") {
     assert.deepEqual(args, ["workflow", "show", "cancelled", "--json"]);
     return done(null, JSON.stringify({ steps: [] }), "");
@@ -101,6 +102,7 @@ try {
     git(tmp, "init", "--bare", "-qb", "main", origin);
     git(tmp, "clone", "-q", origin, path);
     git(path, "config", "push.followTags", "true");
+    writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
     writeFileSync(join(path, "guide.md"), "Export");
     git(path, "add", ".");
     git(path, "commit", "-qm", "base");
@@ -136,7 +138,7 @@ try {
     const run = () => history.run(type === "program"
       ? reporting(ctx).land(goal, "Built", 1, new Set())
       : finishOf({
-          ...ctx, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
+          ...ctx, snapshot: { head }, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
           config: { value: { repos: places } }, plan: { title: "build", seams: [], repos: Object.keys(paths).map((repo) => ({ repo, task: "build", done: "built" })) },
         }, "passed", "reviewed"));
 
@@ -285,7 +287,7 @@ try {
         Effect.sync(() => writeFileSync(join(places.unchanged.path, "new"), "owner edit"))) };
     };
     await history.run(finishOf({
-      input: { root: paths.root, worktrees }, id, run: { id }, issue, branch, snapshot: { head: places.root.base },
+      input: { root: paths.root, worktrees }, id, run: { id }, issue, branch, snapshot: { head: places.root.base, rules: { always: [], topics: [] } },
       task: "build", headline: "build", prompts: { summary: "" }, log: [], places, tickets: {},
       last, plan,
       config: { value: { repos: Object.fromEntries(Object.entries(paths).map(([repo, path]) => [repo, { path }])) } },
@@ -302,24 +304,42 @@ try {
     assert.equal(git(places.unchanged.path, "status", "--porcelain"), "?? new");
     assert.equal(history.journal.get("worktree-unchanged/remove").outcome, "failed");
   }
-  // Even a draft push can trigger hosted checks that fetch the root.
-  branch = "epic/draft";
-  history.journal.clear();
-  const places = {};
-  for (const repo of ["root", "api"]) {
-    const path = paths[repo];
-    git(path, "switch", "-qc", branch, "main");
-    places[repo] = { path, base: git(path, "rev-parse", "main") };
-    git(path, "commit", "--allow-empty", "-qm", "work");
+  // A red gate on the architect's commit leaves both PRs in draft. Even draft pushes need the root first.
+  for (const id of ["docs", "draft"]) {
+    branch = `epic/${id}`;
+    history.journal.clear();
+    pulls = {};
+    const places = {};
+    for (const repo of ["root", "api"]) {
+      const path = paths[repo];
+      git(path, "switch", "-qc", branch, "main");
+      places[repo] = { path, base: git(path, "rev-parse", "main") };
+      if (repo === "root") writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"ci","command":"exit 42"}]}');
+      git(path, "add", ".");
+      git(path, "commit", "--allow-empty", "-qm", "work");
+    }
+    const ctx = {
+      input: { root: paths.root }, id, run: { id }, issue, branch, task: "build", headline: "build",
+      prompts: { summary: "" }, log: [], places, tickets: {}, config: { value: { repos: places } },
+    };
+    if (id === "docs") {
+      const head = git(paths.root, "rev-parse", "HEAD");
+      await history.run(finishOf({
+        ...ctx, snapshot: { head }, plan: { title: id, seams: [], repos: [{ repo: "api" }] },
+        last: { api: { result: { disposition: "passed", head: git(paths.api, "rev-parse", "HEAD"), rootHead: head } } },
+      }, "passed", "reviewed"));
+      assert.equal(records.get("run-results/docs").disposition, "failed");
+      assert.ok(pulls.root.isDraft && pulls.api.isDraft);
+      assert.ok(!history.journal.has("gh-ready"));
+    } else {
+      git(paths.root, "remote", "set-url", "origin", join(tmp, "o/missing.git"));
+      await history.run(finishOf({
+        ...ctx, last: {}, plan: { title: id, seams: [], repos: [{ repo: "api" }, { repo: "root" }] },
+      }, "failed", "review failed"));
+      assert.equal(git(origins.api, "branch", "--list", branch), "");
+      assert.match(reports.at(-1), /Skipped because the root commit was not published/);
+    }
   }
-  git(paths.root, "remote", "set-url", "origin", join(tmp, "o/missing.git"));
-  await history.run(finishOf({
-    input: { root: paths.root }, id: "draft", run: { id: "draft" }, issue, branch, task: "build", headline: "build",
-    prompts: { summary: "" }, log: [], places, last: {}, tickets: {}, config: { value: { repos: places } },
-    plan: { title: "draft", seams: [], repos: [{ repo: "api" }, { repo: "root" }] },
-  }, "failed", "review failed"));
-  assert.equal(git(origins.api, "branch", "--list", branch), "");
-  assert.match(reports.at(-1), /Skipped because the root commit was not published/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -9,7 +9,7 @@ import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
 import { Goal, checkGoal, finalGate, prdGoal } from "./program-completion.mjs";
 import { CompletionReview, Milestone, PROGRAM, scenarios, testsToRun } from "./program-keys.mjs";
-import { loopLimits, bullets, fill } from "./shell.mjs";
+import { loopLimits, bullets, fill, publicStep, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -60,7 +60,7 @@ export const architect = (c) =>
     const answers = []; // what the owner answered the architect in T3 on this milestone, for the reviewers
     // Where the program stands, at the end of a question; `pulls`: its pull requests.
     const standing = (pulls) => ({
-      "Where the program stands": `${where}${pulls}` + (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
+      "Where the program stands": `${runLink(run.id, "Program in T3")}${pulls}` + (again ? `\n\nThe milestone on GitHub, with how its attempt before ended: ${again.ticket}` : ""),
     });
     const stopping = "End the program here. Its branches keep the work.";
     const sessions = PLANS + (reviewers.length > 0 ? PLAN_REVIEWS : 0) + Math.ceil(initial.remaining / COMMENT_BATCH);
@@ -105,19 +105,12 @@ export const architect = (c) =>
       found = answered(found, planned.value);
       const open = planned.value.question?.trim();
       if (open) {
+        const question = planQuestion({ turn: k, limit: sessions, open, subject: `milestone ${n}`, stop: stopping });
+        if (question.stop) return yield* end(`${question.stop} ${where}`);
         const pulls = yield* publish(`ask-milestone-${k}`);
         const answer = yield* asking(`owner-milestone-${k}`, {
-          title: `Question of the architect · ${headline}`,
-          kind: "question",
-          decide: `The architect of milestone ${n} needs your decision`,
-          why: "the milestone cannot be planned without it, and no later one could correct a wrong guess. Nothing is built until you answer.",
-          facts: [open],
-          folded: standing(pulls),
-          choices: [
-            { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
-            { value: "stop", description: stopping },
-          ],
-        });
+          ...question, title: `${question.title} · ${headline}`, folded: standing(pulls),
+        }, where);
         if (Option.isSome(answer) && answer.value.choice === "stop") return yield* end(`the owner ended the program. ${where}`);
         said = `The owner answered: ${Option.isSome(answer) ? answer.value.reason : "(left unanswered: decide it yourself and say what you chose)"}`;
         if (Option.isSome(answer)) answers.push(`- the owner, asked by the architect "${open}": ${answer.value.reason}`);
@@ -133,14 +126,14 @@ export const architect = (c) =>
         const check = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY }, checkGoal(c, draft));
         if (check.outcome === "failed") {
           said = `The workflow refused this plan. ${check.reason}`;
-          if (k === sessions) return yield* end(`${said} ${where}`);
+          if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
           continue;
         }
         if (draft.done) {
           const gate = yield* step.try(`goal-ci-${k}`, { returns: S.String }, finalGate(c, check.value));
           if (gate.outcome === "failed") {
             said = `The workflow refused completion. ${gate.reason} Restore the goal if work remains.`;
-            if (k === sessions) return yield* end(`${said} ${where}`);
+            if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `goal-ci-${k}`, "Final CI failed"));
             continue;
           }
           const review = yield* oneShot(run.id, `completion-${k}`, {
@@ -169,7 +162,7 @@ export const architect = (c) =>
             return yield* end(`Completion review returned invalid gaps. ${where}`);
           if (review.value.gaps.length) {
             said = `The independent completion review found unfinished work. Restore the goal if retired and plan these gaps:\n\n${bullets(review.value.gaps)}`;
-            if (k === sessions) return yield* end(`${said} ${where}`);
+            if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `completion-${k}`, "Goal review found gaps"));
             continue;
           }
           if (issue && reconsider(yield* read(`heard-review-${k}`))) continue;
@@ -231,7 +224,7 @@ export const architect = (c) =>
       const question =
         setup.loop
           ? planQuestion({
-              found,
+              turn: k, limit: sessions, found,
               approve: input.epic?.approvePlan,
               about: [`## Milestone ${n}: ${draft.title}`, draft.note.trim(), ...found.missing].filter(Boolean).join("\n\n"),
               plan: task,
@@ -244,7 +237,7 @@ export const architect = (c) =>
           ...question,
           title: `${question.title}: milestone ${n} · ${headline}`,
           folded: { ...question.folded, ...standing(pulls) },
-        });
+        }, where);
         // A question withdrawn unanswered: the plan stands approved, as an epic's does.
         const choice = Option.isSome(answer) ? answer.value.choice : "approve";
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);

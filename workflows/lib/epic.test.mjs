@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { git, fakeAge, fakeStep, records } from "./test-runtime.mjs";
+import { fakeAge, fakeStep, git, projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "epic-input-"));
 const root = join(tmp, "o", "root");
@@ -17,7 +17,7 @@ const told = [];
 const execFile = childProcess.execFile;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
-  if (file === "git") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   if (file === "gh" && args.join(" ").includes("url title body viewerDidAuthor"))
     return done(null, JSON.stringify({ data: { resource: { url: issue, title: "build", body: "", viewerDidAuthor: false } } }), "");
   if (file === "gh" && args[0] === "api") return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo: { hasNextPage: false }, nodes: [] } } } }), "");
@@ -26,7 +26,6 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
     return done(null, "saved", "");
   }
   if (file === "gh" && args[1] === "comment") told.push([args[2], args.at(-1)]);
-  else if (file === "t3" && args[1] === "send") told.push([args[2], args[3]]);
   else throw new Error(`unexpected ${file} ${args.join(" ")}`);
   done(null, "", "");
 });
@@ -70,11 +69,12 @@ try {
     assert.equal(result.disposition, "stopped");
     assert.equal(result.outcome, reason);
     assert.deepEqual(result.repos.map((r) => r.repo), prepared);
-    assert.deepEqual(told.map(([to]) => to), [issue, thread]);
-    for (const [, message] of told.splice(0)) {
-      assert.ok(message.includes(reason));
-      assert.doesNotMatch(message, /PRIVATE-provider-error/);
-    }
+    assert.deepEqual(told.map(([to]) => to), [issue]);
+    const notice = records.get(`notifications/${thread}/${id}/notify`);
+    assert.ok(notice.includes(reason));
+    assert.ok(!told[0][1].includes(tmp));
+    assert.match(told[0][1], /Inspect .*result.*workflows/);
+    assert.doesNotMatch(JSON.stringify([told.splice(0), notice]), /PRIVATE-provider-error/);
   };
 
   await stopped("missing", { base: "feature" }, `the base "feature" names no commit in ${root}`, []);
@@ -88,7 +88,8 @@ try {
   assert.equal(records.has("run-results/locked"), false);
   await assert.rejects(run("nogit", { root: tmp, base: "main" }), /git rev-parse in .*not a git repository/);
   assert.equal(records.get("run-results/nogit").disposition, "stopped");
-  assert.deepEqual(told.splice(0).map(([to]) => to), [issue, thread]);
+  assert.deepEqual(told.splice(0).map(([to]) => to), [issue]);
+  assert.match(records.get("notifications/thread/nogit/notify"), /not a git repository/);
 
   // The first setup fails. A retry leaves a snapshot but no result. The next setup fails again.
   const { loopsOf } = await import("./epic-loops.mjs");
@@ -158,13 +159,21 @@ try {
   });
   const members = { api: { path: api }, "more-1-api": { path: root } };
   const trial = await loopsOf({
-    input: {}, run: { id: "other" }, id: "test", snapshot: accepted, branch: "epic/trial", plan, working: Object.keys(members), repos: members,
+    input: {}, run: { id: "other" }, id: "test", snapshot: accepted, branch: "epic/trial", plan, working: ["root", ...Object.keys(members)], repos: members, end: T3.stop,
     places: { root: { path: root }, ...members }, last: {}, tickets: {}, log: [],
   }).run();
   await trial.wave("build", { api: "a", "more-1-api": "b" }).run();
   await trial.wave("build-more-1", { api: "c" }).run();
   for (const path of ["loop/build/more-1-api", "loop/build-more-1/api"])
     for (const suffix of ["", "/start", "/result"]) assert.ok(names.has(path + suffix));
+
+  // A topic that now applies changes the obligations even if the old plan never named it.
+  mkdirSync(join(root, "engineering/system/rules"));
+  writeFileSync(join(root, "engineering/system/rules/api.md"), "When: API changes\nInclude a migration");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "docs: add binding API rule");
+  await assert.rejects(trial.wave("build-more-2", { api: "d" }).run(), /Shared rules changed/);
+  assert.ok(!names.has("loop/build-more-2/api/start"));
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

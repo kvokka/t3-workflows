@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeAge, fakeStep, records } from "./test-runtime.mjs";
+import { fakeAge, fakeStep, projectCommand, records } from "./test-runtime.mjs";
 
 const home = (process.env.HOME = mkdtempSync(join(tmpdir(), "commands-"))); // the worktrees of the epics go there
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));
@@ -20,7 +20,7 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (file === "age" && sealedBytes !== undefined)
     return { stdin: { on() {}, end() { done(sealedBytes ? null : new Error("no key"), Buffer.alloc(sealedBytes)); } } };
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
-  if (file === "git") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   const line = args.join(" ");
   if (line.startsWith("workflow show ")) {
     const row = runs.find((r) => r.id === args[2]);
@@ -201,8 +201,8 @@ await on("/t3 stop");
 assert.match(replies()[0], /Nothing runs/);
 
 // The first run can still be untagged when the next command arrives.
-runs = [run("program", "a1b2c3d4abc")];
-assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "a1b2c3d4abc"]]);
+runs = [run("program", "a1b2c3d4ee")];
+assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "a1b2c3d4ee"]]);
 
 runs = [
   run("program", "old", { tags: ["program-a1b2c3d4"], endedAt: "then" }),
@@ -308,7 +308,7 @@ runs.push(...recent.filter((r) => r.workflow === "epic"), run("epic", "e1", { ke
 assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"]]);
 
 // An epic of its own: the newest of the issue, which no second one joins and which starts nothing after it.
-issue = at(made("Feature", false), [made("<!-- t3 epic e0 end -->"), made("<!-- t3 epic e1 plan -->"), made("thanks", false)]);
+issue = at(made("Feature", false), [made("<!-- t3 epic e0 started e0 -->"), made("<!-- t3 epic e1 started e1 -->"), made("<!-- t3 epic e1 plan -->"), made("thanks", false)]);
 runs = [run("epic", "e1"), run("epic", "e0", { endedAt: "then" })];
 for (const start of ["/t3 epic", "/t3 program"]) {
   await on(start);
@@ -328,6 +328,7 @@ Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.
 for (const path of [root, join(home, "o", "api")]) {
   mkdirSync(path, { recursive: true });
   git(path, "init", "-qb", "main");
+  writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
   writeFileSync(join(path, "epic.json"), '{"repos":{"api":{"path":"../api"},"root":{"path":"."}}}');
   git(path, "add", "-A");
   git(path, "commit", "-qm", "start");

@@ -4,8 +4,9 @@ This task is the part of the repository `{{repo}}` in an epic: one feature built
 each by its own review loop. The task below names the other repositories, their worktrees and the seams between you.
 
 - The coder changes only this repository. Read the other worktrees to see how a neighbour's side works.
-- A file of a seam (the interface the task lists as agreed) changes only for a request below that its repository
-  answered `done`, and then compatibly: what a neighbour already builds on keeps working.
+- Keep the agreed external contract, including types, behaviour, errors and authentication. Change it only
+  for a request you answer `done`, keeping existing clients working. Replace stubs and change the implementation
+  without a request, even in the same file as the contract.
 - The coder returns in `requests` everything this repository still needs from its neighbours, every round.
   Only neighbours with a task in this epic can receive requests. The allowed recipients are {{working}}.
   Each request has an `id` (a short name unique across all neighbours, without surrounding spaces), `to`
@@ -23,6 +24,8 @@ each by its own review loop. The task below names the other repositories, their 
 - No loop pushes: the epic publishes every branch at its end. What holds only once a neighbour's commit is
   on the remote cannot be shown in any round. The coder builds it against the neighbour's worktree and names the
   commit it leans on; the reviewer checks it there and does not send it back.
+- Keep the root's `engineering/system/rules.md` and `engineering/system/rules/` unchanged.
+  Report any needed change to the owner for a new plan.
 - The rules of the system below bind this repository beside its own: where they disagree, the system's hold, and the
   disagreement goes into the report for the owner. A topic not given here binds the work that comes under its line:
   that work reads its file first. The reviewer counts a breach of a rule given here, and such work done without its

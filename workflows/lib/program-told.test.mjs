@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import { records } from "./test-runtime.mjs";
+import { projectCommand, records } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "program-told-"));
 process.env.HOME = join(tmp, "home");
@@ -18,7 +18,7 @@ let maps = 0, homes = 0, parentReads = 0;
 // Observe both the CLI helper's promise calls and the workflow shell's callback calls.
 const execAsync = promisify(execFile);
 childProcess.execFile = (file, args, options, done) => {
-  if (file === "git") {
+  if (projectCommand(file, args)) {
     if (args[0] === "ls-tree" && args.at(-1) === "epic.json") maps++;
     if (args.join(" ") === "rev-parse --abbrev-ref HEAD") homes++;
     return done ? execFile(file, args, options, done) : execAsync(file, args, options);

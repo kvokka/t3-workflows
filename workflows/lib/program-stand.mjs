@@ -1,20 +1,20 @@
 // A milestone's stand (program.mjs): the system brought up from the program's worktrees, on the milestone's branch, by
 // the root's `stack-up`, once its build passed and the architect asked for QA or an end-to-end run. Before
 // it comes up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests it names;
-// on it those tests run (`stack-e2e`) and QA uses what the milestone built, once, the way a user does, and says whether
+// on it those tests run (`stack-e2e`) and QA uses what the milestone built, the way a user does, and says whether
 // it is what the task asks. A start of the stand that fails goes first to a loop of the root that repairs its cause.
 // Where the stand shows the task not done, the milestone is built again from where its build
 // ended (`build` of lib/program-build.mjs), unless an epic built only part of it (`rest`): then the milestone did not
 // fit one epic. Where the stand could not be checked (the root has no script for it, a stack script lacked what no code
 // gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
-import { commitEvidence, Copy, discard, Evidence, evidence, publish, checkLine, qaResult } from "./program-evidence.mjs";
-import { QA, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
+import { capture, checkLine, discard, publish } from "./program-evidence.mjs";
 import { abandon, comment, madeBy, marker } from "./github.mjs";
+import { ruleFailures } from "./epic-rules.mjs";
+import { recheck } from "./final-ci.mjs";
 import { live } from "./live.mjs";
-import { oneShot } from "./persist.mjs";
-import { Ran, scenarios, tagOf, testsToRun } from "./program-keys.mjs";
+import { Ran, tagOf, testsToRun } from "./program-keys.mjs";
 import { bare, buildsOf, doors, prerequisite, printed, quoted, scriptOn, standDown, standFor, standHeads, upOf } from "./program-stack.mjs";
-import { LOOP, LoopResult, Tree, bullets, child, fill, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
+import { LOOP, LoopResult, Tree, bullets, child, fill, loopLimits, loopPassed, childResult, runLink, tree } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { title } = T3;
@@ -44,7 +44,11 @@ const loopOf = (c, stored, name, input, about) =>
       name,
       LOOP,
       `${run.id}/${name}`,
-      { project: c.input.root, worktree: root, base, ...loopLimits(c.input.epic), ...input, ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}) },
+      {
+        project: c.input.root, worktree: root, base, ...loopLimits(c.input.epic), ...input,
+        ...(!c.milestone.fresh && setup.left && { begun: setup.left }),
+        ...(ticket ? { issue: ticket } : {}), ...(c.input.thread ? { watcher: c.input.thread } : {}),
+      },
     );
     const result = yield* step(
       `${name}/result`,
@@ -84,7 +88,7 @@ const loopOf = (c, stored, name, input, about) =>
 // `{ built, stored, shown, failed, blocked, next }`: the last build and its result, its stand as it was left (up for
 // the owner; null when none came up), and whether the last one showed the task not done. What every stand showed, and
 // each of its results in a line, joins `shows` and `heads` of `c`.
-export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
+const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
   Effect.gen(function* () {
     const { input, id, n, m, milestone, ticket, prompts } = c;
     const write = milestone.e2e?.write.trim() ?? ""; // the end-to-end tests to write
@@ -94,9 +98,12 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
     let writer = from.writer; // the last run of the loop that writes the end-to-end tests (`loopOf`)
     let reworks = from.reworks; // the times the milestone was built again
     let changes = from.changes ?? [];
+    // An epic rebuilding the milestone can omit an earlier task. That member still needs a checked pair.
+    const members = new Map(from.members);
     for (let k = from.k; ; k++) {
+      for (const r of stored?.repos ?? []) if (r.rootHead && r.repo !== "root") members.set(r.repo, r.rootHead);
       const done = (shown, failed, blocked = null) => ({
-        built, stored, shown, failed, blocked, next: { k: k + 1, writer, reworks, changes },
+        built, stored, shown, failed, blocked, next: { k: k + 1, writer, reworks, changes, members: [...members] },
       });
       if ((!looked && (!write || writer)) || stored?.disposition !== "passed") return done(null, false);
       const tag = `${n}-${k + 1}`;
@@ -108,7 +115,11 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       if (rechecking) {
         const moved = stored.repos.filter((r) => r.head !== now[r.repo]);
         changes = [...changes, ...moved.map((r) => `${r.repo}: ${r.head} → ${now[r.repo]}`)];
-        stored = { ...stored, repos: stored.repos.map((r) => ({ ...r, head: now[r.repo] })) };
+        stored = { ...stored, repos: stored.repos.map((r) => {
+          if (r.head === now[r.repo]) return r;
+          const { rootHead, ...changed } = r;
+          return { ...changed, head: now[r.repo] };
+        }) };
       }
       const found = []; // what this stand showed, for the run that builds the milestone again
       // On the milestone's issue and in what the owner and the next architect read.
@@ -121,7 +132,7 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
             yield* step.try(
               `gh-${what.toLowerCase()}-${tag}${suffix}`,
               { returns: S.String },
-              comment(input.root, ticket, marker("program", id, m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${n}: ${verdict}\n\n${text}`),
+              comment(input.root, ticket, marker("program", id, m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${n}: ${verdict}\n\n${what === "QA" ? text : runLink(c.run.id, "Stand details in T3")}`),
             );
         });
       // Ask ahead while tests are written, then order any missing images at the final revisions.
@@ -276,62 +287,33 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
       }
       if (!failed && milestone.qa) {
         yield* title(`${m} · QA looks at it · ${milestone.title}`);
-        const folder = stand.env.EPIC_EVIDENCE;
-        yield* step(`qa-start-${tag}`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(verify()));
-        const checked = yield* oneShot(c.run.id, `qa-${tag}`, {
-          project: input.root,
-          workspace: existingWorktree(stand.cwd, stored.branch),
-          model: input.qa ?? QA,
-          title: `${c.headline} · QA ${tag}`,
-          timeout: SESSION_TIMEOUT,
-          quiet: QUIET,
-          returns: qaResult(milestone.qa, folder, Boolean(c.issue)),
-          brief: fill(prompts.qa, {
-            scenarios: scenarios(milestone.qa),
-            delivery: c.issue ? "These files go to GitHub. Each must fit in 500 KiB." : "These files stay on the host.",
-            task: milestone.task,
-            summary: stored.summary ?? "(none)",
-            branch: c.branch,
-            places: bullets(Object.entries(c.setup.places).map(([name, path]) => `\`${name}\`: \`${path}\``)),
-            stack: doors(stand),
-            evidence: folder,
-            quiet: QUIET,
-            timeout: SESSION_TIMEOUT,
-          }),
-        });
-        yield* step(`qa-end-${tag}`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(verify()));
-        // A QA that gave no result looked at nothing: the stand was not checked.
-        const verdict = checked.outcome === "done" ? verdictOf(checked.value.checks) : "blocked";
-        failed = verdict === "fail";
-        let text;
-        if (checked.outcome === "done") {
-          const { checks } = checked.value;
-          let at = null;
-          if (checks.some((x) => x.state !== "blocked" || x.shot)) {
-            const branch = `qa/${id}/${m}-${k + 1}`;
-            // A pause for evidence must not leave a stand running. If the owner needs
-            // a stand after recovery, settle brings it up again.
-            const deliver = (name, returns, body) => Effect.gen(function* () {
-              if (!shown) return yield* step(name, { returns }, body);
-              const attempt = yield* step.try(name, { returns }, body);
-              if (attempt.outcome === "done") return attempt.value;
-              yield* standDown(c, `${tag}-shots`);
-              shown = null;
-              return yield* step(`${name}-retry`, { returns }, body);
-            });
-            const saved = yield* deliver(`shots-${tag}`, Evidence, evidence(folder, checks, Boolean(c.issue)));
-            if (c.issue) {
-              const copy = yield* deliver(`commit-shots-${tag}`, Copy, commitEvidence(c.run.id, folder, saved, branch));
-              yield* deliver(`gh-shots-${tag}`, S.Void, publish(input.root, copy, branch));
-              yield* step(`discard-shots-${tag}`, { returns: S.Void }, discard(copy.path));
-              at = `${c.issue.split("/issues/")[0]}/blob/${copy.head}/`;
-            }
+        const branch = `qa/${id}/${m}-${k + 1}`;
+        const { checks, report, folder, copy, notice, stopped } = yield* capture(c, stored, stand, tag, branch, verify);
+        if (stopped) {
+          yield* standDown(c, `${tag}-shots`);
+          yield* told("QA", "⛔ evidence unavailable", notice);
+          stored = { ...stored, disposition: "stopped", outcome: notice };
+          return done({ stand: null, up: null }, false);
+        }
+        let at = null;
+        if (copy) {
+          const send = publish(input.root, copy, branch);
+          const sent = yield* step.try(`gh-shots-${tag}`, { returns: S.Void }, send);
+          if (sent.outcome === "failed") {
+            // Delivery can pause. Stop the stand and retry only the saved commit.
+            yield* standDown(c, `${tag}-shots`);
+            shown = null;
+            yield* step(`gh-shots-${tag}-retry`, { returns: S.Void }, send);
           }
-          text = `${checked.value.report}\n\n${checks.map((x) => checkLine(x, at, folder)).join("\n")}`;
-        } else text = `QA gave no result: ${checked.notice}`;
+          yield* step(`discard-shots-${tag}`, { returns: S.Void }, discard(copy.path));
+          at = `${c.issue.split("/issues/")[0]}/blob/${copy.head}/`;
+        }
+        const verdict = verdictOf(checks ?? []);
+        failed = verdict === "fail";
+        const text = checks ? `${report}\n\n${checks.map((x) => checkLine(x, at, folder)).join("\n")}` : `QA gave no result: ${notice}`;
         yield* told("QA", failed ? "❌ what a user gets falls short of the task" : verdict === "blocked" ? "⛔ required checks incomplete" : "✅ all planned checks passed", text);
         if (verdict === "blocked")
-          return done(shown, false, checked.outcome !== "done" ? "QA gave no result" : checked.value.checks.length > 0 ? "QA could not complete all planned checks" : "QA made no check of its stand");
+          return done(shown, false, !checks ? "QA gave no result" : checks.length > 0 ? "QA could not complete all planned checks" : "QA made no check of its stand");
       }
       // An epic that built only part of the milestone is not built again: its stand judged the whole task.
       if (!failed || reworks === REWORKS || stored.rest) return done(shown, failed);
@@ -358,4 +340,27 @@ export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, re
         `\n\n### What the stand showed\n\n${found.join("\n\n")}`;
       ({ built, stored } = yield* build(`/qa${k + 1}`, again, { built, stored }));
     }
+  });
+
+// A writer or repair loop can replace the root after the epic certified its members.
+// Wait for the last such change, even when the milestone only writes tests.
+export const checkOf = (c, built, stored, build, from) =>
+  Effect.gen(function* () {
+    const checked = yield* inspect(c, built, stored, build, from);
+    const result = checked.stored;
+    if (result?.disposition !== "passed" || checked.shown?.blocker) return checked;
+    const repos = result.repos.map((r) => ({ ...r }));
+    const root = repos.find((r) => r.repo === "root");
+    const members = new Map(checked.next.members);
+    const pending = repos.filter((r) => members.has(r.repo) && r.rootHead !== root.head);
+    if (!pending.length) return checked;
+    const failures = yield* recheck(c.run, `build-ci-${c.n}-${checked.next.k}`, result.branch, root, pending);
+    const previous = new Set(pending.map((r) => members.get(r.repo)));
+    previous.delete(root.head);
+    if (previous.size) failures.push(...(yield* ruleFailures(c.run, `build-rules-${c.n}-${checked.next.k}`, root,
+      result.branch, [...previous].map((head) => ({ head })))));
+    if (!failures.length) return { ...checked, stored: { ...result, repos } };
+    // A failed build always needs a decision, even on the first stand failure.
+    return { ...checked, failed: false, blocked: null,
+      stored: { ...result, repos, disposition: "failed", outcome: failures.join("; ") } };
   });

@@ -71,7 +71,8 @@ assert.equal(validateRun({ mode: "named", names: ["export"] }), true);
 const tmp = mkdtempSync(join(tmpdir(), "program-stand-"));
 const root = join(tmp, "o", "product");
 mkdirSync(root, { recursive: true });
-const qaPrompt = readFileSync(new URL("../program/qa.md", import.meta.url), "utf8");
+const { readPrompts } = await import("./shell.mjs");
+const { qa: qaPrompt } = await readPrompts(new URL("../program/", import.meta.url), ["qa"]).run();
 const home = mkdtempSync(join(tmpdir(), "program-home-")); // where the program's worktrees go
 process.env.TMPDIR = tmp;
 process.env.HOME = home;
@@ -155,11 +156,39 @@ try {
     ...at.c, where: "", stored: end.stored,
     passed: false, fell: false, blocked: null, round: 0, shown: end.shown, outcome: "stopped",
     publish: () => Effect.succeed(""), status: () => Effect.void,
-    asking: () => Effect.sync(() => (askedForStopped = true, { value: { choice: "drop", reason: "" } })),
+    asking: (_, spec) => Effect.sync(() => {
+      askedForStopped = true;
+      assert.deepEqual(spec.choices.map((x) => x.value), ["merge", "drop", "stop"]);
+      return { value: { choice: "drop", reason: "" } };
+    }),
   }).run();
   assert.equal(stopped.choice, "drop");
   assert.equal(askedForStopped, true);
   assert.equal(git("rev-parse", "program/p"), programHead);
+
+  // A stopped writer or repair must not offer a dirty milestone, with or without a live stand.
+  for (const [n, failed] of [[35, "e2e-write-35"], [36, "e2e-fix-36-1"], [37, "stand-fix-37-1"]]) {
+    at = run(n, { e2e: { write: "write tests", run: { mode: "all" } } },
+      { "stack-up": n === 37 ? "false" : "true", "stack-down": "true", "stack-e2e": "false" });
+    loops = { [`e2e-write-${n}`]: () => true, [failed]: () => (writeFileSync(join(root, "pending"), "work"), false) };
+    end = await check(at);
+    assert.equal(end.stored.disposition, "stopped");
+    assert.ok(end.shown);
+    const result = await settle({
+      ...at.c, ...end, passed: false, fell: false, round: 0, outcome: "stopped",
+      publish: () => Effect.succeed(""), status: () => Effect.void, end: () => Effect.succeed("stop"),
+      asking: (_, spec, privateText) => Effect.sync(() => {
+        assert.deepEqual(spec.choices.map((x) => x.value), ["drop", "stop"]);
+        assert.match(privateText, /1 uncommitted paths/);
+        return { value: { choice: "merge" } };
+      }),
+    }).run();
+    assert.equal(result, "stop");
+    assert.equal(git("rev-parse", "program/p"), programHead);
+    assert.equal(git("stash", "list"), "");
+    assert.equal(readFileSync(join(root, "pending"), "utf8"), "work");
+    rmSync(join(root, "pending"));
+  }
 
   // A writer can add the stand and a repair can replace both its start and its stop.
   loops = {
@@ -220,14 +249,14 @@ try {
         ...at.c, ...end, where: "", passed: !end.blocked, fell: !!end.blocked, round, outcome: "checked",
         publish: () => Effect.succeed(""), status: () => Effect.void,
         end: (reason) => Effect.succeed({ choice: "stop", reason }),
-        asking: (name, spec) => Effect.sync(() => {
+        asking: (name, spec, details) => Effect.sync(() => {
           asked = true;
           assert.ok(!records.has(`stands/run${n}/${id}-m${n}`));
           assert.equal(name, `owner-merge-${n}${round ? "-again" + round : ""}`);
           assert.deepEqual(spec.choices.map((x) => x.value), ["again", "stop"]);
           assert.ok(spec.why.includes(script) && spec.why.includes("75"));
           const facts = spec.facts.join("\n");
-          assert.ok(facts.includes(needs) && facts.includes(at.stored.repos[0].head));
+          assert.ok(!facts.includes(needs) && details.includes(needs) && facts.includes(at.stored.repos[0].head));
           assert.ok(!facts.includes("private-login"));
           return choice ? { value: { choice } } : null;
         }),
@@ -303,7 +332,7 @@ try {
   end = await checkOf(at.c, { runId: "b" }, at.stored, null, { k: 1, writer: null, reworks: 0 }).run();
   assert.equal(end.failed, false);
   assert.equal(end.blocked, null);
-  const merged = await settle({
+  const merging = settle({
     ...at.c, stored: end.stored, passed: true, fell: false, round: 1, shown: end.shown, changes: end.next.changes,
     outcome: "checked again", publish: () => Effect.succeed(""), status: () => Effect.void,
     asking: (name, spec) => Effect.sync(() => {
@@ -312,9 +341,10 @@ try {
       commit("later", "after the owner saw the diff");
       return { value: { choice: "merge" } };
     }),
-  }).run();
-  assert.equal(merged.choice, "merge");
-  assert.equal(git("rev-parse", "program/p"), repair);
+  });
+  const saved = git("rev-parse", "program/p");
+  await assert.rejects(merging.run(), /expected milestone.*found/);
+  assert.equal(git("rev-parse", "program/p"), saved);
   assert.notEqual(git("rev-parse", at.stored.branch), repair);
 
   // The line a loop is given runs a command as the stand does, without the variables of its own shell.

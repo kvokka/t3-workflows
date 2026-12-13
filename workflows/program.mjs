@@ -18,14 +18,14 @@ import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { cancelIssue, milestoneIssue, programIssue } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup, tagOf } from "./lib/program-keys.mjs";
-import { stopOf, successorKey } from "./lib/program-stop.mjs";
+import { cancelHandoff, stopOf, successorKey } from "./lib/program-stop.mjs";
 import { settle, showed } from "./lib/program-merge.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { release } from "./lib/ownership.mjs";
 import { setupOf } from "./lib/program-places.mjs";
 import { stopOnCancel } from "./lib/program-stack.mjs";
 import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { confirmCleanup, bullets, drainChildren, exec, invalidLimits, notify, readPrompts, send, startRun } from "./lib/shell.mjs";
+import { cancellation, confirmCleanup, bullets, drainChildren, exec, invalidLimits, notify, publicStep, readPrompts, pendingNotice, startRun } from "./lib/shell.mjs";
 import { remember } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 
@@ -45,27 +45,26 @@ export default workflow(
     version: versions.program,
     payload: Payload,
     asks: ASKS,
-    // A cancelled run drains its build and stops its own stand. The notice goes
-    // to the program's issue and `thread` with how to go on. An epic tells its own issue.
+    // The program records how to continue in T3 and on its issue. Each epic reports on its own issue.
     onEnd: (input, end) =>
       Effect.gen(function* () {
+        const id = input.program ?? end.id.slice(0, 8);
+        if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain ?? end.id, end.id);
         yield* drainChildren(end.id);
         yield* discardCopies(end.id);
         if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
-        const id = input.program ?? end.id.slice(0, 8);
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopOnCancel(end.id);
         if (!down || down.stopped) yield* confirmCleanup(end.id);
         const issue = yield* cancelIssue(input, id);
         const pulls = yield* cancelledPulls(input.root, end.id);
-        const text =
-          `## The program's run \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\n` +
+        const text = (private_) =>
+          `## The program's run \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\n` +
           "The run it waited for, if any, is cancelled with it. " +
-          (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${down.said}\n\n`) : "") +
+          (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${private_ ? down.said : "Check cleanup in T3."}\n\n`) : "") +
           `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again${issue ? ", on its issue," : ""} and goes on with the work begun.` + pulls;
-        if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text);
-        // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try comments only once.
-        if (input.thread) yield* send(input.thread, text);
+        if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
+        if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text(false));
         yield* forgetPulls(end.id);
       }),
   },
@@ -112,9 +111,9 @@ export default workflow(
           yield* step.try(
             "gh-refused",
             { returns: S.String },
-            comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\nThe run ${run.id}: ${reason}`),
+            comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${publicStep(run.id, stuck.outcome === "failed" ? "resume-ended" : "resume", "Recovery failed")}`),
           );
-        yield* notify("notify", input.thread, `The program ${id} cannot go on: ${reason}`);
+        yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
       }
       if (issue && input.milestone === undefined) yield* remember(PROGRAM, id, run.id, issue, input);
@@ -167,7 +166,7 @@ export default workflow(
         );
       const report = input.report ?? resumed?.value.report ?? null;
       const previous = !resumed?.value.builds ? report : report + (setup.left
-        ? `\n\nGo on with the following work. The workflow puts this under the milestone's task.\n\n${setup.left}`
+        ? `\n\nGo on with the following work. The build receives this private handoff separately.\n\n${setup.left}`
         : "\nNo work was found outside the program branches.");
       const where =
         `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
@@ -245,7 +244,7 @@ export default workflow(
       }
       const qa = { ...ctx, m, milestone, ticket, prompts, shows: [], heads: [] };
       const build = buildOf(qa);
-      const first = yield* build("", milestone.fresh ? null : setup.left, null);
+      const first = yield* build("");
       // Checked on its stand, then settled; checked again when the owner says so. What its stands showed, whole and in
       // a line each, is gathered in `shows` and `heads`.
       const { shows, heads } = qa;
@@ -291,7 +290,7 @@ export default workflow(
       const seen = shows.join("\n\n");
       const { choice } = settled;
 
-      // For the owner, on the program's issue and in the thread: what was done and what they owe, in short; the rest
+      // For the owner, on the program's issue and in T3: what was done and what they owe, in short; the rest
       // is on the milestone's issue. A build that left no such head (a review loop, or an epic whose summary failed)
       // is shown by its summary.
       const pulls = choice === "merge" ? yield* publish(`m${n}`, { published: stored.repos }) : "";
@@ -322,8 +321,12 @@ export default workflow(
           comment(input.root, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
         );
       }
-      const finish = (reason) => end(reason, choice === "merge" ? pulls : undefined);
-      if (left <= 1) return yield* finish(`"${milestone.title}"\n\n${short}${more}\n\nThe run's limit of milestones is reached; start the program again with "program": "${id}" to go on. ${where}`);
+      const finish = (reason) => end(
+        `"${milestone.title}"\n\n${short}${more}\n\n${reason} ${where}`,
+        choice === "merge" ? pulls : undefined,
+        `${reason} Use \`/t3 resume\` on this issue to continue.`,
+      );
+      if (left <= 1) return yield* finish(`The run's limit of milestones is reached. Start the program again with "program": "${id}" to go on.`);
       const next = yield* step(
         "next",
         { returns: S.NullOr(S.String) },
@@ -341,7 +344,7 @@ export default workflow(
               })),
         ),
       );
-      if (next === null) return yield* finish(`"${milestone.title}"\n\n${short}${more}\n\nThe owner stopped the program after this milestone; \`/t3 resume\` on its issue goes on with it. ${where}`);
+      if (next === null) return yield* finish("The owner stopped the program after this milestone.");
       yield* tell("notify", `"${milestone.title}"\n\n${short}${pulls}${more}\n\nThe next milestone is the run ${next}. ${where}`);
       return { program: id, milestone: n, choice, next };
     }),

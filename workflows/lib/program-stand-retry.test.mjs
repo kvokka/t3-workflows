@@ -8,11 +8,15 @@ import { git, records, replay } from "./test-runtime.mjs";
 
 const dir = process.env.HOME = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "stand-retry-"));
 const root = join(dir, "o", "shop");
+const api = join(dir, "o", "api");
 const branch = "milestone/order-m1";
 const history = replay();
+const { settle } = await import("./program-merge.mjs");
 const { checkOf } = await import("./program-stand.mjs");
 const { standUp, stopStands } = await import("./program-stack.mjs");
 try {
+  process.env.PATH = dir + ":" + process.env.PATH;
+  writeFileSync(join(dir, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
   process.env.GH_TOKEN = "synthetic";
   mkdirSync(root, { recursive: true });
   git(root, "init", "-qb", branch);
@@ -38,25 +42,40 @@ try {
       exit 1` },
   ];
   const head = commit("t3.json", JSON.stringify({ scripts }));
+  mkdirSync(api, { recursive: true });
+  git(api, "init", "-qb", branch);
+  const command = 'echo "$EPIC_ROOT_SHA" >> "$HOME/pairs"; test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && test ! -e "$EPIC_ROOT/e2e-write-2"';
+  writeFileSync(join(api, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }, { name: "ci-fix", command: "exit 5" }] }));
+  git(api, "add", ".");
+  git(api, "commit", "-qm", "gate");
+  const member = { repo: "api", path: api, worktree: api, head: git(api, "rev-parse", "HEAD"), rootHead: head };
+  const pairs = () => readFileSync(join(dir, "pairs"), "utf8").trim().split("\n");
   const runs = [];
   const commits = [head];
   T3.runs = () => Effect.succeed(runs);
   T3.start = ({ name: workflow }, input, { key }) => Effect.sync(() => {
     const id = key.split("/").at(-1);
-    const head = commit(id, id);
+    assert.equal(input.begun, "private decision");
+    assert.doesNotMatch(input.task, /private decision/);
+    const head = commit(id === "e2e-write-4" ? "engineering/system/rules.md" : id, id);
     commits.push(head);
     records.set("run-results/" + id, { disposition: "passed", outcome: "OK", summary: id, worktree: root, branch, score: 10, head });
     runs.push({ id, key, workflow, title: id, status: "completed", endedAt: "now" });
     return { runId: id };
   });
-  const c = { run: { id: "owner" }, input: { root }, setup: { places: { root }, repos: {} },
+  const c = { run: { id: "owner" }, input: { root }, setup: { places: { root, api }, repos: { api }, left: "private decision" },
     n: 1, m: "m1", id: "order", milestone: { title: "CSV", task: "Export", e2e: { write: "CSV", run: { mode: "all" } } },
     heads: [], shows: [], prompts: { e2e: "", "stand-red": "", "e2e-red": "{{out}}" } };
-  const stored = { branch, disposition: "passed", repos: [{ repo: "root", path: root, worktree: root, head }] };
+  const stored = { branch, disposition: "passed", repos: [{ repo: "root", path: root, worktree: root, head }, member] };
   const result = await history.run(checkOf(c, {}, stored));
   assert.equal(result.failed, false);
   assert.equal(result.blocked, null);
   assert.deepEqual(runs.map((r) => r.id), ["e2e-write-1", "stand-fix-1-1", "e2e-fix-1-1"]);
+  assert.equal(result.stored.repos[1].rootHead, commits.at(-1));
+  assert.deepEqual(pairs(), [commits.at(-1)]);
+  await history.run(checkOf(c, {}, stored));
+  await history.run(checkOf({ ...c, milestone: {} }, {}, result.stored));
+  assert.deepEqual(pairs(), [commits.at(-1)]);
   const orders = () => readFileSync(join(dir, "orders"), "utf8").trim().split("\n");
   assert.deepEqual(orders(), commits.slice(0, 3));
   const report = c.shows.at(-1);
@@ -71,6 +90,54 @@ try {
   assert.equal(preview.up.code, 0);
   assert.deepEqual(orders(), commits);
   await stopStands("owner").run();
+
+  // A writer alone can break a member, without a stand to judge the build.
+  const program = "program/order";
+  for (const repo of [root, api]) git(repo, "branch", program);
+  const previous = commits.at(-1);
+  const writing = { ...c, branch: program, n: 2, m: "m2", ticket: null, heads: [], shows: [],
+    milestone: { ...c.milestone, e2e: { write: "new test", run: { mode: "none" } } } };
+  const failed = await history.run(checkOf(writing, {}, result.stored));
+  assert.equal(failed.stored.disposition, "failed");
+  assert.equal(failed.stored.repos[1].rootHead, previous);
+  assert.match(failed.stored.outcome, /api .*failed CI with root/);
+  assert.deepEqual(pairs(), [previous, commits.at(-1)]);
+  let asked = false;
+  const settled = await history.run(settle({
+    ...writing, ...failed, round: 0, outcome: failed.stored.outcome,
+    passed: failed.stored.disposition === "passed", fell: failed.failed || !!failed.blocked,
+    publish: () => Effect.succeed(""), status: () => Effect.void,
+    asking: () => Effect.sync(() => (asked = true, { value: { choice: "drop" } })),
+  }));
+  assert.ok(asked);
+  assert.equal(settled.choice, "drop");
+  assert.equal(git(root, "rev-parse", program), previous);
+
+  // The next epic can rebuild the root alone. The untouched member still needs a check.
+  for (const repo of [root, api]) git(repo, "switch", "-qc", "epic/original");
+  const broken = commit("t3.json", JSON.stringify({ scripts: scripts.map((s) =>
+    s.name === "stack-e2e" ? { ...s, command: "exit 1" } : s) }));
+  const original = { branch: "epic/original", disposition: "passed",
+    repos: [{ ...stored.repos[0], head: broken }, { ...member, rootHead: broken }] };
+  const rebuilding = { ...c, n: 3, m: "m3", heads: [], shows: [],
+    milestone: { ...c.milestone, e2e: { write: "", run: { mode: "all" } } } };
+  const rebuilt = await history.run(checkOf(rebuilding, {}, original, () => Effect.sync(() => {
+    for (const repo of [root, api]) git(repo, "switch", "-qc", "epic/rebuilt");
+    const head = commit("t3.json", JSON.stringify({ scripts }));
+    const { rootHead, ...untouched } = member;
+    return { built: {}, stored: { branch: "epic/rebuilt", disposition: "passed", repos: [{ ...stored.repos[0], head }, untouched] } };
+  })));
+  assert.equal(rebuilt.stored.disposition, "passed");
+  assert.equal(rebuilt.stored.repos[1].rootHead, git(root, "rev-parse", "HEAD"));
+  assert.equal(pairs().length, 3);
+  await stopStands("owner").run();
+
+  // Green shared checks cannot approve a new requirement introduced by the writer.
+  mkdirSync(join(root, "engineering/system"), { recursive: true });
+  const changed = await history.run(checkOf({ ...writing, n: 4, m: "m4" }, {}, rebuilt.stored));
+  assert.equal(changed.stored.disposition, "failed");
+  assert.match(changed.stored.outcome, /Shared rules changed/);
+  assert.equal(pairs().length, 4);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

@@ -1,6 +1,18 @@
 import { homedir } from "node:os";
 import { canonical, claim, verifyTree, worktrees } from "./ownership.mjs";
+import { mapAt } from "./project.mjs";
 import { LOOP, exec, git, tree } from "./shell.mjs";
+
+// A standalone member pins its checks to the selected map, even if the root checkout moves.
+const sharedRoot = ({ root, head }, project) => Effect.gen(function* () {
+  root = yield* canonical(root);
+  if ((yield* worktrees(root))[0].path !== root) return yield* Effect.fail(new Error(`Use the main checkout of ${root}`));
+  const { repos, commit } = yield* Effect.tryPromise({ try: () => mapAt(root, true, head), catch: (cause) => cause });
+  if (commit !== head) return yield* Effect.fail(new Error("shared.head must be the full root commit SHA"));
+  for (const [name, repo] of Object.entries(repos))
+    if (name !== "root" && (yield* canonical(repo.path)) === project) return { root, head };
+  return yield* Effect.fail(new Error(`${project} is not a member of ${root} at ${head}`));
+});
 
 export const placeOf = (input, inherited, id) =>
   Effect.gen(function* () {
@@ -33,5 +45,7 @@ export const placeOf = (input, inherited, id) =>
     for (const ancestor of new Set([inherited?.base ?? base, base]))
       if ((yield* exec("git", ["merge-base", "--is-ancestor", ancestor, "HEAD"], worktree)).code !== 0)
         return yield* Effect.fail(new Error(`HEAD in ${worktree} does not descend from ${ancestor}`));
-    return { base, branch, worktree, common, project };
+    const shared = input.shared ?? inherited?.shared;
+    if (shared && (input.epic || input.waited)) return yield* Effect.fail(new Error("shared is a standalone input only"));
+    return { base, branch, worktree, common, project, ...(shared && { shared: yield* sharedRoot(shared, project) }) };
   });

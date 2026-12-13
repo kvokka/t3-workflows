@@ -6,20 +6,16 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { fakeStep, git, records, validate } from "./test-runtime.mjs";
+import { fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "loop-follow-"));
 process.env.HOME = process.env.TMPDIR = tmp;
 const project = join(tmp, "o/web");
 const { execFile } = childProcess;
-let notification;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git" || file === "timeout" || file === "tail") return execFile(file, args, options, done);
+  if (projectCommand(file, args) || file === "tail") return execFile(file, args, options, done);
   if (file === "mise") return done(null, "{}", "");
-  assert.equal(file, "t3");
-  assert.deepEqual(args.slice(0, 3), ["thread", "send", "owner"]);
-  notification = args[3];
-  done(null, "", "");
+  assert.fail(`unexpected ${file} ${args.join(" ")}`);
 });
 syncBuiltinESMExports();
 try {
@@ -66,6 +62,7 @@ try {
       if (coder && input.epic) {
         value.requests = [];
         if (!input.continue) {
+          assert.match(brief, /external contract.*Replace stubs.*without a request, even in the same file/s);
           assert.match(brief, /seam-3-1.*unit.*seam-3-2.*quantity/s);
           assert.match(validate(returns, value), /seam-3-1/);
           value.requests.push({ ...gaps[0], why: "client" });
@@ -108,6 +105,7 @@ try {
   const result = records.get("run-results/late");
   assert.equal(result.disposition, "stopped");
   assert.equal(result.head, git(project, "rev-parse", "HEAD"));
+  const notification = records.get("notifications/owner/late/notify");
   assert.ok(notification.includes(result.outcome));
   assert.ok(notification.includes("on main, at " + result.head));
   assert.doesNotMatch(notification, /has ended: passed/);

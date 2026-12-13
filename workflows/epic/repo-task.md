@@ -26,7 +26,8 @@ owns through the board. Leave the system map and the program's planning inputs t
 The interfaces this repository shares with others in this epic. They were built and committed before this loop
 started, and the loops of the other repositories build on them now. What this repository serves there answers from
 a stub so far. Put the feature behind it and remove every stub. Use the committed clients for the interfaces
-you consume. Verify the current files and cover any outstanding checks.
+you consume. Verify the current files and cover any outstanding checks. Check each client's reasons for
+closing gaps against the committed contract.
 
 {{seams}}
 

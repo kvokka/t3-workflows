@@ -1,4 +1,4 @@
-// What a run of a program tells (program.mjs): the thread that started it, the status of an issue, the program's
+// What a run of a program tells (program.mjs): the owner notice, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { Said, acknowledge, unread, comment, delivery, doneUnder, hasCommits, marker, pullRequest, push, questions, setPulls, sign, subIssues } from "./github.mjs";
@@ -11,10 +11,8 @@ const S = Schema;
 
 export const reporting = (c) => {
   const { input, run, id, branch, headline, n, issue, own, named } = c;
-  // shortcut: T3 tells no thread that a run it started has ended, so the run writes to it itself; drop this once
-  // T3 does.
   const tell = (name, text) =>
-    notify(name, input.thread, `The program ${id} (${headline}), milestone ${n}: ${text}`);
+    notify(name, input.thread, run.id, `The program ${id} (${headline}), milestone ${n}: ${text}`);
   const status = (name, of, to) => (of ? step.try(name, { returns: S.String }, sign(input.root, of, { status: to })) : Effect.void);
   // After a merge the accepted commits are already on origin. Opening drafts must not push
   // a local branch which could have moved since then. Plan previews and final edits still need a push.
@@ -36,7 +34,7 @@ export const reporting = (c) => {
       return pushed;
     });
   // The program's branches on GitHub and a pull request per repository from each, a draft while the goal is not
-  // reached; the list of them, for the issue, the owner and the thread.
+  // reached; the list of them, for the issue, the owner notice.
   const deliver = (tag, { published, goal, shown, messages } = {}) =>
     Effect.gen(function* () {
       if (issue === null || c.setup === null) return { pulls: "" };
@@ -97,7 +95,7 @@ export const reporting = (c) => {
     });
   const publish = (tag, options) => Effect.map(deliver(tag, options), (result) => result.pulls);
   // The end of the program on GitHub: the pull requests, and the list of them on the program's issue and, as its
-  // result, for the thread.
+  // result, for the notice.
   const land = (goal, note, round, shown, messages = []) =>
     Effect.gen(function* () {
       yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
@@ -117,10 +115,10 @@ export const reporting = (c) => {
         `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`,
       ),
     );
-  const end = (reason, published) =>
+  const end = (reason, published, notice = publicStep(run.id, "Run details", "Program stopped")) =>
     Effect.gen(function* () {
       const pulls = published ?? (yield* publish("end"));
-      if (issue && c.setup) yield* announce(false, reason, pulls);
+      if (issue && c.setup) yield* announce(false, notice, pulls);
       yield* tell("notify", `${reason}${pulls}`);
       return yield* stop(reason);
     });

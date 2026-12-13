@@ -3,7 +3,7 @@
 import { Board, board, unanswered, unseen } from "./requests.mjs";
 import { LOOP, LoopResult, bullets, child, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
 import { RECONCILES } from "./epic-schema.mjs";
-import { Snapshot, snapshotOf, rootAt, rulesStamp, rulesText } from "./epic-rules.mjs";
+import { CHANGED_RULES, Snapshot, snapshotOf, rootAt, rulesStamp, rulesText, manualChecks } from "./epic-rules.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -34,9 +34,7 @@ export const loopsOf = (ctx) =>
     const rulesFor = (...names) => {
       const text = rulesText(accepted.rules, givenTo(...names), places.root.path, accepted.head);
       if (names.length !== 1 || names[0] === "root") return text;
-      return text + `\n\nA writer running shared checks or committing manually must clone \`${places.root.path}\` with \`git clone --shared --no-checkout\` ` +
-        `into a private temporary directory. Check out \`${accepted.head}\` detached there. Export EPIC_ROOT as that directory ` +
-        `and EPIC_ROOT_SHA=${accepted.head}. Verify its clean HEAD matches before use and remove the clone afterwards.`;
+      return text + "\n\n" + manualChecks(places.root.path, accepted.head);
     };
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks, { more = false, gaps = {} } = {}) =>
@@ -56,6 +54,7 @@ export const loopsOf = (ctx) =>
         if (read.outcome === "failed") return yield* end(read.reason);
         accepted = read.value;
         const stamp = rulesStamp(accepted.rules);
+        if (stamp !== rulesStamp(snapshot.rules)) return yield* end(CHANGED_RULES);
         const rootHead = accepted.head;
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
         yield* Effect.all(
@@ -80,6 +79,7 @@ export const loopsOf = (ctx) =>
                 worktree: places[repo].path,
                 epic: { id, repo, working, rules: rulesFor(repo), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending },
                 ...next,
+                ...(input.begun && { begun: input.begun }),
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
@@ -112,7 +112,7 @@ export const loopsOf = (ctx) =>
             decide: `Give ${open.map((repo) => `\`${repo}\``).join(", ")} more rounds, go on with the work as it is, or end the epic?`,
             why: "the loops of these repositories ended, and no review of their work passed.",
             facts: [
-              `## How each ended\n\n${bullets(open.map((repo) => `\`${repo}\`: ${last[repo].result?.outcome ?? last[repo].outcome}. Its work is in ${places[repo].path}`))}`,
+              `## How each ended\n\n${bullets(open.map((repo) => `\`${repo}\`: ${last[repo].result?.outcome ?? last[repo].outcome}.`))}`,
               ...open.map((repo) => last[repo].result?.summary && `## What \`${repo}\` has and lacks\n\n${last[repo].result.summary}`),
             ],
             choices: [

@@ -64,8 +64,8 @@ export const planOf = (ctx) =>
     let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
     let found = UNREVIEWED;
     const answers = [];
-    let expansions = 0;
-    for (let n = 1; n <= PLANS + PLAN_REVIEWS + expansions && plan === null; n++) {
+    let limit = PLANS + PLAN_REVIEWS;
+    for (let n = 1; n <= limit && plan === null; n++) {
       const brief = n > 1
         ? `${said}\n\nGive the plan again, whole, as your result.`
         : fill(prompts.architect, {
@@ -92,7 +92,7 @@ export const planOf = (ctx) =>
         // A valid plan has a single task for each repository, including both sides of every seam.
         const added = yield* scouts.scout(draft.repos.map((r) => r.repo));
         if (added) {
-          expansions++;
+          limit++;
           said = `The plan involves more repositories. Their scouts found:\n\n${added}`;
           continue;
         }
@@ -146,26 +146,15 @@ export const planOf = (ctx) =>
       const remarks = remarksOf(found);
       const shown = [text, remarks, ...found.missing].filter(Boolean).join("\n\n");
       const stopping = "End the run. The root's branch keeps what the architect committed.";
-      const question = open
-        ? {
-            title: "Question of the architect",
-            kind: "question",
-            decide: "The architect of the epic needs your decision",
-            why: "no repository can settle it, and the plan depends on it. Nothing is built until you answer.",
-            facts: [open],
-            folded: { "The plan so far": shown },
-            choices: [
-              { value: "answer", description: "Your answer is the reason; the architect plans again with it.", requireReason: true },
-              { value: "stop", description: stopping },
-            ],
-          }
-        : planQuestion({
-            found,
-            approve: input.approvePlan,
-            about: [`## ${draft.title}`, bullets(draft.repos.map((r) => `\`${r.repo}\`: ${r.done}`)), ...found.missing].join("\n\n"),
-            plan: shown,
-            stop: stopping,
-          });
+      const question = planQuestion({
+        turn: n, limit, open, subject: "the epic", folded: { "The plan so far": shown },
+        found,
+        approve: input.approvePlan,
+        about: [`## ${draft.title}`, bullets(draft.repos.map((r) => `\`${r.repo}\`: ${r.done}`)), ...found.missing].join("\n\n"),
+        plan: shown,
+        stop: stopping,
+      });
+      if (question?.stop) return question;
       if (question) {
         const answer = yield* owner(question);
         // A question withdrawn unanswered: an open question is the architect's to decide, a plan stands approved.
@@ -184,6 +173,6 @@ export const planOf = (ctx) =>
       outline = shown;
       log.push(`# The plan\n\n${shown}`);
     }
-    if (plan === null) return { stop: `no plan after ${PLANS + PLAN_REVIEWS + expansions} planning sessions of the architect: ${said}` };
+    if (plan === null) return { stop: `no plan after ${limit} planning sessions of the architect: ${said}` };
     return { plan, outline, snapshot };
   });

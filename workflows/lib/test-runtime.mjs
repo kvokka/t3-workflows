@@ -13,6 +13,10 @@ export const assertReviewBrief = (brief) => {
 export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
   { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
+// Allow local Git and the workflow's locked commands in temporary projects.
+export const projectCommand = (file, args) =>
+  file === "git" || (file === "sh" && args[0] === "-c" && args[1].includes("exec timeout "));
+
 const effect = (body) => ({
   run: async () => body(),
   *[Symbol.iterator]() { return yield this; },

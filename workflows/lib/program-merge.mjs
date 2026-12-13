@@ -5,9 +5,10 @@ import { settledOf } from "./program-keys.mjs";
 import { closureMark, settledAt } from "./program-told.mjs";
 import { doorsOf, printed, standDown, standHeads, standUp } from "./program-stack.mjs";
 import { publishHeads, verifyHeads } from "./program-publish.mjs";
+import { rootAt } from "./epic-rules.mjs";
 import { checkMap, home } from "./program-places.mjs";
-import { close, fitsMarker, gh } from "./github.mjs";
-import { bullets, exec, git, publicStep } from "./shell.mjs";
+import { close, fitsMarker, gh, pushCommit, rootFirst } from "./github.mjs";
+import { bullets, exec, git, publicStep, tree } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -24,23 +25,66 @@ const changesOf = (branch, repos) => Effect.gen(function* () {
   }
   return changes;
 });
-const compare = (path, from, to, head) =>
+const comparisons = (run, at, stored, bases) =>
   Effect.gen(function* () {
-    yield* git(path, "merge-base", "--is-ancestor", from, head);
-    yield* git(path, "push", "--no-follow-tags", "origin", `${head}:refs/heads/${to}`);
-    return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
+    const diffs = [];
+    // Even an unchanged root may be a local base that hosted CI needs to fetch.
+    const publish = rootFirst(stored.repos.filter((r) => r.repo === "root" || bases[r.repo]));
+    for (const { repo, path, head } of publish) {
+      const from = bases[repo];
+      const name = `gh-diff-${at}-${repo}`;
+      const diff = yield* step.try(name, { returns: S.NullOr(S.String) }, Effect.gen(function* () {
+        if (from) yield* git(path, "merge-base", "--is-ancestor", from, head);
+        yield* pushCommit(path, stored.branch, head, repo === "root" ? null : publish[0]);
+        if (!from) return null;
+        return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
+      }));
+      if (diff.outcome === "failed") {
+        diffs.push(`- \`${repo}\`: ${publicStep(run, name, "Diff unavailable")}`);
+        if (repo === "root") {
+          for (const member of publish.slice(1)) diffs.push(`- \`${member.repo}\`: Skipped because root preview failed.`);
+          break;
+        }
+      } else if (from) diffs.push(`- \`${repo}\`: ${diff.value}`);
+    }
+    return diffs;
   });
 
-// A milestone joins the program's branch, which only ever moves forward: its build started from it. What joins is the
-// commit the build ended on, not its branch, which may have moved since the owner was shown it.
+// A retry may find a tree already merged or interrupted between switch and fast-forward.
+const candidates = (places, branch, epic, merging) =>
+  Effect.gen(function* () {
+    const pending = [];
+    const names = new Set(epic.repos.map((r) => r.repo));
+    for (const name of Object.keys(places))
+      if (!names.has(name)) return yield* Effect.fail(new Error(`Missing the accepted commit for ${name}`));
+    for (const { repo, head } of epic.repos) {
+      const path = places[repo];
+      if (!path) return yield* Effect.fail(new Error(`Missing the worktree for ${repo}`));
+      const current = yield* tree(path);
+      const switched = merging && current.branch === branch;
+      if (current.dirty || (!switched && current.branch !== epic.branch))
+        return yield* Effect.fail(new Error(`Expected a clean ${epic.branch} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`));
+      if (switched && current.head === head) continue;
+      const tip = switched ? yield* git(path, "rev-parse", `refs/heads/${epic.branch}`) : current.head;
+      if (tip !== head) return yield* Effect.fail(new Error(`${repo}: expected ${epic.branch} at ${head}, found ${tip}`));
+      yield* git(path, "merge-base", "--is-ancestor", `refs/heads/${branch}`, head);
+      pending.push({ path, head, switched });
+    }
+    return pending;
+  });
+
+// Revalidate the whole set after the decision and teardown, before moving any branch.
 const mergeOf = (root, setup, branch, epic) =>
   Effect.gen(function* () {
-    const candidate = epic.repos.find((r) => r.repo === "root");
-    if (candidate) yield* checkMap(root, candidate.head, setup);
-    for (const { repo, head } of epic.repos) {
-      yield* home(setup.places[repo], branch, [epic.branch]);
-      yield* git(setup.places[repo], "merge", "--no-overwrite-ignore", "--ff-only", head);
+    const pending = yield* candidates(setup.places, branch, epic, true);
+    yield* checkMap(root, epic.repos.find((r) => r.repo === "root").head, setup);
+    for (const { path, head, switched } of pending) {
+      if (!switched) yield* git(path, "switch", "--no-overwrite-ignore", branch);
+      // A checkout hook can change the tree even when switch succeeds.
+      yield* rootAt(path, branch);
+      yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
+    yield* standHeads(setup.places, { ...epic, branch }, false);
     return epic.repos.length;
   });
 // A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
@@ -52,15 +96,15 @@ const homeAll = (setup, branch, build) =>
 
 export const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 
-const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch }, { script, output, tail }, stand, diffs, drafts) => ({
+const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch, run }, { script }, diffs, drafts) => ({
   title: `Milestone ${n} needs your help · ${headline}`,
   kind: "work",
   decide: "Supply the missing prerequisite and retry the same commits, or stop the program?",
   why: `\`${script}\` exited 75. Milestone ${n} waits here without merging or starting another build.`,
   facts: [
-    `## ${milestone.title}\n\n${tail.trim() || "The script gave no instructions. Check its log on the server."}\n\n${printed(stand, output)}`,
+    `## ${milestone.title}\n\n${publicStep(run.id, "Owner question", "Open the private instructions")}`,
     "Provide access on the host. Keep credentials out of the reply and the logs.",
-    `## Commits to check again\n\n${bullets(stored.repos.map((r) => `\`${r.repo}\` at \`${r.head}\` in \`${r.worktree}\``))}`,
+    `## Commits to check again\n\n${bullets(stored.repos.map((r) => `\`${r.repo}\` at \`${r.head}\``))}`,
     ticket && `Milestone: ${ticket}`,
     issue && `Program: ${issue}${drafts}`,
     diffs.length && `Changes over \`${branch}\`:\n${diffs.join("\n")}`,
@@ -93,27 +137,30 @@ export const settle = (c) =>
     const bases = look ? yield* step(`diff-${at}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
       changesOf(branch, stored.repos)) : {};
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
-    // The owner tries the work on its stand instead of reading its code: the one the checks left up, else one brought up now.
-    const preview = !shown && changed.length
-      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(standHeads(setup.places, stored, false)))
+    // A failed writer or repair can leave a stand record and uncommitted work.
+    const eligible = changed.length
+      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(candidates(setup.places, branch, stored, false)))
       : null;
-    const unavailable = preview?.outcome === "failed";
-    const { stand, up, blocker } = shown ?? (preview && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
+    const unavailable = eligible?.outcome === "failed";
+    const { stand, up, blocker } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
     const needsOwner = blocker && stored.disposition === "passed";
     if (needsOwner || (up && up.code !== 0)) yield* standDown(c, `${at}-before-question`);
     if (look) {
       // What the owner merges: the milestone's diff over the program's branch, and the pull requests it joins.
-      const diffs = [];
-      if (issue)
-        for (const r of changed) {
-          const shown = yield* step.try(`gh-diff-${at}-${r.repo}`, { returns: S.String }, compare(r.path, bases[r.repo], stored.branch, r.head));
-          diffs.push(`- \`${r.repo}\`: ${shown.outcome === "done" ? shown.value : publicStep(c.run.id, `gh-diff-${at}-${r.repo}`, "Diff unavailable")}`);
-        }
+      const diffs = issue && changed.length ? yield* comparisons(c.run.id, at, stored, bases) : [];
       const drafts = yield* publish(`ask-${at}`);
       yield* status(`gh-review-${at}`, ticket, "In review");
       // The addresses and the logins of the stand, for the owner to try it: in T3 only, never on GitHub.
       const doors = !needsOwner && up?.code === 0 ? (yield* step(`doors-${at}`, { returns: S.String }, doorsOf(stand))).trim() : "";
-      const answer = yield* asking(`owner-merge-${at}`, needsOwner ? accessQuestion(c, blocker, stand, diffs, drafts) : {
+      const details = [
+        unavailable && `## Preview unavailable\n\n${eligible.reason}`,
+        needsOwner && `## Prerequisite\n\n${blocker.tail.trim() || "The script gave no instructions."}\n\n${printed(stand, blocker.output)}`,
+        doors && `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\``,
+        !shown && up?.code && !needsOwner && `${up.tail}\n\n${printed(stand, "stack-up")}`,
+        seen(),
+        bullets(stored.repos.map((r) => `${r.repo}: ${r.worktree}`)),
+      ].filter(Boolean).join("\n\n");
+      const answer = yield* asking(`owner-merge-${at}`, needsOwner ? accessQuestion(c, blocker, diffs, drafts) : {
         title: `Milestone ${n} ${passed ? "passed" : blocked ? "could not be checked" : "did not pass"} · ${headline}`,
         kind: "work",
         // The question names the choices it gives: a build that left no commit has no merge.
@@ -134,9 +181,10 @@ export const settle = (c) =>
           " The program waits for your answer.",
         facts: [
           `## ${milestone.title}\n\n${stored.brief?.done ?? stored.summary ?? ""}`,
+          ticket && "The closing comment on GitHub includes your reason for merging or dropping. Keep private details out.",
           unavailable && publicStep(c.run.id, `preview-${at}`, "Preview and merge require clean worktrees at the listed commits"),
           changes.length && `## Changed since review\n\n${bullets(changes)}`,
-          shows.length && `## What its stand showed\n\n${fell ? seen() : bullets(heads)}`,
+          shows.length && `## What its stand showed\n\n${bullets(heads)}`,
           fell && !unavailable && `The cause is repaired on this machine, or by your commits on ${stored.branch}. After \`again\` the work is checked, and nothing is built anew before that.`,
           stored.rest && `## What its epic left out of the milestone\n\n${stored.rest}`,
           stored.brief?.owner.length && `## What it needs of you\n\n${bullets(stored.brief.owner)}`,
@@ -145,8 +193,8 @@ export const settle = (c) =>
               up === null
                 ? "No stand was started."
                 : up.code === 0
-                  ? `The stand is up until you answer. ${printed(stand, "stack-up")} Its output holds the addresses and the logins.`
-                  : `The stand did not start (\`${stand.up}\` exited ${up.code})` + (shown ? "." : `:\n\n${up.tail}\n\n${printed(stand, "stack-up")}`),
+                  ? "The stand is up until you answer. Find its addresses and logins in T3."
+                  : `The stand did not start (stack-up exited ${up.code}).`,
               diffs.length && `What merging it adds to ${branch}:\n${diffs.join("\n")}`,
               ticket && `The milestone on GitHub: ${ticket}`,
             ]
@@ -154,10 +202,9 @@ export const settle = (c) =>
               .join("\n\n"),
         ],
         folded: {
-          ...(fell ? {} : { "What its stand showed, whole": seen() }),
           "The summary of its build": stored.brief && stored.summary,
           "Where the work is":
-            `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.worktree}${r.issue ? `, ${r.issue}` : ""}`))}\n\n` +
+            `The work, on ${stored.branch}:\n${bullets(stored.repos.map((r) => `\`${r.repo}\`: ${r.head}${r.issue ? `, ${r.issue}` : ""}`))}\n\n` +
             (issue ? `The program on GitHub: ${issue}${drafts}` : "The program keeps its history in T3."),
         },
         choices: [
@@ -167,7 +214,7 @@ export const settle = (c) =>
           { value: "drop", description: "The next milestone starts without it. A reason goes to its architect." },
           { value: "stop", description: "End the program. The branch keeps the work; a new run goes on with it." },
         ],
-      }, unavailable ? `## Preview unavailable\n\n${preview.reason}` : doors ? `## The stand's addresses and logins\n\nShown here only, not on GitHub.\n\n\`\`\`\n${doors}\n\`\`\`` : "");
+      }, details);
       // A question withdrawn unanswered ends the program: merging is the owner's word.
       choice = Option.isSome(answer) ? answer.value.choice : "stop";
       if (unavailable && choice !== "drop") choice = "stop";

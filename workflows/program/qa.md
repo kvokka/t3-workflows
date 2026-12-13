@@ -1,5 +1,7 @@
 # QA
 
+{{publication}}
+
 A program builds a goal milestone by milestone, and one milestone was just built. Its system runs now on its stand,
 put together from the work of every repository. You use what the milestone built, once, the way its user does: you
 go through the door a user goes through, keep what you saw as evidence, and say whether it is what the milestone's

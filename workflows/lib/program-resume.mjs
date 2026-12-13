@@ -2,8 +2,10 @@
 // runs that cannot go on, and where the program stands.
 import { ownComments } from "./github.mjs";
 import { Before, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, newestFirst, tagOf } from "./program-keys.mjs";
-import { basesOf, checkMembers, programHead, programMap } from "./program-places.mjs";
-import { recover, syncProgram } from "./program-publish.mjs";
+import { basesOf, checkMembers, programMap } from "./program-places.mjs";
+import { planSync } from "./program-publish.mjs";
+import { resolveCommit } from "./epic-repos.mjs";
+import { checkProjects } from "./project.mjs";
 import { stopStands } from "./program-stack.mjs";
 import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
 import { LOOP, bullets, childrenOf, drainChildren, git, runsOf, settled, showRun } from "./shell.mjs";
@@ -104,23 +106,26 @@ export const Resume = S.Struct({
 });
 export const resumeOf = (id, branch, root, base, issue, ended, self) =>
   Effect.gen(function* () {
-    const origins = new Map();
-    const sync = (name, path) => Effect.gen(function* () {
-      yield* git(path, "worktree", "prune");
-      if (issue) origins.set(name, yield* syncProgram(path, branch, self));
-      else yield* recover(path, [branch]);
-    });
-    yield* sync("root", root);
     const bases = yield* basesOf(root, branch, issue);
-    const { repos, roadmap, commit } = yield* programMap(root, branch, bases.root ?? base);
+    const origins = new Map();
+    const heads = {}, projects = {}, writes = [];
+    const select = (name, path) => Effect.gen(function* () {
+      const { head, tip, write } = yield* planSync(path, branch, self, issue);
+      heads[name] = head ?? (yield* resolveCommit(path, bases[name] ?? base ?? "HEAD"));
+      projects[name] = { path, base: heads[name] };
+      if (issue) origins.set(name, tip);
+      if (write) writes.push(write);
+    });
+    yield* select("root", root);
+    const { repos, roadmap } = yield* programMap(root, heads.root);
     const paths = { root, ...repos };
     yield* checkMembers(bases, repos);
-    const heads = { root: commit };
-    for (const [name, path] of Object.entries(repos)) {
-      if (name === "root") continue;
-      yield* sync(name, path);
-      heads[name] = yield* programHead(path, branch, bases[name] ?? base);
-    }
+    for (const [name, path] of Object.entries(repos))
+      if (name !== "root") yield* select(name, path);
+    if (writes.length)
+      yield* Effect.tryPromise({ try: () => checkProjects(projects), catch: (cause) => cause });
+    for (const path of Object.values(paths)) yield* git(path, "worktree", "prune");
+    for (const write of writes) yield* write;
     const source = { repos, roadmap, heads };
     const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
     const attempts = yield* milestoneBuilds(id, branch, root);

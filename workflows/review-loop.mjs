@@ -4,6 +4,7 @@
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
 //
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
+import { manualChecks } from "./lib/epic-rules.mjs";
 import { discardCopies } from "./lib/run-files.mjs";
 import { versions } from "./lib/versions.mjs";
 import { tmpdir } from "node:os";
@@ -14,7 +15,7 @@ import { weighing } from "./lib/findings.mjs";
 import { Seen, boardText, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
 import { ASKS, comment, marker, questions } from "./lib/github.mjs";
 import { missingResult, persist } from "./lib/persist.mjs";
-import { confirmCleanup, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, send, tree } from "./lib/shell.mjs";
+import { cancellation, confirmCleanup, LOOP, Tree, invalidLimits, loopLimits, fill, readPrompts, runLink, pendingNotice, tree } from "./lib/shell.mjs";
 import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
 import { Budgets, Checked, Ci, Gate, budgetsOf, checksOf, ciOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
 import { attempt, commitsOf, loopBriefs } from "./lib/brief.mjs";
@@ -39,7 +40,7 @@ export default workflow(
     version: versions["review-loop"],
     payload: Payload,
     asks: ASKS,
-    // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and to its thread.
+    // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and in T3.
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* finishLessons(input.project, end.id);
@@ -47,10 +48,9 @@ export default workflow(
         if (end.outcome !== "cancelled") return yield* release(end.id);
         yield* confirmCleanup(end.id);
         if (input.waited) return;
-        const text = `## The review loop \`${end.id}\` was cancelled\n\n${end.reason ?? "No reason was given."}\n\nIts work stays where it was made, as its last round left it.`;
-        if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text);
-        // Last: a send that fails fails the `onEnd`, which T3 shows, and its next try sends only this again.
-        if (input.thread) yield* send(input.thread, text);
+        const text = (private_) => `## The review loop \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\nIts work stays where it was made, as its last round left it.`;
+        if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
+        if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
       }),
   },
   (input, run) =>
@@ -81,6 +81,7 @@ export default workflow(
       let gaps = input.epic?.gaps ?? [];
       let task = input.task ?? "";
       let program = "";
+      let begun = input.begun;
       let headline = "(no task)";
 
       if (input.thread) yield* subject({ threadId: input.thread });
@@ -101,7 +102,7 @@ export default workflow(
           Effect.map(
             T3.store.entry(keptKey(run.id), Kept).set({
               task, ...setupDone, history, evidence, feedback, answers, gaps, round: reached,
-              ...(summarized && { summarized }), ...(program && { program }),
+              ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
             }),
             () => reached,
           ),
@@ -140,6 +141,7 @@ export default workflow(
         answers.push(...inherited.answers);
         reached = inherited.round;
         task = inherited.task;
+        begun = inherited.begun;
         program = inherited.program ?? "";
         if (input.task) followUps.push({ source: input.epic ? "epic" : input.waited ? "program" : "owner", text: input.task });
       }
@@ -169,7 +171,7 @@ export default workflow(
       const budgets = budgetRead.value;
 
       const workspace = workspaceOf(setup);
-      const { recall, learn } = lessons({ input, run, setup, task, answers });
+      const { recall, learn } = lessons({ input, run, setup, task, answers, begun });
       let error = "";
       let blocking = [];
       const session = (name, role, model, timeout, returns, prompt, context, more, correction) =>
@@ -242,10 +244,10 @@ export default workflow(
         working: input.epic.working.filter((repo) => repo !== input.epic.repo).join(", ") || "(none)",
         rules,
         ...boardText(rows, input.epic.repo),
-      }) : "";
+      }) : setup.shared ? manualChecks(setup.shared.root, setup.shared.head) : "";
       const told = (round, rows, ciResult = lastCi) => ({
         rows,
-        task,
+        task: [task, begun].filter(Boolean).join("\n\n"),
         program,
         ci,
         ciResult,
@@ -267,13 +269,12 @@ export default workflow(
             kind: "question",
             decide: `${who[0].toUpperCase()}${who.slice(1)} of round ${round} needs your decision`,
             why: "the work cannot go on without it, and what does not depend on it is done.",
-            facts: [asked],
-            folded: { "What was done in this round": history.at(-1), "Where the work is": where },
+            facts: [asked, runLink(run.id, "Round report in T3")],
             choices: [
               { value: "answer", description: "Your answer is the reason; a new coder round follows it.", requireReason: true },
               { value: "stop", description: "End the run. The branch keeps the work." },
             ],
-          });
+          }, [history.at(-1), where].filter(Boolean).join("\n\n"));
           if (Option.isSome(answer) && answer.value.choice === "stop") return false;
           const text = Option.isSome(answer)
             ? answer.value.reason

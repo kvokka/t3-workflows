@@ -113,7 +113,8 @@ through {{quiet}} of silence.
   log path. Identify the tested commit or indicate uncommitted changes. For `ci`, include what remains, why
   you are handing off and the precise next step after the result. Leave enough detail for a new coder to pick
   up the task without this context.
-- `question`: only with `blocked`, as said above. With another status the workflow does not ask it.
+- Give `question` only with `blocked`. It goes on the linked issue. Keep logs, local paths and private
+  handoff details in the report. Ask only for the decision you need.
 {{observations}}
 - `checks`: 0 to 3 runs for the workflow to make after your session, each with `command` (one line for `sh -c`, run
   in the worktree on what you committed; it changes no tracked file) and `why` (what it shows that the full CI does

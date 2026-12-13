@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
-import { git, replay } from "./test-runtime.mjs";
+import { git, projectCommand, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "publish-"));
 process.env.HOME = tmp;
@@ -18,7 +18,7 @@ const milestone = { url: ticket, title: "Export", body: "<!-- t3 program aaaa m1
 const comments = [], historyRows = [];
 let cut = true;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "git") return execFile(file, args, options, done);
+  if (projectCommand(file, args)) return execFile(file, args, options, done);
   if (file === "t3" && args[2] === "resume")
     return done(null, JSON.stringify({ run: { status: "paused", endedAt: null }, steps: [] }), "");
   assert.equal(file, "gh");
@@ -72,7 +72,7 @@ try {
     repos.push({ path, repo, head: git(path, "rev-parse", "HEAD") });
     git(path, "config", "push.followTags", "true");
     git(path, "tag", "-a", "demo", "-m", "local release");
-    git(path, "commit", "--allow-empty", "-qm", "unreviewed");
+    if (repo === "api") git(path, "commit", "--allow-empty", "-qm", "unreviewed");
   }
   const run = (rest) => history.run(settle({
     input: { root: paths.root }, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
@@ -86,6 +86,31 @@ try {
   }
   assert.equal(comments.length, 0);
   history.journal.clear();
+  // A stale last repository blocks even the first fast-forward.
+  await assert.rejects(run(), /api: expected epic.*found/);
+  assert.equal(git(paths.root, "rev-parse", branch), initial.bases.root);
+  git(paths.api, "switch", "-qc", "unreviewed");
+  git(paths.api, "branch", "-f", "epic/bbbb", repos[1].head);
+  git(paths.api, "switch", "-q", "epic/bbbb");
+  // Interrupt the merge after one fast-forward and the next switch.
+  const hooks = join(paths.api, ".git", "hooks");
+  git(paths.api, "config", "core.hooksPath", hooks);
+  const interrupt = join(hooks, "post-checkout");
+  writeFileSync(interrupt, "#!/bin/sh\ntouch dirty\n", { mode: 0o755 });
+  await assert.rejects(run(), /1 uncommitted paths/);
+  assert.equal(git(paths.root, "rev-parse", branch), repos[0].head);
+  assert.equal(git(paths.api, "branch", "--show-current"), branch);
+  assert.equal(git(paths.api, "rev-parse", branch), initial.bases.api);
+  rmSync(interrupt);
+  rmSync(join(paths.api, "dirty"));
+  // A successful fast-forward can also leave edits. Publication waits for clean trees.
+  const after = join(hooks, "post-merge");
+  writeFileSync(after, "#!/bin/sh\ntouch dirty\n", { mode: 0o755 });
+  await assert.rejects(run(), /1 uncommitted paths/);
+  assert.equal(git(paths.api, "rev-parse", branch), repos[1].head);
+  assert.equal(git(origins.root, "branch", "--list", branch), "");
+  rmSync(after);
+  rmSync(join(paths.api, "dirty"));
   const hook = join(origins.api, "hooks", "pre-receive");
   git(origins.api, "config", "core.hooksPath", join(origins.api, "hooks"));
   writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
