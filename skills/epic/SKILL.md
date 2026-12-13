@@ -80,9 +80,10 @@ t3 workflow start epic --key "<slug>-$(date +%Y%m%d-%H%M)" \
     '{$root, $thread, $issue}')"
 ```
 
-A program builds to the goal without stopping for the user: every milestone that passed goes into the program's
-branches unasked, and only a milestone whose build did not pass, the second in a row that its stand did not hold, or a
-question no agent can settle, waits for them. Pass `autoMerge: false` only when the user asks to see the milestones:
+A program merges passing milestones into its branches automatically. It asks the user about a failed build, a second
+consecutive stand failure or a question no agent can settle. If `stack-build`, `stack-up` or `stack-e2e` exits 75
+after a successful build, it asks immediately. Supply the missing prerequisite and choose `again` for the same
+commits, or `stop` to leave the milestone unmerged. Pass `autoMerge: false` only when the user asks to see the milestones:
 they are then shown each one that passed and gives them something to see or try, with its stand up and what it showed.
 The other fields of both inputs (`approvePlan`, `ciCycles`, `reviews`, `base`, the models) are in their READMEs: pass what the user
 asks for.

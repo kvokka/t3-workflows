@@ -249,7 +249,7 @@ A question has no deadline: a run waits for its answer, and so does the run that
 | of the architect (an epic, a program) | `owner-<k>`, `owner-milestone-<k>` | the architect decides and says what it chose |
 | the architect refuses a blocking finding of the last review of its plan, or `approvePlan` | `owner-<k>`, `owner-plan-<k>` | the plan stands approved |
 | loops of an epic did not pass | `owner-<k>` | the epic goes on with them as they are |
-| a milestone to merge | `owner-merge-<n>`, then `owner-merge-<n>-again<round>` | the program ends, the milestone not merged |
+| a missing stand prerequisite or a milestone to merge | `owner-merge-<n>`, then `owner-merge-<n>-again<round>` | the program ends, the milestone not merged |
 | a session gave no result, including a brief too large to start | `<step>/stuck-<k>` | the run stops |
 
 For a stuck session the issue and watcher get the failure class, the action and a link to the run on the local
@@ -267,6 +267,7 @@ for the result alone. For other failures `again` confirms that the previous sess
 | a question | the run waits for it, without a limit | Answer it, or withdraw it to leave it to the run |
 | "⛔ Not checked" in a milestone's report | its build passed, its stand could not be looked at | Read in the same line what became of its work. Merged: the next milestone repairs it and has it checked, and only what no agent can give (an access, a budget, a tool of the host), which the report names, is yours. Dropped, on your word: it is not in the program, and its work stays on the branch named |
 | "❌ Not done" in a milestone's report | its stand showed the task not done, or its build did not pass and you were asked | The same: merged, the next milestone repairs it; dropped, its work is left on its branch |
+| a stand script exited 75 after a successful build | `stack-build`, `stack-up` or `stack-e2e` needs access, budget or a host tool | Follow the instructions in the question, then choose `again` for the same commits or `stop` to keep the work unmerged |
 | the question of a milestone whose stand did not hold it | the second in a row, so the agents could not repair it | Repair the cause, on the machine or in commits on the milestone's branch, and answer `again`; or merge, drop, stop |
 | the question of a milestone whose build did not pass | its loops did not pass, or it could not begin; `again` is not offered, since its stand was not reached | Answer one of the choices it names: merge (only where the build left a commit), drop, stop |
 | a loop reached its CI or review limit | it did not pass | [`continue`](review-loop/README.md#continue) it with fresh limits |
