@@ -469,7 +469,7 @@ try {
     assert.deepEqual(Object.keys(started), [writer, fix]);
     assert.equal(started[fix].base, base);
     assert.ok(brief.includes(addresses(end.shown.stand)));
-    assert.doesNotMatch(brief, /stack-up\.log/);
+    assert.doesNotMatch(brief, /stack-up\.log|before-after/);
     assert.match(started[fix].task, /stack-e2e exited 1\.[^]*columns differ/);
     assert.ok(!started[fix].task.includes(addresses(end.shown.stand)));
     assert.ok(started[fix].task.includes("'export'"));

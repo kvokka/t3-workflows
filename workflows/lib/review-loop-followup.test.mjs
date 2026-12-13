@@ -83,24 +83,25 @@ try {
   const { CODER, REVIEWER } = await import("./sessions.mjs");
   const coder = { ...CODER }, reviewer = { ...REVIEWER };
   try {
-    Object.assign(REVIEWER, coder);
-    await run("roles", { task: "Paint" });
-    assert.match(briefs["coder-1"], /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
-    assert.match(briefs["coder-1"], /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
-    assert.match(briefs["coder-1"], /before-after.*helper.*both commit IDs/s);
-    for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /review record.*new evidence/s);
-    assert.doesNotMatch(briefs.summary, /review record/);
-    assert.doesNotMatch(briefs["coder-1"], /The root for shared rules and checks/);
-    for (const name of ["reviewer-1", "summary"]) {
-      assert.doesNotMatch(briefs[name], native);
-      assert.doesNotMatch(briefs[name], /before-after|link the exact page/);
+    // Even when both roles share a profile, only the coder gets capture instructions.
+    for (const [provider, helper] of [[coder, "helper"], [reviewer, "coder:helper"]]) {
+      Object.assign(CODER, provider);
+      Object.assign(REVIEWER, provider);
+      await run(provider.instanceId, { task: "Paint" });
+      const prompt = briefs["coder-1"];
+      assert.match(prompt, /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
+      if (provider === coder) assert.match(prompt, /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
+      else assert.doesNotMatch(prompt, native);
+      assert.match(prompt, new RegExp("before-after:before-after.*`" + helper + "`.*both commit IDs", "s"));
+      assert.match(prompt, /Check the evidence and\s+diff yourself/);
+      for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /review record.*new evidence/s);
+      assert.doesNotMatch(briefs.summary, /review record/);
+      assert.doesNotMatch(prompt, /The root for shared rules and checks/);
+      for (const name of ["reviewer-1", "summary"]) {
+        assert.doesNotMatch(briefs[name], native);
+        assert.doesNotMatch(briefs[name], /before-after|link the exact page/);
+      }
     }
-    Object.assign(CODER, reviewer);
-    await run("swapped", { task: "Paint" });
-    assert.match(briefs["coder-1"], /link the exact page/);
-    for (const brief of Object.values(briefs)) assert.doesNotMatch(brief, native);
-    assert.match(briefs["coder-1"], /before-after/);
-    assert.match(briefs["coder-1"], /Check the evidence and\s+diff yourself/);
   } finally {
     Object.assign(CODER, coder);
     Object.assign(REVIEWER, reviewer);

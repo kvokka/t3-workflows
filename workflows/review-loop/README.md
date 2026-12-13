@@ -229,6 +229,9 @@ preferences have no effect on the score.
 
 ### Before and after
 
+The coder uses [before-after](../../README.md#subagents) directly or assigns the capture to
+`helper` on Codex or `coder:helper` on Claude. QA captures the running stand alone.
+
 For a user-visible change the coder saves the same synthetic scenario at the review base and committed
 candidate in `$T3CODE_HOME/workflow-files/<run>/comparison/<round>/` (default home `~/.t3`).
 The loop checks the SHAs and records the hashes of `before.png` and `after.png`, or `.txt` for plain
