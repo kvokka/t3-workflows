@@ -1,18 +1,38 @@
 // Selection and expansion through the epic body, with temporary repositories and T3 stand-ins.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import { join } from "node:path";
-import "./test-runtime.mjs";
+import { mock } from "node:test";
+import { fakeStep, records } from "./test-runtime.mjs";
 
-const tmp = mkdtempSync(join(tmpdir(), "scout-"));
+const tmp = mkdtempSync(join(os.tmpdir(), "scout-"));
 const owner = join(tmp, "o");
 const root = join(owner, "root");
+const a = join(owner, "a");
+const b = join(owner, "b");
+const ci = '{"scripts":[{"name":"ci","command":"true"}]}';
+const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
+  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+const commit = (cwd) => {
+  git(cwd, "add", ".");
+  git(cwd, "commit", "-qm", "change");
+  return git(cwd, "rev-parse", "HEAD");
+};
 const calls = [];
 const plan = { title: "build", root: "", criteria: ["1. Built"], seams: [], repos: [{ repo: "b", task: "build", done: "built", rules: [] }] };
+const { step } = T3;
+let loop;
 Object.assign(T3, {
-  subject: () => Effect.void,
+  step: fakeStep((name, options, body) => name === "loop-build-b" ? Effect.succeed({ outcome: "completed" }) : step(name, options, body)),
+  start: ({ name }, input) => Effect.sync(() => {
+    assert.equal(name, "review-loop");
+    loop = input;
+    records.set("run-results/build", { disposition: "passed", head: git(input.worktree, "rev-parse", "HEAD") });
+    return { runId: "build" };
+  }),
   ask: (name, options) => {
     calls.push([name, options]);
     return Effect.succeed({ value: options.kind === "plan" ? { choice: "approve" } : { choice: "answer", reason: "Use b" } });
@@ -20,6 +40,12 @@ Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   agent: { try: (name, options) => {
     calls.push([name, options]);
+    if (name === "plan-4" || name === "plan-5") {
+      // Move the main checkout both before and after the scout added by the draft.
+      writeFileSync(join(b, "t3.json"), "{}");
+      writeFileSync(join(b, "extra"), name);
+      commit(b);
+    }
     const value = name === "select-1" ? { repos: ["unknown"] }
       : name === "select-2" ? { repos: ["a"] }
       : name.startsWith("scout-") ? { involved: true, digest: name }
@@ -31,38 +57,40 @@ Object.assign(T3, {
   } },
 });
 try {
-  mkdirSync(owner);
-  for (const name of ["root", "a", "b", "c", "d", "e", "f"]) {
-    const cwd = join(owner, name);
-    mkdirSync(cwd);
-    const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
-    git("init", "-qb", "main");
-    git("config", "core.hooksPath", "/dev/null");
-    writeFileSync(join(cwd, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
-    git("add", "t3.json");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "initial");
-  }
+  mock.method(os, "homedir", () => tmp);
+  syncBuiltinESMExports();
+  const { default: epic } = await import("../epic.mjs");
   const repos = { root: { path: "." } };
   for (const name of ["a", "b", "c", "d", "e", "f"]) repos[name] = { path: `../${name}`, about: name };
-  writeFileSync(join(root, "epic.json"), JSON.stringify({ repos }));
-  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
-  git("add", "epic.json");
-  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "map");
-  const { default: epic } = await import("../epic.mjs");
+  for (const name of Object.keys(repos)) {
+    const cwd = join(owner, name);
+    mkdirSync(cwd, { recursive: true });
+    git(cwd, "init", "-qb", "main");
+    git(cwd, "config", "core.hooksPath", "/dev/null");
+    writeFileSync(join(cwd, "t3.json"), name === "b" ? "{}" : ci);
+    if (name === "root") writeFileSync(join(root, "epic.json"), JSON.stringify({ repos }));
+    commit(cwd);
+  }
+
+  // A local repair cannot satisfy the gate for the committed project, even before selection.
+  writeFileSync(join(b, "t3.json"), ci);
+  await assert.rejects(epic.body({ root, task: "build" }, { id: "nocheck" }).run(), /b at .*t3.json has no script named ci/);
+  assert.deepEqual(calls, []);
+  assert.equal(git(root, "branch", "--list", "epic/nocheck"), "");
+  const base = commit(b);
+
   const folder = join(root, "engineering", "system", "rules");
   mkdirSync(folder, { recursive: true });
-  const commit = () => {
-    git("add", "engineering");
-    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "topic");
-  };
   writeFileSync(join(folder, "test.md"), "When:   ");
-  commit();
-  await assert.rejects(epic.body({ root, task: "build", worktrees: { root } }, { id: "invalid" }).run(), /When:/);
+  commit(root);
+  await assert.rejects(epic.body({ root, task: "build" }, { id: "invalid" }).run(), /When:/);
   assert.deepEqual(calls.splice(0).map(([name]) => name), ["summary"]);
   await epic.onEnd({}, { id: "invalid", outcome: "stopped" }).run();
   writeFileSync(join(folder, "test.md"), "When: testing");
-  commit();
-  await assert.rejects(epic.body({ root, task: "build", ciCycles: 7, reviews: 4, approvePlan: true, planReviewers: [], worktrees: { root, b: tmp } }, { id: "selection" }).run(), /no worktree/);
+  commit(root);
+
+  writeFileSync(join(a, "t3.json"), "{}");
+  await epic.body({ root, task: "build", ciCycles: 7, reviews: 4, approvePlan: true, planReviewers: [] }, { id: "selected" }).run();
   // Ask before validating an incomplete plan or scouting more repositories. Only a runnable plan reaches approval.
   assert.deepEqual(calls.filter(([name]) => name !== "summary").map(([name]) => name), [
     "select-1", "select-2", "scout-a", "plan-1", "owner-1", "plan-2", "owner-2", "plan-3", "plan-4", "scout-b", "plan-5", "owner-3",
@@ -76,6 +104,20 @@ try {
   assert.match(seen["plan-4"].brief, /no repository a task/);
   assert.match(seen["plan-5"].brief, /scout-b/);
   assert.equal(seen["owner-3"].kind, "plan");
+  for (const [name, project] of [["scout-a", a], ["scout-b", b]]) {
+    const { workspace } = seen[name];
+    assert.equal(seen[name].project, project);
+    assert.notEqual(workspace.worktreePath, project);
+    assert.equal(readFileSync(join(workspace.worktreePath, "t3.json"), "utf8"), ci);
+    assert.equal(git(workspace.worktreePath, "branch", "--show-current"), "epic/selected");
+  }
+  assert.equal(loop.worktree, seen["scout-b"].workspace.worktreePath);
+  assert.equal(loop.base, base);
+  assert.equal(git(loop.worktree, "rev-parse", "HEAD"), base);
+  assert.notEqual(git(b, "rev-parse", "HEAD"), base);
+  assert.equal(git(join(owner, "c"), "branch", "--list", "epic/selected"), "");
 } finally {
+  mock.restoreAll();
+  syncBuiltinESMExports();
   rmSync(tmp, { recursive: true, force: true });
 }

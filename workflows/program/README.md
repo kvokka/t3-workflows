@@ -14,10 +14,14 @@ flowchart TD
   verify -->|verified| fin([done])
   ms --> epic["the build of the milestone, from the branch program/id:<br/>an epic, or a review loop where the root is the only repository"]
   epic -->|"passed, with qa or e2e"| build["With qa or tests to run: ask for the stand's builds;<br/>with tests to write: a loop of the root writes them"]
-  build -->|"qa, or tests to run"| stand["The stand comes up: the end-to-end tests named run on it,<br/>QA uses what was built, as its user would"]
+  build -->|"qa, or tests to run"| stand["The stand comes up: the requested end-to-end tests run on it,<br/>QA uses what was built, as its user would"]
   build -->|"tests only to write"| merge
   epic -->|"neither, or not passed"| merge
   epic -->|no result| halt
+  build -->|"exit 75"| need{{"Owner supplies the missing prerequisite"}}
+  stand -->|"exit 75"| need
+  need -->|"again, same commits"| build
+  need -->|stop| halt
   stand -->|"it does not start: a loop of the root repairs the cause, test first"| stand
   stand -->|"a test fails: back to the loop that wrote it"| stand
   stand -->|"falls short, twice at most, and the epic left no rest"| again["built again, from the branch of the build before:<br/>a new epic, or the same loop continued"]
@@ -125,7 +129,7 @@ In both:
 ## What is looked at on the stand
 
 - **A stand only when the milestone needs one, and its builds asked for ahead.** The stand comes up when the
-  milestone's build passed and its plan has `qa` or names at least one end-to-end test to run (`run` of `e2e`). Tests
+  milestone's build passed and its plan has `qa` or requests an end-to-end run (`e2e.run.mode` is `all` or `named`). Tests
   that are only to be written need none, and the milestone is done without one. As soon as the build of a milestone
   that needs one has passed, the run asks for the stand's builds by the root's `stack-build`: the images build while
   the end-to-end tests are written. No other push of the program's work builds an image. The stand of [a milestone the
@@ -133,17 +137,20 @@ In both:
   left none, one brought up for the owner.
 - **End-to-end tests are the root's, on the owner's request.** An end-to-end test runs the whole system as it is
   deployed, so no build of a milestone writes or runs one. When the owner asked for such tests (in the goal, on the
-  program's issue), the architect names in `e2e` of its plan the scenarios to write and the tests to run, the fewest
-  that show what was asked. Once the build passed, a review loop in the root's worktree, on the milestone's branch,
-  writes the scenarios; it has no stand yet. Then the stand comes up and the root's `stack-e2e` runs the tests named
-  on it. A failure goes back to that loop with what the tests printed and the stand running: a fault of the test it
+  program's issue), the architect gives the scenarios to write in `e2e.write` (empty for existing tests).
+  After the build passes, a review loop in the root's worktree writes new tests on the milestone's branch.
+  For `"run":{"mode":"none"}` the tests stay unrun. For `"run":{"mode":"all"}` the root's `stack-e2e` runs
+  without arguments on the stand, so the suite includes tests added or renamed after planning.
+  For `"run":{"mode":"named","names":["export"]}` it receives each name as a separate argument.
+  Only `named` takes names and it requires at least one nonblank name.
+  A failure goes back to the writing loop with what the tests printed and the stand running: a fault of the test it
   repairs, and the tests run once more; a fault of the product it reports, and the milestone is built again as after
   QA. What the tests printed goes on the milestone's issue. A loop that does not pass fails the milestone, and what it
   changed runs on no stand before another loop that passed has had it reviewed. A project of one repository is the
   same case: its root is the whole product.
 - **QA uses what was built as its user would, and the milestone is built again until it holds.** When the architect
   gave the milestone something new for a user to see or do on the running system (`qa: true` of its plan), its build
-  passed and the end-to-end tests named ran green, QA looks at the same stand. QA, a cheap session, goes once through
+  passed and the requested end-to-end tests ran green, QA looks at the same stand. QA, a cheap session, goes once through
   each door the milestone's task opens, the one a user goes through: a page in the browser, a command of the product's
   CLI, a call of its API or MCP server, a script the stand named. Its doors are what `stack-up` printed, which it
   reads from the stand's file. For a scenario with changed instructions it follows those steps in the same check,
@@ -159,20 +166,23 @@ In both:
   before closed and its architect told the task, what was built and what the stand showed; or by the same loop
   continued, on the same branch and with its history, told what the stand showed. Then its stand is checked again,
   end-to-end tests first. After two such builds a milestone its stand still fails did not pass.
-- **A stand that could not be checked builds nothing again.** The root has no `stack-up` for the QA or the tests to
-  run, or no `stack-e2e` (the tests are written all the same); `stack-up` or `stack-e2e` exits 75, for what no code of
-  the repositories gives (an access, a budget, a tool of the host); either script reached its time limit; the loop that repairs the start found
-  no cause in the code; QA says `blocked` when it could not look and the system is not what stopped it (its browser does not start,
-  a page that is not the system's asks for a login), gave no result, or made no check. None is a fault of the
-  milestone's work, which is reported "⛔ Not checked". Not every milestone has something to show: a refactor, lints,
-  groundwork, a timer, a recovery get no QA.
+- **When the stand gives no verdict**, the program reports "⛔ Not checked" and skips rebuilding the milestone.
+  This happens when a required `stack-up` or `stack-e2e` script is missing or times out, or when the loop repairing
+  startup finds no cause in the code. The root still writes any requested tests. QA can also return no result,
+  make no check or report `blocked` for a problem outside the system, such as a browser that could not start.
 
 Every result of the stand is a line of the milestone's report on the program's issue ("On its stand"). The stand the
 checks left goes down once the owner answered, or at once when they are not asked.
 
 ## The owner and the program
 
-- **The owner is not asked midway.** A milestone that passed is merged without asking, and the program goes on to its
+- **Exit 75 needs the owner immediately.** After a successful build, `stack-build`, `stack-up` or `stack-e2e` can
+  report a missing prerequisite. The program waits before merging or spending another milestone, even with
+  automatic merges. Follow the script's instructions on the host and choose `again` to retry with the listed
+  commits. The program stops any old stand first. A changed worktree pauses the retry. A repeat asks again.
+  Choose `stop` or withdraw the question to leave the work on the milestone branch. This also applies to a
+  stand brought up just for the owner.
+- **When the owner decides on a merge.** A milestone that passed is merged without asking, and the program goes on to its
   goal. The owner decides on a milestone whose build did not pass, on the second in a row that fell on its stand
   alone, and, when they asked to see the milestones (`autoMerge: false`), on each that passed and gives them something
   to see or try (the architect's `review`; a milestone only the agents need, such as groundwork or a refactor, is
@@ -180,7 +190,7 @@ checks left goes down once the owner answered, or at once when they are not aske
   checks left, else one brought up for them), with what it showed and the worktrees. Merge it as it is (the next
   milestone closes what it left open), drop it, or stop. A build that left no commit has nothing to merge, so only drop
   and stop are offered; one that left no result asks nothing, and ends the program.
-- **A milestone that fell on its stand alone is the next one's to repair.** Its build passed, and its stand failed or
+- **Other stand failures are the next milestone's to repair.** Its build passed, and its stand failed or
   could not be checked: it is merged unasked, so that the next milestone has the code to repair, and reported for what
   it is ("❌ Not done", "⛔ Not checked") with what the stand showed and what stood in the way, on its issue, on the
   program's and to `thread`. The next architect gets the same in its report, and plans that repair before any new
@@ -263,14 +273,14 @@ starts outlives it.
 - `stack-build` asks for the builds `stack-up` will deploy (it pushes each repository's commit to where its CI
   builds the image) and **returns at once**, without waiting for them. The program runs it as soon as a milestone
   that gets a stand has passed its build, so the builds run while the end-to-end tests are written. `stack-up` does
-  not rely on it: started alone, it asks for what is not built and waits. So a `stack-build` that fails, whatever its
-  exit code, is noted on the milestone's issue and in its report, and the work goes on.
+  not rely on it. Started alone, it asks for what is missing and waits. A failure other than exit 75 is noted
+  on the milestone's issue and in its report, and the work goes on.
 - `stack-e2e` runs the end-to-end tests against the stand that is up under `EPIC_ID`: the tests its arguments
   name, all of them with none. It starts and stops no stand, and exits non-zero when a test fails; the end of what
   it prints goes on the milestone's issue and to whoever repairs the failure.
-- `stack-up` and `stack-e2e` exit 75 when they lack what no code of the repositories gives: an access or a credential,
-  a budget, a tool of the host. The milestone counts as not checked. The end of the script’s output names what is missing
-  and where the owner gets it.
+- Reserve exit 75 in `stack-build`, `stack-up` and `stack-e2e` for access, a budget or a host tool the project
+  cannot supply. End stderr with what is missing, the link or command to get it and how to enable it. Keep
+  secrets out of this message. It goes straight to [the owner](#the-owner-and-the-program).
 - A `stack-up` that exits with another failure goes to a new review loop in the root's worktree ([stand-red.md](stand-red.md)).
   The loop gets the end of its log, the paths of its files and the line that
   runs it as the stand does, with the stand's environment alone. It finds the cause, writes first a test in the gate
@@ -281,7 +291,7 @@ starts outlives it.
   the loop passed and moved the root, what the failed start left is stopped and `stack-up` runs once more; a start
   that still fails counts as above. The loop is no build of the milestone again.
 - Before a stand check, each worktree must be clean and on the milestone branch at the expected commit.
-  A mismatch pauses the step. Only an owner's `again` can include new commits in that check.
+  A mismatch pauses the step. Only `again` for an ordinary stand failure can include new commits.
 - A loop that writes or repairs tests or repairs the stand must pass at the clean worktree HEAD it reports. If it stops or
   its reported head differs, its work stays on the milestone branch for the owner to decide; it is not treated as a
   stand failure to merge automatically. After a repair, the old stand is stopped with its own command before the

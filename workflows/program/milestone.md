@@ -6,8 +6,8 @@ review loop and holds it with its own acceptance tests, which are
 the gate.
 When you say the milestone has something new for a user to see or do on the running system (`qa`), a QA agent
 then uses it once on its stand, through the door a user goes through (a page in a browser, a command of the CLI, a
-call of the API), and says whether it is what the task asks. When the owner asked for end-to-end tests and you
-name them (`e2e`), a loop of the root repository writes them after the build and they run on that stand. While the
+call of the API), and says whether it is what the task asks. Use `e2e` for the end-to-end tests the owner wants
+written or run after the build. A loop of the root repository writes new tests. While the
 stand shows the task not done, the milestone is built again. You do not plan that; you decide what the next
 milestone is, and you keep the roadmap.
 
@@ -147,7 +147,7 @@ Submit it once. A turn that ends while your background work still runs submits n
   or changes none: a refactor, lints, groundwork, a timer or a recovery (the acceptance tests hold those on a clock
   they move), what only the console of a cloud or a tool of a provider shows; and where the stand holds nothing the
   tests double, since QA would only repeat them.
-  Without `true` no QA runs, and the stand comes up only for tests `e2e` names to run or when the owner is to decide on
+  Without `true` no QA runs, and the stand comes up only for an end-to-end run or when the owner is to decide on
   the milestone.
 - `e2e`: only when the owner asked for end-to-end tests of this work, in the goal or on the program's issue: tests of
   the whole system as it is deployed, on the milestone's stand. Without their request you leave it out and order
@@ -158,9 +158,11 @@ Submit it once. A turn that ends while your background work still runs submits n
     system does and what must hold then. Empty when nothing is to be written. A loop of the root repository writes
     them once the milestone's build passed, while the stand's builds run; it knows the whole system, which no repository's loop
     does.
-  - `run`: the names of the tests to run on the stand: those written now, and of the existing ones those the owner
-    named or this milestone's work may have broken. When the owner asked for all of them, list them all: an empty
-    list runs none.
+  - Set `run` to `{"mode":"none"}` for a request to write tests without running them.
+  - When the owner asks for all tests, set `run` to `{"mode":"all"}`. Leave out names. The runner discovers
+    the full suite on the built branch, including new and renamed tests.
+  - For a subset, set `run` to an object such as `{"mode":"named","names":["export","import"]}`.
+    Give at least one nonblank name. Include newly written tests and existing tests within the request.
 
   A test that fails goes back to the loop that wrote it, and when the fault is the product's, the milestone is
   built again, as after QA.

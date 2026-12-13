@@ -5,7 +5,7 @@ import { fill } from "./shell.mjs";
 
 const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
 
-export const scoutsOf = ({ input, task, branch, places, repos, names, about, inRepo, prompts, headline }, turn) =>
+export const scoutsOf = ({ input, task, branch, places, worktree, repos, names, about, inRepo, prompts, headline }, turn) =>
   Effect.gen(function* () {
     const root = places.root.path;
     let candidates = names;
@@ -23,11 +23,12 @@ export const scoutsOf = ({ input, task, branch, places, repos, names, about, inR
     const found = new Map();
     const scout = (selected) => Effect.gen(function* () {
       const fresh = selected.filter((name) => !found.has(name));
+      for (const name of fresh) places[name] ??= yield* worktree(name);
       const results = yield* Effect.all(
         fresh.map((name) =>
           T3.agent.try(`scout-${name}`, {
             project: repos[name].path,
-            ...(places[name] ? { workspace: inRepo(name) } : {}),
+            workspace: inRepo(name),
             model: input.scout ?? SCOUT,
             title: `${headline} · scout ${name}`,
             timeout: SCOUT_TIMEOUT,

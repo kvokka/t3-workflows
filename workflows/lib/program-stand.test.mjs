@@ -10,9 +10,11 @@ import { fakeStep, records } from "./test-runtime.mjs";
 
 let steps = new Set(); // the names of a run's steps, each used once
 let cut;
+let beforeStep;
 const step = (name, _options, body) => Effect.promise(() => {
   assert.ok(!steps.has(name), `two steps ${name}`);
   steps.add(name);
+  beforeStep?.(name);
   return name === cut ? { code: 124, timedOut: true, tail: "time limit" } : body.run();
 });
 let brief;
@@ -47,6 +49,16 @@ assert.equal(verdictOf(states("pass", "pass")), "pass");
 assert.equal(verdictOf(states("pass", "blocked", "fail")), "fail");
 assert.equal(verdictOf(states("pass", "blocked")), "blocked");
 assert.equal(verdictOf([]), "blocked");
+
+const { Milestone } = await import("./program-keys.mjs");
+const validateRun = Milestone.fields.e2e.optional.fields.run.validate;
+for (const names of [undefined, [], ["export", " "]])
+  assert.match(validateRun({ mode: "named", names }), /at least one test name/);
+for (const mode of ["none", "all"]) {
+  assert.match(validateRun({ mode, names: ["export"] }), /Omit names/);
+  assert.equal(validateRun({ mode }), true);
+}
+assert.equal(validateRun({ mode: "named", names: ["export"] }), true);
 
 const tmp = mkdtempSync(join(tmpdir(), "program-stand-"));
 const root = join(tmp, "o", "product");
@@ -83,21 +95,32 @@ try {
 
   // A root without `stack-up`: the tests to write are written, and QA asked for is a milestone not checked.
   loops = { "e2e-write-1": () => true };
-  let at = run(1, { qa: true, e2e: { write: "a test", run: [] } }, {});
+  let at = run(1, { qa: true, e2e: { write: "a test", run: { mode: "none" } } }, {});
   let end = await check(at);
   assert.ok("e2e-write-1" in started);
   assert.match(end.blocked, /stack-up/);
-  at = run(2, { e2e: { write: "a test", run: [] } }, {});
+  at = run(2, { e2e: { write: "a test", run: { mode: "none" } } }, {});
   loops = { "e2e-write-2": () => true };
   end = await check(at);
   assert.deepEqual([end.failed, end.blocked], [false, null]);
+
+  // A full run discovers the suite on the built branch, including changes after the plan.
+  at = run(28, { e2e: { write: "add import", run: { mode: "all" } } }, {
+    "stack-up": "true", "stack-down": "true",
+    "stack-e2e": `sh -c 'if test "$#" = 0; then cat suite; else echo "$@"; fi' sh`,
+  });
+  at.stored.repos[0].head = commit("suite", "export");
+  loops = { "e2e-write-28": () => (commit("suite", "export-csv import"), true) };
+  end = await check(at);
+  assert.deepEqual([end.failed, end.blocked], [false, null]);
+  assert.match(at.c.shows.at(-1), /ran all tests and exited 0\.\n\nexport-csv import/);
 
   // A repair that did not pass its review is neither run nor merged automatically.
   loops = {
     "e2e-write-3": () => true,
     "e2e-fix-3-1": () => (commit("green", "1"), false),
   };
-  at = run(3, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
+  at = run(3, { e2e: { write: "a test", run: { mode: "named", names: ["a"] } } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
   at.c.input.epic = { ciCycles: 6, reviews: 2 };
   let builds = 0;
   end = await check(at, (_, __, last) => Effect.sync(() => (builds++, last)));
@@ -111,7 +134,7 @@ try {
 
   // A stopped writer keeps its commit for an explicit decision, never as a stand failure.
   loops = { "e2e-write-10": () => (commit("unfinished", "work"), false) };
-  at = run(10, { e2e: { write: "a test", run: [] } }, {});
+  at = run(10, { e2e: { write: "a test", run: { mode: "none" } } }, {});
   end = await check(at);
   assert.equal(end.stored.disposition, "stopped");
   assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
@@ -133,15 +156,16 @@ try {
     "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": "touch old-down" }), true),
     "stand-fix-11-1": () => (scripts({ "stack-up": "touch new-up", "stack-down": "true" }), true),
   };
-  at = run(11, { qa: true, e2e: { write: "a test", run: [] } }, {});
+  at = run(11, { qa: true, e2e: { write: "a test", run: { mode: "none" } } }, {});
   qa = states("pass");
   end = await check(at);
   assert.equal(end.failed, false);
   assert.ok(existsSync(join(root, "old-down")));
   assert.ok(existsSync(join(root, "new-up")));
+  assert.ok(!steps.has("e2e-11-1"));
 
   loops = { "e2e-write-12": () => true };
-  at = run(12, { e2e: { write: "a test", run: [] } }, {});
+  at = run(12, { e2e: { write: "a test", run: { mode: "none" } } }, {});
   end = await check(at);
   assert.equal(end.stored.disposition, "stopped");
   assert.match(at.c.shows[0], /reviewed head other differs/);
@@ -155,11 +179,89 @@ try {
   assert.ok(!steps.has("stand-up-15-1-again"));
 
   // A repair can remove the runner itself. Missing tests leave the stand unchecked.
-  at = run(16, { e2e: { write: "a test", run: ["export"] } }, { "stack-up": "true", "stack-e2e": "false", "stack-down": "true" });
+  at = run(16, { e2e: { write: "a test", run: { mode: "named", names: ["export"] } } }, { "stack-up": "true", "stack-e2e": "false", "stack-down": "true" });
   loops = { "e2e-write-16": () => true, "e2e-fix-16-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
   end = await check(at);
   assert.match(end.blocked, /no stack-e2e/);
   assert.equal(end.failed, false);
+
+  // A prerequisite the code cannot supply goes to the owner on the first failure, including on a preview.
+  for (const [n, script, scenario] of [
+    [23, "stack-build", "retry"],
+    [24, "stack-up", "changed"],
+    [25, "stack-e2e", "retry"],
+    [26, "stack-up", "preview"],
+    [27, "stack-up", "replay"],
+  ]) {
+    const preview = scenario === "preview";
+    const ready = join(tmp, `ready-${n}`);
+    const needs = "Grant test access at https://example.org/settings";
+    const head = git("rev-parse", "program/p");
+    at = run(n, preview ? {} : { e2e: { write: "export", run: { mode: "all" } } }, {
+      "stack-build": "exit 1", "stack-up": "echo private-login", "stack-down": "true", "stack-e2e": "true",
+      [script]: `test -e '${ready}' || { echo '${needs}' >&2; exit 75; }`,
+    });
+    at.c.input.autoMerge = !preview && scenario !== "changed";
+    loops = { [`e2e-write-${n}`]: () => true };
+    const ask = async (round, choice) => {
+      let asked = false;
+      const result = await settle({
+        ...at.c, ...end, read: {}, where: "", passed: !end.blocked, fell: !!end.blocked, round, outcome: "checked",
+        publish: () => Effect.succeed(""), status: () => Effect.void,
+        end: (reason) => Effect.succeed({ choice: "stop", reason }),
+        asking: (name, spec) => Effect.sync(() => {
+          asked = true;
+          assert.equal(name, `owner-merge-${n}${round ? "-again" + round : ""}`);
+          assert.deepEqual(spec.choices.map((x) => x.value), ["again", "stop"]);
+          assert.ok(spec.why.includes(script) && spec.why.includes("75"));
+          const facts = spec.facts.join("\n");
+          assert.ok(facts.includes(needs) && facts.includes(at.stored.repos[0].head));
+          assert.ok(!facts.includes("private-login"));
+          return choice ? { value: { choice } } : null;
+        }),
+      }).run();
+      assert.ok(asked);
+      assert.equal(result.choice, choice ?? "stop");
+      assert.equal(git("rev-parse", "program/p"), head);
+      assert.equal(records.has(`program/p/m${n}`), false);
+      assert.equal(records.has(`stands/run${n}/${id}-m${n}`), false);
+    };
+    const retry = () => checkOf(at.c, end.built, end.stored, null, end.next).run();
+    end = await check(at);
+    if (script === "stack-build") {
+      assert.deepEqual(started, {});
+      assert.ok(!steps.has(`stand-up-${n}-1`));
+    }
+    await ask(0, "again");
+    if (scenario === "changed") {
+      commit("unexpected", "new commit while waiting");
+      await assert.rejects(retry(), /Expected a clean milestone/);
+      assert.ok(!steps.has(`stand-up-${n}-2`));
+      continue;
+    }
+    if (scenario === "replay") {
+      // On replay the heads step may already be in the journal when stack-up resumes.
+      beforeStep = (name) => {
+        if (name === `stand-up-${n}-2`) commit("moved", "changed since heads");
+      };
+      await assert.rejects(retry(), /Expected a clean milestone/);
+      beforeStep = undefined;
+      assert.ok(!records.has(`stands/run${n}/${id}-m${n}`));
+      continue;
+    }
+    if (preview) {
+      end = await retry();
+      await ask(1, null);
+      continue;
+    }
+    writeFileSync(ready, "");
+    end = await retry();
+    assert.deepEqual([end.failed, end.blocked, end.next.reworks], [false, null, 0]);
+    assert.equal(end.stored.repos[0].head, at.stored.repos[0].head);
+    assert.deepEqual(Object.keys(started), Object.keys(loops));
+    assert.equal((await settle({ ...at.c, ...end, passed: true, fell: false, round: 1, outcome: "passed" }).run()).choice, "merge");
+    assert.equal(git("rev-parse", "program/p"), at.stored.repos[0].head);
+  }
 
   // A moved checkout cannot stand in for the reviewed build.
   at = run(13, { qa: true }, { "stack-up": "true", "stack-down": "true" });
@@ -255,7 +357,7 @@ try {
   // An interrupted check gives no verdict on the work. Neither the start nor the tests get a repair loop.
   for (const [n, stepName] of [[8, "stand-up-8-1"], [9, "e2e-9-1"]]) {
     cut = stepName;
-    at = run(n, { e2e: { write: "a test", run: ["a"] } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "true" });
+    at = run(n, { e2e: { write: "a test", run: { mode: "named", names: ["a"] } } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "true" });
     loops = { [`e2e-write-${n}`]: () => true };
     end = await check(at);
     assert.equal(end.failed, false);
@@ -266,7 +368,7 @@ try {
 } finally {
   rmSync(tmp, { recursive: true });
   rmSync(home, { recursive: true });
-  for (const n of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16]) {
+  for (const n of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
     const left = join(tmpdir(), `stand-${id}-m${n}`);
     if (existsSync(left)) rmSync(left, { recursive: true });
   }

@@ -41,7 +41,7 @@ try {
   for (const workflow of ["epic", "program"]) {
     const branch = `${workflow}/test`;
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
-    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, "main", undefined, { id: workflow }) : setupOf(root, branch, "main", workflow)).run();
+    const prepare = () => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow)).run();
     await assert.rejects(prepare(), /setup in .* exited 1/);
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
@@ -54,7 +54,7 @@ try {
       .some((entry) => entry.startsWith(`worktree ${path}\n`) && entry.endsWith("locked owner")));
     assert.equal(readFileSync(join(path, "attempts"), "utf8"), "first\nsetup\nfirst\nsetup\n");
     if (workflow === "program") {
-      assert.deepEqual(await worktreeOf(root, "epic/milestone", branch, path, { id: workflow }).run(), { path, base: head });
+      assert.deepEqual(await worktreeOf(root, "epic/milestone", head, path, { id: workflow }).run(), { path, base: head });
       assert.equal(git(path, "branch", "--show-current"), "epic/milestone");
       assert.deepEqual(await prepare(), result);
       assert.equal(git(path, "branch", "--show-current"), branch);
@@ -64,8 +64,12 @@ try {
 
   const entry = { path: "." };
   config({ repos: { root: entry }, roadmap: "plan.md" });
-  assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "" } } });
   const base = git(root, "rev-parse", "HEAD");
+  assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "", base } } });
+  // A retry cannot switch a supplied checkout to a branch left at another commit.
+  git(root, "branch", "epic/stale", head);
+  await assert.rejects(worktreeOf(root, "epic/stale", base, root, { id: "stale" }).run(), /epic\/stale .* is no longer at/);
+  assert.equal(git(root, "branch", "--show-current"), "main");
   const kept = await setupOf(root, "program/test", undefined, "program").run();
   assert.equal(kept.loop, true);
   assert.equal(kept.roadmap, "engineering/roadmap.md"); // the branch has its own map

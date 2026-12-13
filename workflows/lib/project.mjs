@@ -3,7 +3,8 @@
 import { execFile } from "node:child_process";
 import { readFile, readdir, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import { json } from "node:stream/consumers";
+import { parseArgs, promisify } from "node:util";
 
 const object = (x) => x && typeof x === "object" && !Array.isArray(x);
 const text = (x) => typeof x === "string" && x.trim().length > 0;
@@ -26,9 +27,11 @@ const parse = (source, file) => {
 const optional = (cause) => {
   if (cause.code !== "ENOENT") throw cause;
 };
-export const scriptsIn = async (cwd) => {
-  const file = join(cwd, "t3.json");
-  const source = await readFile(file, "utf8").catch(optional);
+export const scriptsIn = async (cwd, commit) => {
+  const file = commit ? `${cwd}@${commit}:t3.json` : join(cwd, "t3.json");
+  const source = commit
+    ? (await git("git", ["cat-file", "blob", `${commit}:t3.json`], { cwd })).stdout
+    : await readFile(file, "utf8").catch(optional);
   if (source === undefined) return [];
   const { scripts = [] } = parse(source, file);
   if (!Array.isArray(scripts)) throw new Error(`${file}: scripts must be an array`);
@@ -48,8 +51,8 @@ export const scriptsIn = async (cwd) => {
   return scripts;
 };
 
-export const gateIn = async (cwd) => {
-  const scripts = await scriptsIn(cwd);
+export const gateIn = async (cwd, commit) => {
+  const scripts = await scriptsIn(cwd, commit);
   const command = (name) => scripts.find((s) => s.name === name)?.command;
   const ci = command("ci");
   if (!ci) throw new Error(`${cwd}/t3.json has no script named ci`);
@@ -59,8 +62,21 @@ export const gateIn = async (cwd) => {
 
 export const repoVariable = (name) => `EPIC_REPO_${name.toUpperCase().replaceAll("-", "_")}`;
 const git = promisify(execFile);
+const commonDir = async (cwd) => {
+  const path = await realpath(cwd);
+  const { stdout } = await git("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd });
+  const [top, common] = stdout.trimEnd().split("\n");
+  if (path !== top) throw new Error(`${cwd} is not a Git root`);
+  return realpath(common);
+};
+// The CLI runs without T3's Schema. Check the Model fields of sessions.mjs before any worktree setup.
+const model = (coder) => object(coder) && text(coder.instanceId) && text(coder.model) &&
+  (coder.options === undefined || (Array.isArray(coder.options) && coder.options.every((option) =>
+    text(option?.id) && ["string", "boolean"].includes(typeof option.value))));
+
 export const projectMap = async (root, source) => {
   const { repos: entries, roadmap = "engineering/roadmap.md" } = source === undefined ? { repos: {} } : parse(source, "epic.json");
+  if (!text(roadmap)) throw new Error("epic.json: roadmap must be a nonblank string");
   if (!object(entries)) throw new Error("epic.json: repos must be an object keyed by repository name");
   if (source !== undefined && entries.root?.path !== ".")
     throw new Error('epic.json: the name "root" and the path "." go together, for the root repository itself');
@@ -74,15 +90,17 @@ export const projectMap = async (root, source) => {
     if (variables.has(variable)) throw new Error(`epic.json: multiple repositories set ${variable}`);
     variables.add(variable);
     if (!text(repo?.path) || isAbsolute(repo.path)) throw new Error(`epic.json: ${name} needs a relative path`);
+    if (repo.about !== undefined && typeof repo.about !== "string") throw new Error(`epic.json: ${name}.about must be a string`);
+    if (repo.coder !== undefined && !model(repo.coder))
+      throw new Error(`epic.json: ${name}.coder needs instanceId, model and optional options [{ id, value: string or boolean }]`);
     if (Object.hasOwn(repo, "ci")) throw new Error(`epic.json: configure ${name}'s CI only in its t3.json`);
     const path = resolve(root, repo.path);
     const folder = basename(path);
     if (folders.has(folder))
       throw new Error(`epic.json: ${folders.get(folder)} and ${name} (${path}) share the worktree folder "${folder}"`);
     folders.set(folder, `${name} (${path})`);
-    const { stdout } = await git("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd: path });
-    const [top, common] = stdout.trimEnd().split("\n");
-    if (await realpath(path) !== top || roots.has(common)) throw new Error(`epic.json: ${path} must name a distinct Git root`);
+    const common = await commonDir(path);
+    if (roots.has(common)) throw new Error(`epic.json: ${path} must name a distinct Git root`);
     roots.add(common);
     repos[name] = { path, about: repo.about ?? "", ...(repo.coder ? { coder: repo.coder } : {}) };
   }
@@ -105,11 +123,49 @@ export const topicsIn = async (root) => {
 
 export const checkProjects = async (root, places) => {
   for (const path of new Set([root, ...Object.values(places)])) await gateIn(path);
-  return (await topicsIn(root)).map(({ name, file, when }) => ({ name, file, when }));
+  await topicsIn(root);
+};
+
+// Read the map and root files here. Resolve its paths from the main checkout, just as a run will.
+const check = async () => {
+  const { values } = parseArgs({ options: { worktree: { type: "string", multiple: true }, t3: { type: "boolean" } } });
+  const root = process.cwd();
+  const { stdout } = await git("git", ["worktree", "list", "--porcelain", "-z"], { cwd: root });
+  const main = stdout.split("\0", 1)[0].slice("worktree ".length);
+  const { repos } = await projectMap(main, await readFile(join(root, "epic.json"), "utf8").catch(optional));
+  const projects = { root: { path: main }, ...repos };
+  const places = { root };
+  for (const entry of values.worktree ?? []) {
+    const [, name, path] = /^([^=]+)=(.+)$/.exec(entry) ?? [];
+    if (!name || !Object.hasOwn(projects, name) || Object.hasOwn(places, name))
+      throw new Error(`--worktree needs a distinct member=path from epic.json, got ${entry}`);
+    places[name] = await realpath(path);
+  }
+  for (const [name, { path }] of Object.entries(projects)) {
+    const cwd = places[name] ??= await realpath(path);
+    if (cwd !== path && await commonDir(cwd) !== await commonDir(path))
+      throw new Error(`${cwd} is not a worktree of ${path}`);
+    const { stdout: status } = await git("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd });
+    const head = /^# branch\.oid (.+)$/m.exec(status)[1];
+    const changes = /^[^#]/m.test(status) ? " + local changes" : "";
+    console.log(`${name}  ${path}${cwd === path ? "" : `\n  checking ${cwd}`}\n  ${head}${changes}`);
+  }
+  await checkProjects(root, places);
+  if (!values.t3) return;
+  if (process.stdin.isTTY) throw new Error("Pipe the T3 project list as a JSON array to --t3");
+  const listed = await json(process.stdin);
+  if (!Array.isArray(listed)) throw new Error("Expected a JSON array of T3 projects");
+  const missing = Object.values(projects).filter(({ path }) =>
+    !listed.some((p) => p?.workspaceRoot === path && p.archivedAt == null && p.deletedAt == null));
+  if (missing.length) throw new Error(`No active T3 project at ${missing.map(({ path }) => path).join(", ")}`);
+  console.log("All project paths registered in T3");
 };
 
 if (import.meta.main) {
-  const root = process.cwd();
-  const { repos } = await projectMap(root, await readFile(join(root, "epic.json"), "utf8").catch(optional));
-  await checkProjects(root, Object.values(repos).map((r) => r.path));
+  try {
+    await check();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
