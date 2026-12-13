@@ -57,14 +57,14 @@ const writer = (lock, seconds, script, args, options, slots) => execute("sh", [
   // before timeout exits and disarms its kill-after timer.
   `exec 3<&- 4>&-
    trap 'test "$PPID" -gt 1 && kill -KILL "-$PPID"' TERM
-   (exec >&5 2>&6 5>&- 6>&-; ${script})`, ...args,
+   ${script}`, ...args,
 ], options);
 
 // A short command of the workflow itself.
 export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
   const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) ||
     (args[0] === "stash" && args[1] === "push"));
-  const command = lock || writes ? writer(lock ?? cwd, 60, 'exec "$0" "$@"', [file, ...args], { cwd, env })
+  const command = lock || writes ? writer(lock ?? cwd, 60, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
     : execute(file, args, { cwd, env, timeout: 60_000 });
   const { error, stdout, stderr } = await command;
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
@@ -98,8 +98,9 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
   try {
     const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
     prints?.(...(keep?.private ? files.slice(1) : files));
-    const script = log ? 'exec sh -c "$1" "$0" >"$0" 2>&1'
-      : 'mask=$(umask); umask 077; { umask "$mask"; exec sh -c "$1"; } >"$0" 2>"$2"';
+    // Redirect the whole group so a shell reporting a killed script writes to its log.
+    const script = log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
+      : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$2" 5>&- 6>&-';
     const slots = log && join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "workflow-files", "project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, ...files.slice(1)], { cwd, env }, slots);

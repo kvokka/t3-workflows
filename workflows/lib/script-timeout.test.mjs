@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import "./test-runtime.mjs";
 
 const { runScript } = await import("./shell.mjs");
-const tmp = mkdtempSync(join(tmpdir(), "script-timeout-"));
+const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "script-timeout-"));
 const cwd = join(tmp, "o", "project");
 mkdirSync(cwd, { recursive: true });
 const start = `sh -c "trap '' TERM; exec sleep 60" & echo $! > child.pid`;
@@ -24,6 +24,15 @@ try {
   const broken = await runScript("kill -PIPE $$; exit 0", cwd).run();
   assert.equal(broken.code, 141);
   assert.equal(broken.timedOut, false);
+
+  // A signal can end the script well before its budget. Keep the shell's diagnostic
+  // with the command output, separate from timeout's own notice.
+  for (const log of [undefined, join(tmp, "ci.log")]) {
+    const killed = await runScript("kill -KILL $$", cwd, { seconds: 3, log }).run();
+    assert.equal(killed.code, 137);
+    assert.equal(killed.timedOut, false);
+    assert.ok((log ? readFileSync(log, "utf8") : killed.out).trim());
+  }
 
   // The service inherits both output streams. Only a script cut short takes its service down with it.
   for (const [end, code] of [["wait", null], ["exit 0", 0], ["echo diagnostic >&2; exit 124", 124], ["exit 137", 137]]) {
