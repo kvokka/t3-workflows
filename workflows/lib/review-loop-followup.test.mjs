@@ -89,6 +89,7 @@ try {
       Object.assign(REVIEWER, provider);
       await run(provider.instanceId, { task: "Paint" });
       const prompt = briefs["coder-1"];
+      assert.match(prompt, /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
       if (provider === coder) assert.match(prompt, /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
       else assert.doesNotMatch(prompt, native);
       assert.match(prompt, new RegExp("before-after:before-after.*`" + helper + "`.*both commit IDs", "s"));
@@ -98,7 +99,7 @@ try {
       assert.doesNotMatch(prompt, /The root for shared rules and checks/);
       for (const name of ["reviewer-1", "summary"]) {
         assert.doesNotMatch(briefs[name], native);
-        assert.doesNotMatch(briefs[name], /before-after/);
+        assert.doesNotMatch(briefs[name], /before-after|link the exact page/);
       }
     }
   } finally {
@@ -156,6 +157,10 @@ try {
   assert.ok(notification.includes(result.outcome));
   assert.ok(notification.includes("on main, at " + result.head));
   assert.doesNotMatch(notification, /has ended: passed/);
+  // The first coder's slot can open after a clean commit moved the seam handoff.
+  delete briefs["coder-1"];
+  await assert.rejects(run("moved", { task: "Paint", epic: { ...epic, head: base }, waited }), /Expected a clean main.* at /);
+  assert.ok(!briefs["coder-1"]);
 } finally {
   mock.restoreAll();
   syncBuiltinESMExports();

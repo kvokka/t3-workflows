@@ -31,7 +31,7 @@ try {
   const { worktree } = setup;
   const input = { root, program: "local" };
   const run = buildOf({ input, setup, branch, run: { id: "parent" }, id: "local", m: "m1", n: 1,
-    milestone: { title: "Buy", task: "Buy" }, prompts: { task: "{{task}}" } });
+    milestone: { title: "Buy", task: "Buy", heads: setup.planning }, prompts: { task: "{{task}}" } });
   T3.step = fakeStep((name, _, body) => name === "loop-1/start" ? Effect.fail(new Error("cancelled")) : body);
   await assert.rejects(run("").run(), /cancelled/);
   assert.equal(git(worktree, "branch", "--show-current"), "milestone/local-m1");
@@ -41,6 +41,8 @@ try {
   git(worktree, "branch", "personal-work");
   git(worktree, "switch", "-q", branch);
   git(worktree, "commit", "--allow-empty", "-qm", "new plan");
+  await assert.rejects(run("").run(), /Expected program\/local at the planned root/);
+  setup.planning.root = git(worktree, "rev-parse", "HEAD");
   git(worktree, "config", "core.hooksPath", dir);
   const hook = join(dir, "post-checkout");
   writeFileSync(hook, "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n", { mode: 0o755 });

@@ -3,6 +3,7 @@
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { Said, acknowledge, unread, comment, delivery, hasCommits, marker, pullRequest, push, questions, setPulls, sign } from "./github.mjs";
 import { milestoneLinks } from "./program-told.mjs";
+import { Published, pairText } from "./comparison.mjs";
 import { verifyGoal } from "./program-completion.mjs";
 import { bullets, git, notify, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -43,11 +44,12 @@ export const reporting = (c) => {
       const ready = [];
       const live = (yield* branches(tag, published, goal)).filter((p) => p.outcome === "failed" || p.value);
       const list = `gh-milestones-${tag}`;
-      const listed = live.some((p) => p.outcome === "done") ? yield* delivery(goal, list,
-        S.Struct({ urls: S.Array(S.String), done: S.Array(S.String) }), milestoneLinks(input.root, issue, id, published ? n : n - 1), READ_RETRY) : null;
+      const listed = goal || live.some((p) => p.outcome === "done") ? yield* delivery(goal, list,
+        S.Struct({ urls: S.Array(S.String), done: S.Array(S.String), pairs: S.Record(S.String, Published), proof: S.String }),
+        milestoneLinks(input.root, issue, id, published ? n : n - 1, !!goal), READ_RETRY) : null;
       if (listed?.outcome === "failed")
         return { pulls: `\n\n🔀 ${publicStep(run.id, list, "Milestones unavailable. Draft pull requests left unchanged")}` };
-      const { urls, done } = listed?.value ?? { urls: [], done: [] };
+      const { urls, done, pairs = {} } = listed?.value ?? { urls: [], done: [] };
       const milestones = bullets(urls);
       // The merge of a pull request closes the program's issue only when it lands the whole program: the goal
       // reached, one pull request, and an issue that is the program's own. Until then no body holds a word
@@ -55,6 +57,7 @@ export const reporting = (c) => {
       const closes = goal && own && live.length === 1;
       // Each pull request closes, and so links, the issues of its own repository that the merged milestones closed.
       for (const { name, path, outcome, value: head } of live) {
+        const pair = Object.hasOwn(pairs, name) && pairs[name];
         const opened =
           outcome === "failed"
             ? { outcome }
@@ -66,6 +69,7 @@ export const reporting = (c) => {
                   body: (repo) => {
                     const mine = done.filter((u) => u.startsWith(`${repo}/issues/`));
                     return `What the program \`${id}\` built in this repository: its branch holds the milestones merged so far.\n\n` +
+                      (pair ? pairText(pair, repo) + "\n\n" : "") +
                       (milestones ? `The milestones of the program:\n\n${milestones}\n\n` : "") +
                       mine.map((url) => `Closes ${url}\n`).join("") +
                       `${mine.length ? "\n" : ""}${closes ? "Closes" : "Part of"} ${issue}.`;
@@ -75,6 +79,8 @@ export const reporting = (c) => {
         if (goal) ready.push({ path, head, url: opened.value });
         const failedStep = outcome === "failed" ? `gh-branch-${tag}-${name}` : `gh-pull-${tag}-${name}`;
         pulls.push(`- \`${name}\`: ${opened.outcome === "done" ? opened.value : publicStep(run.id, failedStep, "Pull request unavailable")}`);
+        if (pair && opened.outcome === "done" && (published || goal))
+          pulls.push("\n" + pairText(pair, opened.value.split("/pull/")[0]) + "\n");
       }
       if (goal) {
         // A failed delivery can resume long after review. A read saved before the
@@ -82,6 +88,9 @@ export const reporting = (c) => {
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
           const latest = yield* unread(input.root, issue, run.id, shown);
           if (latest.comments.length) return latest;
+          const current = yield* milestoneLinks(input.root, issue, id, n - 1, true);
+          if (current.proof !== listed.value.proof)
+            return yield* Effect.fail(new Error(`Milestone history changed on ${issue}. Check the closing records before retrying delivery.`));
           yield* verifyGoal(c, goal);
           yield* setPulls(run.id, branch, ready);
           // Re-read after the reactions too. An edit can race the receipt itself.

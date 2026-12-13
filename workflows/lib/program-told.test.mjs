@@ -15,7 +15,7 @@ process.env.HOME = join(tmp, "home");
 const { execFile, execFileSync } = childProcess;
 const ISSUE = "https://github.com/o/shop/issues/1";
 let milestones, comments, duringClosure;
-let maps = 0, homes = 0, parentReads = 0;
+let maps = 0, homes = 0, parentReads = 0, queries = 0;
 // Observe both the CLI helper's promise calls and the workflow shell's callback calls.
 const execAsync = promisify(execFile);
 childProcess.execFile = (file, args, options, done) => {
@@ -25,6 +25,7 @@ childProcess.execFile = (file, args, options, done) => {
     return done ? execFile(file, args, options, done) : execAsync(file, args, options);
   }
   assert.equal(file, "gh");
+  queries++;
   if (args.some((a) => a.includes("comments(first:"))) {
     const issue = args.find((a) => a.startsWith("url=")).slice(4);
     if (issue === ISSUE) parentReads++;
@@ -35,7 +36,11 @@ childProcess.execFile = (file, args, options, done) => {
     const pageInfo = { hasNextPage: first, endCursor: first ? "next" : null };
     return done(null, JSON.stringify({ data: { resource: { comments: { pageInfo, nodes } } } }), "");
   }
-  return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes: milestones } } } }), "");
+  const query = args.join(" ");
+  assert.equal(query.match(/subIssues\(first:/g).length, 1);
+  const nodes = milestones.map((m) => query.includes("comments(last: 1)")
+    ? { ...m, comments: { nodes: comments[m.url]?.slice(-1) ?? [] } } : m);
+  return done(null, JSON.stringify({ data: { resource: { subIssues: { nodes } } } }), "");
 };
 childProcess.execFile[promisify.custom] = childProcess.execFile;
 syncBuiltinESMExports();
@@ -185,6 +190,25 @@ try {
   delete proof.lastEditedAt;
   proof.body = closureMark("aaaa", "m1", "merge", true, [...accepted, ...accepted], null);
   await assert.rejects(goesOn(), /Cannot verify.*milestone 1/);
+
+  // One sub-issue query for the whole history. Read individual issues only on a cache miss.
+  milestones = Array.from({ length: 100 }, (_, i) => milestone(i + 1));
+  for (const [i, { url }] of milestones.entries()) comments[url] = [ours(closureMark("aaaa", `m${i + 1}`, "merge", false, accepted, null))];
+  const count = async () => {
+    queries = parentReads = 0;
+    assert.equal((await goesOn()).milestone, milestones.length + 1);
+    return queries - parentReads;
+  };
+  assert.equal(await count(), 1);
+  milestones.length = 1;
+  const last = comments[milestones.at(-1).url];
+  for (const other of [ours(last[0].body, false), { ...last[0], lastEditedAt: "later" }, ours("A later comment")]) {
+    last.push(other);
+    assert.equal(await count(), 2);
+    last.pop();
+  }
+  last[0].body = closureMark("aaaa", "m1", "merge", false, [{ repo: "root", head: git(origin, "rev-parse", "sibling") }], null);
+  await assert.rejects(goesOn(), /must be reachable/);
 
   // No answer of the remote is no word that it has no work.
   git(root, "remote", "set-url", "origin", join(tmp, "gone"));

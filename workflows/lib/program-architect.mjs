@@ -4,11 +4,12 @@ import { attempt, commitsOf } from "./brief.mjs";
 import { PLAN_REVIEWERS, ARCHITECT, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { COMMENT_BATCH, Said, acknowledge, revision, unread } from "./github.mjs";
 import { planningHints } from "./lessons.mjs";
+import { planningOf, programChanges } from "./plan-changes.mjs";
 import { oneShot, persist } from "./persist.mjs";
 import { repliesText } from "./findings.mjs";
 import { PLAN_REVIEWS, UNREVIEWED, answered, resolved, planQuestion, remarksOf, reviewOf } from "./plan-review.mjs";
-import { Goal, checkGoal, finalGate, prdGoal } from "./program-completion.mjs";
-import { CompletionReview, milestoneResult, PROGRAM, scenarios, testsToRun } from "./program-keys.mjs";
+import { Goal, checkGoal, finalGate, prdGoal, verifyGoal } from "./program-completion.mjs";
+import { completionReview, milestonePlan, milestoneResult, PROGRAM } from "./program-keys.mjs";
 import { loopLimits, bullets, fill, publicStep, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
@@ -42,7 +43,7 @@ export const architect = (c) =>
       projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.root, worktree })),
     });
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
-    let milestone = null;
+    let milestone = null, heads;
     const tell = { runId: run.id, cwd: input.root, issue, thread: input.thread, where };
     let planner = null;
     let said = "";
@@ -91,7 +92,7 @@ export const architect = (c) =>
                 ? `${said}\n\nGive your result again, whole.`
                 : fill(prompts.milestone, {
                     goal: input.goal,
-                    prd: prd ? prompts.prd : "",
+                    prd: prd ? fill(prompts.prd, { base: setup.bases.root }) : "",
                     hints,
                     n,
                     roadmap: setup.roadmap,
@@ -107,6 +108,8 @@ export const architect = (c) =>
           }),
         { ...tell, who: "the architect of the milestone" },
       );
+      heads = yield* step(`plan-files-${k}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
+        programChanges(setup, branch, prd, planned?.value.done));
       if (planned === null) return yield* end(`the owner ended the program or withdrew the question when the architect gave no result. ${where}`);
       planner = planned.thread;
       found = answered(found, planned.value);
@@ -129,15 +132,21 @@ export const architect = (c) =>
         break;
       }
       if (draft.done && issue && reconsider(yield* read(`heard-plan-${k}`))) continue;
+      if (draft.done && again) {
+        said = `Milestone ${n} is still open at ${again.ticket}. Plan it again, including verification of any work already on ${branch}.${restore}`;
+        if (k === sessions) return yield* end(`${said} ${where}`, undefined, said);
+        continue;
+      }
       if (draft.done || prd) {
-        const check = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY }, checkGoal(c, draft));
+        const check = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY }, checkGoal(c, draft, heads));
         if (check.outcome === "failed") {
           said = `The workflow refused this plan. ${check.reason}`;
           if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
           continue;
         }
         if (draft.done) {
-          const gate = yield* finalGate(c, check.value, `goal-ci-${k}`);
+          const { prdDiff, ...goal } = check.value;
+          const gate = yield* finalGate(c, goal, `goal-ci-${k}`);
           if (gate.outcome === "failed") {
             said = `The workflow refused completion. ${gate.reason}${restore}`;
             if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, gate.step, "Final CI failed"));
@@ -150,18 +159,19 @@ export const architect = (c) =>
             title: `${headline} · completion review`,
             timeout: REVIEW_TIMEOUT,
             quiet: QUIET,
-            returns: CompletionReview,
+            returns: completionReview(prdDiff),
             brief: fill(prompts.completion, {
               goal: input.goal,
-              source: draft.prdSource ? `Read the retired goal at \`${draft.prdSource}:PRD.md\`.` : "",
+              source: prd ? `Read the goal at the program start (\`${setup.bases.root}:PRD.md\`) and before retirement (\`${draft.prdSource}:PRD.md\`).` +
+                (prdDiff ? `\n\n<goal-diff>\n${prdDiff}\n</goal-diff>` : " They match.") : "",
               branch,
               roadmap: setup.roadmap,
               issue: issue ?? "(none available)",
-              repos: bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path} at ${check.value.heads[name]}`)),
+              repos: bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path} at ${goal.heads[name]}`)),
               report: previous ?? "(none)",
               comments: [comments(), ...answers].join("\n"),
               note: draft.note,
-              coverage: check.value.coverage,
+              coverage: goal.coverage,
             }),
           });
           if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.notice} ${where}`);
@@ -173,13 +183,14 @@ export const architect = (c) =>
             continue;
           }
           if (issue && reconsider(yield* read(`heard-review-${k}`))) continue;
-          const note = [draft.note.trim(), check.value.coverage, ...found.missing].join("\n\n");
-          const delivery = yield* land(check.value, note, k, shown, messages);
+          const note = [draft.note.trim(), goal.coverage, ...found.missing].join("\n\n");
+          const delivery = yield* land(goal, note, k, shown, messages);
           if (reconsider(delivery.pending)) continue;
           milestone = { ...draft, pulls: delivery.pulls, note };
           break;
         }
       }
+      const execution = setup.loop && milestonePlan(input, draft);
       if (reviewed < PLAN_REVIEWS && reviewers.length > 0) {
         reviewed++;
         if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
@@ -204,10 +215,7 @@ export const architect = (c) =>
             report: previous ?? "(none: this is the first milestone)",
             title: draft.title,
             task: draft.task,
-            stand:
-              `QA scenarios:\n${scenarios(draft.qa)}\n\`e2e\`: ` +
-              (draft.e2e ? `to write: ${draft.e2e.write.trim() || "(nothing)"}; to run: ${testsToRun(draft.e2e.run)}` : "(none asked for)"),
-            decisions: draft.decisions?.length ? bullets(draft.decisions) : "(none)",
+            execution,
             said: [comments(), ...answers].join("\n"),
             note: draft.note.trim() || "(none)",
             ciCycles,
@@ -245,7 +253,7 @@ export const architect = (c) =>
           ...question,
           title: `${question.title}: milestone ${n} · ${headline}`,
           folded: { ...question.folded, ...standing(pulls) },
-        }, where);
+        }, `${execution}\n\n${where}`);
         // A question withdrawn unanswered: the plan stands approved, as an epic's does.
         const choice = Option.isSome(answer) ? answer.value.choice : "approve";
         if (choice === "stop") return yield* end(`the owner ended the program at the plan of milestone ${n}. ${where}`);
@@ -253,15 +261,17 @@ export const architect = (c) =>
           // The owner has spoken on what stood: the next plan is not held to it again.
           found = resolved(found);
           said = `The owner answered: ${answer.value.reason}`;
-          answers.push(`- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${draft.task}\n</plan>\n  answered: ${answer.value.reason}`);
+          answers.push(`- the owner, shown this plan of the milestone:\n<plan>\n${draft.title}\n\n${task}\n\n${execution}\n</plan>\n  answered: ${answer.value.reason}`);
           continue;
         }
       }
       milestone = { ...draft, task, note: [draft.note, ...found.missing].filter(Boolean).join("\n\n") };
     }
     if (milestone === null) return yield* end(`no milestone after ${sessions} sessions of the architect. ${where}`);
+    yield* step("accept-plan", { returns: S.Void }, Effect.andThen(verifyGoal(c, { heads }),
+      milestone.done || milestone.stop?.trim() ? planningOf(branch).delete : Effect.void));
     // Marked only now: a comment read by a session that gave no result is read again by the next run.
     if (!milestone.done && shown.size) yield* step("seen", { returns: S.Number }, acknowledge(input.root, messages));
     if (milestone.stop?.trim()) return yield* end(`the owner directed the program to stop: ${milestone.stop.trim()}\n\n${milestone.note}\n\n${where}`);
-    return milestone;
+    return { ...milestone, heads };
   });

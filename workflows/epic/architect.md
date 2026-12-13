@@ -78,10 +78,9 @@ passes when each loop passes and every request has an answer.
 
 What you cannot decide from here, leave to the repositories: their internals, the shape of an interface, the order
 of their steps. Ask the owner only what no repository could settle either (what the product should do, a rule of
-the system): one question in `question`, with the plan as far as it stands. The owner has read neither the code nor
-your session, so the question reads on its own, in plain words and in this order: what is to be decided, in a
-sentence; what it blocks; each option with what it changes for those who use the product and what it costs; your
-recommendation; where to look.
+the system): one question in `question`, with the plan as far as it stands.
+
+{{questionFormat}}
 
 ## What one run can carry
 
@@ -124,6 +123,8 @@ whoever plans it reads `rest` and nothing else of this plan.
 <task>
 {{task}}
 </task>
+
+{{milestone}}
 
 ## The repositories
 

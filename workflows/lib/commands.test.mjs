@@ -85,10 +85,11 @@ const asked = (body, { login = "owner", action = "created", repo = "o/shop" } = 
 });
 const link = ({ id, workflow, key, parent }) => records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
 // What the workflow does on the comment `body`; `truth` is what GitHub has in place of what the request says.
-const on = async (body, { truth = {}, result, ...request } = {}) => {
+const on = async (body, { truth = {}, result, planning = {}, ...request } = {}) => {
   calls = [];
   cancelled.clear();
   records.clear();
+  for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);
   runs.filter((r) => r.parent).forEach(link);
   said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "owner" },
@@ -419,6 +420,10 @@ assert.match(begun.repos.root, /`epic\/e0`: 1 commits/);
 assert.equal(git(api, "status", "--porcelain"), "");
 assert.match(replies()[0], /goes on with the work of the epic `e1`[^]*<!-- t3 epic abcdef0123456789 started/);
 assert.deepEqual(went.at(-1), ["close", "part"]);
+const planning = { e1: "Private correction", e0: "Private answer" };
+const resumed = await on("/t3 resume", { planning });
+assert.deepEqual(resumed[1][2].begun, { ...begun, planAnswers: "Private answer\nPrivate correction" });
+assert.doesNotMatch(replies().join("\n"), /Private/);
 // So it does in a new T3, which knows none of the runs.
 runs = [];
 assert.deepEqual((await on("/t3 resume"))[1][2].begun, begun);

@@ -21,7 +21,8 @@ export const neighboursOf = ({ repos, places }, { repo, working, rootHead }) =>
 
 // The groups of a report to the owner, each led by one sign.
 export const needs = (owner) => (owner.length > 0 ? `🙋 **Needs the owner**\n\n${bullets(owner)}\n\n` : "");
-export const sideText = ({ summary, files, checks, resolved = [] }) => [
+export const sideText = ({ head, summary, files, checks, resolved = [] }) => [
+  `Commit \`${head}\``,
   summary,
   files.length && `Files\n${bullets(files.map((file) => `\`${file}\``))}`,
   checks.length && `Checks\n${bullets(checks)}`,

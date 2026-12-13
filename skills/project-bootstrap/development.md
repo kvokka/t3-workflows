@@ -35,8 +35,17 @@ If delegating a comparison, give only the assigned helper the skill name, both c
 and access limits. Review both images and, for terminal captures, both exit codes before sharing.
 For plain CLI output you may quote the command and result verbatim in a fenced block. Show visual behaviour
 and rendered comments with actual screenshots. Use synthetic data and check for private material before
-sharing. Keep trial files outside the change.
+sharing. Keep trial files outside the change. Give the publisher the reviewed pair, both commit SHAs,
+file hashes and a short public description separately from private reports. Verify the files before
+publishing. Pin public links to the evidence commit. Keep local paths private.
 <Give the project's capture command, allowed destination and access limits.>
+
+## Questions to the owner
+
+Number questions across the session. Say what each decision blocks. Give the alternatives, their effect on
+users and cost, and your recommendation with a reason. Link the relevant issues, PRs, diffs, runs and stand.
+For access or a manual step, link the exact page that grants or shows it. Give the steps or commands and how
+to verify the result. Keep credentials out of questions and answers.
 
 ## Manual commits with shared checks
 

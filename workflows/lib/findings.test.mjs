@@ -2,7 +2,7 @@
 // builders are left (lib/plan-review.mjs, lib/epic-plan.mjs, lib/program-architect.mjs), and what follows a review of a
 // review loop (lib/findings.mjs), without T3: `node lib/findings.test.mjs`.
 import assert from "node:assert/strict";
-import { fakeAgent, fakeStep, validate } from "./test-runtime.mjs";
+import { fakeAgent, fakeStart, fakeStep, validate } from "./test-runtime.mjs";
 
 let sessions; // name of a session -> its result
 let asked; // the questions the owner got
@@ -39,8 +39,9 @@ const review = (...findings) => done({ findings: findings.map(([weight, text]) =
 const task = { title: "T", criteria: ["works"], repos: [{ repo: "web", task: "build it", done: "it runs", rules: [] }], seams: [], root: "" };
 const answer = { choice: "approve" };
 const refused = (reason) => [{ dispute: "a check", risk: "it breaks", reason, cost: "a day" }];
-const respond = ({ facts, folded = {}, choices }, replies) => {
-  asked.push([...facts, ...Object.values(folded)].join("\n"));
+const respond = ({ facts, folded = {}, choices }, replies, details) => {
+  assert.doesNotMatch(JSON.stringify([facts, folded, choices]), /Save CSV|Check export|autoMerge=/);
+  asked.push([...facts, ...Object.values(folded), details].join("\n"));
   const { expected, ...value } = replies.shift() ?? answer;
   const offered = choices.map((c) => c.value);
   if (expected) assert.deepEqual(offered, expected);
@@ -53,7 +54,14 @@ const epic = async (results, input = {}, choices = []) => {
   sessions = { "scout-web": done({ involved: true, digest: "web" }), ...results };
   asked = [];
   calls = {};
-  const owner = (question) => respond(question, choices);
+  const owner = (question, details) => {
+    if (question.kind === "question") {
+      assert.match(question.facts[0], /Read the question and draft in T3/);
+      assert.doesNotMatch(JSON.stringify(question), /Which currency\?/);
+      assert.match(details, /Which currency\?/);
+    }
+    return respond(question, choices, details);
+  };
   const ctx = {
     input, run: { id: "r" }, branch: "epic/r",
     prompts: epicPrompts,
@@ -69,9 +77,9 @@ const milestone = (results, epic = {}, choices = []) => {
   sessions = results;
   asked = [];
   calls = {};
-  const asking = (name, question) => respond(question, choices);
+  const asking = (name, question, details) => respond(question, choices, details);
   return architect({
-    input: { goal: "g", epic }, run: { id: "findings-test" }, n: 1, headline: "h",
+    input: { goal: "g", epic, autoMerge: false }, run: { id: "findings-test" }, n: 1, headline: "h",
     setup: { loop: true, repos: {}, places: {} }, prompts: programPrompts,
     where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
@@ -107,6 +115,7 @@ assert.equal(calls["plan-2"].thread.threadId, "plan-1");
 assert.equal(calls["plan-3"].thread.threadId, "plan-1");
 assert.match(calls["plan-2"].brief, /no seam.*Revise the plan.*`replies`/s);
 const checkPlanningBriefs = (name) => {
+  assert.match(calls[name].brief, /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
   assert.match(calls[name].brief, /Free before paid.*Record proposed spending.*`decisions`/s);
   assert.doesNotMatch(calls[name].brief, /`replies`/);
   assert.ok(!("replies" in calls[name].returns.fields));
@@ -117,7 +126,7 @@ const checkPlanningBriefs = (name) => {
     assert.match(brief, /background work.*10 minutes of silence/s);
   }
   assert.match(review, /Free before paid.*Flag avoidable spending/s);
-  assert.doesNotMatch(review, /Record proposed spending/);
+  assert.doesNotMatch(review, /Record proposed spending|link the exact page/);
 };
 checkPlanningBriefs("plan-1");
 // Refused by the architect after it, it goes to the owner with the reply and the plan.
@@ -183,7 +192,7 @@ await assert.rejects(milestone({ "milestone-1": done(first), "milestone-1-review
 assert.match(asked[0], /milestone-1-review-1\/stuck-1.*timeout/s);
 assert.deepEqual(calls["milestone-1"].model, ARCHITECT);
 assert.deepEqual(calls["milestone-1-review-1"].model, REVIEWER);
-assert.deepEqual(await milestone({ "milestone-1": done(first) }, { planReviewers: [] }), first);
+assert.deepEqual(await milestone({ "milestone-1": done(first) }, { planReviewers: [] }), { ...first, heads: {} });
 
 // Partial success needs no retry. The task carries the findings, its note the missing reviewer.
 let m = await milestone({
@@ -203,6 +212,47 @@ assert.match(calls["milestone-2"].brief, /cannot be built.*Revise the task and r
 checkPlanningBriefs("milestone-1");
 assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
 assert.equal(m.task, "the task");
+
+// Keep execution details out of published tasks. The same plan goes to the owner and its reviewer.
+const settings = { approvePlan: true };
+const checked = { review: false, qa: [{ id: "csv", action: "Save CSV" }], e2e: { write: "Check export", run: { mode: "all" } } };
+for (const [options, expected] of [
+  [{ review: true }, /review=true.*ask the owner.*fresh=false.*no tests/s],
+  [{ review: false, fresh: true }, /review=false.*merge automatically.*fresh=true.*withhold/s],
+  [checked, /review=false.*merge automatically.*fresh=false.*csv: Save CSV.*Check export.*all tests/s],
+]) {
+  m = await milestone({ "milestone-1": done({ ...first, ...options }), "milestone-1-review-1": review() }, settings);
+  assert.equal(asked.length, 1);
+  for (const text of [asked[0], calls["milestone-1-review-1"].brief]) assert.match(text, expected);
+  assert.equal(m.task, first.task);
+}
+const { buildOf } = await import("./program-build.mjs");
+let child;
+T3.runs = () => Effect.succeed([]);
+T3.start = fakeStart(({ name }, input) => {
+  assert.equal(name, "epic");
+  child = input;
+  throw new Error("received plan");
+});
+const start = buildOf({
+  input: { root: "/o/root", epic: settings }, setup: { places: {} }, milestone: m,
+  id: "p", n: 1, m: "m1", run: { id: "program" }, branch: "program/p",
+});
+await assert.rejects(start("").run(), /received plan/);
+assert.equal(child.task, first.task);
+assert.deepEqual(child.plannedHeads, m.heads);
+await assert.rejects(start("/qa1", "Repair", {
+  stored: { branch: "epic/earlier", repos: [{ repo: "root", head: "verified" }] },
+}).run(), /received plan/);
+assert.equal(child.base, "epic/earlier");
+assert.deepEqual(child.plannedHeads, { root: "verified" });
+got = await epic({ "plan-1": done(task), "plan-1-review-1": review() }, child);
+assert.equal(asked.length, 1);
+for (const text of [asked[0], calls["plan-1"].brief, calls["plan-1-review-1"].brief]) {
+  assert.match(text, /autoMerge=true.*csv: Save CSV.*Check export.*all tests/s);
+  assert.ok(text.includes(child.milestonePlan));
+}
+for (const text of [got.outline, ...got.log, calls["scout-web"].brief]) assert.doesNotMatch(text, /Save CSV/);
 
 for (const [name, plan, run, limit] of [["milestone", first, milestone, 3], ["plan", task, epic, 6]]) {
   const drafts = Object.fromEntries(Array.from({ length: limit }, (_, i) => [`${name}-${i + 1}`, done(plan)]));

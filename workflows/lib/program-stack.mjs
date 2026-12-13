@@ -10,7 +10,7 @@ import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
 import { repoVariable } from "./project.mjs";
 import { onBranch } from "./ownership.mjs";
-import { Stand, git, onStand, publicStep, scriptsOf, withSnapshot } from "./shell.mjs";
+import { Stand, onStand, publicStep, scriptsOf, withSnapshot } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const S = Schema;
@@ -31,7 +31,7 @@ const kept = (names) => Object.fromEntries(names.filter((name) => name in proces
 // scripts the root's checkout does not. The stack gets a bare environment, not the server's: what it starts would
 // carry the server's secrets, where a session that looks at a process finds them. A secret the system needs is the
 // script's own to load.
-const standOfEpic = ({ setup, run }, epic, tag) =>
+const standOfEpic = ({ setup, run }, epic, tag, head) =>
   Effect.gen(function* () {
     const scripts = yield* scriptsOf(setup.places.root);
     const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
@@ -46,8 +46,7 @@ const standOfEpic = ({ setup, run }, epic, tag) =>
       EPIC_EVIDENCE: join(runFiles(run.id), `epic-${id}`, tag),
       ...Object.fromEntries(Object.entries(setup.places).map(([name, path]) => [repoVariable(name), path])),
     };
-    const head = yield* git(setup.places.root, "rev-parse", "HEAD");
-    return { head, cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down") };
+    return { head, cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down"), build: command("stack-build") };
   });
 // Where all a stack script printed is kept, apart from the evidence, which goes to GitHub: `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
@@ -130,17 +129,21 @@ export const standHeads = (places, stored, base) =>
 export const prerequisite = (script, result, output = script) =>
   result?.code === 75 && !result.timedOut ? { script, output, tail: result.tail } : null;
 
+const prepareState = (stand) => Effect.promise(() => mkdir(stand.env.EPIC_STATE, { recursive: true, mode: 0o700 }));
+const Stack = S.Struct({ ...Stand.fields, build: S.NullOr(S.String) });
 // QA and owner previews order images for the current commits. Only exit 75 blocks startup.
 export const prepareStand = (c, stored, tag, order = true) =>
   Effect.gen(function* () {
     const verify = standHeads(c.setup.places, stored);
-    const stand = yield* step(`stack-${tag}`, { returns: S.NullOr(Stand), retry: READ_RETRY },
-      Effect.andThen(verify, standOfEpic(c, stored.branch, tag)));
-    if (!stand || !order) return { stand };
-    const build = yield* step(`stand-build-${tag}`, { returns: S.NullOr(Ran) }, Effect.gen(function* () {
+    const stack = yield* step(`stack-${tag}`, { returns: S.NullOr(Stack), retry: READ_RETRY },
+      Effect.flatMap(verify, ({ root }) => standOfEpic(c, stored.branch, tag, root)));
+    if (!stack) return { stand: null };
+    const { build: command, ...stand } = stack;
+    if (!order || !command) return { stand };
+    const build = yield* step(`stand-build-${tag}`, { returns: Ran }, Effect.gen(function* () {
       yield* verify;
-      yield* Effect.promise(() => mkdir(stand.env.EPIC_STATE, { recursive: true, mode: 0o700 }));
-      return yield* scriptOn({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build");
+      yield* prepareState(stand);
+      return yield* ran({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build", command);
     }));
     return { stand, build, blocker: prerequisite("stack-build", build) };
   });
@@ -150,6 +153,7 @@ export const upOf = (c, stand, tag, verify) =>
   live(`stand-up-${tag}`, { returns: Ran }, (prints) =>
     Effect.gen(function* () {
       yield* verify;
+      yield* prepareState(stand);
       yield* Effect.promise(() => mkdir(stand.env.EPIC_EVIDENCE, { recursive: true, mode: 0o700 }));
       yield* standOf(`${c.run.id}/${stand.env.EPIC_ID}`).set(stand);
       return yield* ran(stand, "stack-up", stand.up, prints);

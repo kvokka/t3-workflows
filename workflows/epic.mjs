@@ -103,9 +103,9 @@ export default workflow(
         return yield* stop(reason);
       });
       const asking = questions(input.root, issue, run.id, input);
-      const owner = (question) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` });
+      const owner = (question, details) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` }, details);
 
-      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.root, input.base));
+      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.root, input.base, input.plannedHeads));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
       if (!request.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");
@@ -171,9 +171,9 @@ export default workflow(
       }
       const neighbours = (repo) => neighboursOf({ repos, places }, { repo, working });
 
-      const { rulesFor, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end });
+      const { rulesFor, heads, wave, settle, reconcile } = yield* loopsOf({ input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end });
 
-      const seams = yield* seamsOf({ input, run, task: request, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
+      const seams = yield* seamsOf({ input, run, task: request, headline, branch, issue, plan, repos, places, heads, inRepo, criteria, neighbours, rulesFor, prompts, log, end });
       if (seams.length > 0) log.push(`# The seams\n\n${builtSeams(seams)}`);
 
       const failed = yield* wave(

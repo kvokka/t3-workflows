@@ -30,3 +30,6 @@ Git, CI and stand commands run on the temporary projects.
 - Return a completed coder turn with a pending writer. Check that the checkout
   remains reserved and CI waits. Resume after the writer finishes and check that
   the coder ran only once.
+- Cancel a loop during CI and kill the trial server while the command holds
+  the checkout lock. Restart it and let cancellation finish. Check that the
+  next loop waits for CI to exit and catches its late edit before starting a coder.

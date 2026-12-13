@@ -14,12 +14,15 @@ import { fileURLToPath } from "node:url";
 import { markerLine } from "./lib/markers.mjs";
 import { ASKS, cancelledPulls, forgetPulls, abandon, comment, marker, push, sign } from "./lib/github.mjs";
 import { architect } from "./lib/program-architect.mjs";
+import { planningOf } from "./lib/plan-changes.mjs";
+import { verifyGoal } from "./lib/program-completion.mjs";
 import { buildOf } from "./lib/program-build.mjs";
 import { reporting } from "./lib/program-github.mjs";
 import { cancelIssue, milestoneIssue, programIssue, programName } from "./lib/program-issue.mjs";
 import { PROGRAM, Payload, Setup, tagOf } from "./lib/program-keys.mjs";
 import { cancelHandoff, stopUrl, successorKey } from "./lib/program-stop.mjs";
-import { settle, showed } from "./lib/program-merge.mjs";
+import { closeAll, settle, showed } from "./lib/program-merge.mjs";
+import { pairText } from "./lib/comparison.mjs";
 import { checkOf } from "./lib/program-stand.mjs";
 import { release } from "./lib/ownership.mjs";
 import { setupOf } from "./lib/program-places.mjs";
@@ -53,7 +56,8 @@ export default workflow(
           `## The program's run \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\n` +
           "The run it waited for, if any, is cancelled with it. " +
           (down ? (down.stopped ? "The stand it brought up is stopped. " : `⚠️ What it brought up is not stopped: ${private_ ? down.said : "Check cleanup in T3."}\n\n`) : "") +
-          `Nothing is merged that was not merged before. A new run given \`"program": "${id}"\` goes on: it plans the milestone that did not end again${issue ? ", on its issue," : ""} and goes on with the work begun.` + pulls;
+          `Cancellation leaves earlier merges in place. A new run given \`"program": "${id}"\` ` +
+          (issue ? "finishes any pending close and " : "") + "plans the next unsettled milestone with the work begun." + pulls;
         if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
         if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text(false));
         yield* forgetPulls(end.id);
@@ -89,13 +93,21 @@ export default workflow(
       if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
       const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
-      const resumed =
-        stuck?.outcome === "failed"
-          ? stuck
-          : going
-            ? yield* step.try("resume", { returns: Resume }, resumeOf(id, branch, input.root, input.base, issue, stuck.value, run.id, source))
-            : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
+      let recovery = stuck?.outcome === "failed" ? "resume-ended" : "resume";
+      const resume = () => step.try(recovery, { returns: Resume },
+        resumeOf(id, branch, input.root, input.base, issue, ended, run.id, source));
+      let resumed = stuck?.outcome === "failed" ? stuck : going ? yield* resume() : null;
+      if (resumed?.value?.closing) {
+        const { closing, confirmed, repos } = resumed.value;
+        const paths = { root: input.root, ...repos };
+        yield* closeAll(input.root, branch, {
+          ...closing, confirmed, repos: closing.repos.map((r) => ({ ...r, path: paths[r.repo] })),
+        }, true, "gh-resume-close");
+        // GitHub, including its closing record, decides what the next run takes over.
+        recovery = "resume-closed";
+        resumed = yield* resume();
+      }
       if (resumed?.outcome === "failed") {
         // What it ended before it failed is told with the failure: no later run finds it.
         const reason = resumed.reason + (ended.length ? `\n\nThe run ended first:\n${bullets(ended)}` : "");
@@ -103,7 +115,7 @@ export default workflow(
           yield* step.try(
             "gh-refused",
             { returns: S.String },
-            comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${publicStep(run.id, stuck.outcome === "failed" ? "resume-ended" : "resume", "Recovery failed")}`),
+            comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${publicStep(run.id, recovery, "Recovery failed")}`),
           );
         yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
@@ -123,8 +135,7 @@ export default workflow(
             input.root,
             issue,
             marker("program", id, m, "resumed"),
-            `## The program goes on: milestone ${n} is planned again\n\nThe run ${run.id} ended what could not go on:\n\n` +
-              `${bullets(ended)}\n\nThe next open milestone is planned again on its issue.`,
+            `## The program goes on at milestone ${n}\n\nThe run ${run.id} ended what could not go on:\n\n${bullets(ended)}`,
           ),
         );
       yield* title(`${m} plan · ${headline}`);
@@ -216,7 +227,7 @@ export default workflow(
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
         if (issue) {
-          yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.root, branch, setup.bases.root));
+          yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.root, branch, setup.bases.root, milestone.heads.root));
           yield* step.try(
             `gh-plan-${n}`,
             { returns: S.String },
@@ -241,6 +252,7 @@ export default workflow(
       const qa = { ...ctx, m, milestone, ticket, prompts, shows: [], heads: [] };
       const build = buildOf(qa);
       const first = yield* build("");
+      yield* step("build-base", { returns: S.Void }, Effect.andThen(verifyGoal(ctx, milestone), planningOf(branch).delete));
       // Checked on its stand, then settled; checked again when the owner says so. What its stands showed, whole and in
       // a line each, is gathered in `shows` and `heads`.
       const { shows, heads } = qa;
@@ -298,6 +310,7 @@ export default workflow(
           `${verdict}: ${said}; ${choice === "merge" ? `merged into \`${branch}\`${fell ? ", for the next milestone to repair and to have checked" : ""}` : `dropped by the owner: its work stays on \`${stored.branch}\``}.` +
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
           heads.length ? `🔎 **On its stand**\n\n${bullets(heads)}` : "",
+          ...(!issue && choice === "merge" ? stored.repos.filter((r) => r.comparison).map((r) => pairText(r.comparison)) : []),
           stored.brief?.owner.length ? `🙋 **Needs you**\n\n${bullets(stored.brief.owner)}` : "",
           choice === "merge" && stored.rest ? `🧩 **Left for a later milestone**\n\n${stored.rest}` : "",
         ]

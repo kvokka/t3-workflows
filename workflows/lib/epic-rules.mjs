@@ -32,6 +32,21 @@ export const rulesStamp = ({ always, topics }) => {
   return createHash("sha256").update(JSON.stringify(files.map(({ file, text }) => [file, text]))).digest("hex");
 };
 
+// The plan journals the complete rules. Each wave verifies them again but carries
+// only a changed overview through replay, including its removal.
+export const WaveRules = S.Struct({ head: S.String, stamp: S.String, overview: S.optional(S.NullOr(S.String)) });
+const overviewOf = ({ always }) => always.find((r) => r.file === OVERVIEW)?.text ?? null;
+export const waveRules = (previous, { head, rules }) => {
+  const overview = overviewOf(rules);
+  return { head, stamp: rulesStamp(rules), ...(overview !== overviewOf(previous.rules) && { overview }) };
+};
+export const withOverview = ({ rules }, { head, overview }) => {
+  if (overview === undefined) return { head, rules };
+  const always = rules.always.filter((r) => r.file !== OVERVIEW);
+  if (overview !== null) always.push({ file: OVERVIEW, text: overview });
+  return { head, rules: { ...rules, always } };
+};
+
 // The epic has its plan snapshot. After a stand repair the program has the commits
 // against which each member was reviewed, possibly from different builds.
 export const ruleFailures = (run, name, root, branch, approved) => Effect.gen(function* () {

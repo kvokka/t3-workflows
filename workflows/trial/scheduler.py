@@ -220,7 +220,7 @@ def after_restart(parent):
     data = checkpoint(parent, "stopped")
     assert "limit of milestones" in data["run"]["detail"], data["run"]
     steps = {s["name"]: s for s in data["steps"]}
-    for name, attempts in {"epic-1/start": 2, "owner-merge-1": 1, "heads-1-2": 2, "merge-1": 1}.items():
+    for name, attempts in {"epic-1/start": 2, "owner-merge-1": 1, "stack-1-2": 2, "merge-1": 1}.items():
         assert steps[name]["attempts"] == attempts and steps[name]["status"] == "completed", steps[name]
     runs = workflow("list")
     assert_chain(runs)
@@ -292,6 +292,43 @@ def active_writer():
     print("Held the checkout until the writer stopped.", flush=True)
 
 
+def crash_during_cancel(server):
+    ci = 'touch "$HOME/in-ci"; while ! test -e "$HOME/finish-ci"; do sleep .1; done; touch late'
+    payload = {"project": str(worker), "task": "List orders", "ci": ci}
+    rid = workflow("start", "review-loop", "--key", "busy", "--input", json.dumps(payload))["run"]["runId"]
+    wait_for((home / "in-ci").exists, bool)
+    # The scheduler records cancellation before it finishes waiting for the command.
+    # Kill only this trial server, leaving the checkout lock and CI intact.
+    with (home / "server.log").open("a") as log:
+        cancel = subprocess.Popen(["t3", "workflow", "cancel", rid, "--reason", "Trial crash"], stdout=log, stderr=log)
+        try:
+            wait_for(lambda: workflow("show", rid), lambda data: data["run"]["status"] == "cancelled")
+            server.kill()
+            server.wait(timeout=8)
+            cancel.wait(timeout=8)  # The server died before replying. Its journal confirms the cancellation.
+        finally:
+            if cancel.poll() is None:
+                cancel.kill()
+                cancel.wait()
+    return rid
+
+
+def orphaned_ci(rid):
+    checkpoint(rid, "cancelled")
+    assert store("cancellation/" + rid)[0]["value"] == "idle"
+    payload = {"project": str(worker), "task": "Follow up"}
+    new = workflow("start", "review-loop", "--key", "after-crash", "--input", json.dumps(payload))["run"]["runId"]
+    wait_for(lambda: workflow("show", new), lambda data: any(s["name"] == "setup" for s in data["steps"]))
+    held = "worktrees" + str(worker)
+    assert store(held) == [{"key": held, "value": [rid]}]
+    (home / "finish-ci").touch()
+    data = checkpoint(new, "stopped")
+    assert "1 uncommitted paths" in data["run"]["detail"], data["run"]
+    assert (worker / "late").exists() and new not in (home / "calls").read_text()
+    assert not store(held)
+    print("Waited for orphaned CI and caught its edit before the next coder.", flush=True)
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     print("Trial", home, flush=True)
@@ -310,9 +347,15 @@ def main():
         after_restart(parent)
         cancel_waiting()
         active_writer()
+        rid = crash_during_cancel(server)
+        server = start(port)
+        orphaned_ci(rid)
         assert not (home / "unexpected-gh").exists()
     finally:
+        (home / "finish-ci").touch()
         stop(server)
+        if (home / "in-ci").exists():
+            run("flock", ".", "true", cwd=worker)
 
 
 if __name__ == "__main__":

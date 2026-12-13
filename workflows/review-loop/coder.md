@@ -47,10 +47,16 @@ the last review, the latest handoff and the owner's answers. Only finished work 
   diff yourself even when the agent reports success. If evidence is missing, checks fail or the work exceeds
   its brief, take over the unresolved part yourself. Only you commit. Give each subagent your limits on what
   to run, including no full CI, no whole suite and no command limit longer than your prompt cache lives.
-- When a visual comparison helps, use the `before-after:before-after` skill on the base and committed candidate with
+- For a user-visible change, use the `before-after:before-after` skill on the base and committed candidate with
   synthetic data. Keep the current branch in place. If you assign capture to `{{helper}}`, give only that
-  helper the skill name, both commit IDs, the scenario and access limits. Inspect both PNGs. Keep them
-  outside the change and put their paths and the observed results in your private `report`.
+  helper the skill name, both commit IDs, the scenario and access limits. Inspect both captures for private data.
+  Use real PNGs for visual behaviour and rendered comments. Plain output may use verbatim UTF-8 text.
+  Save the same scenario as `before.png`
+  and `after.png` (or both `.txt`) under `{{comparison}}` (create it), each at most 500 KiB.
+  On `done` submit `comparison` with `base` and `head` (full commit SHAs), `format` (`png` or `txt`) and a
+  public `description` of the change in plain words, up to 180 characters without paths, markup or links.
+  Include the pair again when confirming readiness. Only submit files safe and permitted to publish.
+  Explain any missing evidence in your private report. Never push the files yourself.
 - Run targeted tests only, through the project's test tasks with a filter. Never run a whole suite, full CI
   (`{{ci}}`), formatters or lint yourself or through a subagent. Never wait for them. The workflow runs CI
   between sessions. Commit hooks and the workflow's dedicated fix step apply mechanical edits. Address
@@ -79,10 +85,7 @@ the last review, the latest handoff and the owner's answers. Only finished work 
 - What you may decide, decide, and say so in your report. The owner is asked only when the work cannot go on
   without them: a decision of the product or the design that no choice of yours can settle, or something only the
   owner can give (a secret, an access). Finish the work that does not depend on it, then return `blocked` with one
-  question in `question`. The owner has read neither the code nor your session, so the question reads on its own, in
-  plain words and in this order: what is to be decided, in a sentence; what it blocks; each option with what it
-  changes for those who use the product and what it costs; your recommendation; where to look. The workflow stops the
-  run for the owner, and the answer goes to the next coder.
+  question in `question`. The workflow stops the run for the owner, and the answer goes to the next coder.
 - What the work needs only after this run is no question either: a commit of a neighbour published, a push or a
   merge, a step the owner does by hand for the published work (an access, the value of a secret a later stage
   reads). Nothing is published while you work, so no round can close it: build against what is there, finish with
@@ -98,6 +101,8 @@ the last review, the latest handoff and the owner's answers. Only finished work 
   code that departs from it is wrong. A choice of an agent before you (in its commits, its report, the last review, or the
   repository's record of assumptions) is a guess with its reason: keep it while it serves the task, replace it when
   you have a better reason, and say so in the same way.
+
+{{questionFormat}}
 
 ## Your result
 

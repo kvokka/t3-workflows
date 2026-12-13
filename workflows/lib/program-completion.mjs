@@ -1,5 +1,4 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
-import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { goalPath } from "./project.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
@@ -8,7 +7,7 @@ import { rootAt } from "./epic-rules.mjs";
 import { consumers, finalCI, passedCI } from "./final-ci.mjs";
 import { checkedGate, ciOfProject } from "./review-loop-ci.mjs";
 import { checkMap } from "./program-places.mjs";
-import { runFiles } from "./run-files.mjs";
+import { retirement } from "./plan-changes.mjs";
 import { bullets, exec, git } from "./shell.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
@@ -40,7 +39,7 @@ const pointers = (root, ref, roadmap) =>
 export const prdGoal = ({ root, goal }) => goalPath(root, goal) === "PRD.md";
 
 const Revisions = Schema.Record(Schema.String, Schema.String);
-export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions }));
+export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions, prdDiff: Schema.optional(Schema.String) }));
 
 // A saved verdict cannot cover commits that arrived while the reviewer worked or a publication paused.
 export const verifyGoal = ({ setup, branch }, { heads }) =>
@@ -51,21 +50,16 @@ export const verifyGoal = ({ setup, branch }, { heads }) =>
     }
   });
 
-export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }) =>
+export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }, heads) =>
   Effect.gen(function* () {
-    const branchRef = `refs/heads/${branch}`;
     const root = setup.worktree;
     if (!done) {
       // If a retry uncovers unfinished work after retirement, the next planner still needs the goal.
-      if (!(yield* blob(root, `${branchRef}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
+      if (!(yield* blob(root, `${heads.root}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
       return null;
     }
     if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");
     if (!coverage?.length) return yield* refuse("Give coverage for each goal criterion.");
-    const heads = {};
-    for (const [name, path] of Object.entries(setup.places)) {
-      heads[name] = yield* git(path, "rev-parse", branchRef);
-    }
     const ref = heads.root;
     const files = new Map();
     const evidence = [];
@@ -77,21 +71,20 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
       if (!files.get(key)[line - 1]?.trim()) return yield* refuse(`No evidence at ${key}:${line} on ${branch}.`);
       evidence.push(`${criterion.trim()} — \`${key}:${line}\``);
     }
+    let prdDiff;
     if (prdGoal(input)) {
       if (yield* git(root, "ls-tree", ref, "--", "PRD.md")) return yield* refuse(`PRD.md is still on ${branch}.`);
-      // A retry may be several commits past retirement. Ignore deletions inherited from the base.
-      const range = `${setup.bases.root}..${ref}`;
-      const retired = yield* git(input.root, "log", "-1", "--first-parent", "--no-renames", "--diff-filter=D",
-        "--format=%H", "--end-of-options", range, "--", "PRD.md");
+      const retired = yield* retirement(root, setup.bases.root, ref);
       if (!retired) return yield* refuse(`No retirement of PRD.md found on ${branch}.`);
       const source = yield* git(root, "rev-parse", `${retired}^`);
       if (source !== prdSource || !(yield* blob(root, `${source}:PRD.md`)).trim())
         return yield* refuse("Give prdSource as the full parent commit of the retirement, with a readable PRD.md.");
       const left = yield* pointers(root, ref, setup.roadmap);
       if (left.length) return yield* refuse(`Pointers to PRD.md remain in ${left.join(", ")}.`);
+      prdDiff = yield* git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", setup.bases.root, source, "--", "PRD.md");
       evidence.push(`\`${source}:PRD.md\``);
     } else if (prdSource !== undefined) return yield* refuse("Leave prdSource out for a goal other than the root PRD.md.");
-    return { coverage: bullets(evidence), heads };
+    return { coverage: bullets(evidence), heads, ...(prdDiff && { prdDiff }) };
   });
 
 // Include members changed in earlier milestones. Their shared checks can change up to retirement.
@@ -112,9 +105,8 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
           checked.ci === gate.ci && checked.fix === gate.fix) {
         return checked.log;
       }
-      yield* Effect.promise(() => mkdir(runFiles(run.id), { recursive: true, mode: 0o700 }));
       yield* proof.delete;
-      const result = yield* finalCI({ repo, worktree }, root, branch, gate.ci, join(runFiles(run.id), "ci"));
+      const result = yield* finalCI({ repo, worktree }, root, branch, gate.ci, run);
       if (!passedCI(result, head))
         return yield* refuse(`${repo === "root" ? "Root" : repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
       yield* proof.set({ ...gate, head, ...(rootHead && { rootHead }), log: result.log });

@@ -10,6 +10,7 @@ import { fakeAge, git, projectCommand, replay } from "./test-runtime.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "publish-"));
 process.env.HOME = tmp;
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.org" });
 const { execFile } = childProcess;
 const issue = "https://github.com/o/shop/issues/1";
 const ticket = "https://github.com/o/shop/issues/2";
@@ -101,6 +102,12 @@ try {
   git(paths.api, "switch", "-qc", "unreviewed");
   git(paths.api, "branch", "-f", "epic/bbbb", repos[1].head);
   git(paths.api, "switch", "-q", "epic/bbbb");
+  // One closing record carries both public comparison links and private checks across retries.
+  const { inspectPair } = await import("./comparison.mjs");
+  const pair = { base: initial.bases.api, head: repos[1].head, format: "txt", description: "Export adds headers" };
+  writeFileSync(join(tmp, "before.txt"), "1");
+  writeFileSync(join(tmp, "after.txt"), "id\n1");
+  repos[1].comparison = await inspectPair(tmp, pair, pair.base, pair.head).run();
   // Interrupt the merge after one fast-forward and the next switch.
   const hooks = join(paths.api, ".git", "hooks");
   git(paths.api, "config", "core.hooksPath", hooks);
@@ -182,6 +189,8 @@ try {
   const proof = Buffer.from(closing.trimEnd().split(" ").at(-2), "base64").toString();
   assert.doesNotMatch(closing + proof, /PRIVATE-log|UTF-8 download|legacy_csv/);
   assert.equal(JSON.parse(proof).sealed, history.journal.get("seal-checks"));
+  assert.deepEqual(JSON.parse(proof).heads[1].pair, { ...pair, sha: git(origins.api, "rev-parse", "shots/program/aaaa/abcd") });
+  assert.ok(!proof.includes(tmp));
   await assert.rejects(resume("competitor"), /belongs to run resume/);
   assert.equal(git(fresh, "rev-parse", branch), repos[0].head);
   const next = await resume();

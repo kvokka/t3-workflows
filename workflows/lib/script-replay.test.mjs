@@ -2,15 +2,17 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { git } from "./test-runtime.mjs";
+import { git, records } from "./test-runtime.mjs";
 
 const { git: runGit, runScript } = await import("./shell.mjs");
 const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("./epic-repos.mjs");
 const { standOf, stopStands } = await import("./program-stack.mjs");
+const { placeOf } = await import("./review-loop-setup.mjs");
+const { default: loop } = await import("../review-loop.mjs");
 const tmp = mkdtempSync(join(tmpdir(), "script-replay-"));
 const cwd = join(tmp, "o", "root");
 const alias = join(tmp, "alias");
@@ -61,6 +63,30 @@ try {
     const result = await runScript(retry, alias, { log: join(tmp, "ci.log") }).run();
     assert.equal(result.code, 0);
   });
+
+  // A completed cancellation can leave an orphaned CI writing after the worker dies.
+  // The next run needs the checkout for an agent, without replaying any command.
+  process.env.PATH = `${tmp}:${process.env.PATH}`;
+  writeFileSync(join(tmp, "t3"), `#!/bin/sh
+test "$*" = "workflow show old --json" || exit 1
+cat "$HOME/journal"
+`, { mode: 0o755 });
+  const input = { project: cwd };
+  const show = (status) => writeFileSync(join(tmp, "journal"), JSON.stringify({
+    run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status }],
+  }));
+  await placeOf(input, null, "old").run();
+  let next;
+  await testCrash(async () => {
+    show("running");
+    await loop.onEnd(input, { outcome: "cancelled", id: "old" }).run();
+    assert.equal(records.get("cancellation/old"), "idle");
+    show("completed");
+    next = await placeOf(input, null, "next").run().catch((e) => e.message);
+    appendFileSync(order, "retry\n");
+  }, `${hold}; touch late`, join(tmp, "old.log"));
+  assert.match(next, /1 uncommitted paths/);
+  rmSync(join(cwd, "late"));
 
   // A server slot can be reassigned while the old CI is still running. One other checkout
   // can start immediately. A third must wait even though it has its own checkout lock.
