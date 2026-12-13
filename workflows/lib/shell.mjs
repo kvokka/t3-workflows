@@ -39,34 +39,38 @@ const takeSlot = `
   shift
 `;
 
-// A worker can die while its command still runs. Lock the checkout directory (also through
-// aliases) before starting the budget. exec keeps timeout as the process group leader and
-// lock holder. Close its descriptors before a hook or a service can inherit them.
-// The worker's death closes the pipe for diagnostics. Both timeout and the waiting
-// shell must survive SIGPIPE long enough to stop the group. Restore it for the payload.
-// If the script exits on TERM, timeout would finish before kill-after reaches a child
-// ignoring TERM. The waiting shell finishes that group even if the worker is gone.
+// The shell holds the checkout and CI locks until the process group stops. Capture
+// timeout's diagnostics here so the pipe still has a reader after the Node worker dies.
+// Only the command gets the original streams. Close the locks before starting it.
 const writer = (lock, seconds, script, args, options, slots) => execute("sh", [
-  "-c", `set -e; exec 3<"$0"; flock 3; ${slots ? takeSlot : ""}trap '' PIPE; exec timeout --verbose --kill-after=10 "$@"`,
+  "-c", `set -e
+    exec 3<"$0"
+    flock 3
+    ${slots ? takeSlot : ""}
+    exec 5>&1 6>&2
+    status=0
+    diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
+    printf '%s' "$diagnostic" >&2
+    exit "$status"`,
   lock, ...(slots ? [slots] : []), String(seconds), "sh", "-c",
+  // A script that exits on TERM can leave descendants ignoring it. Finish the group
+  // before timeout exits and disarms its kill-after timer.
   `exec 3<&- 4>&-
    trap 'test "$PPID" -gt 1 && kill -KILL "-$PPID"' TERM
-   run_command() { env --default-signal=PIPE "$@"; }
-   ${script}`, ...args,
+   (exec >&5 2>&6 5>&- 6>&-; ${script})`, ...args,
 ], options);
 
 // A short command of the workflow itself.
 export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
   const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) ||
     (args[0] === "stash" && args[1] === "push"));
-  const command = lock || writes ? writer(lock ?? cwd, 60, 'run_command "$0" "$@"', [file, ...args], { cwd, env })
+  const command = lock || writes ? writer(lock ?? cwd, 60, 'exec "$0" "$@"', [file, ...args], { cwd, env })
     : execute(file, args, { cwd, env, timeout: 60_000 });
   const { error, stdout, stderr } = await command;
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
 
-// A project's script. Only timeout writes diagnostics to the pipe. The script writes to files so a service it
-// leaves running can inherit stdout and stderr without holding the workflow's pipes open.
+// A service can inherit the script's output files without keeping a pipe open.
 const SCRIPT_SECONDS = 60 * 60;
 // Read just enough UTF-8 for the last 3000 characters. Check the full size even for private output.
 const ending = async (path, hidden) => {
@@ -94,8 +98,8 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
   try {
     const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
     prints?.(...(keep?.private ? files.slice(1) : files));
-    const script = log ? 'run_command sh -c "$1" "$0" >"$0" 2>&1'
-      : 'mask=$(umask); umask 077; { umask "$mask"; run_command sh -c "$1"; } >"$0" 2>"$2"';
+    const script = log ? 'exec sh -c "$1" "$0" >"$0" 2>&1'
+      : 'mask=$(umask); umask 077; { umask "$mask"; exec sh -c "$1"; } >"$0" 2>"$2"';
     const slots = log && join(process.env.T3CODE_HOME || join(homedir(), ".t3"), "workflow-files", "project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, ...files.slice(1)], { cwd, env }, slots);
