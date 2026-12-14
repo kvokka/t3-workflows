@@ -28,10 +28,6 @@ These worktrees are read-only. Changes to a neighbour belong on the request boar
 
 ## The criteria of the epic
 
+They are the outcomes of the whole feature. This repository holds those its `Done when` names.
+
 {{criteria}}
-
-## The owner's request
-
-<request>
-{{task}}
-</request>

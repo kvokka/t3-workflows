@@ -27,44 +27,34 @@ flowchart TD
   loop -.->|"its end and result"| program
 ```
 
-A program starts its next milestone independently. For a build or loop, the parent reserves the workflow
-and exact key before `T3.start`, then saves the run id. A lost reply can be recovered by that pair.
-Each child has a row in **All runs**. It passes only when its run completed and its stored disposition
-is `passed`. A cancelled build ends the program even if it already saved a result.
-
-The wait checks parent cancellation every five seconds. Siblings share that check and a paginated lookup by wave key.
-After two identical reads of status, title and detail with every unfinished child waiting or paused, child lookups
-run every 30 seconds until a change or cancellation. Progress goes directly to the journal observer.
-Cancellation also checks reservations for children whose wait never began. The parent waits for cleanup
-before reusing a checkout. `T3.invoke` alone cannot provide the child id for this check.
+A program starts its next milestone as a run of its own. Each run a parent starts has a row in **All runs**.
+It passes only when it completed with the stored disposition `passed`. A cancelled build ends the program even
+if it already saved a result. The parent reserves a child's workflow and key before starting it, so a lost
+start reply is recovered by that pair and starts no second child.
 
 ## Worktree ownership
 
-`lib/ownership.mjs` reserves each checkout atomically in T3's store under `worktrees<absolute real path>`.
-A replay or pause keeps the claim. Leave it alone until the run finishes. The store cannot prevent edits by hand or from another server.
-Project scripts and Git edits take an additional `flock` on the checkout directory. If the worker dies, a replay
-waits for the old command to finish before starting its own time budget. Stand cleanup locks the original checkout
-even when running from a snapshot. Services started by the script do not inherit this lock.
+A run reserves each checkout it writes in, in T3's store ([`lib/ownership.mjs`](lib/ownership.mjs)). A replay or
+a pause keeps the claim: leave the checkout alone until the run finishes. The store cannot prevent edits by hand
+or from another server. Project scripts and Git edits also hold a `flock` on the checkout directory, so a replay
+after a dead worker waits for the old command to exit. Services a script starts do not inherit the lock.
 
-A checkout created by a workflow also carries `t3-workflow` in its private Git directory. It identifies the
-creator (the full epic run id or the program branch) and the original path. A writer claim alone does
-not grant permission to remove a checkout or stash someone else's changes. If a different checkout
-occupies the expected path, save your work and free that path and branch before retrying.
+A checkout created by a workflow carries `t3-workflow` in its private Git directory, with its creator (the full
+epic run id or the program branch) and its original path. A claim alone gives no permission to remove a checkout
+or stash someone else's changes. If a different checkout occupies the expected path, save
+your work and free that path and branch before retrying.
 
-A program or epic lends a tree to the child it waits for. The child checks its reservation before setup.
-If the parent loses the start reply, the child waits until a retry records its exact run ID for that
-workflow and key. Another run cannot use the reservation.
-The tree returns to the parent when the child finishes. A program hands off its trees before the next milestone.
-On cancellation `cancellation/<run id>` records `draining` after closing the handoff and `idle` after checking
-children and agents. Recovery rechecks both after T3 exhausts its retries. Even after submission, T3 must
-show a terminal thread with no active turn or background tasks. A command can outlive the worker and the
-`idle` record. A new owner waits for the checkout lock. The loop then verifies the repository, branch,
-ancestry and uncommitted paths before starting the coder. Recovery can retry stand cleanup even if notification
-failed. Each stand blocks reuse until its stop succeeds. Inspect `t3 workflow show <run>`.
+A program or epic lends a tree to the child it waits for and takes it back when the child finishes. After a
+cancellation the next owner waits until the children, their agent threads and their commands have stopped:
+a command can outlive its worker. Each stand blocks reuse of its worktrees until its stop succeeds. Before its
+coder starts, a loop verifies the repository, branch, ancestry and uncommitted paths of the tree it was lent.
+Inspect `t3 workflow show <run>` to see what a run waits for.
 
 ## Preparing a project
 
-Invoke `$project-bootstrap` explicitly in the main Codex client or `/project-bootstrap` in Claude.
+A loop also runs in a project that was never prepared: its brief holds the whole procedure of a round, and a
+prepared project adds its facts (commands, paths, budgets, rules). To prepare one,
+invoke `$project-bootstrap` explicitly in the main Codex client or `/project-bootstrap` in Claude.
 Both read one directory. The Codex skill links to the Claude source, including on hosts that otherwise
 skip Claude settings. Codex's `agents/openai.yaml` sets `allow_implicit_invocation: false`. Claude uses
 `disable-model-invocation`. This keeps the skill out of the model's default prompt while leaving it in
@@ -91,8 +81,16 @@ repositories that have to change.
   to build it: the details are planned where the code is, by that repository's own loop.
 - **The hub is code.** A run waits for the runs it started at no cost in tokens. No agent sits through the work of
   the others.
+- **Sessions stay short and keep their prompt cache.** No session waits through a long step such as full CI:
+  its provider would drop the cache, and its next turn would pay for the whole thread again. The work goes on in a
+  new session with a brief of what it needs, which costs less and starts with a small context. So a loop starts a
+  new coder after each CI cycle, and an epic a new session for each phase of a seam. This is the owner's
+  [decision](reviews.md#owner-decisions), recorded there with each provider's reason.
 - **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
   before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
+- **Agents write English, and the owner reads their own language.** What one session writes for another is in
+  English, whatever language the task is in. Only what the owner reads as an agent wrote it is in
+  [the owner's language](../README.md#the-owners-language). This is the owner's [decision](reviews.md#owner-decisions).
 - **No chat between agents.** A session reads its neighbours' worktrees itself. What it needs a neighbour to do is
   a **request** on the epic's board, which the workflow carries from round to round and from loop to loop.
 - **Tests hold the behaviour.** What the work must keep doing is held by the acceptance tests each repository writes
@@ -149,8 +147,7 @@ t3 workflow start epic --key "${key:?}" \
 ```
 
 The run, those it starts and their questions are on the Workflows page of T3. `t3 workflow show <run>` prints its
-steps, `t3 workflow list` the runs. To read further, pass `--before <last run id>` with the same filters. The
-workflows follow these pages themselves, narrowing the search by workflow, key prefix, tag or status. For a known
+steps, `t3 workflow list` the runs. To read further, pass `--before <last run id>` with the same filters. For a known
 run, `t3 workflow show <run> --json` includes `run.retired` and the steps. An agent step is an ordinary thread,
 open to read and to steer. A run it started has a row of its own in "All runs", open at any time, while it runs and after: the filter `m64` finds a program's run
 of the milestone 64 and all it started, `epic/<id>` an epic and its loops. The step that waits for it has under it
@@ -184,15 +181,15 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 | an epic that ended or was cancelled without passing, or is retired | a new epic [goes on with its work](epic/README.md#going-on-after-an-epic) |
 | an epic that passed; a review loop that ended | nothing: the reply says so |
 
+- A comment is carried out once, however often it arrives: GitHub can deliver one comment twice. So a start
+  reserves its issue, also across a pause, and an older command that
+  arrives or wakes late is ignored and cannot override a newer one. The owner
+  [keeps these guards](reviews.md#owner-decisions).
 - A sub-issue also controls its parent program or epic. Start a replacement on the parent's issue.
-  The latest start or saved input identifies the attempt. A stop follows automatic handoffs.
-  An explicit restart starts a new chain. If a start reply follows the stop on GitHub, the run must
-  match an earlier owner command by exact key and have started in an earlier second.
-  Within the same second, the start marker must precede the stop.
-- Starts reserve the issue across pauses. Retry a paused command with `t3 workflow resume <run>`
-  using the ID in the reply. A lost start reply still allows `/t3 resume` by workflow and exact key.
-  The latest verified comment ID in `github-commands/<encoded issue URL>` protects newer starts.
   Across a program and its sub-issues, the newest `/t3 stop` or `/t3 resume` wins for its chain.
+  A stop follows automatic handoffs. An explicit restart starts a new chain.
+- Retry a paused command with `t3 workflow resume <run>`, using the ID in the reply. A lost start reply
+  still allows `/t3 resume` by workflow and exact key.
 - A resume records each wake separately. Before retrying, it compares the pause time, counter and failed
   step attempts. If they changed, inspect the run before sending another command.
 - Only [`OWNERS`](lib/connected.mjs) can direct the program on GitHub. The workflow verifies authors,
@@ -210,10 +207,9 @@ If the record is missing or unreadable, the command starts nothing. Check the co
 the server's identity, or start from T3 with the intended input.
 
 A key or GitHub failure pauses at `gh-input`. An encrypted record too large for one comment stops the
-run. The workflow checks UTF-8 size before encryption and checks the complete Base64 body before posting.
-A GitHub command refuses an obviously oversized request before starting a replacement. For a program,
-commit the goal in the root and give its path as `goal` (for example `PRD.md`). For an epic, shorten
-`task` or link a description the agents can read. Start from T3 with the revised input. A program's
+run, and a GitHub command refuses an obviously oversized request before starting a replacement. For a
+program, commit the goal in the root and give its path as `goal` (for example `PRD.md`). For an epic,
+shorten `task` or link a description the agents can read. Start from T3 with the revised input. A program's
 automatic issue uses the headline as its public title and leaves the full goal out of the body.
 
 A replacement run takes the original goal or task, base, approval and publishing choices, full limits and
@@ -227,7 +223,9 @@ plan. For a program, name epic settings under `epic`. Each named model or list r
 A command comment is public. Keep credentials out of tasks, goals and commands. For private changes start
 from T3 with the full input. The workflow still publishes plans, questions and reports on the issue.
 
-To connect a repository, add its registered root checkout to `ROOTS` in `lib/connected.mjs`, apply the dotfiles and run
+### Connecting a repository
+
+Add the repository's registered root checkout to `ROOTS` in `lib/connected.mjs`, apply the dotfiles and run
 
 ```sh
 node ~/.t3/workflows/lib/connect-hooks.mjs
@@ -290,11 +288,7 @@ once the thread is idle.
 | `"retired": true` in `t3 workflow list --json`, or "Version … is not registered" from `resume` | the server [restarted without its version](#changing-the-workflows); the run never goes on | A program, also when it is its milestone's build: start it with [`"program": "<id>"`](program/README.md#going-on-with-a-program). A loop of your own: cancel it, then [`continue`](review-loop/README.md#continue). An epic of your own: [go on from it](epic/README.md#going-on-after-an-epic) |
 | "Run is stuck" | a session needs a decision | Read the diagnostics in T3. Verify the previous session has ended and repair the cause before choosing `again`. If T3 still refuses the [message size](#limits), choose `stop` and inspect the rejected message before restarting |
 | a question | the run waits for it, without a limit | Answer it, or withdraw it to leave it to the run |
-| "⛔ Not checked" in a milestone's report | its build passed, its stand could not be looked at | Read in the same line what became of its work. Merged: the next milestone repairs it and has it checked, and only what no agent can give (an access, a budget, a tool of the host), which the report names, is yours. Dropped, on your word: it is not in the program, and its work stays on the branch named |
-| "❌ Not done" in a milestone's report | its stand showed the task not done, or its build did not pass and you were asked | The same: merged, the next milestone repairs it; dropped, its work is left on its branch |
-| a stand script exited 75 after a successful build | `stack-build`, `stack-up` or `stack-e2e` needs access, budget or a host tool | Follow the instructions in the question, then choose `again` for the same commits or `stop` to keep the work unmerged |
-| the question of a milestone whose stand did not hold it | the second in a row, so the agents could not repair it | Repair the cause, on the machine or in commits on the milestone's branch, and answer `again`; or merge, drop, stop |
-| the question of a milestone whose build did not pass | its loops did not pass, or it could not begin; `again` is not offered, since its stand was not reached | Answer one of the choices it names: merge (only where the build left a commit), drop, stop |
+| "⛔ Not checked" or "❌ Not done" in a milestone's report, a stand script that exited 75, the question of a milestone to merge | a program's milestone did not pass its build or its stand, or waits for the owner | [The owner and the program](program/README.md#the-owner-and-the-program) says what each is, what became of the work and which answers the question offers |
 | a loop reached its CI or review limit | it did not pass | [`continue`](review-loop/README.md#continue) it with fresh limits |
 | an epic stopped and named a missing base or a folder outside a repository's worktree list | it could not prepare that repository with the supplied input | Give the new epic a base that resolves to a commit in each repository and a registered worktree for each folder you supply |
 | an epic ended `failed` or `stopped`, or was cancelled | loops did not pass, a request is left without an answer, or the reason it names | [Go on from it](epic/README.md#going-on-after-an-epic) |
@@ -316,22 +310,23 @@ A session that commits (a loop's coder, a seam's side, an architect) puts in the
 did and why, and ends it with the trailers `Refs: <the run's issue>` (when it has one; a milestone's issue is a
 sub-issue of its program's) and `T3-Run: <workflow> <run id>` (`commitsOf` of `lib/brief.mjs`).
 
-[`lib/github.mjs`](lib/github.mjs) runs `gh` in each repository's checkout. Before writing it checks the
-branch's open pull request, relation or hidden marker (`<!-- t3 epic <run> <repository> -->`).
-It reads every page of comments and trusts only the final line of an issue or unedited comment by its own
-account. Quotes in the text do not count. A retry attaches a task left without a parent after creation.
-A different parent pauses the step before it edits the task.
-An unreadable `issue` ends an epic and pauses a program. A sub-issue that cannot be made
-pauses them, and so does an epic's plan that cannot be posted; a program's comment on its plan that fails stands in the
-journal alone, and the milestone is built. The issue of a milestone that cannot be closed pauses the program: it is the
-record that the milestone is settled. A merged milestone also waits for its accepted commits on every
-participating origin. The program checks the commits again on recovery. A failed draft preview stays in the journal.
-For a passed standalone epic or a completed program, delivery to GitHub must succeed for every changed
-repository before the issue can enter review. A paused step retries the missing delivery. The workflow
-checks the source repository, branch, commit and default target of every PR before marking any ready.
-It checks again before each transition and verifies the full set afterwards. GitHub can accept only part
-of a batch. Resume retries the remaining work. Cancellation reports the observed states and heads
-and leaves the PRs as they stand. Workflow pushes send only the requested branch, even with `push.followTags` enabled.
+[`lib/github.mjs`](lib/github.mjs) runs `gh` in each repository's checkout. It finds what an earlier attempt
+wrote by the branch's open pull request, the issue's relation or a hidden marker
+(`<!-- t3 epic <run> <repository> -->`), and trusts a marker only in an issue or an unedited comment of its
+own account. A retry therefore writes nothing twice.
+
+| A GitHub failure | Then |
+|---|---|
+| `issue` cannot be read | an epic ends, a program pauses |
+| a sub-issue cannot be made or hangs under another parent, an epic's plan cannot be posted, a milestone's issue cannot be closed | the run pauses |
+| a push or a pull request of a passed standalone epic or a completed program fails | the run pauses before the issue enters review. Resume retries what is missing |
+| a program's comment on its plan or a draft preview fails | it stands in the journal and the run goes on |
+
+A merged milestone waits for its accepted commits on every participating origin: its closed issue is the
+record that the milestone is settled. Before marking pull requests ready, the workflow checks the source
+repository, branch, commit and default target of each, and the whole set afterwards: GitHub can accept only
+part of a batch. Cancellation reports the observed states and heads and leaves the pull requests as they
+stand. A workflow push sends only the requested branch, even with `push.followTags` enabled.
 
 ## Where things are
 
@@ -344,13 +339,17 @@ For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that sa
 | The work of a review loop of its own | [where it was started](review-loop/README.md#where-it-works) |
 | The result of an epic, of a loop | T3's store, `run-results/<run id>` |
 | A child awaiting cleanup | T3's store, `children/<workflow>/<key>` with the parent and child run ids |
+| A checkout's [reservation](#worktree-ownership) | T3's store, `worktrees<absolute real path>` |
+| A cancelled run's cleanup | T3's store, `cancellation/<run id>`: `draining`, then `idle` once its children and agents have stopped |
+| A run's reports and question notices | T3's store, `notifications/<thread>/<run>/<step>` |
 | A program's history location | T3's store, `program/<id>/issue` with the issue URL or a pending lookup |
+| A program's issue title and loop attempts | T3's store, `program/<id>/name` and `program/<id>/loops/m<n>[.<attempt>]` |
 | Commits before planning and a published milestone awaiting closure | T3's store, `program/<id>/planning` and `program/<id>/closing` |
 | An epic's board and private planning answers | T3's store, `epic/<id>/board` and `epic/<full run id>/answers` |
 | A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`) |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | A chain’s latest stop or withdrawal (a null URL) | T3's store, `program-stops/<first run id in chain>` |
-| A pending GitHub command and an immediate stop for its exact key | T3’s store, `github-starts/<encoded issue URL>` and `github-stops/<command run id>` |
+| A pending GitHub command, an immediate stop for its exact key and the newest command comment read on an issue | T3’s store, `github-starts/<encoded issue URL>`, `github-stops/<command run id>` and `github-commands/<encoded issue URL>` |
 | An edited comment the architect acknowledged | T3's store, `comment-edits/<node id>` |
 | PRs being marked ready and the changes the run confirmed | T3's store, `pulls/<run id>` |
 | [Temporary hints](review-loop/README.md#temporary-hints) and what a `continue` takes over | T3's store, `review-loop/hints/<project hash>` and `review-loop/runs/<run id>` |
@@ -359,6 +358,7 @@ For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that sa
 | [Before and after](review-loop/README.md#before-and-after) | `~/.t3/workflow-files/<run>/comparison/<round>/` |
 | A [large session brief](#limits) or a loop’s shared rules | `~/.t3/workflow-files/<run>/scratch/brief-<random>/input.md` on the server. The `brief-<step>` or `brief-rules` step records the path |
 | What a stand's scripts printed | `~/.t3/workflow-files/<run>/stand-<EPIC_ID>/<stand>/<script>.out` and `.log`, on the server only |
+| A stand's private state (`EPIC_STATE`) | `~/.t3/workflow-files/<run>/state/<EPIC_ID>/<stand>/` |
 | QA's evidence of a milestone | `~/.t3/workflow-files/<run>/epic-<EPIC_ID>/<stand>[-recapture-<random>]/`, and on GitHub the root's branch `qa/<program id>/m<n>[.<attempt>]-<k>` |
 
 `<id>` is the first eight characters of the run's id, a program's of its first run; `t3 workflow store list <prefix>`
@@ -373,10 +373,10 @@ shows the store. The keys of the runs a run starts:
 | the program's next run | `<id>/m<n+1>/<first run id in chain>`. Every run of `program` carries the tag `program-<id>` (`t3 workflow list --tag program-<id>`) |
 
 A new worktree runs `runOnWorktreeCreate` from the selected commit, checking its local `t3.json` each time.
-A pending `t3-switch` in the private Git directory requires a successful switch on retry. Failed setup scripts run again. Replay waits for Git and requires the creator mark after checkout.
-If missing, check `post-checkout`, save work, then unlock and remove only that worktree before retrying.
-For a moved checkout, restore its directory or use `git worktree repair <new-path>` in the main checkout.
-A passed epic removes its own clean worktrees on the expected branch and commit after publication.
+A retry runs a failed setup script again and requires the [creator mark](#worktree-ownership) after checkout.
+If the mark is missing, check `post-checkout`, save work, then unlock and remove only that worktree before
+retrying. For a moved checkout, restore its directory or use `git worktree repair <new-path>` in the main
+checkout. A passed epic removes its own clean worktrees on the expected branch and commit after publication.
 Supplied directories and all branches stay.
 
 ## Limits
@@ -392,16 +392,14 @@ with your changes before starting another run.
 
 [Every agent call](lib/brief.mjs) checks the full message against T3’s 120,000-character limit after
 including context, owner replies and retry diagnostics. A [review loop](review-loop/README.md#a-round)
-first shortens log output and can link its shared rules. If the message still exceeds the limit,
-the session gets a path to the full original brief with instructions to read it before acting.
-The files are private and read-only. They survive a pause and are removed by `onEnd` with any remaining
-QA publication copies. Original QA evidence, stand logs and CI logs stay outside the scratch directory.
-The server keeps these files after the run ends. A continuation can still refer to them.
+first shortens log output and can link its shared rules. A message still over the limit gives the session
+a path to the full original brief, to read before acting. The brief files are private and read-only.
+They survive a pause and are removed when the run ends. QA evidence, stand logs and CI logs stay on the
+server after the run, and a continuation can refer to them.
 
-T3 can retry a cut-short turn after interrupting it. `lib/persist.mjs` makes one additional automatic
-attempt with diagnostic context only for a cut-short turn with a successful interrupt whose thread
-reports `failed` and no active run. Manual stops, timeouts, uncertain stops, unknown states, start
-failures and missing results all go to the owner. A second failure also goes to the owner.
+A turn that was cut short gets one automatic retry with diagnostic context, and only when the interrupt
+succeeded and its thread reports `failed` with no active run ([`lib/persist.mjs`](lib/persist.mjs)). Manual
+stops, timeouts, unknown states, start failures, missing results and a second failure go to the owner.
 
 | What runs | At most | Then |
 |---|---|---|
@@ -438,7 +436,8 @@ failures and missing results all go to the owner. A second failure also goes to 
 
 ## Changing the workflows
 
-Read “T3 Code” in the dotfiles `AGENTS.md`. Each run reads the Markdown prompts in its workflow folder at startup.
+Read “T3 Code” in the dotfiles `AGENTS.md` and [the review record](reviews.md): a change or a review takes
+the owner's decisions there as given. Each run reads the Markdown prompts in its workflow folder at startup.
 
 Look first for a feature of T3 or the harness. Use deterministic code where it is reliable and cheap to maintain.
 Call an agent for judgement or when automation would be too expensive to build or maintain.
@@ -488,8 +487,9 @@ program](program/README.md#going-on-with-a-program).
 when updating them. Runs use these defaults unless the input selects a model. The native `writer` and `helper`
 roles live in the [coder profiles](../README.md#subagents).
 
-The [prompt loader](lib/prompts.mjs) expands [publication](lib/publication.md), [submission](lib/submission.md),
-[questions](lib/question.md), [task size](lib/task-size.md) and [review](lib/review.md) rules only in prompts that request them.
+The [prompt loader](lib/prompts.mjs) expands a shared insert only in the prompts that request it:
+[publication](lib/publication.md), [submission](lib/submission.md), [questions](lib/question.md), [task size](lib/task-size.md), [review](lib/review.md), [plan findings](lib/plan-findings.md), [the planners' observations](lib/plan-hints.md), [how the milestone before ended](lib/milestone-states.md) and [the owner's words](lib/owner-words.md).
+It puts [the owner's language](../README.md#the-owners-language) in place of `{{ownerLanguage}}`, in a shared rule too.
 Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged and never run or commission checks.
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)
 and [observation fields](lib/observations.md). Planners and plan reviewers share the [spending policy](lib/spending.md).

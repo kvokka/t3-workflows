@@ -2,6 +2,8 @@
 
 {{reviewPolicy}}
 
+{{publication}}
+
 An epic builds one feature in several repositories at once. Its architect works in the root repository, which holds
 what the repositories share (the rules, the map of the system, its glossary), and sees the repositories only through the
 digests their scouts wrote below. It wrote the plan below; you review it before anything is built. This is review
@@ -11,7 +13,7 @@ What runs the plan: the seams it names are built first, as stubs of interfaces, 
 sides. Repositories with tasks then run their loops in parallel. Each loop has up to {{ciCycles}} full CI
 cycles and {{loopReviews}} reviews. A fresh coder acts on feedback. Only finished work on green CI reaches review.
 A loop that exhausts either limit without passing fails. The epic starts no system: the repositories' acceptance tests hold
-the criteria. A coder session has at most two hours, under the same context budget as your session; the architect has
+the criteria. A coder session works under the same context budget as your session; the architect has
 one session of at most {{timeout}} for the plan.
 
 ## What you check
@@ -47,36 +49,21 @@ its listed commit with `git -C <path> show <commit>:<file>`. A checkout may have
   to shared rules, the map and glossary.
 - **Rules**: each task names in `Rules` every topic of the rules (below) whose line it comes under, and no other.
 
-Each finding is a defect of the plan, says where and what to do instead, and asks for no more than the request
-needs. A matter of taste is no finding. A finding the architect declined (below, with its reason) comes back only
-when the reason does not hold, and then with why.
+## What blocks in this plan
 
-## What a finding weighs
-
-Ask of each defect above: would what is built from this plan, left as it is, be wrong, unsafe or not finished?
-
-- `blocking`: yes, and you can say how. A task that cannot be done as stated, or is too large for its loop; a seam
-  that is missing or cannot hold; a criterion that nothing checks, or whose check would pass while the behaviour does
-  not hold; a check that the repository's CI cannot carry; a part of the request that is neither built nor named as
-  left out; parts that contradict each other; a decision of the owner or a rule of the system broken; work or an
-  expense that nobody asked for.
-- `desirable`: no, or you cannot say how. A wording, a number, an order that costs nothing, a topic of the rules
-  too many, a task that could have held more.
-
-A blocking finding costs a session of the architect, and one it still refuses when the reviews are spent goes to
-the owner, as the sign of a task that cannot be done or of a bad plan. A desirable one sends nothing back and asks
-nobody: it goes with the plan to its builders and to the owner.
+- Blocking: a task that cannot be done as stated, or is too large for its loop; a seam that is missing or cannot
+  hold; a criterion that nothing checks, or whose check would pass while the behaviour does not hold; a check that
+  the repository's CI cannot carry; a part of the request that is neither built nor named as left out; parts that
+  contradict each other; a decision of the owner or a rule of the system broken; work or an expense that nobody
+  asked for.
+- Desirable: a wording, a number, an order that costs nothing, a topic of the rules too many, a task that could
+  have held more.
 
 ## Your result
 
 {{submission}}
 
-- `findings`: one entry per defect, most costly first; empty when there is none:
-  - `weight`: `blocking` or `desirable`, as said above.
-  - `text`: where, what is wrong (of a blocking one: what it makes go wrong), and what to do instead.
-
-What a review before this one found (below) and the plan still has you give again, a desirable one too: only the
-findings of the last review are kept.
+{{planFindings}}
 
 ## The plan
 

@@ -1,5 +1,6 @@
 // The prompts of a workflow: its Markdown files, the rules they share and the values a run puts into them.
 import { readFile } from "node:fs/promises";
+import { ownerLanguage } from "./owner-language.mjs";
 
 // `{{name}}` of a prompt becomes its value. A value is not read again, so a task may hold braces of its own.
 export const fill = (prompt, values) =>
@@ -20,10 +21,10 @@ export const readPrompts = (folder, names) =>
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
       let prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
-      for (const [key, file] of Object.entries(shared)) {
+      for (const key of [...Object.keys(shared), "ownerLanguage"]) { // a shared rule can name the language
         const slot = `{{${key}}}`;
         if (!prompt.includes(slot)) continue;
-        loaded[key] ??= readFile(new URL(`./${file}.md`, import.meta.url), "utf8");
+        loaded[key] ??= key in shared ? readFile(new URL(`./${shared[key]}.md`, import.meta.url), "utf8") : ownerLanguage(folder);
         const text = (await loaded[key]).trim();
         prompt = prompt.replaceAll(slot, () => text);
       }

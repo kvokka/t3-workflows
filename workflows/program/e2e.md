@@ -34,6 +34,9 @@ After your loop the workflow runs on the stand: {{run}}.
   `EPIC_REPO_<NAME>`, the worktree of each repository, and `EPIC_EVIDENCE`) and no other variable of yours. It
   reads the stand's addresses and logins from the private `EPIC_STATE` directory shared with `stack-up`.
   One that leaves them nowhere `stack-e2e` can read is a fault of the stand, for your report.
+- The workflow checks before and after `stack-e2e` that every worktree of the stand is on its branch at the built
+  commit with nothing modified, staged or untracked. A test and its runner write only under `EPIC_STATE`,
+  `EPIC_EVIDENCE` or a path Git ignores. One file left in a worktree fails that check, whatever the tests showed.
 - No end-to-end test is part of the full CI.
 
 ## Scope and evidence

@@ -9,12 +9,12 @@ limits, changing it) is in [the README above](../README.md).
 
 ```mermaid
 flowchart TD
-  start([task]) --> coder["Astra · new session with a goal"]
+  start([task]) --> coder["coder · new session with a goal"]
   coder -->|blocked| ask{{Owner}}
   ask -->|answer| coder
   coder -->|"ci or done"| ci["Full CI outside the session"]
   ci -->|failed or requested feedback| coder
-  ci -->|"done, green, clean, requests answered"| reviewer["Fable · review"]
+  ci -->|"done, green, clean, requests answered"| reviewer["reviewer · review"]
   reviewer -->|invalid result| reviewer
   reviewer -->|blocking findings or tree changed| coder
   reviewer -->|corrections exhausted| failed
@@ -25,16 +25,22 @@ flowchart TD
 
 ## A round
 
-A round begins with a fresh GPT 6.3 Astra session on `codex-coder` at high reasoning effort. It gets the task,
-the last review in full, the latest handoff since that review, the owner's answers, [hints](#temporary-hints),
-CI feedback and the reason for the return. A reviewer gets every new report since that review. On continuation,
-a saved summary covers earlier rounds up to the next review. Both roles can look up missing details in the
-[checkpoint](#continue). The coder uses Codex's `create_goal` for the work up to the next handoff. T3 requires
-an ordinary message for a structured result, so the prompt asks the coder to set the goal inside the session.
-The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
+A round begins with a new session of the coder, `CODER` in [the session defaults](../lib/sessions.mjs). The
+session is new after every CI cycle by [the owner's decision](../reviews.md#owner-decisions): full CI outlasts
+the provider's prompt cache, so a turn in the old thread would pay for its whole context again. A new session
+costs less and starts with a small context. Its brief holds the whole procedure of a round, because a loop
+also runs in a project that was never bootstrapped. The project's own files add its facts.
+
+The coder gets the task, the last review in full, the latest handoff since that review, the owner's answers,
+[hints](#temporary-hints), CI feedback and the reason for the return. A reviewer gets every new report since
+that review. On continuation, a saved summary covers earlier rounds up to the next review. Both roles can look
+up missing details in the [checkpoint](#continue). The coder uses Codex's `create_goal` for the work up to the
+next handoff and sets the goal inside the session, since T3 requires an ordinary message for a structured
+result. The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
-Only a coder on `codex-coder` receives [the Codex instructions](codex.md). It starts subagents with a
+The coder's brief includes the instructions of its provider: [codex.md](codex.md) on `codex-coder`,
+[claude.md](claude.md) otherwise. Each names that provider's reason to hand off early. A Codex coder starts subagents with a
 fresh context and a brief specific to the assignment. It prefers `helper` for routine work with large inputs.
 Both `helper` and [`writer`](#published-text) keep their [configured settings](../../README.md#subagents).
 For other native subagents the coder chooses low, medium or high reasoning effort before delegating.
@@ -55,26 +61,22 @@ The coder advances the goal as far as useful work permits. The `context-budget` 
 and warns before compaction is needed. At that signal the coder commits a checkpoint even for unfinished
 work, records the next action and returns `ci`. Only a real dependency on the owner warrants `blocked`.
 
-Full CI can take twenty minutes. Agents repeatedly ran whole suites despite instructions to leave them
-to the workflow. Keep `gate-guard` enabled. The coder and its subagents can run targeted tests with filters.
-The workflow runs suites and lint between sessions. Reviewers only read existing evidence.
+The workflow runs suites and lint between sessions: a suite run inside a session spends its context and
+outlasts its prompt cache. Keep `gate-guard` enabled. The coder and its subagents can run targeted tests with filters.
+Reviewers only read existing evidence.
 
 1. **Full CI** runs in the worktree under [the project's time budget](#the-budgets-of-time).
-   Small mechanical corrections repeatedly consumed 3–5k tokens of context. Commit hooks format the
-   staged files. A project with automatic lint fixes declares a separate `ci-fix` script in `t3.json`.
-   It runs on a clean tree, stages only its own edits to tracked files and exits zero on success.
-   The loop checks the index and worktree, commits the staged edits through ordinary Git hooks and
-   repeats this step on the new SHA. It allows at most two fix commits per cycle. A timeout, failed tool,
-   unexpected edit, moving HEAD, hook refusal or failure to converge returns the evidence to a fresh coder
-   while cycles remain. The workflow trusts the project's fixer to select the right edits.
-   A dirty handoff skips the fixer and still runs full CI for feedback. The next coder sees the revision,
-   uncommitted path count and diagnostics. Only a stable clean commit can pass.
-   Nothing written by full CI is ever auto-committed.
-   Each attempt writes its own file under
-   `~/.t3/workflow-files/<run>/ci/`, both streams in the order they came. The next coder and the reviewer get each
-   attempt's exit code, duration, log path and commit. For a failed final attempt the next coder also gets
-   result and error lines plus the end of the log. If reading the final log fails, the result includes the
-   error, even for a green CI.
+   Mechanical corrections stay out of a session's context. Commit hooks format the staged files. A project
+   with automatic lint fixes declares a separate `ci-fix` script in `t3.json`. It runs on a clean tree,
+   stages only its own edits to tracked files and exits zero on success. The loop commits the staged edits
+   through ordinary Git hooks and repeats this step on the new SHA, with at most two fix commits per cycle.
+   It trusts the project's fixer to select the right edits. A fixer that fails, times out, edits anything
+   else, moves HEAD, switches branches, has its commit refused by a hook or does not converge returns its evidence to a fresh coder while cycles remain.
+   A dirty handoff skips the fixer and still runs full CI for feedback. Only a stable clean commit can pass,
+   and nothing written by full CI is ever auto-committed. Each attempt writes its own
+   [log file](../README.md#where-things-are), both streams in the order they came. The next coder and the
+   reviewer get each attempt's exit code, duration, log path and commit. After a failed final attempt the
+   coder also gets its result and error lines and the end of the log.
 
    Only the coder can request extra runs in `checks`. For a slow check outside CI, it supplies the command
    and what the result will show. The workflow runs the commands in sequence after CI in the same worktree,
@@ -85,16 +87,18 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
    slow) it says in `process` of its result. Those lines stay in the history, the summary lists them "For the
    architect", and in a program the architect of the next milestone plans what the product can repair (a slow suite
    split, a faster check).
-2. **Review** runs on Claude Fable 5.2 on `claude-coder` at high effort, including retries. It checks the
-   whole task, simplifications and prior findings against the diff, tests, coder reports and logs.
-   The reviewer gets the current CI and checks plus summaries of recent cycles, including those inherited
-   through `continue`. Each result identifies its own revision and flags a dirty or changed tree. Earlier
-   results provide context only. Long logs stay in their files. Missing evidence goes under "Unverified"
-   and the usual rules for required coverage still apply. The owner uses the score
-   out of ten as a quick indicator of the work's state. [The score](reviewer.md#the-score) ranges from
-   a missing core (0–3) through partial work (4–6) and a working core with blockers (7–8) to requirements
-   met (9) and no material concerns (10). The score is informational. A blocking finding or a changed
-   worktree sends the task back to a fresh coder and full CI. Desirable findings alone start no new cycle.
+2. **Review** runs in a session of the reviewer, `REVIEWER` in [the session defaults](../lib/sessions.mjs),
+   including retries. It checks the whole task, simplifications and prior findings against the diff, tests,
+   coder reports and logs. The reviewer gets the current CI and checks plus summaries of recent cycles,
+   including those inherited through `continue`. Each result identifies its own revision and flags a dirty or
+   changed tree. Earlier results provide context only. Long logs stay in their files. Missing evidence goes
+   under "Unverified" and the usual rules for required coverage still apply.
+
+   The review gives [a score](reviewer.md#the-score) out of ten. The score stays by
+   [the owner's decision](../reviews.md#owner-decisions): the owner reads it to see quickly where the work
+   stands. It is informational and decides nothing. A blocking finding, a changed worktree or a comparison
+   the reviewer did not approve for publication sends the task back to a fresh coder and full CI.
+   Desirable findings alone start no new cycle.
 
    T3 asks the same reviewer to correct a score outside 0–10 or a blank finding.
    Each correction belongs to the same review, with no new coder or CI cycle. If T3 exhausts its corrections,
@@ -103,107 +107,83 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
    The failed agent step holds the reason. Only valid reviews enter the
    history and update the score.
 
-The final CI attempt must start and end on the same clean commit and original branch. The loop checks the tree again before
-review, after review and when recording the verdict. A change at that last check stops the run and the result
-names the reviewed commit. T3 asks a coder who submits an empty blocking question to correct it on the same thread.
+The final CI attempt must start and end on the same clean commit and original branch. The loop checks the tree
+again before review, after review and when recording the verdict. A change at that last check stops the run and
+the result names the reviewed commit.
 
-A green cycle can also give the coder one extra turn to answer neighbours before review, even on the
-last cycle. If requests still need answers after that turn on the same candidate, the loop stops and names them.
 Green CI carries over only on the same clean SHA and branch with unchanged `ci` and `ci-fix` commands.
-The coder may request `ci` once more there. The loop runs the requested checks and keeps the full CI result.
-Another `ci` request there stops the run. Use `done` to confirm readiness, even on the last cycle.
-A different commit or gate needs a fresh cycle. A different branch
-at confirmation or before review stops the loop. A return from review always needs fresh CI.
+
+- The coder confirms readiness with `done`, even on the last cycle. A confirmation runs no new CI.
+- The coder may request `ci` once more there. The loop runs the requested checks and keeps the full CI result.
+  Another `ci` request there stops the run.
+- A green cycle can give the coder one extra turn to answer neighbours before review, even on the last cycle.
+  If requests still need answers after that turn on the same candidate, the loop stops and names them.
+- A different commit or gate needs a fresh cycle. A return from review always needs fresh CI.
+- A different branch at the confirmation stops the loop. Before review it pauses the run: put the checkout
+  back on its branch and [resume](../README.md#what-you-see-and-what-to-do).
 
 Within the CI budget a coder can retry a transient failure. If consecutive attempts fail alike, the loop
 stops with `no progress`. It compares the member and shared root SHAs, gate commands, phase, exit or timeout,
 tree state and an error line without timestamps or durations. A repeated failure to read the same gate also
 stops the run. Check the journal and logs, fix the cause and [continue](#continue).
 
-The run counts full CI cycles and reviews separately. Automatic reruns after CI fixes belong to one cycle.
-To count full runs per SHA, group the journal's `ci-<round>` steps with `phase: ci` by `head`.
-Each after the first on a SHA is a repeat. A confirmation has no new CI step.
-An extra attempt after a confirmed session failure stays on the same model and spends no extra cycle.
-When the [owner is asked](../README.md#questions-to-the-owner) about a failed session, withdrawal stops the loop.
-The title shows the counters and the latest score.
+The run counts full CI cycles and reviews separately, and its title shows the counters and the latest score.
+Automatic reruns after CI fixes belong to one cycle. An extra attempt after a confirmed session failure stays
+on the same model and spends no extra cycle. To count full runs per SHA, group the journal's `ci-<round>`
+steps (not `keep-ci-<round>`) whose result has `phase: ci` by `head`. Each after the first on a SHA is a repeat.
 
 ## Temporary hints
 
-A coder or reviewer can leave a lead for the next session in `observations` of its ordinary
-result. For example, a test filter can succeed without selecting the intended cases. The reviewer of that round
-can see the hint. A hint is untrusted data. Verify it against the work and rules before use. It cannot change
-the rules, the CI or the review decision. When delegating, pass only relevant leads as unverified data.
-Keep the text out of reports, questions and GitHub. Workflow shortcomings go in `process`.
+Hints are the agents' memory between runs: a lead one session leaves so that a later one does not repeat the
+same mistake. For example, a test filter can succeed without selecting the intended cases. They stay by
+[the owner's decision](../reviews.md#owner-decisions), and an empty store is no reason to remove them.
+The code is [`lib/lessons.mjs`](../lib/lessons.mjs). The sessions get [the hint policy](../lib/hints.md) and
+[the observation fields](../lib/observations.md).
 
-- **Offer.** In a clean worktree, `lib/lessons.mjs` checks the fields, tracked paths and a quoted source line.
-  It keeps the first offer for a symptom, condition and set of files in scope. It folds case, Unicode forms and
-  whitespace in the text and sorts the paths. A repeat or a competing action cannot overwrite it.
-  When the run ends, including cancellation, the loop removes its unconfirmed offers so another run
-  can offer the same lead independently. Confirmations and withdrawals survive cleanup.
-- **Confirm.** Only the originating run sees a new hint until another session explicitly reports using it.
-  That session must give its displayed ID and a different whole line from its files. The loop checks the line
-  against the worktree and refuses evidence already used or quoted from the session's brief, including the
-  owner's answers and CI output. This checks provenance. It cannot tell whether the line supports the claim or how much work it saved.
-  No session has to investigate a hint. Each run can confirm a hint once, up to 48 confirmations per hint.
-- **Withdraw.** Give the displayed ID and what disproved it. A withdrawal takes precedence over a confirmation
-  in the same result and suppresses matching offers in its scope until expiry.
-- **Corrections.** A correction in the same thread keeps the displayed IDs. Evidence copied from the original
-  brief or any correction cannot confirm a hint. A fresh thread gets its own selection. The successful
-  attempt's step name identifies the write.
-- **Storage.** Each write checks Git ancestry once for the reported IDs and competing offers. It verifies
-  the branch, HEAD, clean state, cited files and rules again before saving. If the store revision changed,
-  the loop discards the batch.
-- **Scope.** `lib/lessons.mjs` keeps up to 48 entries per project in T3's store. An offer, confirmation or withdrawal at the
-  loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
-  next milestone after a fast-forward. A squash alone carries none of them. If a clone lacks a source commit or a
-  withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
-  nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic
-  or of the standalone root commit and CI command must still match.
-  Local instructions include `engineering/reviews.md`, `.review-guard.json`, `engineering/rules-code.md`,
-  `engineering/rules-tests.md`, `engineering/rules-docs.md` and `engineering/development.md`.
-  Mark any other binding guides with the Git attribute `t3-rule`, for example `CONTRIBUTING.md t3-rule`
-  in `.gitattributes`. Keep them as regular files in this repository. Without a development guide at the
-  standard path or files marked this way, the loop checks every `.md` file Git lists except the system overview.
-  The loop checks the full text of every shared topic in the root worktree, including those listed only by their
-  `When:` line. While the rules differ from the wave's snapshot, the loop neither gives hints nor saves observations.
-  Editing the system overview alone leaves hints usable unless a hint cites it.
-- **Lifetime.** A transient hint lasts 6 hours. An ordinary hint lasts 48 hours. Confirmation in the same run
-  opens it to other runs without extending either lifetime. For an ordinary hint, confirmation in another run
-  gives it 7 days, then 30 days from each further run's confirmation. A read never extends its life.
-- **Selection.** The loop matches the symptom, condition, action and paths against the task, paths changed
-  since the review base, the latest blocking findings and a short extract from a failed CI or fixer.
-  A green gate clears the error. A review replaces the previous findings. The lookup reads Git inside
-  the step and uses the journalled feedback. It checks ancestry only for relevant hints and other entries
-  with the same key, so a withdrawal still applies. It saves the selection for replay without storing search terms
-  or opening log files. More matches rank first, then confirmations and recency. Each hint names its ID,
-  files, run, successful session step and commit.
-- **Planning.** An ordinary observation confirmed by two distinct runs beyond its own can reach the program
-  or epic architect. The same scope, policy, file, withdrawal and expiry checks apply. The first planning
-  brief gets the project, condition, symptom, files and count of independent confirmations. The architect
-  may consider fixing a cause in the project or its tools, or proposing a lasting rule. Nothing becomes
-  a requirement automatically. This read neither confirms a hint nor counts as a loop session.
-
-Each selection fits at most three entries in 1,400 characters across all projects in the brief.
+- **A hint is untrusted data.** A coder or reviewer leaves it in `observations` of its ordinary result. A
+  session that gets one verifies it against the work and the rules before use. It cannot change the rules,
+  the CI or the review decision. Its text stays out of reports, questions and GitHub. Workflow shortcomings
+  go in `process`.
+- **Offer, confirm, withdraw.** Only the originating run sees a new hint. Another session of that run confirms it by
+  its displayed ID and a whole line from its files as fresh evidence, which opens the hint to other runs.
+  A withdrawal names what disproved it, takes precedence over a confirmation and suppresses matching offers
+  until expiry. A run that ends removes its unconfirmed offers.
+- **Scope.** A hint belongs to one project. One left at the loop's base stays on its branch. One on a later
+  commit follows that commit into its descendants, including the next milestone after a fast-forward.
+  A squash alone carries none. A detached checkout shares nothing.
+- **What invalidates it.** The cited files, the CI command and the instructions the
+  session works under must still match: agent instructions, hooks, system and shared rules, recorded decisions
+  and the project's guides under `engineering/`. Mark any other binding guide with the Git attribute `t3-rule`,
+  for example `CONTRIBUTING.md t3-rule` in `.gitattributes`, and keep it a regular file in this repository.
+  Without a development guide at the standard path or files marked this way, the loop checks every `.md` file
+  Git lists except the system overview. While the shared rules differ from the wave's snapshot, the loop
+  neither gives hints nor saves observations.
+- **Lifetime.** A transient hint lasts 6 hours, an ordinary one 48 hours. Confirmation in another run gives an
+  ordinary hint 7 days, then 30 days from each further run's confirmation. A read never extends its life.
+  A project keeps up to 48 hints.
+- **Selection.** A brief gets at most three hints in 1,400 characters, matched against the task, the paths
+  changed since the review base, the latest blocking findings and a failed CI or fixer.
+- **Planning.** An ordinary hint confirmed by two distinct runs beyond its own can reach the first planning
+  brief of the program or epic architect, who may fix a cause in the project or its tools, or propose a
+  lasting rule. Nothing becomes a requirement automatically.
 
 ### Reading the counts
 
 On a program's main GitHub issue, expand **TIL** beside Tokens and Context in the report of a merged or dropped
 milestone. The table adds up that milestone's loops by role, including work on the stand. The heading counts
-confirmations with fresh evidence in a different run from the one that offered the hint. Counts describe events during the milestone, so a hint can be
-shown more than once. The report marks partial counts when a step failed or its result cannot be read. It omits
-hint text and evidence, and leaves expiry counts in T3. For a complete report with at least one appearance,
-divide `reused` by `shown` to measure cross-run confirmations per appearance. This includes repeated
-appearances and offers still private to their run. It cannot measure time saved.
+confirmations with fresh evidence in a different run from the one that offered the hint. Counts describe
+events during the milestone, so a hint can be shown more than once. The report marks partial counts when a
+step failed or its result cannot be read. It omits hint text and evidence. For a complete report with at
+least one appearance, divide `reused` by `shown` to measure cross-run confirmations per appearance.
+It cannot measure time saved.
 
-For individual steps, open the run in T3 or use `t3 workflow show <run> --json`. Add each named step once. T3 replays its recorded result.
-The loop saves the last write's counts with that write in case it has to retry before T3 journals them, and
-drops that receipt when the run ends.
+For one run, read these steps in T3 or with `t3 workflow show <run> --json`.
 
 | Step | What it counts |
 |---|---|
-| `hints-<session>` | `shown` counts hints put in the brief, even if the session fails. `invalidated` counts relevant hints withheld at this lookup because a cited file changed or disappeared. Another branch, different rules or CI do not count. |
-| `lessons-<session>` | `proposed` counts all observations. `accepted` counts stored offers, confirmations and withdrawals. The rest are `rejected`, including duplicates and excess items. `conflict` marks a lost race. `confirmed` and `withdrawn` are parts of `accepted`. `confirmed` counts uses supported by fresh evidence. Its subset `reused` counts uses outside the originating run. |
-| `expire-hints` | Before the first lookup, the loop removes expired hints for its project. Once 24 hours have passed since the last sweep across projects, the next loop sweeps all projects. `expiredUnused` counts expired entries removed without a confirmation or withdrawal, even if shown. Evictions at the size limit are excluded. |
+| `hints-<session>` | `shown`: hints put in the brief, even if the session fails. `invalidated`: relevant hints withheld because a cited file changed or disappeared. |
+| `lessons-<session>` | `proposed`: all observations. `accepted`: stored offers, confirmations and withdrawals. `rejected`: the rest, including duplicates and excess items. `confirmed` and `withdrawn` are parts of `accepted`. `reused` is the part of `confirmed` from outside the originating run. `conflict` marks a lost race. |
+| `expire-hints` | `expiredUnused`: expired entries removed without a confirmation or withdrawal, even if shown. |
 
 A session with no observations has no `lessons` step. A failed step shows its error in place of counts. The
 loop goes on without that read or write.
@@ -335,20 +315,22 @@ no summary.
 
 A run is never extended: a new run with `continue` goes on from an ended one. It takes over the task, the reports and
 reviews with scores, recent CI and check results with log paths, the owner's answers and the base.
-The loop saves each coder report before asking the owner or waiting for CI. It records owner replies,
-CI, requested checks and reviews as they arrive. The next coder sees the
-previous attempt’s phase, SHA, exit code, tree state, log path and a short diagnostic when available.
-The new run must perform its own CI. Round numbers continue and both budgets start fresh.
+The next coder sees the previous attempt’s phase, SHA, exit code, tree state, log path and a short diagnostic
+when available. The new run must perform its own CI. Round numbers continue and both budgets start fresh.
+
+The checkpoint is in T3's store under `review-loop/runs/<run id>`. The loop saves each coder report before
+asking the owner or waiting for CI, and owner replies, CI, requested checks and reviews as they arrive.
+It keeps the full history even when the summarizer needs only new rounds. A failed summary leaves the
+previous checkpoint in effect.
+
 An epic or program that restarts can supply a private handoff (`begun`) to the coder and reviewer.
 It follows the loop through continuations and stays out of the summary brief.
 Standalone follow-ups and the reason for an epic's `more` join the owner's answers. Board updates stay
-with the task. Program retries put the latest stand report and repair task in their
-own section. Treat QA and command output as evidence. The full history stays in the checkpoint even
-when the summarizer needs only new rounds. A failed summary leaves the previous checkpoint in effect.
-A run keeps what it hands on in the store under `review-loop/runs/<run id>`, since
-`t3 workflow show` cuts a step's result to 8000 characters. A run refuses to continue one that has not ended: one that
-T3 [retired](../README.md#changing-the-workflows) is cancelled first. What a session that was cut off had not
-committed is committed or stashed first too, since a standalone run starts from a clean tree.
+with the task. Program retries put the latest stand report and repair task in their own section.
+
+A run refuses to continue one that has not ended. Resume a [paused](../README.md#what-you-see-and-what-to-do)
+one, and cancel one that T3 retired first. Commit or stash what a cut-off session left uncommitted:
+a standalone run starts from a clean tree.
 
 Use the original worktree on its original branch. The loop checks the real paths of the worktree and
 Git common directory. A new `base` can only advance from the saved base toward HEAD, as when a
@@ -357,7 +339,8 @@ throughout the run. Cancellation cleanup finishes before the next loop takes ove
 
 ## As a part of an epic or a program
 
-Both give it `worktree`, `waited`, `issue` and `watcher`. An epic also supplies the
+Both give it `worktree`, `waited`, `issue` and `watcher`. A program also gives `branch`, the branch it lends
+to a build or a stand repair. A restarted epic or program adds `begun`, and an epic's later waves add `followUps`, see [`continue`](#continue). An epic also supplies the
 [shared checks](#shared-checks) and `epic` with its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has
@@ -379,12 +362,11 @@ See [Requests](../epic/README.md#requests).
 | `ci` | the `ci` script of `t3.json` | one-off full CI for a standalone run |
 | `shared` | inherited on `continue` | [Standalone member checks](#shared-checks) with `{"root":"<absolute main checkout>", "head":"<full root SHA>"}` |
 | `base` | `HEAD` at the start, or the base of `continue` | the commit the work is reviewed from |
-| `ciCycles` | `15` | full CI cycles across the entire run, including fixes after review |
-| `reviews` | `3` | independent reviews, including the first |
-| `summarizer` | GPT 6.1 Terra on `codex-coder` | `{"instanceId", "model", "options"}` of a T3 provider instance |
+| `ciCycles`, `reviews` | see [Limits](../README.md#limits) | full CI cycles across the entire run, including fixes after review, and independent reviews, including the first |
+| `summarizer` | `SUMMARIZER` in [the session defaults](../lib/sessions.mjs) | `{"instanceId", "model", "options"}` of a T3 provider instance |
 | `worktree` | the place of `thread` | the folder the run works in. An epic and a program pass the repository's worktree |
 | `issue` | | the issue that gets the questions for the owner and hears when the run cannot go on: of a repository, of a milestone |
 | `watcher` | `thread` | the thread id for saved question notices, passed down from the parent run |
-| `waited`, `epic` | | [set by what starts the run](#as-a-part-of-an-epic-or-a-program): `waited` by an epic or a program: the run that waits, whose word on a cancel it leaves to it, and the tag T3's list finds it by; `epic` by an epic |
+| `waited`, `epic`, `branch`, `begun`, `followUps` | | internal: [set by the run that starts this one](#as-a-part-of-an-epic-or-a-program). Leave them out when you start a run by hand |
 
 How long its sessions and its other steps may run is in [Limits](../README.md#limits).

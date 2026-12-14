@@ -184,7 +184,6 @@ export default workflow(
             r.repo,
             fill(prompts["repo-task"], {
               title: plan.title,
-              task: request,
               criteria,
               repo: r.repo,
               own: r.task,

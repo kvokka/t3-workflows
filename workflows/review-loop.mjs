@@ -63,12 +63,12 @@ export default workflow(
       else if (input.issue) yield* step("gh-start", { returns: S.String },
         comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
       const { ciCycles, reviews } = loopLimits(input);
+      const provider = CODER.instanceId === "codex-coder" ? "codex" : "claude"; // the coder's own part of its brief
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
         readPrompts(new URL("./review-loop/", import.meta.url), [
-          "coder", "reviewer", "summary", ...(input.epic ? epicPrompts : []),
-          ...(CODER.instanceId === "codex-coder" ? ["codex"] : []),
+          "coder", "reviewer", "summary", provider, ...(input.epic ? epicPrompts : []),
         ]),
       );
 
@@ -293,7 +293,7 @@ export default workflow(
           (name, more, correction) => session({
             name, more, correction, role: `coder r${round}`, model: CODER, timeout: CODER_TIMEOUT,
             returns: coderResult(input.epic && { ...input.epic, gaps }, board), prompt: prompts.coder,
-            context: { ...told(round, board), codex: prompts.codex?.trim() ?? "", helper, returned },
+            context: { ...told(round, board), provider: prompts[provider].trim(), helper, returned },
             expected: round === 1 && !more && !inherited ? input.epic?.head : undefined,
           }),
           stuckOf(`the coder of round ${round}`),

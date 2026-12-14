@@ -3,7 +3,7 @@
 {{publication}}
 
 Describe the work at the revision below. {{outcome}}. The workflow checks the tree after your report
-and decides the final status. Leave that verdict to it. Write the summary of the whole task for the owner. Change
+and decides the final status. Leave that verdict to it. Write the summary of the whole task for the owner, in {{ownerLanguage}}. Change
 nothing: no file, no commit, no push.
 
 The work is in `{{worktree}}`, on the branch `{{branch}}`, from `{{base}}` to `{{head}}`. When the reports leave
@@ -21,7 +21,7 @@ The summary covers the task, not the last round:
 - what only the owner can do now that the work is there, as the reports and reviews list it "For the owner": each
   step by hand (an access, the value of a secret) with its command or place, and what it lets pass;
 - what the process lacked, as the reports and reviews list it under "The process lacked", under the heading "For
-  the architect": each once, with how often it came up. It is for whoever plans the next work, not for the owner to
+  the architect", which stays in English: each once, with how often it came up. It is for whoever plans the next work, not for the owner to
   act on; leave the heading out when there is none;
 - what you would do next.
 
