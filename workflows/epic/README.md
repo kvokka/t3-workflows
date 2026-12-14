@@ -340,9 +340,9 @@ Automatic recovery points to the full handoff in the command's `begun` step or t
 | Session | What it gets of the handoff |
 |---|---|
 | the architect and the plan's reviewers | all sections, and the owner's planning answers, oldest first |
-| a scout | its own section |
-| a builder and its reviewer | the common context, their own section and direct providers |
-| a seam review | its participants |
+| a scout | the common context and its own section |
+| a side of a seam, a builder and its reviewer | the common context, their own section and direct providers |
+| a seam review | the common context and its participants' sections |
 
 A planning question and its draft stay in T3, linked from the issue. T3 saves the exchange when the owner
 answers, even before the first commit or loop. It stays off GitHub. Without that T3 store, supply the

@@ -70,7 +70,7 @@ Reviewers only read existing evidence.
    stages only its own edits to tracked files and exits zero on success. The loop commits the staged edits
    through ordinary Git hooks and repeats this step on the new SHA, with at most two fix commits per cycle.
    It trusts the project's fixer to select the right edits. A fixer that fails, times out, edits anything
-   else, moves HEAD or does not converge returns its evidence to a fresh coder while cycles remain.
+   else, moves HEAD, switches branches, has its commit refused by a hook or does not converge returns its evidence to a fresh coder while cycles remain.
    A dirty handoff skips the fixer and still runs full CI for feedback. Only a stable clean commit can pass,
    and nothing written by full CI is ever auto-committed. Each attempt writes its own
    [log file](../README.md#where-things-are), both streams in the order they came. The next coder and the
@@ -117,8 +117,8 @@ Green CI carries over only on the same clean SHA and branch with unchanged `ci` 
 - A green cycle can give the coder one extra turn to answer neighbours before review, even on the last cycle.
   If requests still need answers after that turn on the same candidate, the loop stops and names them.
 - A different commit or gate needs a fresh cycle. A return from review always needs fresh CI.
-- A different branch at the confirmation stops the loop. Before review it pauses the run until the checkout
-  is back on its branch.
+- A different branch at the confirmation stops the loop. Before review it pauses the run: put the checkout
+  back on its branch and [resume](../README.md#what-you-see-and-what-to-do).
 
 Within the CI budget a coder can retry a transient failure. If consecutive attempts fail alike, the loop
 stops with `no progress`. It compares the member and shared root SHAs, gate commands, phase, exit or timeout,
@@ -161,7 +161,7 @@ The code is [`lib/lessons.mjs`](../lib/lessons.mjs). The sessions get [the hint 
   A project keeps up to 48 hints.
 - **Selection.** A brief gets at most three hints in 1,400 characters, matched against the task, the paths
   changed since the review base, the latest blocking findings and a failed CI or fixer.
-- **Planning.** An ordinary hint confirmed by two distinct runs beyond its own reaches the first planning
+- **Planning.** An ordinary hint confirmed by two distinct runs beyond its own can reach the first planning
   brief of the program or epic architect, who may fix a cause in the project or its tools, or propose a
   lasting rule. Nothing becomes a requirement automatically.
 
@@ -337,7 +337,7 @@ throughout the run. Cancellation cleanup finishes before the next loop takes ove
 ## As a part of an epic or a program
 
 Both give it `worktree`, `waited`, `issue` and `watcher`. A program also gives `branch`, the branch it lends
-to a build or a stand repair. A restart adds `begun` and `followUps`, see [`continue`](#continue). An epic also supplies the
+to a build or a stand repair. A restarted epic or program adds `begun`, and an epic's later waves add `followUps`, see [`continue`](#continue). An epic also supplies the
 [shared checks](#shared-checks) and `epic` with its id, the repository's name and the [rules of the system](../epic/README.md#the-rules-of-the-system)
 it works under. Every round then shows the coder and the reviewer those rules and the board of requests
 (`lib/requests.mjs`), keeps the coder's requests and answers there, and does not pass while a neighbour's request has

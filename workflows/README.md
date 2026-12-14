@@ -179,8 +179,8 @@ What a resume does depends on what it finds (`lib/commands-resume.mjs`):
 | an epic that passed; a review loop that ended | nothing: the reply says so |
 
 - A comment is carried out once, however often it arrives: GitHub can deliver one comment twice. So a start
-  reserves its issue, also across a pause, the commands of an issue take effect in the order they were posted,
-  and a command that wakes late cannot override a newer one. The owner
+  reserves its issue, also across a pause, and an older command that
+  arrives or wakes late is ignored and cannot override a newer one. The owner
   [keeps these guards](reviews.md#owner-decisions).
 - A sub-issue also controls its parent program or epic. Start a replacement on the parent's issue.
   Across a program and its sub-issues, the newest `/t3 stop` or `/t3 resume` wins for its chain.
@@ -220,7 +220,9 @@ plan. For a program, name epic settings under `epic`. Each named model or list r
 A command comment is public. Keep credentials out of tasks, goals and commands. For private changes start
 from T3 with the full input. The workflow still publishes plans, questions and reports on the issue.
 
-To connect a repository, add its registered root checkout to `ROOTS` in `lib/connected.mjs`, apply the dotfiles and run
+### Connecting a repository
+
+Add the repository's registered root checkout to `ROOTS` in `lib/connected.mjs`, apply the dotfiles and run
 
 ```sh
 node ~/.t3/workflows/lib/connect-hooks.mjs
@@ -307,8 +309,8 @@ sub-issue of its program's) and `T3-Run: <workflow> <run id>` (`commitsOf` of `l
 
 [`lib/github.mjs`](lib/github.mjs) runs `gh` in each repository's checkout. It finds what an earlier attempt
 wrote by the branch's open pull request, the issue's relation or a hidden marker
-(`<!-- t3 epic <run> <repository> -->`), and trusts a marker only in an unedited issue or comment of its own
-account. A retry therefore writes nothing twice.
+(`<!-- t3 epic <run> <repository> -->`), and trusts a marker only in an issue or an unedited comment of its
+own account. A retry therefore writes nothing twice.
 
 | A GitHub failure | Then |
 |---|---|

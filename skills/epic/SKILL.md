@@ -107,8 +107,8 @@ saved summary of what is done, what stays open and the order to merge in. Includ
 the saved notice. Keep local paths out of GitHub.
 
 What the user writes in a comment on a program's issue reaches the architect of its next milestone, except a
-command. "Commands on an issue" in `~/.t3/workflows/README.md` lists the commands, who may give them and how
-to connect a repository. When a command gets no 👀, or a repository is to take commands, run
+command. "Commands on an issue" in `~/.t3/workflows/README.md` lists the commands and who may give them,
+"Connecting a repository" there how a repository comes to take them. When a command gets no 👀, or a repository is to take commands, run
 `node ~/.t3/workflows/lib/connect-hooks.mjs`: it says what is missing.
 
 On a connected issue, use `/t3 resume` for a stopped or retired program or standalone epic. Change only

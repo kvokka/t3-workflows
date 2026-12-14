@@ -435,9 +435,8 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   rename or redirect an existing member. If the starting records or revisions change while recovery
   prepares the worktrees, start a new recovery to read the current history.
 - **An open milestone is planned again**, on its issue, even when its build had passed and waited for its
-  merge. T3 cannot continue a workflow run, so no new run takes over where a cancelled one stood. Continuing
-  a run is on T3's roadmap, and by [the owner's decision](../reviews.md#owner-decisions) no replacement is
-  written here. The new run updates the milestone's title and body and closes the previous attempt's tasks as
+  merge. T3 cannot continue a workflow run, so no new run takes over where a cancelled one stood. By
+  [the owner's decision](../reviews.md#owner-decisions) no replacement is written here. The new run updates the milestone's title and body and closes the previous attempt's tasks as
   not planned. The architect sees the last settled milestone and the owner's reason. Only a milestone
   already published is not planned again: the new run verifies the accepted commits, finishes closing its
   issue and reads the result from GitHub. An open milestone permits previews but blocks completion.
