@@ -154,7 +154,7 @@ of branch in a checkout stays out of the epic.
      before approval or implementation.
 4. **Seams.** See below.
 5. **Loops.** One run of `review-loop` per repository with a task, all at once. The loop's task carries the
-   repository's part, the seams as built, the worktrees of the neighbours, the criteria and the owner's request.
+   repository's part, the seams as built, the worktrees of the neighbours and the criteria.
    When a loop in this wave fails, the owner can continue it with fresh limits, go on without it or stop.
    On `more`, the epic continues the latest loop with a saved checkpoint. If setup never succeeded, it sends
    the original task and base again. Either way it includes every follow-up since the checkpoint.

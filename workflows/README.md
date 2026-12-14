@@ -487,8 +487,8 @@ program](program/README.md#going-on-with-a-program).
 when updating them. Runs use these defaults unless the input selects a model. The native `writer` and `helper`
 roles live in the [coder profiles](../README.md#subagents).
 
-The [prompt loader](lib/shell.mjs) expands [publication](lib/publication.md), [submission](lib/submission.md),
-[questions](lib/question.md), [task size](lib/task-size.md) and [review](lib/review.md) rules only in prompts that request them.
+The [prompt loader](lib/shell.mjs) expands a shared insert only in the prompts that request it:
+[publication](lib/publication.md), [submission](lib/submission.md), [questions](lib/question.md), [task size](lib/task-size.md), [review](lib/review.md), [plan findings](lib/plan-findings.md), [the planners' observations](lib/plan-hints.md), [how the milestone before ended](lib/milestone-states.md) and [the owner's words](lib/owner-words.md).
 It puts [the owner's language](../README.md#the-owners-language) in place of `{{ownerLanguage}}`, in a shared rule too.
 Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged and never run or commission checks.
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)

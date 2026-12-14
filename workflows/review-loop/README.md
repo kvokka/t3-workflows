@@ -39,7 +39,8 @@ next handoff and sets the goal inside the session, since T3 requires an ordinary
 result. The workflow acts on the submitted result. The `context-budget` warning is the cue to wrap up.
 A hard cutoff before submission follows the [session failure rules](../README.md#limits).
 
-Only a coder on `codex-coder` receives [the Codex instructions](codex.md). It starts subagents with a
+The coder's brief includes the instructions of its provider: [codex.md](codex.md) on `codex-coder`,
+[claude.md](claude.md) otherwise. Each names that provider's reason to hand off early. A Codex coder starts subagents with a
 fresh context and a brief specific to the assignment. It prefers `helper` for routine work with large inputs.
 Both `helper` and [`writer`](#published-text) keep their [configured settings](../../README.md#subagents).
 For other native subagents the coder chooses low, medium or high reasoning effort before delegating.
