@@ -74,8 +74,9 @@ export const declare = (epic, repo, requests, answers, shown) =>
     for (const q of current) {
       const saw = revisions.has(q.revision);
       if (q.from === repo) {
-        const kept = fresh.get(q.id);
-        if (!kept || q.to !== kept.to || q.need !== kept.need || q.why !== kept.why) continue;
+        // The asker's id and the recipient identify a request. It keeps the wording its answerer saw:
+        // each session of the asker words the same need anew.
+        if (fresh.get(q.id)?.to !== q.to) continue;
         fresh.delete(q.id);
         next.push(q.answer && saw && !q.seen ? { ...q, seen: true } : q);
       } else {

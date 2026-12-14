@@ -32,7 +32,18 @@ try {
   git(project, "commit", "-qm", "test: export CSV", "--allow-empty");
   const head = git(project, "rev-parse", "HEAD");
   const pair = { base, head, format: "txt", description: "Export adds headers" };
-  for (const id of ["approved", "private", "tampered", "wrong", "missing"]) {
+  for (const id of ["approved", "private", "tampered", "wrong", "missing", "fixed"]) {
+    if (id === "fixed") {
+      // The loop's own fix commit follows the commit the coder captured.
+      const scripts = [{ name: "ci", command: "true" }, { name: "ci-fix", command: "echo fixed >style && git add style" }];
+      writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts }));
+      writeFileSync(join(project, "style"), "");
+      git(project, "add", ".");
+      git(project, "config", "user.name", "t");
+      git(project, "config", "user.email", "t@example.org");
+      git(project, "commit", "-qm", "test: lint the export");
+      pair.head = git(project, "rev-parse", "HEAD");
+    }
     const folder = folderFor(id, 1);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "before.txt"), "1");
@@ -43,13 +54,13 @@ try {
         if (name === "coder-2") assert.match(brief, id === "missing" ? /ENOENT.*after.txt/ : /tested revisions/);
         assert.doesNotMatch(brief, /publishComparison/);
         const value = { status: "done", observations: [], report: "PRIVATE", comparison: pair };
-        assert.notEqual(validate(returns, { ...value, comparison: { ...pair, description: "/home/private" } }), true);
+        assert.match(validate(returns, { ...value, comparison: { ...pair, description: "/home/private" } }), /spaces and , \. : ! \? …/);
         if (id === "wrong") value.comparison = { ...pair, head: "a".repeat(40) };
         return { outcome: "done", value };
       }
       if (name === "reviewer-1") {
         assert.ok(!["wrong", "missing"].includes(id));
-        for (const text of [pair.description, base, head, folder + "/before.txt", folder + "/after.txt", "publishComparison"])
+        for (const text of [pair.description, base, pair.head, folder + "/before.txt", folder + "/after.txt", "publishComparison"])
           assert.ok(brief.includes(text), text);
         assert.doesNotMatch(brief, /before-after:before-after/);
         if (id === "tampered") writeFileSync(join(folder, "after.txt"), "id\n2");
@@ -60,7 +71,11 @@ try {
       return { outcome: "done", value: "Export" };
     });
     const run = loop.body({ project, worktree: project, thread: "owner", base, task: "Export", reviews: 1, ciCycles: 1 }, { id }).run();
-    if (id === "approved") {
+    if (id === "fixed") {
+      const passed = await run;
+      assert.equal(passed.comparison.head, pair.head);
+      assert.equal(git(project, "rev-parse", "HEAD~1"), pair.head);
+    } else if (id === "approved") {
       const passed = await run;
       const notice = records.get("notifications/owner/approved/notify");
       assert.ok(notice.includes(folder + "/before.txt") && notice.includes(folder + "/after.txt"));
@@ -77,7 +92,7 @@ try {
   }
   const folder = folderFor("approved", 1);
   symlinkSync("before.txt", join(folder, "before.png"));
-  await assert.rejects(inspectPair(folder, { ...pair, format: "png" }, base, head).run(), /regular comparison file/);
+  await assert.rejects(inspectPair(folder, { ...pair, format: "png" }, base, pair.head).run(), /regular comparison file/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

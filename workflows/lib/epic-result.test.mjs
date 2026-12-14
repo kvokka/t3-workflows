@@ -39,7 +39,7 @@ try {
   commit(root, rules, "accepted text");
   commit(root, "check", "exit 0");
   const base = commit(web, "web-only", "yes");
-  for (const id of ["moved", "dirty", "switched", "late", "ok", "same", "docs-red", "red", "green", "web-red", "overview", "recover", "board", "escaped"]) {
+  for (const id of ["moved", "dirty", "switched", "late", "ok", "restored", "same", "docs-red", "red", "green", "web-red", "overview", "recover", "board", "escaped"]) {
     const rootTask = ["red", "green", "web-red", "overview", "recover"].includes(id);
     const jobs = rootTask ? ["root", "api"] : id === "board" ? ["api", "web"] : ["api"];
     const journal = replay();
@@ -47,9 +47,17 @@ try {
     let accepted, summary;
     T3.agent = journal.agent((name, { brief }) => {
       if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
-      if (name === "plan-1") {
-        const file = ["escaped", "overview"].includes(id) ? "service.js" : "engineering/decisions.md";
-        accepted = id === "same" ? head(root) : commit(root, file, id);
+      if (name.startsWith("plan-")) {
+        const file = ["escaped", "restored", "overview"].includes(id) ? "service.js" : "engineering/decisions.md";
+        if (name === "plan-1") accepted = id === "same" ? head(root) : commit(root, file, id);
+        else {
+          // A file planning may not change goes back to the architect, which restores it or runs out of turns.
+          assert.match(brief, /the workflow, not the owner.*Planning changed service\.js.*root review-loop/s);
+          if (id === "restored") {
+            git(root, "revert", "--no-edit", "HEAD");
+            accepted = head(root);
+          } else assert.equal(id, "escaped");
+        }
         return { outcome: "done", value: {
           title: "Build", root: "plan", criteria: ["built"], seams: [],
           repos: jobs.map((repo) => ({ repo, task: "build", done: "works", rules: [] })),
@@ -107,7 +115,7 @@ try {
     });
     const run = () => journal.run(epic.body({ root, worktrees, task: "Build", planReviewers: [], base: "main" }, { id }));
     if (id === "escaped") {
-      await assert.rejects(run(), /service\.js.*root review-loop/);
+      await assert.rejects(run(), /no plan after \d+ planning sessions.*service\.js.*root review-loop/);
       assert.equal(records.get("run-results/" + id).disposition, "stopped");
       assert.equal(runs.length, 0);
       await epic.onEnd({}, { id, outcome: "stopped" }).run();

@@ -23,7 +23,7 @@ import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mj
 import { ciSlot, loopSlot } from "./lib/parallel.mjs";
 import { live } from "./lib/live.mjs";
 import { ending } from "./lib/review-loop-end.mjs";
-import { Comparison, folderFor, inspectPair, pairText } from "./lib/comparison.mjs";
+import { Comparison, folderFor, inspectPair, pairText, testedHeads } from "./lib/comparison.mjs";
 import { awaitHandoff, onBranch, release } from "./lib/ownership.mjs";
 import { placeOf } from "./lib/review-loop-setup.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
@@ -45,13 +45,15 @@ export default workflow(
     // A loop another run waits for is told by that run. One of its own that is cancelled says so on its issue and in T3.
     onEnd: (input, end) =>
       Effect.gen(function* () {
-        yield* finishLessons(input.project, end.id);
         yield* finishWork(end);
-        if (end.outcome !== "cancelled") return yield* release(end.id);
-        if (input.waited) return;
-        const text = (private_) => `## The review loop \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\nIts work stays where it was made, as its last round left it.`;
-        if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-        if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
+        if (end.outcome !== "cancelled") yield* release(end.id);
+        else if (!input.waited) {
+          const text = (private_) => `## The review loop \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\nIts work stays where it was made, as its last round left it.`;
+          if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
+          if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
+        }
+        // Last, so a failure here leaves the checkout free and the owner told.
+        yield* finishLessons(input.project, end.id);
       }),
   },
   (input, run) =>
@@ -443,7 +445,7 @@ export default workflow(
           continue;
         }
         const comparison = c.comparison && (yield* step.try(`comparison-${round}`, { returns: Comparison, retry: READ_RETRY },
-          inspectPair(folderFor(run.id, round), c.comparison, setup.base, ciRun.head)));
+          inspectPair(folderFor(run.id, round), c.comparison, setup.base, ...testedHeads(ciRun))));
         if (comparison?.outcome === "failed") {
           if (comparisonCycle === tested) return yield* stalled(`Invalid evidence twice. Inspect comparison-${round} in T3`);
           comparisonCycle = tested;

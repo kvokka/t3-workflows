@@ -63,8 +63,10 @@ export const branchOf = (run) => (run.workflow === LOOP ? loopBranch(run.key) : 
 export const completionReview = (diff) => S.Struct({
   gaps: S.Array(S.String),
   ...(diff && { scope: S.optional(S.String) }),
-}).check(S.makeFilter(({ gaps, scope }) =>
-  !diff || gaps.length > 0 || !!scope?.trim() || "Account for the PRD changes and cite the owner's authority for each withdrawn criterion in scope."));
+}).check(S.makeFilter(({ gaps, scope }) => {
+  if (gaps.some((gap) => !gap.trim())) return "Omit blank gaps.";
+  return !diff || gaps.length > 0 || !!scope?.trim() || "Account for the PRD changes and cite the owner's authority for each withdrawn criterion in scope.";
+}));
 
 export const Payload = S.Struct({
   root: S.String, // the root checkout of the root repository, a T3 project; its epic.json names its other repositories

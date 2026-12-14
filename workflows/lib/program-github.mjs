@@ -133,7 +133,7 @@ export const reporting = (c) => {
   const end = (reason, published, notice = publicStep(run.id, "Run details", "Program stopped")) =>
     Effect.gen(function* () {
       const pulls = published ?? (yield* publish("end"));
-      if (issue && c.setup) yield* announce(false, notice, pulls);
+      if (issue) yield* announce(false, notice, pulls);
       yield* tell("notify", `${reason}${pulls}`);
       return yield* stop(reason);
     });

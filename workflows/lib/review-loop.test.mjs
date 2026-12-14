@@ -450,7 +450,7 @@ try {
   }
 
   // The owner's choice cannot establish that a failed interrupt stopped the writer.
-  const thread = { threadId: "painting", status: "running", activeRunId: "brush", pendingBackgroundTasks: [] };
+  const thread = { threadId: "painting", status: "running", activeRunId: "brush" };
   const status = childProcess.execFile;
   mock.method(childProcess, "execFile", (file, args, opts, done) => {
     if (file === "git" || args[2] !== thread.threadId) return status(file, args, opts, done);
@@ -484,7 +484,7 @@ try {
   thread.threadId = "reviewer-1";
   await assert.rejects(checked(malformed), /Agent stop unconfirmed.*reviewer-1/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1"]);
-  thread.pendingBackgroundTasks = [];
+  delete thread.pendingBackgroundTasks;
   assert.match(await checked(malformed), /no valid result/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
 } finally {

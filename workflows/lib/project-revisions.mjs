@@ -6,7 +6,9 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const git = async (cwd, args, absent) => {
   try {
-    return (await run("git", args, { cwd, timeout: 60_000 })).stdout.trim();
+    // A transfer over the network gets more time than a local read.
+    const timeout = args[0] === "ls-remote" || args[0] === "fetch" ? 600_000 : 60_000;
+    return (await run("git", args, { cwd, timeout })).stdout.trim();
   } catch (cause) {
     if (absent && cause.code === absent) return null;
     if (args[0] === "ls-remote" || args[0] === "fetch")

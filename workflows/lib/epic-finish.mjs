@@ -97,11 +97,11 @@ export const finishOf = (ctx, disposition, outcome) =>
     let ready = false;
     if (issue && plan && input.push !== false) {
       const required = disposition === "passed";
-      const unavailable = [];
       yield* step("publish-trees", { returns: S.Void }, verify());
       // A member push can start hosted CI. Publish even an unchanged local root base it needs.
       const publish = rootFirst(repos.filter((r) => r.repo === "root" || tasked.has(r.repo)));
-      const pairs = required ? yield* publishComparisons(run.id, branch, publish) : Object.create(null);
+      const { published: pairs, refused: unavailable } = required
+        ? yield* publishComparisons(run.id, branch, publish) : { published: Object.create(null), refused: [] };
       for (const repo of publish) {
         const name = repo.repo;
         const part = plan.repos.find((r) => r.repo === name);

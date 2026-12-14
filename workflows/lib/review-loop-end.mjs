@@ -6,7 +6,7 @@ import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { LoopResult, fill, notify, resultOf, runLink, tree } from "./shell.mjs";
 import { step } from "./step.mjs";
-import { inspectPair, pairText } from "./comparison.mjs";
+import { inspectPair, pairText, testedHeads } from "./comparison.mjs";
 
 const { stop } = T3;
 const S = Schema;
@@ -69,7 +69,7 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
         const at = setup ? yield* tree(setup.worktree) : null;
         const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
         const pair = passed && approved.comparison;
-        if (pair) yield* inspectPair(pair.folder, pair, setup.base, reviewedHead);
+        if (pair) yield* inspectPair(pair.folder, pair, setup.base, ...testedHeads(approved.ciRun));
         const rootHead = input.epic && input.epic.repo !== "root" ? input.epic.rootHead : setup?.shared?.head;
         const verdict = {
           disposition: passed ? "passed" : "stopped",

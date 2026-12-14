@@ -70,22 +70,24 @@ try {
     git(path, "commit", "-qm", "work");
   };
   let path;
-  T3.agent = fakeAgent((_, { workspace }) => {
-    path = workspace.worktreePath;
-    save(path, "service.js");
+  const told = [];
+  T3.agent = fakeAgent((_, { workspace, brief }) => {
+    told.push(brief);
+    if (workspace) save(path = workspace.worktreePath, "service.js");
     return { outcome: "done", value: plan };
   });
   const violation = /Planning changed service\.js.*root review-loop/;
+  // The architect is told on each turn it has left. Its last one ends the program.
   await assert.rejects(run("guard"), violation);
+  assert.ok(told.length > 1 && told.slice(1).every((brief) => violation.test(brief)));
   await program.onEnd({}, { id: "guard", outcome: "stopped" }).run();
   assert.deepEqual(records.get("program/guard/planning"), { root: planning });
   const resume = () => program.body({ root, program: "guard", goal }, { id: "continuation" }).run();
-  T3.agent = fakeAgent(() => ({ outcome: "done", value: plan }));
-  await assert.rejects(resume(), violation);
-  git(path, "revert", "--no-edit", "HEAD");
   mkdirSync(join(path, "planning"));
   mkdirSync(join(path, "engineering"));
-  T3.agent = fakeAgent(() => {
+  T3.agent = fakeAgent((_, { brief }) => {
+    if (!violation.test(brief)) return { outcome: "done", value: plan };
+    git(path, "revert", "--no-edit", "HEAD");
     save(path, "planning/next.txt");
     save(path, "engineering/decisions.md");
     return { outcome: "done", value: { done: false, stop: "stop here", note: "" } };
@@ -99,12 +101,12 @@ try {
   mkdirSync(join(path, ".github/workflows"), { recursive: true });
   for (const file of ["README.md", "docs/usage.md", ".github/workflows/test.yml", "test.sh"]) {
     save(path, file);
-    await assert.rejects(check(), (error) => error.message.includes(`Planning changed ${file}`));
+    assert.ok((await check()).refused.includes(`Planning changed ${file}`));
     git(path, "revert", "--no-edit", "HEAD");
   }
   git(path, "mv", "t3.json", "engineering/assumptions.md");
   git(path, "commit", "-qm", "rename");
-  await assert.rejects(check(), /Planning changed t3.json/);
+  assert.match((await check()).refused, /Planning changed t3.json/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

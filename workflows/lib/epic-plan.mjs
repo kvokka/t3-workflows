@@ -90,11 +90,13 @@ export const planOf = (ctx) =>
       const open = draft.question?.trim();
       if (!open) {
         // The architect may add a topic in its commit: the names are checked against the root as it left it.
-        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Snapshot, retry: READ_RETRY },
-          Effect.tap(snapshotOf(places.root.path, branch), ({ head }) => epicChanges(places.root, head, draft)));
+        const drafted = yield* step.try(`rules-plan-${n}`, { returns: Schema.Struct({ snapshot: Snapshot, refused: Schema.String }), retry: READ_RETRY },
+          Effect.flatMap(snapshotOf(places.root.path, branch), (snapshot) =>
+            Effect.map(epicChanges(places.root, snapshot.head, draft), (refused) => ({ snapshot, refused }))));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
-        snapshot = drafted.value;
+        ({ snapshot } = drafted.value);
         const errors = planErrors(draft, names, snapshot.rules.topics.map((t) => t.name));
+        if (drafted.value.refused) errors.push(drafted.value.refused);
         const oversized = issue && input.waited && closureError(input.waited, names, draft.rest, run.id);
         if (oversized) errors.push(oversized);
         if (errors.length) {

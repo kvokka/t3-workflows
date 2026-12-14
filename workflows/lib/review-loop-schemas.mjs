@@ -1,7 +1,7 @@
 // What review-loop.mjs runs on: the agents it starts and their time, its input, the results of its sessions
 // and the place it works in.
 import { Model } from "./sessions.mjs";
-import { Proposal, validPair } from "./comparison.mjs";
+import { DESCRIPTION, Proposal, validPair } from "./comparison.mjs";
 import { Waited, loopFields } from "./shell.mjs";
 import { Findings, validFindings } from "./findings.mjs";
 import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./requests.mjs";
@@ -70,7 +70,7 @@ export const coderResult = (epic, shown) =>
     .check(S.makeFilter((value) => {
       if (value.status === "blocked" && !value.question?.trim()) return "blocked requires a meaningful question";
       if (value.comparison && (value.status !== "done" || !validPair(value.comparison)))
-        return "Only done can include a comparison. Give distinct full commit SHAs and a short plain description without paths.";
+        return `Only done can include a comparison. Give distinct full commit SHAs and a description of ${DESCRIPTION}.`;
       return epic ? validDeclaration(epic, shown, value) : true;
     }));
 

@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import "./test-runtime.mjs";
 
-const { runScript } = await import("./shell.mjs");
+const { execSeconds, runScript } = await import("./shell.mjs");
+// Transfers, checkouts and commits with hooks get more time than a local read.
+assert.deepEqual([["git", ["push"]], ["git", ["commit"]], ["gh", ["api"]], ["git", ["rev-parse"]], ["t3", ["thread"]]]
+  .map(([file, args]) => execSeconds(file, args)), [600, 600, 600, 60, 60]);
 const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "script-timeout-"));
 const cwd = join(tmp, "o", "project");
 mkdirSync(cwd, { recursive: true });

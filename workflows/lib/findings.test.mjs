@@ -23,7 +23,7 @@ T3.ask = (name, question) => {
 const { step } = T3;
 T3.step = fakeStep((name, options, body) => {
   if (name.startsWith("rules-plan")) return Effect.succeed({ outcome: "done", value: name === "rules-plan" ? [] :
-    { head: "plan", rules: { always: [], topics: [{ name: "new", file: "new.md", when: "new topic", text: "When: new topic" }] } } });
+    { refused: "", snapshot: { head: "plan", rules: { always: [], topics: [{ name: "new", file: "new.md", when: "new topic", text: "When: new topic" }] } } } });
   return step(name, options, body);
 });
 const { readPrompts } = await import("./shell.mjs");

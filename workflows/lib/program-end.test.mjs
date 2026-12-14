@@ -17,7 +17,7 @@ const url = "https://github.com/o/shop";
 const issue = url + "/issues/1";
 const branch = "program/abcd1234";
 const { execFile } = childProcess;
-let accepted, worktree, pullLists, edits, pushes, runs;
+let accepted, worktree, pullLists, edits, pushes, runs, scanned;
 const reports = [];
 const github = [];
 let lost;
@@ -71,7 +71,7 @@ syncBuiltinESMExports();
 Object.assign(T3, {
   stop: (reason) => Effect.fail(new Error(reason)),
   runs: () => Effect.succeed(runs),
-  start: fakeStart(({ name }, input, { key }) => {
+  start: fakeStart(async ({ name }, input, { key }) => {
     if (name === "program") {
       assert.equal(key, "abcd1234/m2/abcd1234");
       runs.push({ id: "next", workflow: name, status: "running", key, endedAt: null });
@@ -82,14 +82,23 @@ Object.assign(T3, {
     worktree = input.worktree;
     git(worktree, "commit", "--allow-empty", "-qm", "reviewed");
     accepted = git(worktree, "rev-parse", "HEAD");
+    const base = git(worktree, "rev-parse", "HEAD~");
     records.set("run-results/build", { disposition: "passed", outcome: "reviewed", worktree, score: 10, head: accepted,
-      branch: git(worktree, "branch", "--show-current"), summary: "" });
+      branch: git(worktree, "branch", "--show-current"), summary: "",
+      ...(scanned && { comparison: await inspectPair(tmp,
+        { base, head: accepted, format: "txt", description: "Export adds headers" }, base, accepted).run() }) });
     runs.push({ id: "build", title: "Built", workflow: name, status: "completed", key, endedAt: "now" });
     return { runId: "build" };
   }),
 });
 const { default: program } = await import("../program.mjs");
 const { successorKey } = await import("./program-stop.mjs");
+const { inspectPair } = await import("./comparison.mjs");
+// Global hooks for the run that reads this config: its pre-commit refuses a file as a secret scanner would.
+const hooks = mkdtempSync(join(tmp, "hooks-"));
+writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\n! git grep --cached PRIVATE-token\n", { mode: 0o755 });
+writeFileSync(join(tmp, "gitconfig"), `[core]\n\thooksPath = ${hooks}\n[user]\n\tname = t\n\temail = t@example.org\n`);
+for (const side of ["before", "after"]) writeFileSync(join(tmp, side + ".txt"), side + " PRIVATE-token");
 const input = { root, issue, goal: "Export", epic: { planReviewers: [] } };
 const run = { id: "abcd1234" };
 const setup = (command) => {
@@ -113,6 +122,8 @@ for (const ending of ["limit", "stop", "handoff", "lost"]) {
   if (ending === "stop" || ending === "handoff")
     records.set("program-stops/abcd1234", { url: ending === "stop" ? issue : null, hard: false, command: 7 });
   lost = ending === "lost";
+  scanned = ending === "limit";
+  if (scanned) process.env.GIT_CONFIG_GLOBAL = join(tmp, "gitconfig");
   const body = program.body({ ...input, milestones: ending === "limit" ? 1 : 2 }, run);
   if (ending === "handoff") assert.equal((await history.run(body)).next, "next");
   else await assert.rejects(history.run(body), { limit: /limit of milestones/, stop: /owner stopped/, lost: /lost reply/ }[ending]);
@@ -121,6 +132,16 @@ for (const ending of ["limit", "stop", "handoff", "lost"]) {
     assert.match(reports.at(-1), ending === "limit" ? /limit of milestones/ : /owner stopped/);
     assert.match(reports.at(-1), /\/t3 resume/);
     assert.ok(!reports.at(-1).includes(tmp));
+  }
+  if (scanned) {
+    // The hook refused the comparison's commit. The merge stands and the report names the step. A replay without
+    // the hook leaves the commit alone: nothing more is pushed.
+    assert.match(history.journal.get("comparison-commit-root").reason, /PRIVATE-token/);
+    assert.match(reports.at(-2), /Comparison left out.*Comparison not committed.*\[comparison-commit-root\].*run=abcd1234/s);
+    assert.ok(!github.join("\n").includes("PRIVATE-token"));
+    rmSync(join(hooks, "pre-commit"));
+    await assert.rejects(history.run(body), /limit of milestones/);
+    delete process.env.GIT_CONFIG_GLOBAL;
   }
   if (ending === "handoff" || lost) {
     const other = { workflow: "program", status: "running", endedAt: null };
@@ -161,3 +182,15 @@ assert.match(briefs[1], /PRIVATE-diagnostic/);
 assert.match(history.journal.get("goal-ci-3").reason, /PRIVATE-diagnostic/);
 assert.match(reports.at(-1), /Final CI failed.*goal-ci-3.*run=abcd1234/);
 assert.ok(!github.some((arg) => arg.includes(tmp) || arg.includes("PRIVATE-diagnostic")));
+
+// A failed setup leaves no branch to report. The issue names the step and keeps its output private.
+for (const path of [root, origin, worktree]) rmSync(path, { recursive: true });
+github.length = 0;
+const unplaced = setup("true");
+writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [
+  { name: "ci", command: "true" }, { name: "setup", command: "echo PRIVATE-setup; exit 1", runOnWorktreeCreate: true },
+] }));
+git(root, "commit", "-qam", "setup");
+await assert.rejects(unplaced.run(program.body(input, run)), /PRIVATE-setup/);
+assert.match(reports.at(-1), /ended at milestone 1.*Setup failed.*\[setup\].*run=abcd1234/s);
+assert.ok(!github.some((arg) => arg.includes(tmp) || arg.includes("PRIVATE-setup")));

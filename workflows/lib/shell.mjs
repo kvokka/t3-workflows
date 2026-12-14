@@ -62,12 +62,14 @@ const writer = (lock, seconds, script, args, options, slots) => execute("sh", [
    ${script}`, ...args,
 ], options);
 
-// A short command of the workflow itself.
+// A command of the workflow itself. A transfer, a checkout and a commit with hooks get more time than a local read.
+export const execSeconds = (file, args) => file === "gh" || (file === "git" &&
+  ["clone", "fetch", "push", "ls-remote", "worktree", "checkout", "switch", "commit", "merge"].includes(args[0])) ? 600 : 60;
 export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
-  const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) ||
-    (args[0] === "stash" && args[1] === "push"));
-  const command = lock || writes ? writer(lock ?? cwd, 60, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
-    : execute(file, args, { cwd, env, timeout: 60_000 });
+  const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push"));
+  const seconds = execSeconds(file, args);
+  const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
+    : execute(file, args, { cwd, env, timeout: seconds * 1000 });
   const { error, stdout, stderr } = await command;
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
@@ -142,7 +144,9 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
 });
 
 // Failure details belong to the journal. Public reports name the failing step and how to inspect it.
-export const runLink = (runId, label) => `[${label}](http://localhost:3773/workflows?run=${encodeURIComponent(runId)})`;
+// The address the owner opens T3 at: the daemon's line can name another one.
+export const runLink = (runId, label) =>
+  `[${label}](${process.env.T3_WORKFLOWS_URL ?? "http://localhost:3773"}/workflows?run=${encodeURIComponent(runId)})`;
 export const publicStep = (runId, name, kind) => `${kind}. Inspect ${runLink(runId, name)} in T3.`;
 
 export const cancellation = (end, private_) => private_
@@ -351,7 +355,7 @@ export const stopUnconfirmed = (reason) => /could not be stopped|may still be at
 export const idle = (thread, id) =>
   thread?.threadId === id && thread.activeRunId === null &&
   ["completed", "failed", "interrupted", "cancelled", "rolled_back", "idle"].includes(thread.status) &&
-  Array.isArray(thread.pendingBackgroundTasks) && thread.pendingBackgroundTasks.length === 0;
+  !thread.pendingBackgroundTasks?.length; // T3 leaves the list out of a thread that has none
 
 export const confirmStop = (id) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
@@ -386,13 +390,13 @@ export const finishWork = ({ id, outcome }, { children = false } = {}) => Effect
   yield* cancelling(id).set("idle");
 });
 
-// A background writer can outlive every onEnd attempt. Once WorkflowEngine
-// exhausts END_TRIES, verify its whole outstanding chain without taking it over.
-const END_TRIES = 5;
+// A background writer can outlive every onEnd attempt. T3 runs onEnd once and retries it three
+// times; a restart can add to the count. After those, verify its whole outstanding chain without taking it over.
+const END_TRIES = 4;
 const checkDrain = (id, end, every) => Effect.gen(function* () {
   const phase = Option.getOrNull(yield* cancelling(id).get);
   if (phase === "idle") return;
-  if (phase !== "draining" || end.attempts !== END_TRIES)
+  if (phase !== "draining" || end.attempts < END_TRIES)
     return yield* Effect.fail(new Error(`Cleanup failed: t3 workflow show ${id}`));
   for (const { run } of yield* childrenOf(id)) {
     if (run?.endedAt === null) return yield* Effect.fail(new Error(`Cleanup failed: child ${run.id} still active`));
@@ -474,10 +478,7 @@ export const childResult = ({ runId, outcome }, schema, branch, worktree) => Eff
   return stopped ? { ...result, outcome: publicStep(runId, "result", "Child run stopped") } : result;
 });
 export const loopPassed = (result) => result?.disposition === "passed";
-export const loopFields = {
-  ciCycles: S.optional(S.Number),
-  reviews: S.optional(S.Number),
-};
+export const loopFields = { ciCycles: S.optional(S.Number), reviews: S.optional(S.Number) };
 export const loopLimits = ({ ciCycles = 15, reviews = 3 } = {}) => ({ ciCycles, reviews });
 export const invalidLimits = ({ milestones, ciCycles, reviews }) => {
   const positive = (n) => n === undefined || (Number.isSafeInteger(n) && n > 0);

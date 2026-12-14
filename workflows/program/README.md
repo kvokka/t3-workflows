@@ -361,7 +361,8 @@ With a GitHub origin and no explicit `issue`, it finds or opens its issue by mar
 the step. Resuming looks for the same marker even if the response to creation was lost. A supplied or
 discovered issue remains the program's issue across milestones and restarts. Without either a GitHub
 origin or an explicit issue the program keeps its history in T3, even if an origin is added later.
-The closing record of a merged milestone keeps each [reviewed comparison](../review-loop/README.md#before-and-after).
+The closing record of a merged milestone keeps each [reviewed comparison](../review-loop/README.md#before-and-after)
+whose commit the Git hooks accepted; the merge goes on without one they refused, and the report names its step.
 The report and PR show the latest pair per repository at its exact revisions. QA captures only the live stand.
 
 - **The program's issue** uses the first heading of a file goal at the selected root commit. The path

@@ -20,19 +20,24 @@ export const gh = (cwd, ...args) =>
 const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
 // What marks an issue or a comment as made by a run: an HTML comment, which GitHub does not show.
 export const marker = (...parts) => `<!-- t3 ${parts.join(" ")} -->`;
+const ARGUMENT = 131_071; // the bytes Linux passes gh in one argument
+// GitHub counts a body in characters, Linux an argument in bytes: the start of `text` within both, ending on a whole character.
+const fit = (text, chars, bytes = ARGUMENT) => {
+  const buffer = Buffer.from(text.slice(0, chars).replace(/[\uD800-\uDBFF]$/, ""));
+  let end = Math.min(bytes, buffer.length);
+  while ((buffer[end] & 0xc0) === 0x80) end--;
+  return buffer.toString("utf8", 0, end);
+};
 const cut = "… [text shortened]";
 const space = (mark) => 65_536 - mark.length - 2;
-export const fitsMarker = (mark) => space(mark) >= cut.length && Buffer.byteLength(mark + cut) + 2 <= 131_071;
+export const fitsMarker = (mark) => space(mark) >= cut.length && Buffer.byteLength(mark + cut) + 2 <= ARGUMENT;
 export const marked = (body, mark) => {
   if (!fitsMarker(mark)) throw new Error("The record exceeds the GitHub comment limit");
-  // Keep the whole marker and stay under Linux's per-argument byte limit for gh.
+  // Keep the whole marker.
   const limit = Math.min(BODY_LIMIT, space(mark));
-  const bytes = 131_071 - Buffer.byteLength(mark) - 2;
-  if (body.length > limit || Buffer.byteLength(body) > bytes) {
-    let part = body.slice(0, limit - cut.length);
-    while (Buffer.byteLength(part + cut) > bytes) part = part.slice(0, Math.floor(part.length * 0.9));
-    body = part.replace(/[\uD800-\uDBFF]$/, "") + cut;
-  }
+  const bytes = ARGUMENT - Buffer.byteLength(mark) - 2;
+  if (body.length > limit || Buffer.byteLength(body) > bytes)
+    body = fit(body, limit - cut.length, bytes - Buffer.byteLength(cut)) + cut;
   return `${body}\n\n${mark}`;
 };
 
@@ -365,7 +370,7 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;
     const base = target.defaultBranchRef.name;
-    const text = ["--title", title.slice(0, 200), "--body", body(target.url).slice(0, BODY_LIMIT)];
+    const text = ["--title", title.slice(0, 200), "--body", fit(body(target.url), BODY_LIMIT)];
     const list = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
     const open = list.find((p) => matches(p, target, branch));
     if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);

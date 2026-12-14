@@ -12,10 +12,12 @@ export const Published = S.Struct({ ...fields, sha: S.String });
 
 export const folderFor = (run, round) => join(runFiles(run), "comparison", String(round));
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
+const MARKS = ",.:!?…()+−–—'-";
+const plain = new RegExp(`^[\\p{L}\\p{M}\\p{N} ${MARKS}]+$`, "u");
+export const DESCRIPTION = `up to 180 characters: letters, digits, spaces and ${[...MARKS].join(" ")}`;
 export const validPair = ({ base, head, description, format }) =>
   sha(base) && sha(head) && base !== head && ["txt", "png"].includes(format) &&
-  typeof description === "string" && description.trim() && description.length <= 180 &&
-  /^[\p{L}\p{M}\p{N} ,.:!?…()+−–—'-]+$/u.test(description);
+  typeof description === "string" && description.trim() && description.length <= 180 && plain.test(description);
 export const validPublished = (pair) => pair && sha(pair.sha) && validPair(pair);
 
 // A board answer or an epic rebuilding a neighbour can leave this repository untouched.
@@ -24,10 +26,12 @@ export const keepPair = (previous, current) =>
     ? { ...current, comparison: previous.comparison } : current;
 
 const sides = ["before", "after"];
-export const inspectPair = (folder, pair, base, head) => Effect.tryPromise({
+// The loop's fix commits follow the commit the coder captured, so each head of the CI cycle is a tested one.
+export const testedHeads = ({ head, previous }) => [head, ...previous.map((fix) => fix.head)];
+export const inspectPair = (folder, pair, base, ...heads) => Effect.tryPromise({
   try: async () => {
-    if (!validPair(pair) || pair.base !== base || pair.head !== head)
-      throw new Error(`Use a plain public description and the tested revisions ${base} and ${head}.`);
+    if (!validPair(pair) || pair.base !== base || !heads.includes(pair.head))
+      throw new Error(`Use a plain public description and the tested revisions ${base} and ${heads[0]}.`);
     if (await realpath(folder) !== folder) throw new Error("Use the assigned comparison directory without symlinks.");
     const checked = { ...pair, folder };
     for (const side of sides) {

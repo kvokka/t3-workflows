@@ -56,11 +56,11 @@ esac
   await assert.rejects(endStuck("p", "next").run(), /Cleanup failed/);
   await assert.rejects(claim(root, { id: "next" }).run(), /Cleanup failed/);
   // After all retries, only a verified child stop permits cleanup to continue.
-  journal("failed", 5);
+  journal("failed", 4);
   await assert.rejects(claim(root, { id: "next" }).run(), /child child still active/);
   Object.assign(child, { status: "cancelled", endedAt: "now" });
   writeFileSync(join(dir, "child"), JSON.stringify({
-    run: child, steps: [{ name: "onEnd", status: "failed", attempts: 5 }],
+    run: child, steps: [{ name: "onEnd", status: "failed", attempts: 4 }],
   }));
   await assert.rejects(endStuck("p", "next").run(), /Cleanup failed: t3 workflow show child/);
   records.set("cancellation/child", "draining");
@@ -97,12 +97,13 @@ esac
     journal("running");
     if (fault === "snapshot") {
       renameSync(root, root + "-offline");
-      await assert.rejects(cancel(), /git clone/);
+      await cancel();
+      assert.match(records.get(notice), /could not run: git clone[^]*worktrees remain reserved/);
       renameSync(root + "-offline", root);
     } else {
       T3.store.entry = (key, schema) => key === notice
         ? { set: () => Effect.fail(new Error("Cannot save notice")) } : entry(key, schema);
-      const attempts = fault === "stop" ? 5 : 1;
+      const attempts = fault === "stop" ? 4 : 1;
       for (let n = 0; n < attempts; n++) await assert.rejects(cancel(), /Cannot save notice/);
       T3.store.entry = entry;
     }

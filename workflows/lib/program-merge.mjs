@@ -259,10 +259,11 @@ export const settle = (c) =>
     if (choice === "stop")
       return yield* end(`${milestone.title}: ${needsOwner ? `${blocker.script} exited 75` : outcome}. Not merged${stored ? `, its work is on ${stored.branch}` : ""}. ${where}`);
     const rest = stored.rest ?? null;
-    let pairs;
+    let pairs, missed = [];
     if (ticket && choice === "merge" && stored.repos.some((r) => r.comparison)) {
       yield* step("comparison-trees", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(candidates(setup.places, branch, stored, false)));
-      pairs = yield* publishComparisons(c.run.id, branch, stored.repos);
+      // The owner's word to merge holds without a comparison whose commit was refused: the report names its step.
+      ({ published: pairs, refused: missed } = yield* publishComparisons(c.run.id, branch, stored.repos));
     }
     // A dropped branch can neither satisfy nor replace the last merge's checks.
     const deferred = (choice === "merge" ? c.deferred : c.inherited) ?? null;
@@ -302,5 +303,5 @@ export const settle = (c) =>
       const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
       if (ticket) yield* closeAll(input.root, branch, { ticket, mark, note, repos: stored.repos }, false);
     }
-    return { choice, ...handoff };
+    return { choice, missed, ...handoff };
   });

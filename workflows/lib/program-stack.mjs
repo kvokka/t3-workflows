@@ -182,13 +182,15 @@ const tryDown = (runId, prints) =>
     const warnings = [];
     for (const { key, value: stand } of stands) {
       const named = `the stand \`${stand.env.EPIC_ID}\``;
-      const down = yield* withSnapshot(stand.cwd, stand.head, (cwd) => {
+      // A snapshot that cannot be made leaves this stand up, and the other stands and the caller's notices their turn.
+      const down = yield* Effect.catch(withSnapshot(stand.cwd, stand.head, (cwd) => {
         const env = { ...stand.env, EPIC_ROOT: cwd, EPIC_REPO_ROOT: cwd };
         return ran({ ...stand, lock: stand.cwd, cwd, env }, "stack-down", stand.down, prints);
-      });
+      }), (cause) => Effect.succeed({ unrun: cause.message }));
       if (down.warning) warnings.push(down.warning);
       if (down.code === 0) yield* T3.store.entry(key, Stand).delete;
-      else left.push(`${named} did not stop: \`${stand.down}\` exited ${down.code}: ${down.tail.slice(-500).trim()}\n\n${printed(stand, "stack-down")}`);
+      else left.push(`${named} did not stop: ` + (down.unrun ? `\`${stand.down}\` could not run: ${down.unrun}`
+        : `\`${stand.down}\` exited ${down.code}: ${down.tail.slice(-500).trim()}\n\n${printed(stand, "stack-down")}`));
     }
     return { stopped: left.length === 0, said: [...left, ...warnings].join("\n\n") || "its stand is stopped" };
   });

@@ -149,7 +149,7 @@ export default workflow(
       yield* status("gh-status", issue, "In progress");
 
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id, resumed?.value, issue, source));
-      if (placed.outcome === "failed") return yield* end(placed.reason);
+      if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
       const again = resumed?.value.again ?? null;
@@ -311,6 +311,7 @@ export default workflow(
             `\n\n${stored.brief?.done ?? stored.summary ?? ""}`.trimEnd(),
           heads.length ? `🔎 **On its stand**\n\n${bullets(heads)}` : "",
           ...(!issue && choice === "merge" ? stored.repos.filter((r) => r.comparison).map((r) => pairText(r.comparison)) : []),
+          settled.missed.length ? `⚠️ **Comparison left out**\n\n${bullets(settled.missed)}` : "",
           stored.brief?.owner.length ? `🙋 **Needs you**\n\n${bullets(stored.brief.owner)}` : "",
           choice === "merge" && stored.rest ? `🧩 **Left for a later milestone**\n\n${stored.rest}` : "",
         ]

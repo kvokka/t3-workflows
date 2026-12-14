@@ -40,7 +40,7 @@ assert.equal(read[0].body, "new, from the owner");
 const childProcess = (await import("node:child_process")).default;
 const { syncBuiltinESMExports } = await import("node:module");
 const { mock } = await import("node:test");
-const { issueComments, unread, comment, abandon, foundIssue, subIssue } = await import("./github.mjs");
+const { BODY_LIMIT, issueComments, unread, comment, abandon, foundIssue, marked, pullRequest, subIssue } = await import("./github.mjs");
 const { readAsked } = await import("./commands.mjs");
 const { epicsIn } = await import("./program-told.mjs");
 const task = marker("epic", "abc", "api");
@@ -89,6 +89,11 @@ mock.method(childProcess, "execFile", (file, args, options, done) => {
   }
   if (line.startsWith("issue comment")) return done(null, `posted-${++posted}`, "");
   if (line.startsWith("issue close")) return closed.push(args[2]), done(null, "", "");
+  if (line.includes("pullRequests(")) {
+    const repository = { id: "r", url: "https://github.com/o/r", defaultBranchRef: { name: "main" }, pullRequests: { nodes: [] } };
+    return done(null, JSON.stringify([{ data: { repository } }]), "");
+  }
+  if (line.startsWith("pr create")) return done(null, args.at(-1), ""); // the body in place of the address, to measure it
   throw new Error(`unexpected gh ${line}`);
 });
 syncBuiltinESMExports();
@@ -118,3 +123,14 @@ const asked = await readAsked("/tmp/o/r", "issue").run();
 assert.deepEqual([asked.found.id, asked.epics, asked.outcome], ["abc", ["abc"], null]);
 const expected = `posted-${posted + 1}`;
 assert.equal(await comment("/tmp/o/r", "issue", marker("epic", "abc", "end", "passed"), "report").run(), expected);
+
+// One argument of gh holds 131071 bytes and GitHub counts characters. A cut ends on a whole character within both.
+const sent = (body) => pullRequest("/tmp/o/r", "work", "head", { title: "Work", body: () => body }).run();
+const wide = await sent("😀漢".repeat(BODY_LIMIT));
+assert.match(wide, /^(😀漢)+$/u);
+assert.ok(Buffer.byteLength(wide) <= 131_071 && Buffer.byteLength(wide) > 131_071 - 7);
+const split = await sent("a" + "😀".repeat(BODY_LIMIT));
+assert.ok(split.isWellFormed() && split.length === BODY_LIMIT - 1);
+const record = marked("漢".repeat(BODY_LIMIT), task);
+assert.match(record, /^漢+… \[text shortened\]\n\n<!--/);
+assert.ok(Buffer.byteLength(record) <= 131_071 && Buffer.byteLength(record) > 131_071 - 3);

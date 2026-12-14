@@ -107,8 +107,9 @@ try {
   }
   reviews = [{ outcome: "failed", reason: "unavailable" }];
   await assert.rejects(run(text, done), /Completion review failed: Session state unknown.*completion-1/);
-  reviews = [{ outcome: "done", value: { gaps: [""] } }];
-  await assert.rejects(run(text, done), /invalid gaps/);
+  // A blank gap is the reviewer's to correct: the result is refused as a submission that does not fit.
+  reviews = [{ outcome: "done", value: { gaps: ["Missing import criterion", " "] } }];
+  await assert.rejects(run(text, done), /Completion review failed: Result missing or invalid.*completion-1/);
   reviews = [];
   override = { instanceId: "local", model: "planner" };
   const checked = await run(text, { ...done, coverage: [page, address] });
@@ -272,11 +273,28 @@ try {
   });
   assert.match(briefs[1], /Missing Export tests/);
   assert.equal(more.task, plan.task);
+  // A file planning may not change goes back to the architect. Restored, the plan stands.
+  let changed;
+  const restored = await run(goal, () => {
+    changed = git(root, "rev-parse", "HEAD");
+    write(root, "PRD.md", "Other work");
+    commit(root);
+    return plan;
+  }, () => {
+    git(root, "revert", "--no-edit", "HEAD");
+    return plan;
+  });
+  assert.match(briefs[1], new RegExp(`workflow refused.*Planning changed PRD.md.*restore the file to ${changed}`));
+  assert.equal(restored.task, plan.task);
+  assert.equal(restored.heads.root, git(root, "rev-parse", branch));
+  // Left as it is, it ends the program with the architect's last turn.
   await assert.rejects(run(goal, () => {
     write(root, "PRD.md", "Other work");
     commit(root);
     return plan;
-  }), /Planning changed PRD.md/);
+  }, plan, plan), /Planning changed PRD.md/);
+  assert.equal(briefs.length, 3);
+  assert.match(notice, /Planning changed files it may not.*plan-files-3/);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

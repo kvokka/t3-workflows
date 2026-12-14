@@ -49,16 +49,20 @@ test("parallel declarations merge unseen rows and replay leaves an unchanged boa
   assert.equal(unseen(await view("client"), "client").length, 0);
 });
 
-test("a reused id cannot pass with a previous answer", async () => {
-  for (const change of [{ need: "JSON" }, { why: "reports" }, { to: "proxy" }]) {
-    const shown = await setup();
-    await ask(shown, { ...csv, ...change });
-    await answer(shown, ready);
-    const rows = await read();
-    assert.equal(rows[0].answer, null);
-    assert.equal(rows[0].seen, false);
-    assert.equal(verdictOf([], rows)[0], "failed");
-  }
+test("an id reused for another recipient cannot pass with a previous answer", async () => {
+  const shown = await setup();
+  await ask(shown, { ...csv, to: "proxy" });
+  await answer(shown, ready);
+  const rows = await read();
+  assert.equal(rows[0].answer, null);
+  assert.equal(rows[0].seen, false);
+  assert.equal(verdictOf([], rows)[0], "failed");
+});
+
+test("a reworded request keeps the wording its answerer saw, its revision and its answer", async () => {
+  const shown = await setup();
+  for (const change of [{ need: "JSON" }, { why: "reports" }]) await ask(shown, { ...csv, ...change });
+  assert.deepEqual(await read(), [{ ...shown[0], seen: true }]);
 });
 
 test("an answer in flight and an old receipt cannot settle a reopened request", async () => {
@@ -75,17 +79,6 @@ test("an answer in flight and an old receipt cannot settle a reopened request", 
   await ask(await read(), csv);
   await answer(await read(), ready);
   assert.equal(verdictOf([], await read())[0], "passed");
-});
-
-test("a reply to a pending request cannot overwrite the answer to its replacement", async () => {
-  await ask(await read());
-  await ask([], csv);
-  const pending = await read();
-  const json = { ...csv, need: "JSON" };
-  await ask(pending, json);
-  await answer(await read(), { ...ready, note: "JSON ready" });
-  await answer(pending, ready);
-  assert.equal((await read())[0].answer.note, "JSON ready");
 });
 
 test("only the exact answer shown to the asker can be acknowledged", async () => {

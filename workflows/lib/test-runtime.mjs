@@ -23,7 +23,7 @@ export const threadShow = (file, args) =>
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, options, done) => {
   if (!threadShow(file, args)) return execFile(file, args, options, done);
-  const thread = { threadId: args[2], status: "completed", activeRunId: null, pendingBackgroundTasks: [] };
+  const thread = { threadId: args[2], status: "completed", activeRunId: null };
   done(null, JSON.stringify({ thread }), "");
 });
 syncBuiltinESMExports();

@@ -112,21 +112,28 @@ export const publish = (root, { path, head }, branch) => Effect.gen(function* ()
 });
 
 // An E2E repair may follow the reviewed product commit. Keep the exact comparison revisions.
+// A commit the Git hooks refuse fails the same on every retry: its repository gets no comparison,
+// and the caller reports the step in `refused`.
 export const publishComparisons = (run, branch, repos) => Effect.gen(function* () {
   const published = Object.create(null);
+  const refused = [];
   const target = `shots/${branch}/${run}`;
   for (const { repo, path, head: accepted, comparison } of repos) {
     if (!comparison) continue;
     const { base, head, description, format, folder, before, after } = comparison;
-    const copy = yield* step(`comparison-commit-${repo}`, { returns: Copy }, Effect.gen(function* () {
+    const copy = yield* step.try(`comparison-commit-${repo}`, { returns: Copy }, Effect.gen(function* () {
       if (!validPair(comparison) || !(yield* ancestor(path, head, accepted)))
         return yield* Effect.fail(new Error(`Comparison does not cover the accepted history of ${repo}`));
       return yield* commitEvidence(run, folder, { [`before.${format}`]: before, [`after.${format}`]: after }, target);
     }));
-    yield* step(`comparison-push-${repo}`, { returns: S.Void }, publish(path, copy, target));
-    published[repo] = { base, head, description, format, sha: copy.head };
+    if (copy.outcome === "failed") {
+      refused.push(`\`${repo}\`: ${publicStep(run, `comparison-commit-${repo}`, "Comparison not committed")}`);
+      continue;
+    }
+    yield* step(`comparison-push-${repo}`, { returns: S.Void }, publish(path, copy.value, target));
+    published[repo] = { base, head, description, format, sha: copy.value.head };
   }
-  return published;
+  return { published, refused };
 });
 
 // A failed capture needs a new session. Keep its result, files and diagnostics, and

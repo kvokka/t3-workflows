@@ -108,11 +108,18 @@ export const architect = (c) =>
           }),
         { ...tell, who: "the architect of the milestone" },
       );
-      heads = yield* step(`plan-files-${k}`, { returns: S.Record(S.String, S.String), retry: READ_RETRY },
+      const files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
         programChanges(setup, branch, prd, planned?.value.done));
+      ({ heads } = files);
       if (planned === null) return yield* end(`the owner ended the program or withdrew the question when the architect gave no result. ${where}`);
       planner = planned.thread;
       found = answered(found, planned.value);
+      // Nothing is asked, reviewed or built on files planning may not change: the architect restores them first.
+      if (files.refused) {
+        said = `The workflow refused this plan. ${files.refused}`;
+        if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `plan-files-${k}`, "Planning changed files it may not"));
+        continue;
+      }
       const open = planned.value.question?.trim();
       if (open) {
         const question = planQuestion({ turn: k, limit: sessions, open, subject: `milestone ${n}`, stop: stopping });
@@ -175,8 +182,6 @@ export const architect = (c) =>
             }),
           });
           if (review.outcome !== "done") return yield* end(`Completion review failed: ${review.notice} ${where}`);
-          if (review.value.gaps.some((gap) => !gap.trim()))
-            return yield* end(`Completion review returned invalid gaps. ${where}`);
           if (review.value.gaps.length) {
             said = `The independent completion review found unfinished work. Plan these gaps.${restore}\n\n${bullets(review.value.gaps)}`;
             if (k === sessions) return yield* end(`${said} ${where}`, undefined, publicStep(run.id, `completion-${k}`, "Goal review found gaps"));

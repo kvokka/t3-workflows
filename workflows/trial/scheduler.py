@@ -69,12 +69,12 @@ echo '{}'""")
     tool("t3", """if test "$1" = thread; then
     test "$2" = show
     status=completed
-    tasks='[]'
+    tasks=
     if test -e "$HOME/writer"; then
         status=waiting
-        tasks='[{"kind":"subagent","description":"writer","taskId":"writer"}]'
+        tasks=',"pendingBackgroundTasks":[{"kind":"subagent","description":"writer","taskId":"writer"}]'
     fi
-    printf '{"thread":{"threadId":"%s","status":"%s","activeRunId":null,"pendingBackgroundTasks":%s}}' "$3" "$status" "$tasks"
+    printf '{"thread":{"threadId":"%s","status":"%s","activeRunId":null%s}}' "$3" "$status" "$tasks"
     exit
 fi
 exec "$HOME/bin/server" "$@"

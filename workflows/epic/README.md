@@ -260,7 +260,7 @@ stateDiagram-v2
   open --> refused: the repository asked refuses, with a reason
   done --> acted: the asker returns a result after seeing the answer
   refused --> acted: the asker returns a result after seeing the answer
-  acted --> open: the request changes
+  acted --> open: its recipient changes
   acted --> [*]: withdrawn
 ```
 
@@ -270,8 +270,9 @@ stateDiagram-v2
   to correct an invalid recipient before the board changes. Each asker uses a distinct id per request across all neighbours. A reply names both `from` and
   `id`. Each request needs nonblank `need` and `why`. Both `done` and `refused` require a nonblank `note`.
   The reviewer checks that each request kept is needed by the code or the reader's task.
-- **A reply belongs to the request shown to the coder.** Changing `to`, `need` or `why` opens a fresh request,
-  as does reopening a withdrawn one, even with the same id. A late reply to the old request leaves the new one
+- **A reply belongs to the request shown to the coder.** Changing `to` opens a fresh request,
+  as does reopening a withdrawn one, even with the same id, while a reworded `need` or `why` leaves the request,
+  the wording its recipient saw and its answer in place. A late reply to the old request leaves the new one
   unanswered. A working repository picks it up in its next round.
 - **The asker acknowledges the answer it saw** when its coder returns a valid result. The board stores each
   request with its answer, revision and receipt in one atomic update. A change to the answer's status or note

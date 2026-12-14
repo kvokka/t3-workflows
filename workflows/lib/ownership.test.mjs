@@ -148,6 +148,12 @@ try {
   });
   await handoff("loop");
   assert.equal(waits, 5);
+  // A parent that never records the start pauses the child, which then goes on at a resume.
+  slot.id = null;
+  waits = -100;
+  await assert.rejects(handoff("loop"), /Resume it, then resume this run/);
+  assert.equal(waits, -77);
+  slot.id = "loop";
   await assert.rejects(handoff("intruder"), /No reservation/);
   await assert.rejects(place("loop", child), /uncommitted/);
   git(worktree, "add", "uncommitted");
@@ -196,14 +202,12 @@ try {
     await assert.rejects(place("new"), /Agent stop unconfirmed.*writer/);
     assert.deepEqual(records.get(`worktrees${worktree}`), ["old"]);
     writer = { ...writer, status: "interrupted", activeRunId: null };
-    await assert.rejects(place("new"), /Agent stop unconfirmed.*writer/);
-    writer.pendingBackgroundTasks = [];
     assert.equal((await place("new")).worktree, worktree);
     await release("new").run();
   }
   // Cancellation can preempt the idle check after the writer returned its result.
   await claim(worktree, { id: "submitted" }).run();
-  const end = { ...cleanup("failed"), attempts: 5 };
+  const end = { ...cleanup("failed"), attempts: 4 };
   runs.set("submitted", cancelled([{ ...agent, status: "completed" }, end]));
   writer = { threadId: "writer", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ kind: "subagent", taskId: "docs" }] };
   const { default: loop } = await import("../review-loop.mjs");
@@ -211,12 +215,19 @@ try {
   for (let n = 0; n < end.attempts; n++) await assert.rejects(cancel(), /Agent stop unconfirmed.*writer/);
   await assert.rejects(place("next"), /Agent stop unconfirmed.*writer/);
   assert.deepEqual(records.get(`worktrees${worktree}`), ["submitted"]);
-  writer.pendingBackgroundTasks = [];
+  delete writer.pendingBackgroundTasks;
   end.attempts--;
   await assert.rejects(place("next"), /Cleanup failed/);
   end.attempts++;
   assert.equal((await place("next")).worktree, worktree);
   await release("next").run();
+  // A failed cleanup of the lessons must leave the checkout free.
+  await place("ended");
+  const { transaction } = T3.store;
+  T3.store.transaction = () => Effect.fail(new Error("Cannot prune lessons"));
+  await assert.rejects(loop.onEnd({ project }, { id: "ended", outcome: "completed" }).run(), /Cannot prune lessons/);
+  T3.store.transaction = transaction;
+  assert.equal(records.has(`worktrees${worktree}`), false);
 
   runs.set("broken", cancelled([cleanup("failed")]));
   await assert.rejects(settled("broken", { every: 1 }).run(), /Cleanup failed/);

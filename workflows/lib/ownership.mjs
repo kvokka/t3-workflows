@@ -49,6 +49,8 @@ export const onBranch = ({ project, common, worktree, branch, base, clean }, hea
 
 // A lost start reply can pause the parent. Only a matching reservation waits for it.
 // The wait survives a restart and ends on cancellation. No checkout is claimed while waiting.
+// A parent that stays paused pauses this run too: its last check fails, and a resume repeats it.
+const HANDOFF_WAITS = 23; // three of a second, then ten minutes
 export const awaitHandoff = ({ run: parent, key }, workflow, id) => Effect.gen(function* () {
   for (let i = 0; ; i++) {
     const ready = yield* step(`handoff/${i}`, { returns: Schema.Boolean }, Effect.gen(function* () {
@@ -58,6 +60,8 @@ export const awaitHandoff = ({ run: parent, key }, workflow, id) => Effect.gen(f
       if (link.id === id) return true;
       if (!(yield* findRun({ workflow, keyPrefix: key }, (r) => r.key === key && r.id === id)))
         return yield* Effect.fail(new Error(`Cannot verify ${workflow} ${key} as ${id}`));
+      if (i >= HANDOFF_WAITS)
+        return yield* Effect.fail(new Error(`Run ${parent} has not recorded that it started ${id}. Resume it, then resume this run.`));
       return false;
     }));
     if (ready) return;
