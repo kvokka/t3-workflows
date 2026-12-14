@@ -47,9 +47,9 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
 3. **The CI.** Read `git show HEAD:t3.json` in the checked place. Its working file must match the commit.
    When the commit has no `ci`, ask the user for the command of the full CI and offer to add it there:
    `{"scripts": [{"name": "ci", "command": "<command>"}]}`. A command given for this run only goes in the input
-   as `"ci"`. The workflow stops the CI at the project's budget, `CI_BUDGET_SECONDS` of its environment (`[env]` of
-   `mise.toml`), 300 seconds when it sets none, and a stopped CI is red: when the project's CI takes longer, say so
-   to the user before you start, since the budget is theirs to raise.
+   as `"ci"`. The workflow stops the CI at the project's budget, and a stopped CI is red ("The budgets of
+   time" in `~/.t3/workflows/review-loop/README.md`): when the project's CI takes longer, say so to the user
+   before you start, since the budget is theirs to raise.
    For a member with shared checks or hooks, run the [standalone member check](../project-bootstrap/gates.md#check-a-standalone-member)
    in the system root. Use `--member <checked place> --base <root ref>` and include `--ci <command>`
    for a one-off gate. Match the returned `project`, `worktree` and `memberHead` to the member you checked.
@@ -69,16 +69,15 @@ and start a run in this thread with the task below, as it stands; ask nothing.` 
        '{$project, $worktree, $thread, $task}')"
    ```
 
-6. Give the user the run id. The run and its questions are on the Workflows page of T3 ("Needs you");
-   `t3 workflow show <run>` prints its steps. Do not wait for the run. Explain that reports stay in T3
-   and never start a chat turn. When following up, read `t3 workflow store list "notifications/$T3CODE_THREAD_ID/" --json`.
-   Check `t3 workflow questions` for current decisions. Saved notices can include questions already answered.
+6. Give the user the run id. The run and its questions are on the Workflows page of T3 ("Needs you").
+   Do not wait for the run. To follow it up, use "Start and follow a run" and "Questions to the owner" in
+   `~/.t3/workflows/README.md`: reports stay in T3 and never start a chat turn, and a saved notice can
+   outlive its question.
 
 ## More rounds
 
-A new run with `"continue": "<run id>"` takes over the ended run's task, reports, reviews, owner answers and base.
-The coder gets the previous CI diagnostics, the last review and the latest handoff. The full history stays in
-`review-loop/runs/<run id>` in the T3 store. The new run has fresh limits and must run its own CI.
+A new run with `"continue": "<run id>"` goes on from an ended run with fresh limits and its own CI:
+"`continue`" in `~/.t3/workflows/review-loop/README.md` says what it takes over.
 If setup failed before `keep-setup` succeeded, continue the last run that saved a checkpoint.
 If none did, start the original task again with its base. In either case, include any follow-up from the
 owner that the checkpoint lacks.
