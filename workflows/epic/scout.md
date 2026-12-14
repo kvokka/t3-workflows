@@ -17,7 +17,7 @@ The main checkout may show another state.
 {{submission}}
 
 - `involved`: whether this repository has to change for the feature.
-- `digest`, at most 40 lines, in the language of the request, for an architect who will not open this repository:
+- `digest`, at most 40 lines, for an architect who will not open this repository:
   - task-specific constraints, including affected consumers and migration risks. Link the project map for stable
     facts. Omit the inventory of tools, tasks, tests, CI and writer duties. Flag gaps that affect this task;
   - what of the feature lands here, as states to reach, and what already exists that it builds on (`file` names);

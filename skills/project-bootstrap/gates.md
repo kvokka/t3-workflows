@@ -12,7 +12,7 @@ so merge its applicable guards, including staged gitleaks, before switching. Pre
 their stages. Use `stage_fixed: true` for deterministic formatters.
 Enforce messages at Git's `commit-msg` stage for humans and agents alike.
 
-Merge the [commit hooks](rules-code.md#commit-hooks) into `.pre-commit-config.yaml` by repository and
+Merge the [commit hooks](rules-code-topics.md#hooksmd) into `.pre-commit-config.yaml` by repository and
 hook id. Keep existing pins and stages. Make setup repeatable in fresh clones and linked worktrees.
 Run `prek prepare-hooks` during setup.
 
@@ -26,16 +26,16 @@ Run `prek prepare-hooks` during setup.
 Exercise real `git commit` in a disposable synthetic clone and a linked worktree using the same setup.
 Verify a bad subject fails specifically at Conventional Commit, a valid subject succeeds, formatting is staged
 and a failing existing guard still blocks. Verify gitleaks runs. Do not put a secret in a fixture.
-For a member with shared checks, exercise a staged `ci-fix` change and its actual commit hook in the
-linked worktree. Require the same verified root SHA in both phases and in CI. Confirm the hook
-refuses a missing or mismatched root. Exercise the member's [manual commit instructions](development.md#manual-commits-with-shared-checks)
-against the [shared check rules](rules-system-topics.md).
+For a member with shared checks, exercise a staged `ci-fix` change, its actual commit hook in the linked
+worktree and the member's [manual commit instructions](development.md#manual-commits-with-shared-checks)
+against the [shared check rule](rules-system-topics.md#checksmd). Confirm the hook refuses a missing or
+mismatched root.
 
 ## Configure the gate
 
-Merge scripts by name in strict JSON `t3.json`. Give every project exactly one nonblank `ci` command
-that runs the full gate. Consolidate any separate system gate into the owning project without losing
-checks. Keep unrelated scripts. Use `runOnWorktreeCreate: true` only for repeatable checkout setup.
+Merge scripts by name in `t3.json`, as [the workflows read it](SKILL.md#what-the-workflows-read).
+Consolidate any separate system gate into the owning project without losing checks. Keep unrelated
+scripts. Use `runOnWorktreeCreate: true` only for repeatable checkout setup.
 
 ```json
 {
@@ -48,15 +48,12 @@ checks. Keep unrelated scripts. Use `runOnWorktreeCreate: true` only for repeata
 ```
 
 1. Give the coder filtered test tasks that reject an empty filter. Prove they select the intended cases.
-   Only the workflow or hosted CI runs full suites and lint. Keep the project's existing limits.
-2. Put all safe mechanical fixes in commit hooks or a dedicated `ci-fix` script. Omit that script if
-   hooks cover them all. On a clean tree it runs only pinned deterministic fixers, stages only the tracked
-   files they fixed by explicit path, and fails on any tool or Git error. No blanket staging, tests,
-   generators, commits or pushes. Separate safe edits from reporting residual lint findings. Where a tool
-   combines these, use its fix-only mode. Keep the full check in CI.
-3. Run all checks in `ci` without modifying tracked files or the index. Use check mode or a disposable copy
-   for a formatter without one. In hosted CI verify the same fixes leave a clean tree and fail on drift.
-   The loop checks the fix step on each new commit and runs the full gate on the final clean SHA.
+   Keep the project's existing limits.
+2. Put all safe mechanical fixes in commit hooks or a dedicated `ci-fix` script, as the
+   [hook rules](rules-code-topics.md#hooksmd) describe. Omit that script if hooks cover them all. Separate
+   safe edits from reporting residual lint findings.
+3. Run all checks in `ci` as the [gate rules](rules-code-topics.md#cimd) describe. In hosted CI verify the
+   same fixes leave a clean tree and fail on drift.
 4. Exercise a fixable violation, a remaining failure and a test that writes a fixture in a disposable project.
    Verify automatic staging is limited to the known fix and a failed test leaves the commit alone. Run full
    checks outside agent sessions. Preserve the failure and its log until the cause is fixed.
@@ -109,7 +106,7 @@ Verify the job rejects each change, even when the gate exits successfully.
 Exercise the [stand contract](development.md#stand) in the root gate. Run the actual `t3.json`
 commands in separate shells with the workflow's minimal environment and isolated service doubles.
 
-- Check both root variables with and without a map. Verify the supplied paths for all mapped services.
+- Check both root variables with and without a map, and the supplied paths for all mapped services.
   In a cloud setup, order builds twice, then change the root SHA and order again. Only the missing
   image should be requested. Only the build process may receive the test token.
 - Start neighbouring IDs. Interrupt one after allocating a resource, then repeat startup with the
@@ -121,6 +118,8 @@ commands in separate shells with the workflow's minimal environment and isolated
 - Check readiness and its timeout, stdout and stderr separately, private state and absence of
   credentials from logs and evidence. Run named tests and discovery without arguments. Verify
   E2E neither starts nor stops services.
+- After each script and each test run, require an empty
+  `git status --porcelain --untracked-files=all` in every worktree of the stand.
 - Fail a test after it changes a synthetic order. Lose its reply and run the same selection as a
   separate invocation on the same stand with the same `EPIC_STATE`. Require the same failure and
   keep each attempt's logs. Repair the defect and verify the selection passes.

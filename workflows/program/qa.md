@@ -59,7 +59,7 @@ milestone counts as not checked.
 - In `checks`, return each planned `id` exactly once with `expected`, `state` (`pass`, `fail` or `blocked`),
   `seen` (what you did and observed or what blocked you), `shot` (path under the evidence folder) and
   `bytes` (the size measured above). Only a blocked check may have an empty path and zero bytes.
-- `report`, in the language of the task, a few lines for the owner: what a user sees and can do now, what falls short
+- `report`, in {{ownerLanguage}}, a few lines for the owner: what a user sees and can do now, what falls short
   of the task, and what the task asks to see that you had no door to.
 
 ## The milestone's task

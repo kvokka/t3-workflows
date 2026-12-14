@@ -6,7 +6,7 @@ on:
     branches: [master]
     paths: &paths
     - .github/workflows/t3-workflows.yaml
-    - .review-guard.json
+    - .read-guard.json
     - tools/t3-context.py
     - tools/t3_context_index.py
     - tests/test_t3_context.py

@@ -91,7 +91,7 @@ try {
       const prompt = briefs["coder-1"];
       assert.match(prompt, /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
       if (provider === coder) assert.match(prompt, /create_goal.*update_goal.*fork_turns="none".*reasoning_effort.*low.*medium.*high/s);
-      else assert.doesNotMatch(prompt, native);
+      else assert.ok(!native.test(prompt) && /prompt cache lasts five minutes/.test(prompt)); // each provider gets its own file
       assert.match(prompt, new RegExp("before-after:before-after.*`" + helper + "`.*both commit IDs", "s"));
       assert.match(prompt, /Check the evidence and\s+diff yourself/);
       for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /review record.*new evidence/s);

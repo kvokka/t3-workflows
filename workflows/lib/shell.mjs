@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { TREE_STATUS, scriptsIn, stateOf } from "./project.mjs";
 import { live } from "./live.mjs";
+import { ownerLanguage } from "./owner-language.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { discardCopies, runFiles } from "./run-files.mjs";
 import { step } from "./step.mjs";
@@ -203,15 +204,17 @@ export const readPrompts = (folder, names) =>
     const shared = {
       publication: "publication", reviewPolicy: "review", hintsPolicy: "hints", observations: "observations",
       spending: "spending", submission: "submission", taskSize: "task-size", questionFormat: "question",
+      planFindings: "plan-findings", planHints: "plan-hints", milestoneStates: "milestone-states", ownerWords: "owner-words",
     };
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
       let prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
-      for (const [key, file] of Object.entries(shared)) {
+      for (const key of [...Object.keys(shared), "ownerLanguage"]) { // a shared rule can name the language
         const slot = `{{${key}}}`;
         if (!prompt.includes(slot)) continue;
-        loaded[key] ??= readFile(new URL(`./${file}.md`, import.meta.url), "utf8");
-        prompt = prompt.replace(slot, (await loaded[key]).trim());
+        loaded[key] ??= key in shared ? readFile(new URL(`./${shared[key]}.md`, import.meta.url), "utf8") : ownerLanguage(folder);
+        const text = (await loaded[key]).trim();
+        prompt = prompt.replaceAll(slot, () => text);
       }
       return [name, prompt];
     })));
@@ -490,11 +493,8 @@ export const invalidLimits = ({ milestones, ciCycles, reviews }) => {
 export const LoopResult = S.Struct({
   disposition: S.Literals(["passed", "stopped"]),
   outcome: S.String,
-  worktree: S.NullOr(S.String),
-  branch: S.NullOr(S.String),
-  head: S.NullOr(S.String),
+  worktree: S.NullOr(S.String), branch: S.NullOr(S.String), head: S.NullOr(S.String),
   rootHead: S.optional(S.String), // the root commit used by a member that passed
   comparison: S.optional(Comparison),
-  score: S.NullOr(S.Number),
-  summary: S.NullOr(S.String),
+  score: S.NullOr(S.Number), summary: S.NullOr(S.String),
 });
