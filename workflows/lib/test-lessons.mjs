@@ -42,7 +42,7 @@ const record = (name, options, body) => Effect.tap(step(name, options, body), (r
   Effect.sync(() => journal.set(name, row.outcome === "failed" ? row : fromText(row.value))));
 T3.step = fakeStep(record);
 const session = (id, { cwd = project, branch = "main", base = "start", epic, shared, worktree = cwd, query = task, answers = [], ci = "check", begun } = {}) =>
-  lessons({ input: { project: cwd, epic, ci }, run: { id }, setup: { worktree, branch, base, shared }, task: query, answers, begun });
+  lessons({ input: { project: cwd, epic, ci }, run: { id }, setup: { project: cwd, worktree, branch, base, shared }, task: query, answers, begun });
 const recall = (who, name = "reviewer-1") => who.recall(name).run();
 const learn = async (who, items = [report], name = "coder-1", brief) => {
   if (brief) who.recordBrief(brief);

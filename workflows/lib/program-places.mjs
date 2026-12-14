@@ -33,23 +33,18 @@ export const home = (path, branch, builds) =>
     return yield* switchTo(path, branch, current.branch);
   });
 
-export const checkMap = ({ root, goal }, head, setup) => Effect.tryPromise({
-  try: async () => {
-    const { repos } = await mapAt(root, false, head, goal);
-    requireMembers(setup.places, repos);
-    for (const [name, path] of Object.entries(setup.repos ?? {}))
-      if (name !== "root" && path !== repos[name].path)
-        throw new Error(`Restore the path for ${name} in epic.json. Expected ${path}.`);
-  },
-  catch: (cause) => cause,
+export const checkMap = ({ root, goal }, head, setup) => tryPromise(async () => {
+  const { repos } = await mapAt(root, false, head, goal);
+  requireMembers(setup.places, repos);
+  for (const [name, path] of Object.entries(setup.repos ?? {}))
+    if (name !== "root" && path !== repos[name].path)
+      throw new Error(`Restore the path for ${name} in epic.json. Expected ${path}.`);
 });
 
 export const sourcesOf = (root, branch, issue, base, options) => Effect.gen(function* () {
   const bodies = yield* ownComments(root, issue);
   const records = yield* Effect.try({ try: () => basesFrom(branch, bodies), catch: (cause) => cause });
-  const plan = yield* Effect.tryPromise({
-    try: () => selectProjects(root, branch, records, base, options), catch: (cause) => cause,
-  });
+  const plan = yield* tryPromise(() => selectProjects(root, branch, records, base, options));
   const repos = Object.fromEntries(Object.entries(plan.repos).map(([name, repo]) => [name, repo.path ?? repo]));
   return { ...plan, records, repos, bodies };
 });

@@ -39,13 +39,8 @@ const prune = (entry, notes, remove) => {
 // The journal owns the counts. Bridge only the gap between a store commit and its acknowledgement.
 // The loop writes serially, so only its last write can still be waiting for acknowledgement.
 const receipt = (id) => T3.store.entry(`review-loop/receipt/${id}`, S.Struct({ name: S.String, counts: Counts }));
-// Private offers have no readers after this run. Release their keys without losing a withdrawal.
-export const finishLessons = (project, id) => T3.store.transaction(Effect.gen(function* () {
-  const entry = book(project);
-  const { notes } = yield* read(entry);
-  yield* prune(entry, notes, (n) => n.run === id && unconfirmed(n));
-  yield* receipt(id).delete;
-}));
+// The owner's decision: an offer outlives its run, or the memory between runs would wait for a rare confirmation.
+export const finishLessons = (id) => receipt(id).delete;
 const once = (run, name, prepare) => step.try(name, { returns: Counts }, Effect.gen(function* () {
   const last = receipt(run.id);
   const previous = Option.getOrNull(yield* last.get);
@@ -184,21 +179,19 @@ const inspect = ({ setup, input }, head, visible, reports = []) => Effect.gen(fu
   const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
   const paths = yield* policyFiles(cwd);
   const evidence = new Set(reports.map((r) => r.evidence.trim()));
-  const hashes = yield* Effect.tryPromise({
-    try: async () => {
-      const root = await realpath(cwd);
-      const map = new Map();
-      for (const name of new Set([...paths, ...files.filter((f) => tracked.includes(f))]))
-        map.set(name, await fingerprint(root, name, evidence));
-      return map;
-    },
-    catch: (error) => error,
+  const hashes = yield* tryPromise(async () => {
+    const root = await realpath(cwd);
+    const map = new Map();
+    for (const name of new Set([...paths, ...files.filter((f) => tracked.includes(f))]))
+      map.set(name, await fingerprint(root, name, evidence));
+    return map;
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
-  // A standalone member pins a root commit. Its rules count, as an epic's do, not the commit.
+  // A standalone member pins a root commit. Its rules count, as an epic's do, not the commit. The root's own
+  // rules are among its files above, so its loop in an epic shares hints with a loop that runs there alone.
   const pinned = setup.shared && (yield* tryPromise(() => systemIn(setup.shared.root, setup.shared.head)));
-  const shared = input.epic?.rulesStamp ?? (pinned && rulesStamp(pinned));
-  if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== shared)
+  const shared = input.epic?.repo === "root" ? undefined : input.epic?.rulesStamp ?? (pinned && rulesStamp(pinned));
+  if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== input.epic.rulesStamp)
     return yield* Effect.fail(new Error("The shared rules changed during this wave"));
   const ci = input.ci ?? (yield* tryPromise(() => gateIn(cwd, head, true))).ci;
   // Only what binds every run of the project. A run's own answers and handoff would end the hint with the run.
@@ -229,7 +222,6 @@ const hits = (n, query) => {
   const terms = words(`${n.symptom} ${n.when} ${n.action}`).filter((w) => w.length >= 3 && w.length <= 64 && !generic.has(w));
   return new Set([...terms, ...n.files.map(normalize)].filter((w) => query.has(w))).size;
 };
-const eligible = (v, run) => !v.withdrawn && (v.n.run === run.id || v.confirmations.length > 0);
 const textOf = (hints) => hints.map((h) => JSON.stringify(h)).join("\n") || "(none)";
 const select = (ranked) => {
   const hints = [];
@@ -259,7 +251,7 @@ const relevant = (notes, include) => {
 // Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths.
 const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
   const none = { shown: 0, invalidated: 0, hints: [] };
-  const entry = book(ctx.input.project);
+  const entry = book(ctx.setup.project);
   const before = yield* read(entry);
   if (!before.notes.length) return none;
   const { worktree, base } = ctx.setup;
@@ -277,18 +269,18 @@ const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
       for (const w of words(path)) query.add(w);
     }
   }
-  const notes = relevant(before.notes, (n) => (n.run === ctx.run.id || n.confirmations.length) && hits(n, query));
+  const notes = relevant(before.notes, (n) => hits(n, query));
   if (!notes.length) return none;
   const visible = yield* scoped(ctx.setup, head, notes);
   const { matching, changed } = yield* inspect(ctx, head, visible);
   if ((yield* read(entry)).revision !== before.revision)
     return yield* Effect.fail(new Error("Hints changed during lookup"));
-  const ranked = available(matching).filter((v) => eligible(v, ctx.run)).map(({ n, confirmations, recent }) => {
+  const ranked = available(matching).map(({ n, confirmations, recent }) => {
     const { id, when, symptom, action, files, source } = n;
     return { identity: key(n), hits: hits(n, query), count: confirmations.length, recent, row: { id, when, symptom, action, files, source } };
   });
   const hints = select(ranked.filter((r) => r.hits));
-  const invalidated = changed.filter((v) => eligible(v, ctx.run) && hits(v.n, query)).length;
+  const invalidated = changed.filter((v) => hits(v.n, query)).length;
   return { shown: hints.length, invalidated, hints };
 });
 
@@ -300,12 +292,12 @@ const candidates = ({ projects, branch, root, task }) => Effect.gen(function* ()
   const query = new Set(words(task));
   let epic;
   for (const { repo, project, worktree } of projects) {
-    const entry = book(project);
+    const entry = book(yield* tryPromise(() => realpath(project)));
     const before = yield* read(entry);
     const notes = relevant(before.notes, (n) => !n.transient && independent(n, n.confirmations) >= STABLE);
     if (!notes.length) continue;
     if (root) epic ??= { rulesRoot: root, rulesStamp: rulesStamp(yield* rulesOf(root)) };
-    const input = { project, epic };
+    const input = { project, epic: epic && { ...epic, repo } };
     const setup = { worktree, branch };
     const ctx = { setup, input };
     const head = yield* headOf(ctx);
@@ -349,7 +341,7 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
     } else {
       // A coder can disprove a hint by changing its file. Restoring that file must not restore the hint.
       const candidates = r.kind === "withdraw" ? [...matching, ...invalidated] : matching;
-      const view = candidates.find((v) => v.n.id === r.id && eligible(v, run));
+      const view = candidates.find((v) => v.n.id === r.id && !v.withdrawn);
       if (!view || changed.has(r.id)) continue;
       const { n, confirmations } = view;
       if (r.kind === "withdraw") {
@@ -359,10 +351,11 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
         const proof = proofOf(n.files, r.evidence);
         if (!proof || proof === n.proof || n.confirmations.some((c) => c.proof === proof || c.run === run.id) ||
             n.confirmations.length >= LIMIT) continue;
-        // The next session can corroborate a first report. Only another run earns a longer lifetime.
+        // The next session of its run can corroborate a first report, once. The owner's decision: that earns the
+        // same week as another run's word, so a hint a run found true is there for the runs after it.
         if (n.run === run.id && (confirmations.length || n.source.startsWith(`${run.id}/${name}/`))) continue;
         const days = independent(n, confirmations) + 1 >= STABLE ? 30 : 7;
-        const expires = n.transient || n.run === run.id ? view.expires : at + days * 24 * HOUR;
+        const expires = n.transient ? view.expires : at + days * 24 * HOUR;
         const confirmation = { ...here, run: run.id, proof, at, expires };
         changed.set(n.id, { ...n, expires: Math.max(n.expires, expires), confirmations: [...n.confirmations, confirmation] });
         counts.confirmed++;
@@ -388,7 +381,7 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
   const reports = observations.slice(0, 3).flatMap((r, i) => valid(r, session)
     ? [{ ...r, index: i + 1, files: r.files && [...new Set(r.files)].sort() }] : []);
   if (!reports.length) return Effect.succeed(counts);
-  const entry = book(ctx.input.project);
+  const entry = book(ctx.setup.project);
   const before = yield* read(entry);
   const targets = before.notes.filter((n) => reports.some((r) => r.kind === "offer" ? key(n) === key(r) : n.id === r.id));
   // Reuse only ancestry for this snapshot. Recheck the checkout and all mutable evidence.
@@ -413,7 +406,7 @@ export const lessons = (ctx) => {
   let first = true;
   let session;
   const recall = (name, feedback = {}) => Effect.gen(function* () {
-    if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.input.project)));
+    if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.setup.project)));
     first = false;
     const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY }, lookup(ctx, feedback));
     const hints = result.outcome === "done" ? result.value.hints : [];

@@ -1,6 +1,6 @@
 // The hints in a wave of an epic and in a round of the review loop, on the stage of lib/test-lessons.mjs.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fakeAgent, fakeStart, fakeStep, records } from "./test-runtime.mjs";
@@ -16,7 +16,9 @@ const loop = (await import("../review-loop.mjs")).default;
 const rule = "engineering/system/rules/lint.md";
 const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
 const summarizer = { instanceId: "local", model: "summary" };
-const input = { project, task, ci: "check", reviews: 1, summarizer };
+// The loop is given another spelling of the project's path than the sessions that read its hints.
+symlinkSync(project, join(root, "alias"));
+const input = { project: join(root, "alias"), task, ci: "check", reviews: 1, summarizer };
 let head; // the commit of the project that the round below works on
 
 test("a hint of a loop in an epic holds while the rules its wave gave it stand: the overview may change, a topic of the rules may not", async () => {
@@ -72,7 +74,7 @@ test("a member alone pins a root commit: a later root commit with the same rules
   assert.equal(await recall(session("ruled", pin())), "(none)");
 });
 
-test("every session of a round, its retries included, looks hints up and has its observations recorded, and the end of the run publishes them once the store takes them", async () => {
+test("every session of a round, its retries included, looks hints up and has its observations recorded, and the end of the run leaves its offers and drops its receipt", async () => {
   records.clear();
   head = git(project, "rev-parse", "HEAD").toString().trim();
   const lookups = [];
@@ -107,33 +109,21 @@ test("every session of a round, its retries included, looks hints up and has its
   assert.equal(journal.get("lessons-reviewer-1-again").rejected, 1);
   assert.match(await recall(session("reader")), /retry\/coder-1-again\/1@/);
   assert.ok(book().notes.some((n) => n.source.includes("retry/reviewer-1-again/2@")));
-  const storeEntry = T3.store.entry;
-  T3.store.entry = (k, schema) => k.startsWith("review-loop/hints/")
-    ? { ...storeEntry(k, schema), set: () => Effect.fail(new Error("storage unavailable")) } : storeEntry(k, schema);
-  try {
-    await assert.rejects(loop.onEnd(input, { id: "retry", outcome: "completed" }).run(), /storage unavailable/);
-    assert.ok(records.has("review-loop/receipt/retry"));
-  } finally {
-    T3.store.entry = storeEntry;
-  }
+  assert.ok(records.has("review-loop/receipt/retry"));
   await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
   assert.ok(!records.has("review-loop/receipt/retry"));
-  assert.equal(book().notes.length, 1);
+  assert.equal(book().notes.length, 2);
 });
 
-test("a later run reads what that run published, ending that run again changes nothing, and a cancelled run publishes nothing", async () => {
+test("a later run reads the offer nobody confirmed that the ended run left, and a cancelled run leaves its own too", async () => {
   T3.step = fakeStep(record);
-  const nextLoop = session("next", { base: head });
-  assert.match(await recall(nextLoop, "coder-1"), /retry\/coder-1-again\/1@/);
-  assert.equal((await learn(nextLoop, [{ ...lint, evidence: last }])).accepted, 1);
-  const updated = book().revision;
-  await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
-  assert.equal(book().revision, updated);
-  assert.match(await recall(nextLoop), /next\/coder-1\/1@/);
+  const nextLoop = session("next", { base: head, query: "Lint the acceptance module" });
+  assert.match(await recall(nextLoop, "coder-1"), /retry\/reviewer-1-again\/2@/);
+  assert.equal((await learn(nextLoop, [{ ...lint, symptom: "Clippy misses the module", evidence: last }])).accepted, 1);
   process.env.PATH = `${root}:${process.env.PATH}`;
   writeFileSync(join(root, "t3"), `#!/bin/sh
 echo '{"steps":[]}'
 `, { mode: 0o755 });
   await loop.onEnd(input, { id: "next", outcome: "cancelled" }).run();
-  assert.equal(book().notes.length, 1);
+  assert.equal(book().notes.length, 3);
 });

@@ -452,7 +452,8 @@ python3 tools/t3-context.py --check && python3 tests/test_t3_context.py
 node --test homedir/dot_t3/workflows/lib/*.test.mjs
 ```
 
-CI repeats the whole suite with `T3_TEST_EFFECT` pointing to a temporary installation of Effect.
+CI repeats the whole suite with `T3_TEST_EFFECT` pointing to a temporary installation of Effect,
+then runs the hooks test and the scheduler trial below.
 See [t3-workflows.yaml](../../../.github/workflows/t3-workflows.yaml) for the commands.
 Real codecs check agent replies, child inputs, step results and store reads and writes across pauses.
 Both modes simulate T3 and GitHub. The replay helper checks step names within each pass and reuses

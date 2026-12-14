@@ -113,3 +113,17 @@ test("with no pending publication, that milestone reopened requires replanning, 
   assert.equal(closes, 1);
   assert.ok(pulls[0].isDraft && pulls[0].body.includes(ticket) && !pulls[0].body.includes("Closes"));
 });
+
+test("a milestone merged with a part left out names that part on the issue of the next one, which its own issue then points to", async () => {
+  await program.onEnd(input, { id: "replan", outcome: "failed" }).run();
+  Object.assign(milestone, { state: "CLOSED", stateReason: "COMPLETED" });
+  milestone.comments[0].body = closureMark("aaaa", "m1", "merge", false, [{ repo: "root", head }], "the cart");
+  const partial = replay();
+  T3.agent = partial.agent(() => ({ outcome: "done", value: { done: false, title: "Cart", task: "Sell from a cart", note: "" } }));
+  const journalled = T3.step;
+  T3.step = fakeStep((name, options, body) => name === "loop-2/branch" ? Effect.fail(new Error("interrupted")) : journalled(name, options, body));
+  await assert.rejects(partial.run(program.body({ ...input, program: "aaaa" }, { id: "partial" })), /interrupted/);
+  const next = [...hub.issues.values()].find((i) => i.title === "Milestone 2: Cart");
+  assert.match(next.body, new RegExp(`The milestone before it, ${ticket}, was built in part and left out: the cart\n`));
+  assert.equal(milestone.comments.at(-1).body, `🧩 The milestone after this one: ${next.url}\n\n<!-- t3 program aaaa m2 after -->`);
+});

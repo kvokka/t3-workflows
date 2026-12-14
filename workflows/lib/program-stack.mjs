@@ -176,7 +176,7 @@ export const standUp = (c, stored, tag) =>
 const Down = S.Struct({ stopped: S.Boolean, said: S.String });
 const tryDown = (runId, prints) =>
   Effect.gen(function* () {
-    const stands = yield* T3.store.entries(`stands/${runId}/`, Stand);
+    const stands = yield* T3.store.entries(`stands/${runId}/`, Active);
     if (stands.length === 0) return null;
     const left = [];
     const warnings = [];

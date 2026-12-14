@@ -9,7 +9,6 @@ import {
   journal, session, recall, learn, book, firstId,
 } from "./test-lessons.mjs";
 
-const { finishLessons } = await import("./lessons.mjs");
 let hour = 0;
 const ms = 3600000;
 mock.method(Date, "now", () => hour * ms);
@@ -48,7 +47,7 @@ test("offers that differ only in the order of their files are one", async () => 
   assert.equal((await learn(multiple, [withRules, { ...withRules, files: withRules.files.toReversed() }])).accepted, 1);
 });
 
-test("an offer counts once, stays private to its run, and neither its own evidence nor its action or a claim about CI confirms it", async () => {
+test("an offer counts once, reaches another run unconfirmed, and neither its own evidence nor its action or a claim about CI confirms it", async () => {
   records.clear();
 
   // Each run has its own answers of the owner and its own private handoff.
@@ -57,26 +56,26 @@ test("an offer counts once, stays private to its run, and neither its own eviden
   assert.deepEqual(await learn(first, [report, duplicate, { ...report, action: "Another action" }, report]),
     { proposed: 4, accepted: 1, rejected: 3, confirmed: 0, reused: 0, withdrawn: 0 });
   assert.equal(book().notes.length, 1);
-  assert.equal(await recall(session("unconfirmed")), "(none)");
   assert.equal((await learn(session("copy"), [duplicate])).confirmed, 0);
   const offered = await recall(first);
   id = firstId(offered);
   assert.match(offered, /Use the acceptance task.*first\/coder-1\/1@/);
+  assert.equal(await recall(session("unconfirmed")), offered);
   assert.equal(journal.get("hints-reviewer-1").shown, 1);
   assert.equal((await learn(session("unseen"), [withdraw(id), confirm(id)])).rejected, 2);
   assert.equal((await learn(first, [confirm(id)], "another")).rejected, 1);
   const revision = book().revision;
   assert.equal((await learn(first, [confirm(id, evidence), confirm(id, report.action), confirm(id, "The full CI passed")], "reviewer-1")).rejected, 3);
   assert.equal(book().revision, revision);
-  assert.equal(await recall(session("private")), "(none)");
 });
 
-test("evidence that hint's run was already shown does not confirm it, a later session of the run confirms it once, and a third adds nothing", async () => {
+test("evidence that hint's run was already shown does not confirm it, a later session of the run confirms it once for a week, and a third adds nothing", async () => {
   const shared = (await recall(first, "coder-2")) + `\nThe full CI printed ${extra}\nThe owner wrote ${more}`;
   assert.equal((await learn(first, [confirm(id, extra), confirm(id, more)], "coder-2", shared)).rejected, 2);
   await recall(first, "reviewer-2");
   assert.deepEqual(await learn(first, [confirm(id), confirm(id), withdraw("unknown")], "reviewer-2"),
     { proposed: 3, accepted: 1, rejected: 2, confirmed: 1, reused: 0, withdrawn: 0 });
+  assert.equal(book().notes[0].expires, 7 * 24 * ms);
   await recall(first, "coder-3");
   assert.equal((await learn(first, [confirm(id, more)], "coder-3")).confirmed, 0);
 });
@@ -98,7 +97,6 @@ test("each further run that confirms that hint lengthens its life, and a book wh
   hour = 45;
   const second = session("second");
   await recall(second);
-  assert.equal(book().notes[0].expires, 48 * ms);
   assert.deepEqual(await learn(second, [confirm(id, extra), confirm(id, more)], "reviewer-1"),
     { proposed: 2, accepted: 1, rejected: 1, confirmed: 1, reused: 1, withdrawn: 0 });
   assert.equal(book().notes[0].expires, (45 + 7 * 24) * ms);
@@ -230,18 +228,6 @@ test("an acknowledgement lost after publication changes nothing on the retry, an
   assert.equal((await learn(session("reoffer"), [report])).rejected, 1);
   assert.equal((await learn(fast, [withdraw(originalId)], "reviewer-1")).withdrawn, 1);
   assert.equal(book().notes[0].withdrawn.length, 1);
-});
-
-test("a withdrawal alone keeps the key reserved, and closing one run does not discard a concurrent run's private offer", async () => {
-  records.clear();
-  const withdrawing = session("withdrawing");
-  await learn(withdrawing);
-  await learn(withdrawing, [withdraw(firstId(await recall(withdrawing)))], "reviewer-1");
-  const concurrent = session("concurrent");
-  await learn(concurrent, [{ ...report, symptom: "Other integration symptom" }]);
-  await finishLessons(project, "withdrawing").run();
-  assert.equal((await learn(session("again"), [report])).rejected, 1);
-  assert.match(await recall(concurrent), /Other integration symptom/);
 });
 
 test("a hint and its withdrawal reach the main branch only with the merge of their milestone branch", async () => {

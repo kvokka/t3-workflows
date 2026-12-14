@@ -171,13 +171,10 @@ const coders = {
 };
 globalThis.Schema = new Proxy(function () {}, { get: (_, name) => coders[name] ?? Schema, apply: () => Schema });
 
-// As T3's codec does, the store drops a field its entry's schema lacks; without Effect, only at the top level.
-const known = (schema) => (value) => {
-  const kept = structuredClone(value);
-  if (Object.hasOwn(schema, "fields") && kept && typeof kept === "object")
-    for (const key of Object.keys(kept)) if (!Object.hasOwn(schema.fields, key)) delete kept[key];
-  return kept;
-};
+// T3's codec drops a field its entry's schema lacks, so such a write is lost unseen. The store here refuses it;
+// without Effect, only at the top level.
+const closed = { onExcessProperty: "error" };
+const known = (schema) => (value) => structuredClone(coders.decodeSync(schema)(value, value && typeof value === "object" ? closed : undefined));
 let storeCodec = (schema) => ({ encode: known(schema), decode: known(schema) });
 // Contract runs load the same Schema codecs as T3, only in the isolated test process.
 if (process.env.T3_TEST_EFFECT) {
@@ -187,7 +184,7 @@ if (process.env.T3_TEST_EFFECT) {
     const codec = real.fromJsonString(real.toCodecJson(schema));
     const encode = real.encodeSync(codec);
     const decode = real.decodeSync(codec);
-    return { encode: (value) => JSON.parse(encode(value)), decode: (value) => decode(JSON.stringify(value)) };
+    return { encode: (value) => JSON.parse(encode(value, closed)), decode: (value) => decode(JSON.stringify(value), closed) };
   };
   Schema = {
     ...real,

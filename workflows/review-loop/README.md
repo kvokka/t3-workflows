@@ -144,13 +144,17 @@ The code is [`lib/lessons.mjs`](../lib/lessons.mjs). The sessions get [the hint 
   session that gets one verifies it against the work and the rules before use. It cannot change the rules,
   the CI or the review decision. Its text stays out of reports, questions and GitHub. Workflow shortcomings
   go in `process`.
-- **Offer, confirm, withdraw.** Only the originating run sees a new hint. Another session of that run confirms it by
-  its displayed ID and a whole line from its files as fresh evidence, which opens the hint to other runs.
-  A withdrawal names what disproved it, takes precedence over a confirmation and suppresses matching offers
-  until expiry. A run that ends removes its unconfirmed offers.
-- **Scope.** A hint belongs to one project. One left at the loop's base stays on its branch. One on a later
-  commit follows that commit into its descendants, including the next milestone after a fast-forward.
-  A squash alone carries none. A detached checkout shares nothing.
+- **Offer, confirm, withdraw.** A new hint reaches every later session it matches, in its own run and in
+  others, confirmed or not, and outlives the run that offered it. The owner chose this: waiting for a
+  confirmation kept most hints from ever reaching the next run. A session confirms a hint by its displayed ID
+  and a whole line from its files as fresh evidence. In the hint's own run one other session can do that,
+  while nobody has confirmed it yet. A withdrawal names what disproved it, takes precedence over a
+  confirmation and suppresses matching offers until expiry.
+- **Scope.** A hint belongs to one project, whichever way a run spells its path. A standalone loop in a root
+  shares hints with the loops an epic runs there. One left at the loop's base stays on its branch. One on a
+  later commit follows that commit into its descendants, including the next milestone after a fast-forward.
+  A squash alone carries none: the owner keeps this while pull requests land as merge commits. A detached
+  checkout shares nothing.
 - **What invalidates it.** The cited files, the CI command and the instructions the
   session works under must still match: agent instructions, hooks, system and shared rules, recorded decisions
   and the project's guides under `engineering/`. Mark any other binding guide with the Git attribute `t3-rule`,
@@ -158,8 +162,9 @@ The code is [`lib/lessons.mjs`](../lib/lessons.mjs). The sessions get [the hint 
   Without a development guide at the standard path or files marked this way, the loop checks every `.md` file
   Git lists except the system overview. While the shared rules differ from the wave's snapshot, the loop
   neither gives hints nor saves observations.
-- **Lifetime.** A transient hint lasts 6 hours, an ordinary one 48 hours. Confirmation in another run gives an
-  ordinary hint 7 days, then 30 days from each further run's confirmation. A read never extends its life.
+- **Lifetime.** A transient hint lasts 6 hours, an ordinary one 48 hours. A confirmation gives an ordinary
+  hint 7 days, in its own run as in another, so that what a run found true is there for the runs after it.
+  From the second other run on, each confirmation gives 30 days. A read never extends its life.
   A project keeps up to 48 hints.
 - **Selection.** A brief gets at most three hints in 1,400 characters, matched against the task, the paths
   changed since the review base, the latest blocking findings and a failed CI or fixer.
@@ -250,7 +255,8 @@ An epic starts each loop at the verified plan or seam commit. Only an epic
 unfinished edits. The run creates no worktree or branch and pushes and merges nothing.
 
 The loop verifies the assigned checkout, branch and ancestry from the base before coding, review and
-each additional check. Rewriting away the base stops the loop even on a branch of the same name.
+each additional check. Rewriting away the base fails that check even on a branch of the same name, and the
+run pauses at its step.
 
 At setup and before every cycle or confirmation, the loop reads `ci` and optional `ci-fix` from the
 candidate commit. Its strict JSON `t3.json` must match the working file. A local or ignored file alone
@@ -300,6 +306,8 @@ concerns. A report over 3,000 characters goes to the loop's summarizer in full.
 
 Otherwise a summarizer uses the previous summary, outstanding review, evidence links, owner answers and
 rounds since that summary to report what is done, what stays open, what the owner decided and what comes next.
+The owner keeps it for every run outside an epic, however short: the summary goes into the notification and
+onto GitHub, and a coder's raw report must reach neither.
 A run that added no report since that summary starts no summarizer and keeps the summary it inherited, if any.
 T3 [saves the report](../README.md#start-and-follow-a-run) under the starting thread id when supplied.
 If the summary session fails, the report names its failure class

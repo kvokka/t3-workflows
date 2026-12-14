@@ -90,7 +90,8 @@ test("of two aliases that pass the first read together one wins, and only its co
   await assert.rejects(place("forged", { waited: { run: first } }), /did not hand/);
   await release(first).run();
 
-  records.set(keptKey(first), { ...setup, task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1 });
+  const { project: _, ...kept } = setup;
+  records.set(keptKey(first), { ...kept, task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1 });
   runs[first] = cancelled([{ name: "onEnd", status: "completed" }]);
   const previous = await inherit(first).run();
   assert.deepEqual(await place("next", { worktree: alias }, previous), setup);
@@ -229,10 +230,11 @@ test("a cancel that preempts the idle check waits for the writer's background wo
 
 test("a failed cleanup of the lessons leaves the checkout free", async () => {
   await place("ended");
-  const { transaction } = T3.store;
-  T3.store.transaction = () => Effect.fail(new Error("Cannot prune lessons"));
-  await assert.rejects(loop.onEnd({ project }, { id: "ended", outcome: "completed" }).run(), /Cannot prune lessons/);
-  T3.store.transaction = transaction;
+  const { entry } = T3.store;
+  T3.store.entry = (key, schema) => key.startsWith("review-loop/receipt/")
+    ? { delete: Effect.fail(new Error("Cannot drop the receipt")) } : entry(key, schema);
+  await assert.rejects(loop.onEnd({ project }, { id: "ended", outcome: "completed" }).run(), /Cannot drop the receipt/);
+  T3.store.entry = entry;
   assert.equal(records.has(`worktrees${worktree}`), false);
 });
 

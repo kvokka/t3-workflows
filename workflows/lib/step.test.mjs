@@ -74,10 +74,10 @@ test("the fake Effect and step keep T3's line between a failure and a defect, an
   assert.deepEqual(order, [1, -1, 2, -2, 3, 4, -3, -4]);
 });
 
-test("the fake store drops a field its entry's schema lacks", async () => {
+test("the fake store refuses a field its entry's schema lacks, which T3 would drop unseen", async () => {
   const narrow = T3.store.entry("narrow", Schema.Struct({ title: Schema.String }));
-  await narrow.set({ title: "kept", extra: "dropped" }).run();
-  assert.deepEqual((await narrow.get.run()).value, { title: "kept" });
+  await assert.rejects(async () => narrow.set({ title: "kept", extra: "lost" }).run(), /extra/);
+  assert.equal(await narrow.get.run(), null);
 });
 
 test("the fake store hands out copies and rolls a failed transaction back, and the fake journal replays a settled step and refuses a second one of its name", async () => {

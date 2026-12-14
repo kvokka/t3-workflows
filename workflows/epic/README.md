@@ -279,7 +279,9 @@ stateDiagram-v2
 - **After the loops, the run settles the board.** The loops that owe an answer go on first, then those with an
   answer they have not acted on, within [the limit](../README.md#limits). A request still without an answer
   then fails the epic, whose outcome names it; an answer not acted on fails the epic too. A request to a
-  repository that has no task in the epic never gets one.
+  repository that has no task in the epic never gets one. A loop that goes on for an answer runs its whole
+  round, CI and review included, even when its coder changes nothing: the owner keeps the review as the one
+  check that the coder took the answer into account.
 
 The architect is not asked: an additive request between two repositories is theirs to settle.
 

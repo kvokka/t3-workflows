@@ -54,7 +54,7 @@ export default workflow(
           if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
         }
         // Last, so a failure here leaves the checkout free and the owner told.
-        yield* finishLessons(input.project, end.id);
+        yield* finishLessons(end.id);
       }),
   },
   (input, run) =>
@@ -81,7 +81,6 @@ export default workflow(
       const ci = ciState();
       let reviewed = 0;
       let reached = 0; // the last round reached
-      let setupDone = null; // the place of the run, once it is set up
       let summarized;
       let gaps = input.epic?.gaps ?? [];
       let task = input.task ?? "";
@@ -106,7 +105,7 @@ export default workflow(
           { returns: S.Number },
           Effect.map(
             T3.store.entry(keptKey(run.id), Kept).set({
-              task, ...setupDone, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
+              task, ...place, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
               ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
             }),
             () => reached,
@@ -161,7 +160,7 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
-      setupDone = setup;
+      const { project: _, ...place } = setup; // what `keep` stores: a continuation is given its project anew
       yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && (input.waited || input.epic)) return yield* end("ci is a standalone override only");

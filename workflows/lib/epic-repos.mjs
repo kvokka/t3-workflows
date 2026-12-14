@@ -17,19 +17,16 @@ export const readConfig = (root, required, base) =>
   tryPromise(() => mapAt(root, required, base));
 
 // Journal the commits before setup or planning. A later draft can add any project to the scouts.
-export const configOf = (root, base = "HEAD", plannedHeads) => Effect.tryPromise({
-  try: async () => {
-    const { repos, commit } = await mapAt(root, true, base);
-    await selectBases(repos, commit, base);
-    if (plannedHeads) {
-      for (const [repo, project] of Object.entries(repos))
-        if (project.base !== plannedHeads[repo])
-          throw new Error(`Expected ${base} at the planned ${repo} ${plannedHeads[repo]}, found ${project.base}.`);
-    }
-    await checkProjects(repos);
-    return { repos };
-  },
-  catch: (cause) => cause,
+export const configOf = (root, base = "HEAD", plannedHeads) => tryPromise(async () => {
+  const { repos, commit } = await mapAt(root, true, base);
+  await selectBases(repos, commit, base);
+  if (plannedHeads) {
+    for (const [repo, project] of Object.entries(repos))
+      if (project.base !== plannedHeads[repo])
+        throw new Error(`Expected ${base} at the planned ${repo} ${plannedHeads[repo]}, found ${project.base}.`);
+  }
+  await checkProjects(repos);
+  return { repos };
 });
 
 // A claim allows a writer in a borrowed tree too. Keep proof of creation in Git's private
@@ -38,10 +35,8 @@ const tag = (path, creator) => `${creator}\n${path}`;
 export const madeFor = (path, creator) => Effect.gen(function* () {
   // A replay can find the registration while the post-checkout hook still runs.
   const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-workflow");
-  return yield* Effect.tryPromise({
-    try: async () => (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === tag(path, creator),
-    catch: (cause) => cause,
-  });
+  return yield* tryPromise(async () =>
+    (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === tag(path, creator));
 });
 
 // Git leaves a locked registration even when post-checkout fails. Record success
@@ -112,14 +107,13 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
       return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
     if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
     if (!place && pending) {
-      const check = () => onBranch({ project: repo, worktree: path, branch }, base);
+      // Both callers check the tree again once the lock is gone, so none follows the last script here.
       for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
-        yield* check();
+        yield* onBranch({ project: repo, worktree: path, branch }, base);
         const ran = yield* runScript(script.command, path);
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
       }
-      yield* check();
       yield* git(repo, "worktree", "unlock", path);
     }
     if (place) yield* switchTo(path, branch, listed.branch ?? "");

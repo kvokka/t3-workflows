@@ -40,7 +40,7 @@ const prompts = await readPrompts(new URL("../program/", import.meta.url), ["mil
 const run = { id: "trial" };
 const base = git("rev-parse", "HEAD");
 const loop = (id, epic) => lessons({
-  setup: { worktree: project, base, branch }, input: { project, epic }, task: "runner.sh", run: { id },
+  setup: { project, worktree: project, base, branch }, input: { project, epic }, task: "runner.sh", run: { id },
 });
 const confirm = async (id, index, epic) => {
   const who = loop(id, epic);
@@ -124,7 +124,7 @@ test("a replay of that loop gives each session the same brief though the cited f
   write("runner.sh", proof.join("\n"));
 });
 
-test("the architect of a milestone built by a loop gets a hint once enough runs confirmed it, as a row without its action", async () => {
+test("the architect of a milestone built by a loop gets a hint once enough runs confirmed it, as a row without its action, and so does the one of an epic in that root", async () => {
   planners();
   await confirm("second", 2);
   assert.equal(await milestone(true), "(none)");
@@ -135,12 +135,13 @@ test("the architect of a milestone built by a loop gets a hint once enough runs 
   assert.deepEqual(JSON.parse(rows.split("\n")[0]), {
     repo: "root", symptom: "No fixtures", when: "Filtering checks", files: ["runner.sh"], confirmations: 2,
   });
-  assert.equal(await milestone(false), "(none)");
+  assert.equal(await milestone(false), rows);
 });
 
 test("the architects of an epic and of its milestone get the same lasting hints, and nobody else of the planning does", async () => {
   planners();
-  epic = { rulesRoot: project, rulesStamp: rulesStamp(await rulesOf(project).run()) };
+  records.clear();
+  epic = { repo: "root", rulesRoot: project, rulesStamp: rulesStamp(await rulesOf(project).run()) };
   const stable = loop("epic", epic);
   await stable.learn("coder-1", [offer("Repeated omission"), { ...offer("Passing failure"), transient: true }]).run();
   for (const [i, id] of ["epic", "next", "later"].entries()) await confirm(id, i + 1, epic);

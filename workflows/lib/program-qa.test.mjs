@@ -74,6 +74,7 @@ if (process.env.T3_TEST_HOOKS) {
   symlinkSync("pre-commit", join(hooks, "commit-msg"));
   copyFileSync(managed("pre-commit/pre-commit-config.yaml"), join(config, "pre-commit-config.yaml"));
   writeFileSync(join(tmp, ".gitconfig"), `[core]\n\thooksPath = ${hooks}\n`);
+  process.env.GOFLAGS = "-modcacherw"; // prek builds the scanner with Go, whose read-only module cache under this HOME no cleanup removes
 }
 git(tmp, "init", "--bare", "-q", origin);
 const branch = "epic/demo";

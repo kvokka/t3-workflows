@@ -6,7 +6,7 @@ import { commonDir, worktreesIn } from "./project-map.mjs";
 import { isAncestor } from "./project-revisions.mjs";
 import { step, tryPromise } from "./step.mjs";
 import { binding, byKey, settled, showRun } from "./runs.mjs";
-import { Stand, exec, tree } from "./shell.mjs";
+import { exec, tree } from "./shell.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
 
@@ -83,7 +83,7 @@ export const claim = (path, { id, parent, workflow, key }) => Effect.gen(functio
     if (shown.run.endedAt === null)
       return yield* Effect.fail(new Error(`${path} belongs to run ${other} (${shown.run.status})`));
     yield* settled(other, { shown });
-    if ((yield* T3.store.entries(`stands/${other}/`, Stand)).length)
+    if ((yield* T3.store.entries(`stands/${other}/`, Schema.Unknown)).length)
       return yield* Effect.fail(new Error(`${path} still belongs to a stand of run ${other}. Check t3 workflow show ${other}`));
     stack.pop();
   }
