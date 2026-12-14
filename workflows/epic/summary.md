@@ -3,7 +3,7 @@
 {{publication}}
 
 An epic has ended: {{outcome}}. It built one feature in several repositories, each by its own review loop, from a
-plan of an architect. Write the summary for the owner to read in T3 and on any linked GitHub issue.
+plan of an architect. Write the summary in {{ownerLanguage}}, for the owner to read in T3 and on any linked GitHub issue.
 Change no files. Do not commit or push.
 
 The work is on the branch `{{branch}}` of each repository, in these worktrees:

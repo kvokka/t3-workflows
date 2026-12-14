@@ -117,7 +117,7 @@ Submit a question, a stop, a completion claim or a work plan. Only a work plan h
 - `title`: what the milestone gives, in at most 70 characters: the title of its issue. No number of the milestone,
   no list of what is in it.
 - `task`: as above.
-- `note`, for the owner, in the language of the goal, a few lines: first the answer to what they said on the
+- `note`, for the owner, in {{ownerLanguage}}, a few lines: first the answer to what they said on the
   program's issue (below), when they said something: what you took each for (a decision recorded, a direction
   carried out or kept in the roadmap, a wish planned), what you took on, what not and why; then what this milestone
   is and why it comes now, in a line or two; then what you would ask them that a later milestone needs (the open
@@ -155,8 +155,8 @@ Submit a question, a stop, a completion claim or a work plan. Only a work plan h
 
   A test that fails goes back to the loop that wrote it, and when the fault is the product's, the milestone is
   built again, as after QA.
-- `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a
-  line: what it is, what taking it on would cost, what you assumed instead. Empty when none. The workflow puts them
+- `decisions`, in {{ownerLanguage}}: the obligations you left out as said above, one line each, as a question the
+  owner answers in a line: what it is, what taking it on would cost, what you assumed instead. Empty when none. The workflow puts them
   before the owner and goes on without waiting; what the owner says comes to the architect of a later milestone.
 - `fresh`: `true` only when the owner said that a milestone that did not end is built anew: its build is then not told
   of the work begun, which stays on its branches. Else leave it out.
