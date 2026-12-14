@@ -2,7 +2,8 @@
 // over.
 import { locationFields } from "./review-loop-schemas.mjs";
 import { Gaps } from "./requests.mjs";
-import { LOOP, LoopResult, readResult, settled, showRun } from "./shell.mjs";
+import { LoopResult } from "./loop-result.mjs";
+import { LOOP, readResult, settled, showRun } from "./runs.mjs";
 
 const S = Schema;
 

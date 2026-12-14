@@ -6,7 +6,7 @@ import { savedInput } from "./resume-input.mjs";
 import { EpicResult } from "./epic-schema.mjs";
 import { OWNERS } from "./connected.mjs";
 import { epicIssue, epicMark, markerParts } from "./markers.mjs";
-import { LOOP, findRun, readResult } from "./shell.mjs";
+import { LOOP, findRun, readResult } from "./runs.mjs";
 import { epicsIn } from "./program-told.mjs";
 
 const S = Schema;

@@ -1,11 +1,9 @@
 // A step that runs a script for minutes, with what the script prints shown on the run's page while it runs: T3 shows
 // nothing of a step until it ends. Once a minute the lines printed since go into a step of their own,
 // `<name>/out-<n>`, which takes no time: T3 folds those that follow each other into one row.
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { buffer } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
+import { fileEnd } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;
@@ -15,7 +13,7 @@ const SHOWN = 8000; // characters of one look, its end
 const READ = 64 << 10; // bytes read of a file in one look, its end: they hold SHOWN characters of any script
 
 // `step(name, options, body(prints))`, followed. The body gives `prints` each file its script writes to; what a file
-// must keep to itself (a login) is not given. `every` is the test's.
+// must keep to itself (a login) is not given. `every`: the ms between two looks.
 export const live = (name, options, body, every = EVERY) =>
   Effect.gen(function* () {
     const read = new Map(); // a file -> the bytes of it already shown
@@ -29,18 +27,10 @@ export const live = (name, options, body, every = EVERY) =>
         let text = titles;
         titles = "";
         for (const [path, from] of read) {
-          let start = from;
-          let bytes;
-          try {
-            const { size } = await stat(path);
-            if (size === from) continue;
-            start = Math.max(from, size - READ);
-            bytes = await buffer(createReadStream(path, { start, end: size - 1 }));
-          } catch (cause) {
-            // The script has not begun, or it ended and its file is gone.
-            if (cause.code !== "ENOENT") throw cause;
-            continue;
-          }
+          // The script has not begun, or it ended and its file is gone.
+          const found = await fileEnd(path, READ, from).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
+          if (!found?.bytes.length) continue;
+          const { start, bytes } = found;
           const end = last ? bytes.length : bytes.lastIndexOf("\n") + 1;
           read.set(path, start + end);
           text += bytes.toString("utf8", 0, end);

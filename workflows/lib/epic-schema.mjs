@@ -3,7 +3,8 @@
 import { draftResult } from "./findings.mjs";
 import { Model } from "./sessions.mjs";
 import { Comparison } from "./comparison.mjs";
-import { Waited, loopFields } from "./shell.mjs";
+import { loopFields } from "./loop-result.mjs";
+import { Waited } from "./runs.mjs";
 
 const S = Schema;
 
@@ -34,7 +35,7 @@ export const Payload = S.Struct({
   push: S.optional(S.Boolean), // with `issue`: push the branches and open the pull requests at the end; default true
   thread: S.optional(S.String), // the thread that starts the run and indexes the summary
   watcher: S.optional(S.String), // the parent thread under which T3 keeps question notices
-  waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
+  waited: S.optional(Waited), // the run that waits for this one (`child` of lib/runs.mjs)
   base: S.optional(S.String), // the branch or commit the epic starts from in every repository; default: each checkout's HEAD
   // The folders the run works in, by repository (`root` for the root), in place of worktrees of its own: the caller
   // keeps them (a program, from milestone to milestone) and gets them back on the epic's branch.
@@ -105,7 +106,7 @@ export const Place = S.Struct({ path: S.String, base: S.String, created: S.Boole
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
 // What a run leaves for the run that waits for it (program.mjs). `passed`: every loop passed
-// (`LoopResult` of lib/shell.mjs), and each requester has received its answer.
+// (`LoopResult` of lib/loop-result.mjs), and each requester has received its answer.
 export const EpicResult = S.Struct({
   disposition: S.Literals(["passed", "failed", "stopped"]),
   outcome: S.String,

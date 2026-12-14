@@ -1,21 +1,10 @@
 // The text a step's result is stored and shown as, and that it is read back as it was (lib/step.mjs):
 // `node lib/step.test.mjs`.
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { fakeStart, records, replay } from "./test-runtime.mjs";
 
 const { fromText, toText, step, READ_RETRY } = await import("./step.mjs");
-
-assert.equal(
-  toText({ outcome: "passed: 9/10", body: "# A\n\n  b", repos: [{ repo: "root", pull: null }, { repo: "web", pull: 3 }], log: [] }),
-  ["outcome: passed: 9/10", "body: |", "  # A", "  ", "    b", "repos:", "  - repo: root", "    pull: null", "  - repo: web", "    pull: 3", "log: []"].join("\n"),
-);
-
-const texts = ["", " ", "a", " a", "a ", "|", "-", "- a", "a: b", "a:", '"a"', '"a": b', "5", "true", "null", "[]", "{}", "a\nb", "\n", "a\n", "\n- a\n  b: c\n\n", "|\n|", "é: ж", "a\r\nb", "\t", "# a", "https://o/name"];
-const values = [...texts, 0, -1.5, true, false, null, [], {}, [[]], [["a", ["- b"]], {}], { a: { b: { c: "d\ne" } } }];
-for (const value of [...values, values, ...values.map((v) => [v, v]), ...values.map((v) => ({ a: v, b: v })), Object.fromEntries(texts.map((t, i) => [t, values[i]]))])
-  assert.deepEqual(fromText(toText(value)), value, toText(value));
-
-// A fake engine sees the raw failure and owns the retry. The wrapper only encodes successful values.
 const returns = Schema.Struct({ title: Schema.String });
 const retry = { ...READ_RETRY, schedule: "test schedule" };
 const value = { title: "available" };
@@ -25,7 +14,7 @@ const attempt = (body) => Effect.promise(async () => {
   for (let n = 0; ; n++) {
     try {
       attempts.push(n);
-      return await body.run();
+      return await body.exit();
     } catch (cause) {
       if (n >= retry.times) throw cause;
     }
@@ -35,36 +24,79 @@ const engine = (run) => (name, options, body) => {
   assert.equal(options.retry, name === "write" ? undefined : retry);
   return run(name, options, options.retry ? attempt(body) : body);
 };
-T3.step = Object.assign(engine(native), { try: engine(native.try) });
-for (const read of [step, step.try]) {
-  const body = Effect.sync(() => {
-    if (attempts.length === 1) throw Error("temporarily unavailable");
-    return value;
-  });
-  const result = await read("read", { returns, retry }, body).run();
-  assert.deepEqual(result, read === step ? value : { outcome: "done", value });
-  assert.deepEqual(attempts.splice(0), [0, 1]);
-}
 const offline = Effect.fail(Error("offline"));
-assert.deepEqual(await step.try("write", { returns }, offline).run(), { outcome: "failed", reason: "offline" });
-assert.deepEqual(await step.try("read", { returns, retry }, offline).run(), { outcome: "failed", reason: "offline" });
-assert.deepEqual(attempts, [0, 1]);
+const realEffect = { skip: !process.env.T3_TEST_EFFECT && "set T3_TEST_EFFECT to an installation of Effect" };
 
-const history = replay();
-const saved = T3.store.entry("trial", Schema.Json);
-const original = { nested: ["accepted"] };
-await saved.set(original).run();
-original.nested.push("later");
-(await saved.get.run()).value.nested.length = 0;
-await assert.rejects(T3.store.transaction(Effect.andThen(saved.set({}), offline)).run(), /offline/);
-assert.deepEqual((await saved.get.run()).value, { nested: ["accepted"] });
-const first = await history.run(T3.step("one", {}, Effect.succeed(original)));
-first.nested.length = 0;
-assert.deepEqual(await history.run(T3.step("one", {}, offline)), original);
-await assert.rejects(history.run(Effect.all([T3.step("one", {}, offline), T3.step("one", {}, offline)])), /duplicate step one/);
+test("a result that is no text is stored as indented text", () => {
+  assert.equal(
+    toText({ outcome: "passed: 9/10", body: "# A\n\n  b", repos: [{ repo: "root", pull: null }, { repo: "web", pull: 3 }], log: [] }),
+    ["outcome: passed: 9/10", "body: |", "  # A", "  ", "    b", "repos:", "  - repo: root", "    pull: null", "  - repo: web", "    pull: 3", "log: []"].join("\n"),
+  );
+});
 
-// A pause leaves the completed step journalled. Resuming reads the shared store again.
-if (process.env.T3_TEST_EFFECT) {
+test("every value is read back from its text as it was", () => {
+  const texts = ["", " ", "a", " a", "a ", "|", "-", "- a", "a: b", "a:", '"a"', '"a": b', "5", "true", "null", "[]", "{}", "a\nb", "\n", "a\n", "\n- a\n  b: c\n\n", "|\n|", "é: ж", "a\r\nb", "\t", "# a", "https://o/name"];
+  const values = [...texts, 0, -1.5, true, false, null, [], {}, [[]], [["a", ["- b"]], {}], { a: { b: { c: "d\ne" } } }];
+  for (const value of [...values, values, ...values.map((v) => [v, v]), ...values.map((v) => ({ a: v, b: v })), Object.fromEntries(texts.map((t, i) => [t, values[i]]))])
+    assert.deepEqual(fromText(toText(value)), value, toText(value));
+});
+
+test("the engine sees the raw failure of a read and owns the retry, and the wrapper encodes only a value that succeeded", async () => {
+  T3.step = Object.assign(engine(native), { try: engine(native.try) });
+  for (const read of [step, step.try]) {
+    const body = Effect.sync(() => {
+      if (attempts.length === 1) throw Error("temporarily unavailable");
+      return value;
+    });
+    const result = await read("read", { returns, retry }, body).run();
+    assert.deepEqual(result, read === step ? value : { outcome: "done", value });
+    assert.deepEqual(attempts.splice(0), [0, 1]);
+  }
+  assert.deepEqual(await step.try("write", { returns }, offline).run(), { outcome: "failed", reason: "offline" });
+  assert.deepEqual(await step.try("read", { returns, retry }, offline).run(), { outcome: "failed", reason: "offline" });
+  assert.deepEqual(attempts, [0, 1]);
+});
+
+test("the fake Effect and step keep T3's line between a failure and a defect, and run a list in order", async () => {
+  const defect = Effect.sync(() => { throw Error("defect"); });
+  const rescued = (effect) => Effect.catch(effect, () => Effect.succeed("caught")).run();
+  assert.equal(await rescued(offline), "caught");
+  assert.equal(await rescued(Effect.mapError(offline, () => Error("mapped"))), "caught");
+  for (const uncaught of [defect, Effect.promise(() => Promise.reject(Error("defect"))), Effect.orDie(offline), Effect.gen(function* () { throw Error("defect"); })])
+    await assert.rejects(rescued(uncaught), /defect|offline/);
+  assert.equal(await rescued(native("defect", {}, defect)), "caught");
+  assert.deepEqual(await native.try("defect", {}, defect).run(), { outcome: "failed", reason: "defect" });
+  await assert.rejects(native.try("fixture", {}, Effect.sync(() => assert.fail("fixture"))).run(), /fixture/);
+  const order = [];
+  const job = (n) => Effect.promise(async () => { order.push(n); await null; order.push(-n); });
+  await Effect.all([job(1), job(2)]).run();
+  await Effect.all([job(3), job(4)], { concurrency: 2 }).run();
+  assert.deepEqual(order, [1, -1, 2, -2, 3, 4, -3, -4]);
+});
+
+test("the fake store drops a field its entry's schema lacks", async () => {
+  const narrow = T3.store.entry("narrow", Schema.Struct({ title: Schema.String }));
+  await narrow.set({ title: "kept", extra: "dropped" }).run();
+  assert.deepEqual((await narrow.get.run()).value, { title: "kept" });
+});
+
+test("the fake store hands out copies and rolls a failed transaction back, and the fake journal replays a settled step and refuses a second one of its name", async () => {
+  const history = replay();
+  const saved = T3.store.entry("trial", Schema.Json);
+  const original = { nested: ["accepted"] };
+  await saved.set(original).run();
+  original.nested.push("later");
+  (await saved.get.run()).value.nested.length = 0;
+  await assert.rejects(T3.store.transaction(Effect.andThen(saved.set({}), offline)).run(), /offline/);
+  assert.deepEqual((await saved.get.run()).value, { nested: ["accepted"] });
+  const first = await history.run(T3.step("one", {}, Effect.succeed(original)));
+  first.nested.length = 0;
+  assert.deepEqual(await history.run(T3.step("one", {}, offline)), { nested: ["accepted", "later"] });
+  await assert.rejects(history.run(Effect.all([T3.step("one", {}, offline), T3.step("one", {}, offline)])), /duplicate step one/);
+});
+
+test("a pause leaves the completed step journalled, and a resume reads the shared store again", realEffect, async () => {
+  const history = replay();
   const entry = T3.store.entry("work/one", returns);
   const resume = () => history.run(Effect.gen(function* () {
     yield* step("save", { returns: Schema.Void }, entry.set(value));
@@ -79,8 +111,10 @@ if (process.env.T3_TEST_EFFECT) {
   await assert.rejects(T3.store.entries("work/", returns).run(), /title/);
   records.set("work/one", value);
   assert.deepEqual(await resume(), value);
+});
 
-  // Replay the decoded reply or the rejection, never the raw submission.
+test("an agent's reply is replayed decoded, or as its rejection, never as the raw submission", realEffect, async () => {
+  const history = replay();
   const { milestoneResult } = await import("./program-keys.mjs");
   const { UNREVIEWED } = await import("./plan-review.mjs");
   const plan = { done: false, title: "Export", task: "Export CSV", note: "" };
@@ -96,11 +130,13 @@ if (process.env.T3_TEST_EFFECT) {
   assert.equal(rejected.outcome, "failed");
   assert.match(rejected.reason, /^the agent's result did not fit: .*coverage/s);
   assert.deepEqual(await reply("complete"), rejected);
+});
 
+test("a started child gets the payload its workflow accepts, and none it refuses", realEffect, async () => {
   const launched = [];
   const start = fakeStart((_, payload) => launched.push(payload));
   const child = { name: "review-loop" };
   await assert.rejects(start(child, { task: "Export" }).run(), /project/);
   await start(child, { project: "/o/app", task: "Export", ignored: true }).run();
   assert.deepEqual(launched, [{ project: "/o/app", task: "Export" }]);
-}
+});

@@ -1,6 +1,6 @@
 // Reports and reviews in the run history and the brief of each session.
 import { findingsText } from "./findings.mjs";
-import { bullets } from "./shell.mjs";
+import { bullets } from "./prompts.mjs";
 
 // What a session says the workflow failed to give it stays in the history, for the summary.
 const lacked = (process) => (process?.length ? `\nThe process lacked:\n${bullets(process)}` : "");

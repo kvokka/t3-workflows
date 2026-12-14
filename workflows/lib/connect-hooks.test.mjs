@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { after, test } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -18,6 +19,10 @@ const relay = createServer((request, response) => {
 });
 await new Promise((resolve) => relay.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${relay.address().port}`;
+after(() => {
+  relay.close();
+  rmSync(home, { recursive: true, force: true });
+});
 const script = (name, body) => writeFileSync(file(`bin/${name}`), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 mkdirSync(file("bin"));
 const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
@@ -40,20 +45,19 @@ const connect = async (hooks) => {
   const [args, hook] = readFileSync(file("calls"), "utf8").trim().split("\n");
   return { stdout, args, hook: JSON.parse(hook) };
 };
-try {
-  const other = { id: 1, config: { url: "https://ci.example" } };
-  const url = `${origin}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret`;
+const other = { id: 1, config: { url: "https://ci.example" } };
+const url = `${origin}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret`;
+
+test("a repository without the hook gets one at the relay's address, asked for again once the tunnel is up", async () => {
   const made = await connect([other]);
   assert.equal(calls.length, 2);
   assert.match(made.args, /--method POST repos\/o\/shop\/hooks --input -/);
   assert.deepEqual(made.hook, { active: true, events: ["issue_comment"], config: { url, content_type: "json" } });
-  // The address of a server that is gone is replaced, and no other webhook is touched.
+});
+
+test("the address of a server that is gone is replaced, and no other webhook is touched", async () => {
   const moved = await connect([other, { id: 2, config: { url: "https://relay.t3.codes/v1/hooks/old/wf-github-comment.github/old" } }]);
   assert.match(moved.args, /--method PATCH repos\/o\/shop\/hooks\/2 /);
   assert.equal(moved.hook.config.url, url);
   assert.match(moved.stdout, /in place of an older address/);
-} finally {
-  relay.close();
-  rmSync(home, { recursive: true, force: true });
-}
-console.log("ok");
+});

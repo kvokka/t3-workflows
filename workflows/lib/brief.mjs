@@ -1,7 +1,7 @@
 // Measure the complete message, including hints, corrections and retry diagnostics.
 // Only the path goes in this step's journal. Agent names can include slashes.
 import { inputFile } from "./run-files.mjs";
-import { confirmStop } from "./shell.mjs";
+import { confirmStop } from "./runs.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const LIMIT = 120_000;

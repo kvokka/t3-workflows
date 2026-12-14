@@ -1,6 +1,6 @@
 import { manualChecks } from "./epic-rules.mjs";
 import { boardText } from "./requests.mjs";
-import { fill } from "./shell.mjs";
+import { fill } from "./prompts.mjs";
 
 export const epicPrompts = ["epic", "epic-coder", "epic-requests", "epic-answers", "epic-gaps", "epic-reviewer"];
 

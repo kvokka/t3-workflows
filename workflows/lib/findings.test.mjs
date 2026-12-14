@@ -2,7 +2,11 @@
 // builders are left (lib/plan-review.mjs, lib/epic-plan.mjs, lib/program-architect.mjs), and what follows a review of a
 // review loop (lib/findings.mjs), without T3: `node lib/findings.test.mjs`.
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { fakeAgent, fakeStart, fakeStep, validate } from "./test-runtime.mjs";
+import { fakeGitHub } from "./test-github.mjs";
+
+fakeGitHub("https://github.com/o/shop"); // a question of the program's architect is also written on its issue
 
 let sessions; // name of a session -> its result
 let asked; // the questions the owner got
@@ -22,16 +26,20 @@ T3.ask = (name, question) => {
 // The plan sees no topics of rules.
 const { step } = T3;
 T3.step = fakeStep((name, options, body) => {
+  // The program's issue holds no comment.
+  if (name === "heard") return Effect.succeed({ comments: [], remaining: 0 });
   if (name.startsWith("rules-plan")) return Effect.succeed({ outcome: "done", value: name === "rules-plan" ? [] :
     { refused: "", snapshot: { head: "plan", rules: { always: [], topics: [{ name: "new", file: "new.md", when: "new topic", text: "When: new topic" }] } } } });
   return step(name, options, body);
 });
-const { readPrompts } = await import("./shell.mjs");
+const { readPrompts } = await import("./prompts.mjs");
 const epicPrompts = await readPrompts(new URL("../epic/", import.meta.url), ["architect", "plan-review", "scout"]).run();
 const programPrompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop", "plan-review"]).run();
 const { planOf } = await import("./epic-plan.mjs");
 const { architect } = await import("./program-architect.mjs");
 const { reviewEntry } = await import("./review-loop-history.mjs");
+const { REVIEWER, ARCHITECT } = await import("./sessions.mjs");
+const { buildOf } = await import("./program-build.mjs");
 
 const done = (value) => ({ outcome: "done", value });
 const dead = { outcome: "failed", reason: "the provider is down" };
@@ -39,12 +47,21 @@ const review = (...findings) => done({ findings: findings.map(([weight, text]) =
 const task = { title: "T", criteria: ["works"], repos: [{ repo: "web", task: "build it", done: "it runs", rules: [] }], seams: [], root: "" };
 const answer = { choice: "approve" };
 const refused = (reason) => [{ dispute: "a check", risk: "it breaks", reason, cost: "a day" }];
+const custom = { instanceId: "local", model: "review" };
+const multiple = { planReviewers: [custom, REVIEWER] };
+const accepted = (plan) => done({ ...plan, replies: [] });
+const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no seam"]), "plan-2": accepted(task) };
+const currency = { choice: "answer", reason: "EUR" };
+const clarify = { ...task, repos: [], question: "Which currency?" };
+const first = { done: false, title: "M", task: "the task", note: "n" };
+const block = review(["blocking", "cannot be built"]);
 const respond = ({ facts, folded = {}, choices }, replies, details) => {
   assert.doesNotMatch(JSON.stringify([facts, folded, choices]), /Save CSV|Check export|autoMerge=/);
   asked.push([...facts, ...Object.values(folded), details].join("\n"));
   const { expected, ...value } = replies.shift() ?? answer;
   const offered = choices.map((c) => c.value);
   if (expected) assert.deepEqual(offered, expected);
+  if (value.withdrawn) return Effect.succeed(null);
   assert.ok(offered.includes(value.choice));
   return Effect.succeed({ value });
 };
@@ -66,8 +83,8 @@ const epic = async (results, input = {}, choices = []) => {
     input, run: { id: "r" }, branch: "epic/r",
     prompts: epicPrompts,
     places: { root: { path: "/r" }, web: { path: "/web" } },
-    repos: { root: { path: "/r", base: "initial" }, web: { path: "/web", base: "start" } }, inRepo: () => ({}),
-    names: ["web"], about: () => "", owner, log: [],
+    repos: { root: { path: "/r", base: "initial" }, web: { path: "/web", base: "start", about: "the site" } }, inRepo: () => ({}),
+    names: ["web"], about: () => "", worktrees: () => Effect.void, owner, log: [],
   };
   const result = await planOf(ctx).run();
   return { ...result, log: ctx.log };
@@ -79,41 +96,13 @@ const milestone = (results, epic = {}, choices = []) => {
   calls = {};
   const asking = (name, question, details) => respond(question, choices, details);
   return architect({
-    input: { goal: "g", epic, autoMerge: false }, run: { id: "findings-test" }, n: 1, headline: "h",
-    setup: { loop: true, repos: {}, places: {} }, prompts: programPrompts,
+    input: { goal: "g", epic, autoMerge: false }, run: { id: "findings-test" }, n: 1, headline: "h", branch: "program/p",
+    issue: "https://github.com/o/shop/issues/1",
+    setup: { loop: true, repos: {}, places: {}, roadmap: "plan.md", worktree: "/r" }, prompts: programPrompts,
     where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
 
-// An ambiguous plan goes back to the same architect before review or any work starts.
-await epic({ "plan-1": done({ ...task, repos: [task.repos[0], task.repos[0]] }), "plan-2": done(task), "plan-2-review-1": review() });
-assert.match(calls["plan-1"].brief, /web/);
-assert.match(calls["plan-2"].brief, /more than one task for web/);
-assert.equal(calls["plan-1-review-1"], undefined);
-assert.match(calls["plan-2-review-1"].brief, /new topic/);
-
-const { REVIEWER, ARCHITECT } = await import("./sessions.mjs");
-assert.deepEqual(ARCHITECT, { instanceId: "codex-coder", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] });
-assert.deepEqual(calls["plan-2-review-1"].model, REVIEWER);
-assert.deepEqual((await epic({ "plan-1": done(task) }, { planReviewers: [] })).plan, task);
-const custom = { instanceId: "local", model: "review" };
-await epic({ "plan-1": done(task), "plan-1-review-1": review() }, { planReviewers: [custom] });
-assert.deepEqual(calls["plan-1-review-1"].model, custom);
-
-// What does not affect the work goes to the builders and the owner, and costs no session and no question.
-let got = await epic({ "plan-1": done(task), "plan-1-review-1": review(["desirable", "a comma"]) });
-assert.equal(asked.length, 0);
-assert.match(got.plan.repos[0].task, /^build it\n\n.*a comma/s);
-assert.match(got.outline, /a comma/);
-
-// A blocking one costs a session; taken by the architect after the last review, it stops nothing, found twice or not.
-const accepted = (plan) => done({ ...plan, replies: [] });
-const twice = { "plan-1": done(task), "plan-1-review-1": review(["blocking", "no seam"]), "plan-2": accepted(task) };
-await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-3": accepted(task) });
-assert.equal(asked.length, 0);
-assert.equal(calls["plan-2"].thread.threadId, "plan-1");
-assert.equal(calls["plan-3"].thread.threadId, "plan-1");
-assert.match(calls["plan-2"].brief, /no seam.*Revise the plan.*`replies`/s);
 const checkPlanningBriefs = (name) => {
   assert.match(calls[name].brief, /Link directly to the relevant issue.*link the exact page.*steps or commands/s);
   assert.match(calls[name].brief, /Free before paid.*Record proposed spending.*`decisions`/s);
@@ -128,171 +117,225 @@ const checkPlanningBriefs = (name) => {
   assert.match(review, /Free before paid.*Flag avoidable spending/s);
   assert.doesNotMatch(review, /Record proposed spending|link the exact page/);
 };
-checkPlanningBriefs("plan-1");
-// Refused by the architect after it, it goes to the owner with the reply and the plan.
-await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-3": done({ ...task, replies: refused("it has one") }) });
-assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
 
-// Clarifying the currency neither accepts a dispute nor dismisses the reviewer's finding.
-const currency = { choice: "answer", reason: "EUR" };
-const clarify = { ...task, repos: [], question: "Which currency?" };
-for (const next of [task, { ...task, replies: refused("the check exists") }]) {
-  got = await epic({
-    ...twice, "plan-2-review-1": review(["blocking", "no check"]),
-    "plan-3": done({ ...clarify, replies: refused("the check exists") }), "plan-4": done(next),
-  }, {}, [currency, { choice: "stop" }]);
-  assert.match(calls["plan-4"].brief, /EUR/);
-  assert.equal(asked.length, 2);
-  assert.match(asked[0], /Which currency/);
-  assert.match(asked[1], /the check exists.*no check/s);
-  assert.match(got.stop, /owner ended/);
-}
-await epic({ "plan-1": done(clarify), "plan-2": done(task), "plan-2-review-1": review() }, {}, [currency]);
-assert.match(calls["plan-2-review-1"].brief, /Which currency.*EUR/s);
-
-// No valid answer stops the round before approval or a build, including on a revised plan.
-got = await epic({ "plan-1": done(task), "plan-1-review-1": dead }, { approvePlan: true });
-assert.match(got.stop, /no result for review 1/);
-assert.deepEqual(got.log, []);
-assert.equal(asked.length, 1);
-assert.match(asked[0], /plan-1-review-1\/stuck-1.*the provider is down/s);
-choice = null;
-got = await epic({ ...twice, "plan-2-review-1": review(["blocking", " "]) });
-assert.match(got.stop, /no result for review 2/);
-assert.match(asked[0], /findings must have text/);
-
-// A missing result can be corrected in the reviewer's thread without asking the architect to replan.
-choice = "again";
-const thread = { threadId: "reviewer" };
-got = await epic({
-  "plan-1": done(task),
-  "plan-1-review-1": { outcome: "failed", reason: "the agent did not return a result: empty", thread },
-  "plan-1-review-1-again": review(),
+test("an ambiguous plan goes back to the same architect before review or any work starts", async () => {
+  await epic({ "plan-1": done({ ...task, repos: [task.repos[0], task.repos[0]] }), "plan-2": done(task), "plan-2-review-1": review() });
+  assert.match(calls["plan-1"].brief, /web/);
+  assert.match(calls["plan-2"].brief, /more than one task for web/);
+  assert.equal(calls["plan-1-review-1"], undefined);
+  assert.match(calls["plan-2-review-1"].brief, /new topic/);
 });
-assert.deepEqual(got.plan, task);
-assert.deepEqual(calls["plan-1-review-1-again"].thread, thread);
-assert.match(calls["plan-1-review-1-again"].brief, /Submit only the corrected result/);
 
-// Only the first reviewer needs to recover. Empty findings count as a review.
-const multiple = { planReviewers: [custom, REVIEWER] };
-got = await epic({
-  "plan-1": done(task), "plan-1-review-1": dead, "plan-1-review-2": dead, "plan-1-review-1-again": review(),
-}, multiple);
-assert.deepEqual(calls["plan-1-review-1-again"].model, custom);
-assert.deepEqual(got.plan, task);
-assert.match(got.outline, /reviewer 2: Session state unknown.*plan-1-review-2/);
-
-const first = { done: false, title: "M", task: "the task", note: "n" };
-choice = "stop";
-await assert.rejects(milestone({ "milestone-1": done({ ...first, question: "Where?" }) }), /architect gave no result/);
-assert.deepEqual(Object.keys(calls), ["milestone-1"]);
-assert.match(asked[0], /milestone-1\/stuck-1.*Only a work plan carries/s);
-const timeout = { outcome: "failed", reason: "the agent's turn was stopped: timeout" };
-await assert.rejects(milestone({ "milestone-1": done(first), "milestone-1-review-1": timeout }), /no result for review 1/);
-assert.match(asked[0], /milestone-1-review-1\/stuck-1.*timeout/s);
-assert.deepEqual(calls["milestone-1"].model, ARCHITECT);
-assert.deepEqual(calls["milestone-1-review-1"].model, REVIEWER);
-assert.deepEqual(await milestone({ "milestone-1": done(first) }, { planReviewers: [] }), { ...first, heads: {} });
-
-// Partial success needs no retry. The task carries the findings, its note the missing reviewer.
-let m = await milestone({
-  "milestone-1": done(first), "milestone-1-review-1": dead, "milestone-1-review-2": review(["desirable", "a comma"]),
-}, multiple);
-assert.equal(asked.length, 0);
-assert.match(m.task, /^the task\n\n.*a comma/s);
-assert.doesNotMatch(m.note, /provider is down/);
-assert.match(m.note, /^n\n\n.*had missing results.*reviewer 1: Session state unknown.*milestone-1-review-1/s);
-const block = review(["blocking", "cannot be built"]);
-m = await milestone({
-  "milestone-1": done(first), "milestone-1-review-1": block, "milestone-2": accepted(first),
-  "milestone-2-review-1": block, "milestone-3": done({ ...first, replies: refused("it can") }),
+test("the plan above went to the default reviewer, and the input names other reviewers or none", async () => {
+  assert.deepEqual(calls["plan-2-review-1"].model, REVIEWER);
+  assert.deepEqual((await epic({ "plan-1": done(task) }, { planReviewers: [] })).plan, task);
+  await epic({ "plan-1": done(task), "plan-1-review-1": review() }, { planReviewers: [custom] });
+  assert.deepEqual(calls["plan-1-review-1"].model, custom);
 });
-assert.equal(calls["milestone-2"].thread.threadId, "milestone-1");
-assert.match(calls["milestone-2"].brief, /cannot be built.*Revise the task and roadmap.*`replies`/s);
-checkPlanningBriefs("milestone-1");
-assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
-assert.equal(m.task, "the task");
 
-// Keep execution details out of published tasks. The same plan goes to the owner and its reviewer.
-const settings = { approvePlan: true };
-const checked = { review: false, qa: [{ id: "csv", action: "Save CSV" }], e2e: { write: "Check export", run: { mode: "all" } } };
-for (const [options, expected] of [
-  [{ review: true }, /review=true.*ask the owner.*fresh=false.*no tests/s],
-  [{ review: false, fresh: true }, /review=false.*merge automatically.*fresh=true.*withhold/s],
-  [checked, /review=false.*merge automatically.*fresh=false.*csv: Save CSV.*Check export.*all tests/s],
-]) {
-  m = await milestone({ "milestone-1": done({ ...first, ...options }), "milestone-1-review-1": review() }, settings);
-  assert.equal(asked.length, 1);
-  for (const text of [asked[0], calls["milestone-1-review-1"].brief]) assert.match(text, expected);
-  assert.equal(m.task, first.task);
-}
-const { buildOf } = await import("./program-build.mjs");
-let child;
-T3.runs = () => Effect.succeed([]);
-T3.start = fakeStart(({ name }, input) => {
-  assert.equal(name, "epic");
-  child = input;
-  throw new Error("received plan");
+test("what does not affect the work goes to the builders and the owner, and costs no session and no question", async () => {
+  const got = await epic({ "plan-1": done(task), "plan-1-review-1": review(["desirable", "a comma"]) });
+  assert.equal(asked.length, 0);
+  assert.match(got.plan.repos[0].task, /^build it\n\n.*a comma/s);
+  assert.match(got.outline, /a comma/);
 });
-const start = buildOf({
-  input: { root: "/o/root", epic: settings }, setup: { places: {} }, milestone: m,
-  id: "p", n: 1, m: "m1", run: { id: "program" }, branch: "program/p",
+
+test("a blocking finding costs a session; taken by the architect after the last review, it stops nothing, found twice or not", async () => {
+  await epic({ ...twice, "plan-2-review-1": review(["blocking", "no seam"], ["blocking", "no check"]), "plan-3": accepted(task) });
+  assert.equal(asked.length, 0);
+  assert.equal(calls["plan-2"].thread.threadId, "plan-1");
+  assert.equal(calls["plan-3"].thread.threadId, "plan-1");
+  assert.match(calls["plan-2"].brief, /no seam.*Revise the plan.*`replies`/s);
+  checkPlanningBriefs("plan-1");
 });
-await assert.rejects(start("").run(), /received plan/);
-assert.equal(child.task, first.task);
-assert.deepEqual(child.plannedHeads, m.heads);
-await assert.rejects(start("/qa1", "Repair", {
-  stored: { branch: "epic/earlier", repos: [{ repo: "root", head: "verified" }] },
-}).run(), /received plan/);
-assert.equal(child.base, "epic/earlier");
-assert.deepEqual(child.plannedHeads, { root: "verified" });
-got = await epic({ "plan-1": done(task), "plan-1-review-1": review() }, child);
-assert.equal(asked.length, 1);
-for (const text of [asked[0], calls["plan-1"].brief, calls["plan-1-review-1"].brief]) {
-  assert.match(text, /autoMerge=true.*csv: Save CSV.*Check export.*all tests/s);
-  assert.ok(text.includes(child.milestonePlan));
-}
-for (const text of [got.outline, ...got.log, calls["scout-web"].brief]) assert.doesNotMatch(text, /Save CSV/);
 
-for (const [name, plan, run, limit] of [["milestone", first, milestone, 3], ["plan", task, epic, 6]]) {
-  const drafts = Object.fromEntries(Array.from({ length: limit }, (_, i) => [`${name}-${i + 1}`, done(plan)]));
-  const settings = { approvePlan: true, planReviewers: [] };
-  const revisions = Array.from({ length: limit - 1 }, (_, i) => ({ choice: "answer", reason: `change ${i + 1}` }));
-  const last = `${name}-${limit}`;
-  await run(drafts, settings, [...revisions, { choice: "approve", expected: ["approve", "stop"] }]);
-  assert.equal(asked.length, limit);
-  assert.match(asked.at(-1), /last planning turn/);
-  for (const [i, { reason }] of revisions.entries()) assert.ok(calls[`${name}-${i + 2}`].brief.includes(reason));
-  const open = run({ ...drafts, [last]: done(run === epic ? clarify : { done: false, note: "", question: "Where?" }) }, settings, [...revisions]);
-  if (run === epic) assert.match((await open).stop, /no planning turn left/);
-  else await assert.rejects(open, /no planning turn left/);
-  assert.equal(asked.length, limit - 1);
+test("a blocking finding the architect refuses after the last review goes to the owner with the reply and the plan", async () => {
+  await epic({ ...twice, "plan-2-review-1": review(["blocking", "no check"]), "plan-3": done({ ...task, replies: refused("it has one") }) });
+  assert.match(asked[0], /it breaks.*it has one.*a day.*no check.*build it/s);
+});
 
-  const reviewed = {
-    [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,
-    [`${name}-2`]: accepted(plan), [`${name}-2-review-1`]: block,
-  };
-  const question = run === epic ? clarify : { done: false, note: "", question: "Which currency?" };
-  // Accepting an earlier review cannot answer the next one, even through a clarification.
-  const missing = run({ ...reviewed, [`${name}-3`]: done(question), [`${name}-4`]: done(plan) }, {}, [currency]);
-  if (run === epic) assert.match((await missing).stop, /architect gave no result/);
-  else await assert.rejects(missing, /architect gave no result/);
-  assert.match(asked[1], /Answer this review in replies/);
-  for (const field of ["dispute", "risk", "reason", "cost"])
-    assert.match(validate(calls[`${name}-3`].returns, { ...plan, replies: [{ ...refused("it can")[0], [field]: " \t" }] }), /Each refusal/);
-
-  for (const replies of [undefined, []]) {
-    await run({
-      ...reviewed, [`${name}-3`]: done({ ...question, replies: refused("it can") }),
-      [`${name}-4`]: done({ ...plan, replies }),
-    }, {}, [currency]);
-    assert.match(calls[`${name}-4`].brief, /EUR/);
-    assert.equal(asked.length, replies ? 1 : 2);
-    if (!replies) assert.match(asked[1], /it can.*cannot be built/s);
+test("clarifying the currency neither accepts a dispute nor dismisses the reviewer's finding", async () => {
+  for (const next of [task, { ...task, replies: refused("the check exists") }]) {
+    const got = await epic({
+      ...twice, "plan-2-review-1": review(["blocking", "no check"]),
+      "plan-3": done({ ...clarify, replies: refused("the check exists") }), "plan-4": done(next),
+    }, {}, [currency, { choice: "stop" }]);
+    assert.match(calls["plan-4"].brief, /EUR/);
+    assert.equal(asked.length, 2);
+    assert.match(asked[0], /Which currency/);
+    assert.match(asked[1], /the check exists.*no check/s);
+    assert.match(got.stop, /owner ended/);
   }
-}
-await epic({ ...twice, "plan-2-review-1": block, "plan-3": done({ ...task, title: "", replies: refused("it can") }), "plan-4": done(task) });
-assert.match(asked[0], /it can.*cannot be built/s);
+  await epic({ "plan-1": done(clarify), "plan-2": done(task), "plan-2-review-1": review() }, {}, [currency]);
+  assert.match(calls["plan-2-review-1"].brief, /Which currency.*EUR/s);
+});
 
-assert.match(reviewEntry(3, { score: 8, findings: [{ weight: "desirable", text: "a comma" }], review: "" }), /^### Round 3, review: 8\/10\nBlocking:\n\(none\)\n\nDesirable:\n- a comma/);
-console.log("ok");
+test("no valid answer of a reviewer stops the round before approval or a build, including on a revised plan", async () => {
+  choice = "stop";
+  let got = await epic({ "plan-1": done(task), "plan-1-review-1": dead }, { approvePlan: true });
+  assert.match(got.stop, /no result for review 1/);
+  assert.deepEqual(got.log, []);
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /plan-1-review-1\/stuck-1.*the provider is down/s);
+  choice = null;
+  got = await epic({ ...twice, "plan-2-review-1": review(["blocking", " "]) });
+  assert.match(got.stop, /no result for review 2/);
+  assert.match(asked[0], /findings must have text/);
+});
+
+test("a missing result is corrected in the reviewer's thread without asking the architect to plan again", async () => {
+  choice = "again";
+  const thread = { threadId: "reviewer" };
+  const got = await epic({
+    "plan-1": done(task),
+    "plan-1-review-1": { outcome: "failed", reason: "the agent did not return a result: empty", thread },
+    "plan-1-review-1-again": review(),
+  });
+  assert.deepEqual(got.plan, task);
+  assert.deepEqual(calls["plan-1-review-1-again"].thread, thread);
+  assert.match(calls["plan-1-review-1-again"].brief, /Submit only the corrected result/);
+});
+
+test("only the first reviewer needs to recover, and empty findings count as a review", async () => {
+  choice = "again";
+  const got = await epic({
+    "plan-1": done(task), "plan-1-review-1": dead, "plan-1-review-2": dead, "plan-1-review-1-again": review(),
+  }, multiple);
+  assert.deepEqual(calls["plan-1-review-1-again"].model, custom);
+  assert.deepEqual(got.plan, task);
+  assert.match(got.outline, /reviewer 2: Session state unknown.*plan-1-review-2/);
+});
+
+test("a milestone that is no work plan, or whose only reviewer gives nothing, ends the planning; without reviewers its task stands", async () => {
+  choice = "stop";
+  await assert.rejects(milestone({ "milestone-1": done({ ...first, question: "Where?" }) }), /architect gave no result/);
+  assert.deepEqual(Object.keys(calls), ["milestone-1"]);
+  assert.match(asked[0], /milestone-1\/stuck-1.*Only a work plan carries/s);
+  const timeout = { outcome: "failed", reason: "the agent's turn was stopped: timeout" };
+  await assert.rejects(milestone({ "milestone-1": done(first), "milestone-1-review-1": timeout }), /no result for review 1/);
+  assert.match(asked[0], /milestone-1-review-1\/stuck-1.*timeout/s);
+  assert.deepEqual(calls["milestone-1"].model, ARCHITECT);
+  assert.deepEqual(calls["milestone-1-review-1"].model, REVIEWER);
+  assert.deepEqual(await milestone({ "milestone-1": done(first) }, { planReviewers: [] }), { ...first, heads: {} });
+});
+
+test("a milestone with one review of several needs no retry: its task carries the findings, its note the missing reviewer", async () => {
+  const m = await milestone({
+    "milestone-1": done(first), "milestone-1-review-1": dead, "milestone-1-review-2": review(["desirable", "a comma"]),
+  }, multiple);
+  assert.equal(asked.length, 0);
+  assert.match(m.task, /^the task\n\n.*a comma/s);
+  assert.doesNotMatch(m.note, /provider is down/);
+  assert.match(m.note, /^n\n\n.*had missing results.*reviewer 1: Session state unknown.*milestone-1-review-1/s);
+});
+
+test("a blocking finding on a milestone goes back to its architect's thread, and a refusal to the owner with the task and the pull requests", async () => {
+  const m = await milestone({
+    "milestone-1": done(first), "milestone-1-review-1": block, "milestone-2": accepted(first),
+    "milestone-2-review-1": block, "milestone-3": done({ ...first, replies: refused("it can") }),
+  });
+  assert.equal(calls["milestone-2"].thread.threadId, "milestone-1");
+  assert.match(calls["milestone-2"].brief, /cannot be built.*Revise the task and roadmap.*`replies`/s);
+  checkPlanningBriefs("milestone-1");
+  assert.match(asked[0], /it can.*cannot be built.*the task.*the pull requests/s);
+  assert.equal(m.task, "the task");
+});
+
+test("execution details stay out of a published task, and the plan the owner approved reaches the epic, its architect and its reviewer", async () => {
+  const settings = { approvePlan: true };
+  const checked = { review: false, qa: [{ id: "csv", action: "Save CSV" }], e2e: { write: "Check export", run: { mode: "all" } } };
+  let m;
+  for (const [options, expected] of [
+    [{ review: true }, /review=true.*ask the owner.*fresh=false.*no tests/s],
+    [{ review: false, fresh: true }, /review=false.*merge automatically.*fresh=true.*withhold/s],
+    [checked, /review=false.*merge automatically.*fresh=false.*csv: Save CSV.*Check export.*all tests/s],
+  ]) {
+    m = await milestone({ "milestone-1": done({ ...first, ...options }), "milestone-1-review-1": review() }, settings);
+    assert.equal(asked.length, 1);
+    for (const text of [asked[0], calls["milestone-1-review-1"].brief]) assert.match(text, expected);
+    assert.equal(m.task, first.task);
+  }
+  let child;
+  T3.runs = () => Effect.succeed([]);
+  T3.start = fakeStart(({ name }, input) => {
+    assert.equal(name, "epic");
+    child = input;
+    throw new Error("received plan");
+  });
+  const start = buildOf({
+    input: { root: "/o/root", epic: settings }, setup: { places: {} }, milestone: m,
+    id: "p", n: 1, m: "m1", run: { id: "program" }, branch: "program/p",
+  });
+  await assert.rejects(start("").run(), /received plan/);
+  assert.equal(child.task, first.task);
+  assert.deepEqual(child.plannedHeads, m.heads);
+  await assert.rejects(start("/qa1", "Repair", {
+    stored: { branch: "epic/earlier", repos: [{ repo: "root", head: "verified" }] },
+  }).run(), /received plan/);
+  assert.equal(child.base, "epic/earlier");
+  assert.deepEqual(child.plannedHeads, { root: "verified" });
+  const got = await epic({ "plan-1": done(task), "plan-1-review-1": review() }, child);
+  assert.equal(asked.length, 1);
+  for (const text of [asked[0], calls["plan-1"].brief, calls["plan-1-review-1"].brief]) {
+    assert.match(text, /autoMerge=true.*csv: Save CSV.*Check export.*all tests/s);
+    assert.ok(text.includes(child.milestonePlan));
+  }
+  for (const text of [got.outline, ...got.log, calls["scout-web"].brief]) assert.doesNotMatch(text, /Save CSV/);
+});
+
+for (const [name, plan, run, limit] of [["milestone", first, milestone, 3], ["plan", task, epic, 4]]) {
+  const what = run === epic ? "an epic" : "a milestone";
+  test(`planning ${what} ends with its last turn, a review is answered only in replies, and what the owner leaves is decided without them`, async () => {
+    choice = "stop";
+    const drafts = Object.fromEntries(Array.from({ length: limit }, (_, i) => [`${name}-${i + 1}`, done(plan)]));
+    const settings = { approvePlan: true, planReviewers: [] };
+    const revisions = Array.from({ length: limit - 1 }, (_, i) => ({ choice: "answer", reason: `change ${i + 1}` }));
+    const last = `${name}-${limit}`;
+    await run(drafts, settings, [...revisions, { choice: "approve", expected: ["approve", "stop"] }]);
+    assert.equal(asked.length, limit);
+    assert.match(asked.at(-1), /last planning turn/);
+    for (const [i, { reason }] of revisions.entries()) assert.ok(calls[`${name}-${i + 2}`].brief.includes(reason));
+    const open = run({ ...drafts, [last]: done(run === epic ? clarify : { done: false, note: "", question: "Where?" }) }, settings, [...revisions]);
+    if (run === epic) assert.match((await open).stop, /no planning turn left/);
+    else await assert.rejects(open, /no planning turn left/);
+    assert.equal(asked.length, limit - 1);
+
+    const reviewed = {
+      [`${name}-1`]: done(plan), [`${name}-1-review-1`]: block,
+      [`${name}-2`]: accepted(plan), [`${name}-2-review-1`]: block,
+    };
+    const question = run === epic ? clarify : { done: false, note: "", question: "Which currency?" };
+    // Accepting an earlier review cannot answer the next one, even through a clarification.
+    const missing = run({ ...reviewed, [`${name}-3`]: done(question), [`${name}-4`]: done(plan) }, {}, [currency]);
+    if (run === epic) assert.match((await missing).stop, /architect gave no result/);
+    else await assert.rejects(missing, /architect gave no result/);
+    assert.match(asked[1], /Answer this review in replies/);
+    for (const field of ["dispute", "risk", "reason", "cost"])
+      assert.match(validate(calls[`${name}-3`].returns, { ...plan, replies: [{ ...refused("it can")[0], [field]: " \t" }] }), /Each refusal/);
+
+    for (const replies of [undefined, []]) {
+      await run({
+        ...reviewed, [`${name}-3`]: done({ ...question, replies: refused("it can") }),
+        [`${name}-4`]: done({ ...plan, replies }),
+      }, {}, [currency]);
+      assert.match(calls[`${name}-4`].brief, /EUR/);
+      assert.equal(asked.length, replies ? 1 : 2);
+      if (!replies) assert.match(asked[1], /it can.*cannot be built/s);
+    }
+
+    // A question withdrawn unanswered is the architect's to decide, and a plan withdrawn stands approved.
+    const left = await run({ [`${name}-1`]: done(question), [`${name}-2`]: done(plan) }, settings, [{ withdrawn: true }, { withdrawn: true }]);
+    assert.match(calls[`${name}-2`].brief, /^The owner left it unanswered: decide it yourself/);
+    assert.equal(asked.length, 2);
+    assert.equal((left.plan ?? left).title, plan.title);
+  });
+}
+
+test("a refusal sent with an invalid plan reaches the owner with the corrected one", async () => {
+  await epic({ ...twice, "plan-2-review-1": block, "plan-3": done({ ...task, title: "", replies: refused("it can") }), "plan-4": done(task) });
+  assert.match(asked[0], /it can.*cannot be built/s);
+});
+
+test("a review's entry in the history lists its blocking and its desirable findings", () => {
+  assert.match(reviewEntry(3, { score: 8, findings: [{ weight: "desirable", text: "a comma" }], review: "" }), /^### Round 3, review: 8\/10\nBlocking:\n\(none\)\n\nDesirable:\n- a comma/);
+});

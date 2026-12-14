@@ -4,7 +4,7 @@
 //
 // A plain node script, not imported by T3: a workflow runs it with `exec`, and a change needs no restart. It reads
 // T3's own database, not an API: the footer names the T3 version it ran on, for when an update moves the tables.
-// A run's children are those whose input names it, `waited` (`child` in lib/shell.mjs); a session's
+// A run's children are those whose input names it, `waited` (`child` in lib/runs.mjs); a session's
 // tokens are T3's count of each of its turns, with the size of its context at the turn's last call. Its context is
 // T3's record of each call, kept for a day or two.
 import { execFileSync } from "node:child_process";

@@ -45,7 +45,7 @@ def isolate(port):
     os.close(rules)
     os.chdir(home)
     bin_dir.mkdir()
-    for name in ["node", "jq", "t3"]:
+    for name in ["node", "jq", "t3", "age"]:
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
     os.environ.clear()
     os.environ.update(
@@ -54,7 +54,9 @@ def isolate(port):
         T3CODE_HOST="127.0.0.1", T3CODE_PORT=str(port), GIT_CONFIG_NOSYSTEM="1",
         T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD="false",
         T3CODE_TELEMETRY_ENABLED="false", T3CODE_OTEL_SDK_DISABLED="true",
+        FNOX_AGE_KEY_FILE=str(home / "key"),
     )
+    run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", home / "key")
     (base / "userdata").mkdir(parents=True)
     (base / "userdata/settings.json").write_text('{"workflowsEnabled":true}')
 
@@ -63,7 +65,7 @@ def isolate(port):
         file.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
         file.chmod(0o700)
 
-    tool("gh", 'echo "$*" >> "$HOME/unexpected-gh"; exit 1')
+    tool("gh", 'exec flock "$HOME/github.json" node "$T3CODE_WORKFLOWS/trial/gh.mjs" "$@"')
     tool("mise", """test "$*" = "env --json"
 echo '{}'""")
     tool("t3", """if test "$1" = thread; then
@@ -92,7 +94,7 @@ def fixtures():
         script.write_text(f'import {{ {exported} }} from "../trial/fakes.mjs";\n' + code.replace(original, fake))
 
     inject("brief.mjs", "T3.agent.try(", "agent(runId, ", "agent")
-    inject("shell.mjs", "T3.start(", "dispatch(", "dispatch")
+    inject("runs.mjs", "T3.start(", "dispatch(", "dispatch")
     inject("step.mjs", "T3.step(", "withCrash(", "withCrash")
     run("git", "config", "--global", "user.name", "Trial")
     run("git", "config", "--global", "user.email", "trial@example.org")
@@ -101,7 +103,8 @@ def fixtures():
         run("git", "init", "-qb", "main", cwd=repo)
         scripts = {"ci": 'test -s orders && echo "$(git rev-parse HEAD) ${EPIC_ROOT_SHA:-root}" >> "$HOME/ci"'}
         if repo == root:
-            repos = {"root": {"path": "."}, "worker": {"path": "../worker"}}
+            # The root's coder writes `orders`, which the worker's gate consumes: its CI runs again at the final root.
+            repos = {"root": {"path": "."}, "worker": {"path": "../worker", "sharedChecks": ["orders"]}}
             (root / "epic.json").write_text(json.dumps({"repos": repos}))
             scripts.update({
                 "stack-up": 'echo up >> "$HOME/stand"; test -e "$HOME/access" || { echo "Access required" >&2; exit 75; }',
@@ -111,6 +114,9 @@ def fixtures():
         (repo / "t3.json").write_text(json.dumps({"scripts": [{"name": k, "command": v} for k, v in scripts.items()]}))
         run("git", "add", ".", cwd=repo)
         run("git", "commit", "-qm", "test: create project", cwd=repo)
+        run("git", "clone", "-q", "--bare", repo, f"{repo}.git")
+        run("git", "remote", "add", "origin", f"{repo}.git", cwd=repo)
+        run("git", "fetch", "-q", "origin", cwd=repo)
 
 
 def workflow(*args):
@@ -163,7 +169,8 @@ def stop(server, crash=False):
 
 
 def begin(key):
-    payload = {"root": str(root), "goal": "List orders", "milestones": 1, "epic": {"planReviewers": []}}
+    issue = run("gh", "issue", "create", "--title", key, "--body", "", cwd=root)
+    payload = {"root": str(root), "issue": issue, "goal": "List orders", "milestones": 1, "epic": {"planReviewers": []}}
     return workflow("start", "program", "--key", key, "--input", json.dumps(payload))["run"]["runId"]
 
 
@@ -212,6 +219,12 @@ def store(prefix):
     return workflow("store", "list", prefix)
 
 
+def github(parent):
+    hub = json.loads((home / "github.json").read_text())
+    said = [c["body"].split("\n")[0] for i in hub["issues"] for c in i["comments"]]
+    return said, [p["url"].rsplit("/", 1)[0] for p in hub["pulls"] if p["headRefName"] == f"program/{parent[:8]}"]
+
+
 def assert_chain(rows):
     assert sorted(r["workflow"] for r in rows) == ["epic", "program", "review-loop", "review-loop"]
 
@@ -247,6 +260,9 @@ def after_restart(parent):
     assert (home / "stand").read_text().splitlines() == ["up", "down", "up", "e2e", "down"]
     assert not store("worktrees/") and not store("stands/") and not store("children/")
     assert not workflow("questions")
+    said, pulls = github(parent)
+    assert "## Milestone 1 merged: List" in said and "## Stand 1 of milestone 1: ⛔ it could not start" in said, said
+    assert pulls == ["https://github.com/o/root/pull", "https://github.com/o/worker/pull"], pulls
     print("Recovered the lost child reply and the answer to exit 75.", flush=True)
 
 
@@ -269,6 +285,9 @@ def cancel_waiting():
     assert not store("children/") and not workflow("questions")
     for repo in (root, worker):
         assert not run("git", "diff", "--name-only", "main", f"program/{parent[:8]}", cwd=repo)
+    said, pulls = github(parent)
+    assert sum(line.startswith("## Question of the coder") for line in said) == 2 and not pulls, said
+    assert f"## The program's run `{parent}` was cancelled" in said, said
     (home / "cancel").unlink()
     print("Cancelled the waiting program, epic and loops.", flush=True)
 
@@ -350,7 +369,8 @@ def main():
         rid = crash_during_cancel(server)
         server = start(port)
         orphaned_ci(rid)
-        assert not (home / "unexpected-gh").exists()
+        unexpected = home / "unexpected-gh"
+        assert not unexpected.exists(), unexpected.read_text()
     finally:
         (home / "finish-ci").touch()
         stop(server)

@@ -2,11 +2,10 @@
 import { Issue, foundIssue, marker, ownIssue, readIssue, subIssue, subIssues } from "./github.mjs";
 import { isAbsolute } from "node:path";
 import { resolveCommit } from "./epic-repos.mjs";
-import { goalPath, regularPath } from "./project.mjs";
-import { settledOf } from "./program-keys.mjs";
+import { goalPath, regularPath } from "./project-map.mjs";
 import { rejectSize, tooLarge } from "./resume-input.mjs";
 import { git } from "./shell.mjs";
-import { READ_RETRY, step } from "./step.mjs";
+import { READ_RETRY, step, tryPromise } from "./step.mjs";
 
 // Pin the name and the root commit together, before GitHub can pause the run.
 // A new machine recovering from the issue can use its title even after PRD retirement.
@@ -18,7 +17,7 @@ export const programName = ({ root, base, goal, program }, id) =>
     if (saved || program) return saved;
     const initialRoot = yield* resolveCommit(root, base ?? "HEAD");
     const file = goalPath(root, goal);
-    const found = file && (yield* Effect.tryPromise({ try: () => regularPath(root, file, initialRoot, "Goal"), catch: (e) => e }));
+    const found = file && (yield* tryPromise(() => regularPath(root, file, initialRoot, "Goal")));
     const heading = found && /^#[ \t]+(.+)$/m.exec(yield* git(root, "cat-file", "blob", `${initialRoot}:${file}`))?.[1];
     const title = heading || (found || isAbsolute(goal.trim()) || file === "PRD.md" ? "Program" : goal.trim().split("\n")[0]);
     const name = { initialRoot, headline: title.trim().slice(0, 60) || "Program", ...(found && { file }) };
@@ -28,9 +27,9 @@ export const programName = ({ root, base, goal, program }, id) =>
 const programBody = (branch) =>
   `Built milestone by milestone by the T3 workflow \`program\` on the branch \`${branch}\` of the root and of every repository. Each milestone is a sub-issue and a comment here; the pull requests from \`${branch}\` stay drafts until the goal is reached, and merging them is the owner's.`;
 
-// Pin the history before creating an issue. null means local, a missing URL means the
-// program has to find or create its issue, even after a lost response or a restart.
-const History = Schema.Struct({ url: Schema.optional(Schema.NullOr(Schema.String)) });
+// Pin the history before creating an issue. A missing URL means the program has to find or
+// create its issue, even after a lost response or a restart.
+const History = Schema.Struct({ url: Schema.optional(Schema.String) });
 const history = (id) => T3.store.entry(`program/${id}/issue`, History);
 
 const onGitHub = (root) => Effect.gen(function* () {
@@ -44,27 +43,29 @@ const onGitHub = (root) => Effect.gen(function* () {
 export const programIssue = (input, id, headline, run) => Effect.gen(function* () {
   const { root, issue } = input;
   const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(root, issue)) : null;
-  const { url } = yield* step("history", { returns: History }, Effect.gen(function* () {
+  // null: the program has nowhere to report, so nothing is pinned.
+  const pinned = yield* step("history", { returns: Schema.NullOr(History) }, Effect.gen(function* () {
     const entry = history(id);
     let saved = yield* entry.get;
     if (Option.isNone(saved)) {
-      if (Option.isSome(yield* settledOf(id, 1).get))
-        return yield* Effect.fail(new Error(`Program ${id} has local milestone history but no history setting`));
-      const source = supplied ? { url: supplied.url } : (yield* onGitHub(root)) ? {} : { url: null };
-      saved = yield* entry.update((current) => Option.getOrNull(current) ?? source);
+      if (!supplied && !(yield* onGitHub(root))) return null;
+      saved = yield* entry.update((current) => Option.getOrNull(current) ?? (supplied ? { url: supplied.url } : {}));
     }
     if (supplied && saved.value.url !== supplied.url)
       return yield* Effect.fail(new Error(`Program ${id} cannot switch its history to ${issue}`));
     return saved.value;
   }));
-  if (url !== null && input.milestone === undefined && tooLarge("program", input))
+  if (pinned === null)
+    return yield* T3.stop(`A program reports to an issue on GitHub, and ${root} has no GitHub origin. Give the root a GitHub origin or pass \`issue\`, the address of an issue, and start the program again.`);
+  const { url } = pinned;
+  if (input.milestone === undefined && tooLarge("program", input))
     return yield* rejectSize("program", input, url, run);
-  if (supplied || url === null) return supplied;
+  if (supplied) return supplied;
   if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(root, url));
   // The step may have saved the URL but lost its journal result.
   return yield* step("issue", { returns: Issue }, Effect.gen(function* () {
     const known = Option.getOrNull(yield* history(id).get);
-    if (!known || known.url === null) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
+    if (!known) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
     if (known.url) return yield* readIssue(root, known.url);
     const made = yield* ownIssue(root, marker("program", id), headline, programBody(`program/${id}`));
     if (!made.url) return yield* Effect.fail(new Error(`GitHub returned no issue URL for program ${id}`));

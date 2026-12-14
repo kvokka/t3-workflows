@@ -1,28 +1,23 @@
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { syncBuiltinESMExports } from "node:module";
-import { mock } from "node:test";
-import "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { commands } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
 process.env.SERVER_ONLY = "server";
-const tmp = mkdtempSync(join(tmpdir(), "stand-env-"));
-process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
-const cwd = join(tmp, "o", "root");
-mkdirSync(cwd, { recursive: true });
+const { repo, cleanup } = sandbox("stand-env");
+after(cleanup);
+const cwd = repo("root");
 const stand = { cwd, env: { GITHUB_TOKEN: "stand-test-value" } };
-const execFile = childProcess.execFile;
-mock.method(childProcess, "execFile", (file, args, ...rest) => {
+commands.on = (_file, args) => {
   assert.ok(!args.some((arg) => arg.includes(stand.env.GITHUB_TOKEN)));
-  return execFile(file, args, ...rest);
-});
-syncBuiltinESMExports();
+};
 const { onStand } = await import("./shell.mjs");
 const command = 'test -n "$GITHUB_TOKEN" && test -z "${SERVER_ONLY+x}" && exit 3';
-const { code, out, stdout } = await onStand(stand, command).run();
-assert.equal(code, 3);
-assert.equal(stdout, "");
-assert.ok(!out.includes(stand.env.GITHUB_TOKEN));
-assert.ok(!out.includes(command));
+
+test("a command on a stand has the stand's variables and none of the server's, and neither its arguments nor its output show the token", async () => {
+  const { code, out, stdout } = await onStand(stand, command).run();
+  assert.equal(code, 3);
+  assert.equal(stdout, "");
+  assert.ok(!out.includes(stand.env.GITHUB_TOKEN));
+  assert.ok(!out.includes(command));
+});

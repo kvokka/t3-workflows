@@ -4,7 +4,9 @@ import { Model } from "./sessions.mjs";
 import { Begun, EpicResult, epicOptions } from "./epic-schema.mjs";
 import { draftResult } from "./findings.mjs";
 import { programId } from "./program-bases.mjs";
-import { LOOP, LoopResult, bullets, childResult } from "./shell.mjs";
+import { LoopResult, childResult } from "./loop-result.mjs";
+import { LOOP } from "./runs.mjs";
+import { bullets } from "./prompts.mjs";
 
 const S = Schema;
 
@@ -41,11 +43,6 @@ const checks = {
 };
 export const Deferred = S.Struct(checks).check(S.makeFilter(({ qa, e2e }) => !!(qa || e2e) || "Missing deferred checks."));
 export const followUp = { before: S.optional(S.NullOr(Before)), deferred: S.optional(S.NullOr(Deferred)) };
-// The next run and explicit recovery get the report, remaining epic work and unfinished checks.
-// Two successive stand failures after passing builds require an owner decision.
-const Settled = S.Struct({ fell: S.Boolean, report: S.String, before: S.NullOr(Before), deferred: S.NullOr(Deferred) });
-export const settledOf = (id, n) => T3.store.entry(`program/${id}/m${n}`, Settled);
-
 // From a successful publication until GitHub accepts the closing record. Recovery resolves paths anew.
 export const Closing = S.Struct({
   n: S.Number, ticket: S.String, mark: S.String, note: S.String,
@@ -84,8 +81,7 @@ export const Payload = S.Struct({
   program: S.optional(S.String), // the program's id: its branches are program/<id>
   chain: S.optional(S.String), // full id of the first run since the last explicit start
   milestone: S.optional(S.Number), // the number of this run's milestone
-  report: S.optional(S.String), // how the milestone before ended
-  ...followUp,
+  report: S.optional(S.String), // how the milestone before ended, with what GitHub does not hold of it
 }).check(S.makeFilter(({ program }) => program === undefined || programId.test(program) || "Invalid program id."));
 
 // `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.

@@ -2,7 +2,8 @@
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { attempt } from "./brief.mjs";
 import { questions } from "./github.mjs";
-import { confirmStop, exec, idle, publicStep, runLink, stopUnconfirmed } from "./shell.mjs";
+import { confirmStop, idle, stopUnconfirmed } from "./runs.mjs";
+import { exec, publicStep, runLink } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 export const tooLarge = (reason) => /Message exceeds [\d,]+ characters/.test(reason ?? "");

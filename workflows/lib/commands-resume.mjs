@@ -2,12 +2,13 @@
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
 import { madeFor, readConfig } from "./epic-repos.mjs";
-import { STATUS } from "./project.mjs";
+import { STATUS } from "./project-map.mjs";
 import { EPIC, branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { shelve } from "./program-places.mjs";
 import { claim, verifyTree, worktrees } from "./ownership.mjs";
-import { LOOP, childrenOf, drainChildren, exec, findRun, git, settled, showRun, tree } from "./shell.mjs";
+import { LOOP, childrenOf, drainChildren, findRun, settled, showRun } from "./runs.mjs";
+import { exec, git, tree } from "./shell.mjs";
 
 const S = Schema;
 

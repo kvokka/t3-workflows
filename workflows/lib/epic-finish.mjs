@@ -1,10 +1,13 @@
 // The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
 // for the run that waits for it, the worktrees it no longer needs, and the final notice.
 import { oneShot } from "./persist.mjs";
-import { consumers, recheck } from "./final-ci.mjs";
+import { outdated, recheck } from "./final-ci.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT, existingWorktree } from "./sessions.mjs";
 import { comment, delivery, hasCommits, marker, mergeOrder, pullRequest, pushCommit, rootFirst, setPulls, sign } from "./github.mjs";
-import { bullets, fill, loopPassed, notify, numbered, publicStep, resultOf } from "./shell.mjs";
+import { loopPassed } from "./loop-result.mjs";
+import { bullets, fill, numbered } from "./prompts.mjs";
+import { resultOf } from "./runs.mjs";
+import { notify, publicStep } from "./shell.mjs";
 import { onBranch } from "./ownership.mjs";
 import { removeWorktree } from "./epic-repos.mjs";
 import { EpicResult, Summary } from "./epic-schema.mjs";
@@ -15,14 +18,14 @@ import { publishComparisons } from "./program-evidence.mjs";
 
 const S = Schema;
 
-// `ctx` holds the run's values as they are when it ends.
+// `ctx` holds the run's values as they are when it ends: without the repositories or the plan when it ends before them.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, task, headline, issue, prompts, log, places, last, tickets, config, plan } = ctx;
+    const { input, run, id, branch, task, headline, issue, prompts, log, places, last, tickets, plan } = ctx;
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
     const checkout = (repo, head) => onBranch({
-      project: repo === "root" ? input.root : config.value.repos[repo].path,
+      project: repo === "root" ? input.root : ctx.repos[repo].path,
       worktree: places[repo].path, branch, base: places[repo].base, clean: disposition === "passed",
     }, head);
     for (const [repo, place] of Object.entries(places)) {
@@ -37,7 +40,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       if (!head) return yield* Effect.fail(new Error(`No accepted commit for ${repo}`));
       repos.push({
         repo,
-        path: repo === "root" ? input.root : config.value.repos[repo].path,
+        path: repo === "root" ? input.root : ctx.repos[repo].path,
         worktree: place.path,
         head,
         ...(reviewed && result.rootHead && { rootHead: result.rootHead }),
@@ -52,16 +55,16 @@ export const finishOf = (ctx, disposition, outcome) =>
     if (disposition === "passed") {
       yield* step("accepted-trees", { returns: S.Void }, verify());
       const root = repos.find((r) => r.repo === "root");
-      const untouched = Object.keys(config.value.repos).filter((name) => name !== "root" && !tasked.has(name));
-      const affected = yield* consumers("shared-checks", root, places.root.base, untouched);
+      // The root commit each member's gate last saw: its loop's with a task, the root's base without one.
+      const since = Object.fromEntries(Object.keys(ctx.repos).filter((name) => name !== "root")
+        .map((name) => [name, repos.find((r) => r.repo === name)?.rootHead ?? places.root.base]));
+      const affected = yield* outdated("shared-checks", root, since);
       // A large epic may have scouted only a subset of the map.
-      for (const repo of affected) if (!places[repo]) {
-        const place = places[repo] = yield* ctx.worktree(repo);
-        repos.push({ repo, path: config.value.repos[repo].path, worktree: place.path, head: place.base, issue: null, pull: null });
-      }
-      const pending = repos.filter((r) => r === root
-        ? !tasked.has("root") && root.head !== places.root.base
-        : (tasked.has(r.repo) || affected.includes(r.repo)) && r.rootHead !== root.head);
+      const added = affected.filter((repo) => !places[repo]);
+      if (added.length) yield* ctx.worktrees(added);
+      for (const repo of added)
+        repos.push({ repo, path: ctx.repos[repo].path, worktree: places[repo].path, head: places[repo].base, issue: null, pull: null });
+      const pending = repos.filter((r) => r === root ? !tasked.has("root") && root.head !== places.root.base : affected.includes(r.repo));
       const failures = yield* recheck({ run, branch, root, pending, approved: [ctx.snapshot] });
       if (failures.length) {
         disposition = "failed";
@@ -72,7 +75,8 @@ export const finishOf = (ctx, disposition, outcome) =>
     let summary = null;
     let brief = null;
     const rest = plan?.rest?.trim() || null;
-    if (places.root) {
+    // A summary needs a history to tell: seams or loops in the log after the plan. Without one the outcome says it all.
+    if (plan && log.length > 1) {
       const summed = yield* oneShot(run.id, "summary", {
         project: input.root,
         workspace: existingWorktree(places.root.path, branch),
@@ -164,7 +168,8 @@ export const finishOf = (ctx, disposition, outcome) =>
           issue,
           marker("epic", run.id, "end", disposition),
           !plan ? `The epic \`${id}\` stopped: ${notice}` :
-          `## The epic \`${id}\` ${disposition}: ${notice}\n\n${disposition === "passed" ? "✅" : "⚠️"} ${summary ?? ""}\n\n` +
+          `## The epic \`${id}\` ${disposition}: ${notice}\n\n` +
+            (summary ? `${disposition === "passed" ? "✅" : "⚠️"} ${summary}\n\n` : "") +
             (rest ? `🧩 **Not built here, for a later epic**\n\n${rest}\n\n` : "") +
             (input.push === false
               ? `The work is on the branch \`${branch}\` of each repository, not pushed.`
@@ -176,7 +181,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       if (ready)
         yield* step.try("gh-review", { returns: S.String }, sign(input.root, issue, { status: "In review" }));
     }
-    if (publication) summary += `\n\n${publication}`;
+    if (publication) summary = [summary, publication].filter(Boolean).join("\n\n");
     yield* step(
       "result",
       { returns: S.Void },

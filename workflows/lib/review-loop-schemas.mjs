@@ -2,7 +2,8 @@
 // and the place it works in.
 import { Model } from "./sessions.mjs";
 import { DESCRIPTION, Proposal, validPair } from "./comparison.mjs";
-import { Waited, loopFields } from "./shell.mjs";
+import { loopFields } from "./loop-result.mjs";
+import { Waited } from "./runs.mjs";
 import { Findings, validFindings } from "./findings.mjs";
 import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./requests.mjs";
 import { Check } from "./review-loop-ci.mjs";
@@ -27,7 +28,7 @@ export const Payload = S.Struct({
     id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String,
     rootHead: S.String, rulesStamp: S.String, gaps: Gaps,
   })),
-  waited: S.optional(Waited), // the run that waits for this one (`child` of lib/shell.mjs)
+  waited: S.optional(Waited), // the run that waits for this one (`child` of lib/runs.mjs)
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
   watcher: S.optional(S.String), // the parent thread under which T3 keeps question notices
   task: S.optional(S.String), // a task, a standalone follow-up or the program's stand report

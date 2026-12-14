@@ -5,7 +5,10 @@ import { EpicResult } from "./epic-schema.mjs";
 import { begunFor } from "./brief.mjs";
 import { onBranch, verifyTree } from "./ownership.mjs";
 import { EPIC, LoopIntent, builtOf, loopBranch, milestonePlan, tagOf } from "./program-keys.mjs";
-import { LOOP, loopLimits, child, fill, git, hasBranch, tree } from "./shell.mjs";
+import { loopLimits } from "./loop-result.mjs";
+import { fill } from "./prompts.mjs";
+import { LOOP, child } from "./runs.mjs";
+import { git, hasBranch, tree } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { title } = T3;
@@ -77,12 +80,12 @@ export const buildOf = (c) => (suffix, more, before) =>
               ...loopLimits(input.epic),
               // The whole milestone is reviewed, the work begun before included: from the program's branch.
               ...(before ? { continue: before.built.runId, task: more } : { base: here.from, task: fill(prompts.task, { title: milestone.title, n, task }) }),
-              ...(ticket ? { issue: ticket } : {}),
+              issue: ticket,
             }
           : {
               ...(input.epic ?? {}), root: input.root, task, milestonePlan: milestonePlan(input, milestone),
               plannedHeads: before ? Object.fromEntries(before.stored.repos.map(({ repo, head }) => [repo, head])) : milestone.heads,
-              base: before?.stored.branch ?? branch, worktrees: setup.places, ...(ticket ? { issue: ticket, push: false } : {}),
+              base: before?.stored.branch ?? branch, worktrees: setup.places, issue: ticket, push: false,
             }),
         ...(begun && { begun }),
         ...(input.thread ? { watcher: input.thread } : {}),

@@ -1,14 +1,15 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { dirname, join } from "node:path";
-import { goalPath } from "./project.mjs";
+import { goalPath } from "./project-map.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { step } from "./step.mjs";
 import { rootAt } from "./epic-rules.mjs";
-import { consumers, finalCI, passedCI } from "./final-ci.mjs";
+import { finalCI, outdated, passedCI } from "./final-ci.mjs";
 import { checkedGate, ciOfProject } from "./review-loop-ci.mjs";
 import { checkMap } from "./program-places.mjs";
 import { retirement } from "./plan-changes.mjs";
-import { bullets, exec, git } from "./shell.mjs";
+import { bullets } from "./prompts.mjs";
+import { exec, git } from "./shell.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
 
@@ -117,7 +118,7 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
     const names = Object.keys(heads).filter((repo) => repo !== "root");
     if (!names.length) return first;
     const unchanged = names.filter((repo) => heads[repo] === setup.bases[repo]);
-    const affected = yield* consumers(`${name}-shared`, root, setup.bases.root, unchanged);
+    const affected = yield* outdated(`${name}-shared`, root, Object.fromEntries(unchanged.map((repo) => [repo, setup.bases.root])));
     const members = names.filter((repo) => heads[repo] !== setup.bases[repo] || affected.includes(repo));
     const results = yield* Effect.all(members.map(check), { concurrency: CI_LIMIT });
     const failed = members.filter((_, i) => results[i].outcome === "failed").map(stepName);

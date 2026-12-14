@@ -40,7 +40,7 @@ export const checkMembers = async (root, records, repos) => {
   for (const [name, repo] of Object.entries({ ...repos, root })) {
     const path = relative(from, await realpath(repo.path ?? repo)) || ".";
     const known = records[name];
-    if (known && (known.digest ? known.digest !== fingerprint(path) : known.path !== path))
+    if (known && known.digest !== fingerprint(path))
       throw new Error(`Restore the path for ${name} in epic.json. ${path} differs from the program's starting record.`);
     paths[name] = path;
   }

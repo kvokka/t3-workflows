@@ -1,11 +1,10 @@
 // GitHub owns the history of a program's milestones. A pending close in T3 is no proof of settlement.
-// Programs outside GitHub keep their history in T3's store (`settledOf` of lib/program-keys.mjs).
 import { createHash } from "node:crypto";
 import { fitsMarker, marker, ownComments, partsOf } from "./github.mjs";
 import { epicIssue, epicMark, markerLine, milestoneMark } from "./markers.mjs";
 import { verifyHeads } from "./program-publish.mjs";
 import { validPublished } from "./comparison.mjs";
-import { Deferred, settledOf } from "./program-keys.mjs";
+import { Deferred } from "./program-keys.mjs";
 import { openInput } from "./resume-input.mjs";
 
 // The ids of the epics that say something in `bodies` (comments, oldest first), the newest first.
@@ -127,7 +126,6 @@ const reportOf = (id, milestone, { closed, fell, rest, record }, reports) => {
 // every earlier merge, including repositories untouched by a later milestone or drop.
 export const settledAt = (cwd, issue, id, n) =>
   Effect.gen(function* () {
-    if (!issue) return Option.getOrNull(yield* settledOf(id, n).get);
     const matches = (yield* milestonesOf(cwd, issue, id)).filter((m) => m.n === n);
     if (matches.length !== 1 || matches[0].state !== "CLOSED")
       return yield* Effect.fail(new Error(`Cannot verify the verdict of milestone ${n} on ${issue}`));

@@ -1,5 +1,5 @@
 // The lists in an epic's briefs and reports.
-import { bullets } from "./shell.mjs";
+import { bullets } from "./prompts.mjs";
 import { begunFor, privateHandoff } from "./brief.mjs";
 
 export const withProviders = (repo, seams) =>

@@ -2,10 +2,11 @@
 // a git repository, without T3: `node lib/program-left.test.mjs`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { after, test } from "node:test";
 import { records } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
 const loops = [];
 T3.runs = ({ keyPrefix }) => Effect.succeed(loops.filter((r) => r.key.startsWith(keyPrefix)));
@@ -14,33 +15,33 @@ const { leftOf } = await import("./program-left.mjs");
 const { begunFor } = await import("./brief.mjs");
 const { home } = await import("./program-places.mjs");
 
-const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "program-left-"));
-const root = join(tmp, "o", "store");
-mkdirSync(root, { recursive: true });
+const { dir: tmp, repo, cleanup } = sandbox("program-left");
+after(cleanup);
+const root = repo("store", { branch: "program/p", files: { f: "merged" } });
 const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const commit = (text) => (writeFileSync(join(root, "f"), text), git("add", "-A"), git("commit", "-qm", text));
-try {
-  git("init", "-q", "-b", "program/p");
-  git("config", "user.email", "t@example.com");
-  git("config", "user.name", "t");
-  commit("merged");
-  git("config", "status.showUntrackedFiles", "no");
-  const places = { root };
-  const kept = { worktree: root, branch: "program/p", base: git("rev-parse", "HEAD"), common: join(root, ".git"),
-    task: "build", feedback: "", gaps: [], answers: [], evidence: [], round: 1 };
-  const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
-  const left = async (attempts = [two, one]) => {
-    const found = await leftOf(places, "program/p", attempts, "resume", "setup").run();
-    return found && begunFor(found);
-  };
+git("config", "status.showUntrackedFiles", "no");
+const places = { root };
+const kept = { worktree: root, branch: "program/p", base: git("rev-parse", "HEAD"), common: join(root, ".git"),
+  task: "build", feedback: "", gaps: [], answers: [], evidence: [], round: 1 };
+const [one, two] = [{ id: "11111111aaaa" }, { id: "22222222bbbb" }];
+const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1" };
+const name = "milestone/p-m1-3";
+const left = async (attempts = [two, one]) => {
+  const found = await leftOf(places, "program/p", attempts, "resume", "setup").run();
+  return found && begunFor(found);
+};
+
+test("no attempt leaves nothing, and a loop that changed nothing and was reviewed leaves its review", async () => {
   assert.equal(await left(), null);
   // A loop that changed nothing and was reviewed leaves its review.
   loops.push({ id: "loop0", key: `${one.id}/build/root` });
   records.set(keptKey("loop0"), { ...kept, history: ["### Round 1, review: 6/10, revise\nnothing was built"] });
   assert.match(await left(), /left no change in a repository[^]*6\/10/);
   loops.pop();
+});
 
-  // The first attempt: a commit, then a session stopped in the middle of a merge with a conflict.
+test("a first attempt stopped in the middle of a merge with a conflict keeps its checkout as it is", async () => {
   git("switch", "-qc", "epic/11111111");
   commit("one");
   git("switch", "-q", "program/p");
@@ -55,7 +56,9 @@ try {
   assert.equal(readFileSync(join(root, "f"), "utf8"), conflict);
   assert.equal(git("branch", "--show-current"), "epic/11111111");
   assert.equal(git("stash", "list"), "");
+});
 
+test("its staged and unstaged edits go to a stash that restores them, named with its branch to a second attempt that took nothing over", async () => {
   // An unstaged edit undoes the staged change. The worktree alone looks like HEAD.
   git("merge", "--abort");
   writeFileSync(join(root, "f"), "staged");
@@ -83,8 +86,9 @@ try {
   assert.equal(readFileSync(join(restored, "f"), "utf8"), "one");
   assert.equal(readFileSync(join(restored, "untracked"), "utf8"), "work");
   assert.equal(git("-C", restored, "status", "--porcelain", "-uall"), "MM f\n?? untracked");
+});
 
-  // Once the second holds the first, with a commit of the owner, it alone is named.
+test("once the second attempt holds the first, with a commit of the owner, it alone is named", async () => {
   git("switch", "-q", "epic/22222222");
   git("merge", "-q", "-X", "ours", "epic/11111111");
   commit("the owner's");
@@ -93,10 +97,9 @@ try {
   assert.match(held, /the branch `epic\/22222222`: 3 commits/);
   assert.ok(!held.includes("the branch `epic/11111111`"));
   assert.equal(readFileSync(join(root, "f"), "utf8"), "roadmap");
+});
 
-  // An attempt a review loop built, in a root that is the only repository: its branch is named after its key, and it
-  // is its own loop.
-  const three = { id: "loop3", workflow: "review-loop", key: "p/m1.3/qa1" };
+test("a third attempt a review loop built in a root that is the only repository is named by its key, with its own review", async () => {
   loops.push(three);
   records.set(keptKey(three.id), { ...kept, history: ["### Round 2, review: 7/10, revise\nmore"] });
   git("switch", "-qc", "milestone/p-m1-3");
@@ -105,8 +108,9 @@ try {
   const mixed = await left([three, two, one]);
   assert.match(mixed, /the branch `milestone\/p-m1-3`: 1 commits/);
   assert.ok(mixed.includes("7/10") && !mixed.includes("8/10"));
+});
 
-  // A continuation inherits the earlier answer and a later attempt can be cut before its first report.
+test("a continuation of that loop inherits the earlier answer once, and a later attempt cut before its first report adds its own", async () => {
   const resumed = { ...three, id: "follow", key: "p/m1.3/qa2" };
   const later = { ...three, id: "later", key: "p/m1.4" };
   const earlier = "Use the existing file";
@@ -119,8 +123,9 @@ try {
   assert.match(handoff, /7\/10.*last blocker.*ready for the format.*Use the existing file.*Write CSV.*Use UTF-8/s);
   assert.equal(handoff.split(earlier).length, 2);
   for (const { id } of [later, resumed, three]) assert.ok(handoff.includes(keptKey(id)));
+});
 
-  const name = "milestone/p-m1-3";
+test("a commit of that branch only on origin is named without moving the local branch, and both tips once they diverged", async () => {
   git("init", "--bare", "-q", join(root, ".git", "mirror"));
   git("remote", "add", "origin", join(root, ".git", "mirror"));
   git("push", "origin", name);
@@ -138,7 +143,9 @@ try {
   const divergent = await report();
   assert.match(divergent, /diverged/);
   for (const sha of [remote, git("rev-parse", name)]) assert.ok(divergent.includes(sha));
+});
 
+test("going home from that branch refuses a branch it does not know and shelves the untracked file, never the ignored one", async () => {
   writeFileSync(join(root, ".git/info/exclude"), "ignored\n");
   writeFileSync(join(root, "ignored"), "local state");
   writeFileSync(join(root, "new"), "unfinished");
@@ -148,7 +155,4 @@ try {
   assert.equal(git("stash", "show", "--include-untracked", "--name-only"), "new");
   assert.equal(readFileSync(join(root, "ignored"), "utf8"), "local state");
   assert.equal(git("status", "--porcelain", "-uall"), "");
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
-console.log("ok");
+});

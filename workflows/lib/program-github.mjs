@@ -5,7 +5,8 @@ import { Said, acknowledge, unread, comment, delivery, hasCommits, marker, pullR
 import { milestoneLinks } from "./program-told.mjs";
 import { Published, pairText } from "./comparison.mjs";
 import { verifyGoal } from "./program-completion.mjs";
-import { bullets, git, notify, publicStep } from "./shell.mjs";
+import { bullets } from "./prompts.mjs";
+import { git, notify, publicStep } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 
 const { stop } = T3;
@@ -15,7 +16,7 @@ export const reporting = (c) => {
   const { input, run, id, branch, headline, n, issue, own, named } = c;
   const tell = (name, text) =>
     notify(name, input.thread, run.id, `The program ${id} (${headline}), milestone ${n}: ${text}`);
-  const status = (name, of, to) => (of ? step.try(name, { returns: S.String }, sign(input.root, of, { status: to })) : Effect.void);
+  const status = (name, of, to) => step.try(name, { returns: S.String }, sign(input.root, of, { status: to }));
   // After a merge the accepted commits are already on origin. Opening drafts must not push
   // a local branch which could have moved since then. Plan previews and final edits still need a push.
   const branches = (tag, published, goal) =>
@@ -39,7 +40,7 @@ export const reporting = (c) => {
   // reached; the list of them, for the issue, the owner notice.
   const deliver = (tag, { published, goal, shown, messages } = {}) =>
     Effect.gen(function* () {
-      if (issue === null || c.setup === null) return { pulls: "" };
+      if (c.setup === null) return { pulls: "" };
       const pulls = [];
       const ready = [];
       const live = (yield* branches(tag, published, goal)).filter((p) => p.outcome === "failed" || p.value);
@@ -113,7 +114,6 @@ export const reporting = (c) => {
   const land = (goal, note, round, shown, messages = []) =>
     Effect.gen(function* () {
       yield* step(`reviewed-heads-${round}`, { returns: S.Void, retry: READ_RETRY }, verifyGoal(c, goal));
-      if (issue === null || c.setup === null) return { pulls: "" };
       const result = yield* deliver(`end-${round}`, { goal, shown, messages });
       if (!result.pending) yield* announce(true, note, result.pulls);
       return result;
@@ -133,7 +133,7 @@ export const reporting = (c) => {
   const end = (reason, published, notice = publicStep(run.id, "Run details", "Program stopped")) =>
     Effect.gen(function* () {
       const pulls = published ?? (yield* publish("end"));
-      if (issue) yield* announce(false, notice, pulls);
+      yield* announce(false, notice, pulls);
       yield* tell("notify", `${reason}${pulls}`);
       return yield* stop(reason);
     });

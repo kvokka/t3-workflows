@@ -4,16 +4,19 @@ import { join } from "node:path";
 import { rootAt, ruleFailures } from "./epic-rules.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { live } from "./live.mjs";
-import { changedChecks } from "./project.mjs";
+import { changedChecks } from "./project-map.mjs";
 import { Ci, budgetsOf, ciOf, ciOfProject } from "./review-loop-ci.mjs";
 import { publicStep } from "./shell.mjs";
-import { READ_RETRY, step } from "./step.mjs";
+import { READ_RETRY, step, tryPromise } from "./step.mjs";
 
-export const consumers = (name, { worktree, head }, base, members) =>
-  base === head || members.length === 0 ? Effect.succeed([]) :
-    step(name, { returns: Schema.Array(Schema.String), retry: READ_RETRY }, Effect.tryPromise({
-      try: () => changedChecks(worktree, base, head, members), catch: (cause) => cause,
-    }));
+// The members whose gate must run again at this root: it changed what their checks consume (`sharedChecks`) since the
+// root commit their last CI saw, `since` by member. An independent gate never runs again for the root.
+export const outdated = (name, { worktree, head }, since) => {
+  const bases = Map.groupBy(Object.keys(since).filter((repo) => since[repo] !== head), (repo) => since[repo]);
+  return bases.size === 0 ? Effect.succeed([]) :
+    step(name, { returns: Schema.Array(Schema.String), retry: READ_RETRY }, tryPromise(async () =>
+      (await Promise.all([...bases].map(([base, members]) => changedChecks(worktree, base, head, members)))).flat()));
+};
 
 export const finalCI = ({ repo, worktree }, root, branch, ci, run, prints) =>
   Effect.gen(function* () {

@@ -98,7 +98,8 @@ The workflow runs suites and lint between sessions. Reviewers only read existing
 
    T3 asks the same reviewer to correct a score outside 0–10 or a blank finding.
    Each correction belongs to the same review, with no new coder or CI cycle. If T3 exhausts its corrections,
-   the loop checks the failed thread is idle before summarizing and stops without passing.
+   the loop checks the failed thread is idle and starts one new reviewer session, `reviewer-<round>-fresh`, on the
+   same tested commit. If that session gives no valid result either, the loop stops without passing.
    The failed agent step holds the reason. Only valid reviews enter the
    history and update the score.
 
@@ -156,8 +157,8 @@ Keep the text out of reports, questions and GitHub. Workflow shortcomings go in 
   loop's base stays on its branch. One on a later commit follows that commit into its descendants, including the
   next milestone after a fast-forward. A squash alone carries none of them. If a clone lacks a source commit or a
   withdrawal that could apply, the loop hides that hint and still checks the others. A detached checkout shares
-  nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic,
-  standalone shared root commit, CI command, owner answers and private recovery notes must still match.
+  nothing. The cited files, agent instructions, hooks, system rules, recorded decisions, shared rules of the epic
+  or of the standalone root commit and CI command must still match.
   Local instructions include `engineering/reviews.md`, `.review-guard.json`, `engineering/rules-code.md`,
   `engineering/rules-tests.md`, `engineering/rules-docs.md` and `engineering/development.md`.
   Mark any other binding guides with the Git attribute `t3-rule`, for example `CONTRIBUTING.md t3-rule`
@@ -200,7 +201,7 @@ drops that receipt when the run ends.
 
 | Step | What it counts |
 |---|---|
-| `hints-<session>` | `shown` counts hints put in the brief, even if the session fails. `invalidated` counts relevant hints withheld at this lookup because a cited file changed or disappeared. Another branch, different rules, owner answers or CI do not count. |
+| `hints-<session>` | `shown` counts hints put in the brief, even if the session fails. `invalidated` counts relevant hints withheld at this lookup because a cited file changed or disappeared. Another branch, different rules or CI do not count. |
 | `lessons-<session>` | `proposed` counts all observations. `accepted` counts stored offers, confirmations and withdrawals. The rest are `rejected`, including duplicates and excess items. `conflict` marks a lost race. `confirmed` and `withdrawn` are parts of `accepted`. `confirmed` counts uses supported by fresh evidence. Its subset `reused` counts uses outside the originating run. |
 | `expire-hints` | Before the first lookup, the loop removes expired hints for its project. Once 24 hours have passed since the last sweep across projects, the next loop sweeps all projects. `expiredUnused` counts expired entries removed without a confirmation or withdrawal, even if shown. Evictions at the size limit are excluded. |
 
@@ -319,6 +320,7 @@ concerns. A report over 3,000 characters goes to the loop's summarizer in full.
 
 Otherwise a summarizer uses the previous summary, outstanding review, evidence links, owner answers and
 rounds since that summary to report what is done, what stays open, what the owner decided and what comes next.
+A run that added no report since that summary starts no summarizer and keeps the summary it inherited, if any.
 T3 [saves the report](../README.md#start-and-follow-a-run) under the starting thread id when supplied.
 If the summary session fails, the report names its failure class
 and links the run. The provider error stays in the journal. The result (how it ended, the branch, `HEAD`, the score, the summary) is in

@@ -1,46 +1,43 @@
 // Real loop, Git gate and files. No writer or independent reviewer may substitute a different pair.
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mock } from "node:test";
-import { fakeAgent, git, projectCommand, records, threadShow, validate } from "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { commands, fakeAgent, git, records, validate } from "./test-runtime.mjs";
+import { GATE, sandbox } from "./test-repos.mjs";
 
-const tmp = process.env.HOME = process.env.TMPDIR = mkdtempSync(join(tmpdir(), "comparison-"));
-const project = join(tmp, "o", "export");
-const { execFile } = childProcess;
-mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (file === "mise") return done(null, "{}", "");
-  assert.ok(threadShow(file, args) || projectCommand(file, args) || file === "tail");
-  assert.notEqual(args[0], "push");
-  return execFile(file, args, options, done);
-});
-syncBuiltinESMExports();
+const { dir: tmp, repo, cleanup } = sandbox("comparison");
+after(cleanup);
+process.env.TMPDIR = tmp;
+const project = repo("export", { branch: "milestone/abc-m1", files: { "t3.json": GATE } });
+commands.on = (_file, args) => assert.notEqual(args[0], "push");
 T3.subject = () => Effect.void;
 T3.stop = (reason) => Effect.fail(new Error(reason));
-try {
-  const loop = (await import("../review-loop.mjs")).default;
-  const { folderFor, inspectPair } = await import("./comparison.mjs");
-  const { builtOf } = await import("./program-keys.mjs");
-  git(tmp, "init", "-qb", "milestone/abc-m1", project);
-  writeFileSync(join(project, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
-  git(project, "add", ".");
-  git(project, "commit", "-qm", "test: initial gate");
-  const base = git(project, "rev-parse", "HEAD");
-  git(project, "commit", "-qm", "test: export CSV", "--allow-empty");
-  const head = git(project, "rev-parse", "HEAD");
-  const pair = { base, head, format: "txt", description: "Export adds headers" };
-  for (const id of ["approved", "private", "tampered", "wrong", "missing", "fixed"]) {
+const loop = (await import("../review-loop.mjs")).default;
+const { folderFor, inspectPair } = await import("./comparison.mjs");
+const { builtOf } = await import("./program-keys.mjs");
+const base = git(project, "rev-parse", "HEAD");
+git(project, "commit", "-qm", "test: export CSV", "--allow-empty");
+const head = git(project, "rev-parse", "HEAD");
+const pair = { base, head, format: "txt", description: "Export adds headers" };
+
+// The scenarios share one project and follow each other; the last one moves the head of the pair.
+const shows = {
+  approved: "an approved pair is named to the owner without the coder's report and reaches the program's build",
+  private: "a pair the reviewer does not approve ends the run without a comparison",
+  tampered: "a file that changes after the coder submitted the pair ends the run without a comparison",
+  wrong: "a pair at a head that was not tested is refused twice, before any review",
+  missing: "a pair with a missing file is refused twice, and the outcome names no temporary path",
+  fixed: "the loop's own fix commit follows the head the coder captured, and the pair keeps that head",
+};
+for (const [id, name] of Object.entries(shows)) {
+  test(name, async () => {
     if (id === "fixed") {
       // The loop's own fix commit follows the commit the coder captured.
       const scripts = [{ name: "ci", command: "true" }, { name: "ci-fix", command: "echo fixed >style && git add style" }];
       writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts }));
       writeFileSync(join(project, "style"), "");
       git(project, "add", ".");
-      git(project, "config", "user.name", "t");
-      git(project, "config", "user.email", "t@example.org");
       git(project, "commit", "-qm", "test: lint the export");
       pair.head = git(project, "rev-parse", "HEAD");
     }
@@ -89,10 +86,11 @@ try {
       if (id === "missing") assert.ok(!result.outcome.includes(tmp));
     }
     await loop.onEnd({ project }, { id, outcome: "completed" }).run();
-  }
+  });
+}
+
+test("a link in the folder of the approved pair above is no comparison file", async () => {
   const folder = folderFor("approved", 1);
   symlinkSync("before.txt", join(folder, "before.png"));
   await assert.rejects(inspectPair(folder, { ...pair, format: "png" }, base, pair.head).run(), /regular comparison file/);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+});

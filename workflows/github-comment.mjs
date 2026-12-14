@@ -13,7 +13,7 @@ import { release } from "./lib/ownership.mjs";
 import { OWNERS, ROOTS } from "./lib/connected.mjs";
 import { abandon, comment, isCommand, markRead, marker } from "./lib/github.mjs";
 import { EPIC, PROGRAM } from "./lib/program-keys.mjs";
-import { LOOP, findRun } from "./lib/shell.mjs";
+import { LOOP, findRun } from "./lib/runs.mjs";
 import { recordRestart, restore, sizeAdvice, tooLarge } from "./lib/resume-input.mjs";
 import { READ_RETRY, step } from "./lib/step.mjs";
 

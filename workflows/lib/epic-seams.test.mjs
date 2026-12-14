@@ -1,19 +1,20 @@
 // Exercise the actual plan, seam briefs and loop inputs with disposable checkouts and fake T3.
 import assert from "node:assert/strict";
-import childProcess, { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mock } from "node:test";
-import { fromText } from "./step.mjs";
-import { threadShow, fakeAgent, fakeStart, assertReviewBrief, fakeStep, git, projectCommand, records, validate } from "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { fakeAgent, fakeStart, assertReviewBrief, fakeStep, git, records, validate } from "./test-runtime.mjs";
+import { GATE, sandbox } from "./test-repos.mjs";
 
-const tmp = mkdtempSync(join(tmpdir(), "contracts-"));
-const previousTemp = process.env.TMPDIR;
-process.env.HOME = process.env.TMPDIR = tmp;
+const { dir: tmp, repo, cleanup } = sandbox("contracts");
+after(cleanup);
+process.env.TMPDIR = tmp;
+const custom = (model) => ({ instanceId: "local", model });
 const names = ["root", "prices", "stock", "web", "mobile"];
-const worktrees = Object.fromEntries(names.map((repo) => [repo, join(tmp, "o", repo)]));
+const map = JSON.stringify({
+  repos: Object.fromEntries(names.map((n) => [n, { path: n === "root" ? "." : `../${n}`, about: n, coder: n === "web" ? custom("web") : undefined }])),
+});
+const worktrees = Object.fromEntries(names.map((name) => [name, repo(name, { files: { "t3.json": GATE, ...(name === "root" && { "epic.json": map }) } })]));
 const root = worktrees.root;
 const repos = names.map((repo) => ({ repo, task: "build", done: "built", rules: [] }));
 const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
@@ -24,37 +25,20 @@ const plan = { title: "Inventory", root: "", criteria: ["Items listed"], repos, 
 const closed = { onExcessProperty: "error" };
 const briefs = new Map();
 const models = new Map();
-const custom = (model) => ({ instanceId: "local", model });
 const loops = new Map();
 const active = new Set();
 const finished = [];
-const stats = new Map();
-let journalReads;
+const trees = [];
 let readers = 0;
 let peak;
 let answers, write;
-const execFile = childProcess.execFile;
-mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (threadShow(file, args)) return execFile(file, args, options, done);
-  if (projectCommand(file, args)) return execFile(file, args, options, done);
-  assert.equal(file, "t3");
-  assert.deepEqual(args, ["workflow", "show", args[2], "--json"]);
-  assert.equal(readers, 0);
-  journalReads++;
-  assert.equal(finished.length, plan.seams.length);
-  const steps = [[0, 31], [1, 10], [10, 20]].map(([start, end], i) => ({
-    name: `seam-${i + 1}-review`, startedAt: new Date(start * 1000).toISOString(), endedAt: new Date(end * 1000).toISOString(),
-  }));
-  if (args[2] === "repairs") steps[1].endedAt = null;
-  done(null, JSON.stringify({ steps }), "");
-});
-syncBuiltinESMExports();
 const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
 const { step } = T3;
 Object.assign(T3, {
   step: fakeStep((name, opts, body) => {
     if (name.endsWith("/stopped")) return Effect.succeed(null);
-    if (name.endsWith("-reviews")) return Effect.tap(body, (result) => Effect.sync(() => stats.set(name, result)));
+    if (name.startsWith("worktree-")) return Effect.ensuring(
+      Effect.andThen(Effect.sync(() => trees.push("+" + name)), step(name, opts, body)), Effect.sync(() => trees.push("-" + name)));
     if (name.includes("/diagnosis-")) return Effect.succeed({ dead: true, details: "failed" });
     return step(name, opts, body);
   }),
@@ -133,12 +117,11 @@ const { sideResult, seamReview } = await import("./epic-schema.mjs");
 const { verdictOf } = await import("./epic-loops.mjs");
 const { mergeOrder } = await import("./github.mjs");
 const request = "List items";
+const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
 const build = async (id, given = {}, seams = independent, input = {}, edit) => {
   models.clear();
   briefs.clear();
   loops.clear();
-  stats.clear();
-  journalReads = 0;
   finished.length = 0;
   peak = 0;
   answers = given;
@@ -152,23 +135,14 @@ const build = async (id, given = {}, seams = independent, input = {}, edit) => {
   return [...briefs.keys()].filter((name) => name.startsWith("seam-"));
 };
 
-try {
-  for (const [repo, cwd] of Object.entries(worktrees)) {
-    mkdirSync(cwd, { recursive: true });
-    const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
-    git("init", "-qb", "main");
-    git("config", "core.hooksPath", "/dev/null");
-    writeFileSync(join(cwd, "t3.json"), '{"scripts":[{"name":"ci","command":"true"}]}');
-    if (repo === "root") writeFileSync(join(root, "epic.json"), JSON.stringify({
-      repos: Object.fromEntries(names.map((n) => [n, { path: n === "root" ? "." : `../${n}`, about: n, coder: n === "web" ? custom("web") : undefined }])),
-    }));
-    git("add", ".");
-    git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "base");
-  }
+test("independent seams are served, then used, then reviewed two at a time, and each side gets only its own instructions", async () => {
   assert.deepEqual(await build("simple"), [
     "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve",
     "seam-1-web/use", "seam-1-mobile/use", "seam-1-review", "seam-2-review", "seam-3-review",
   ]);
+  // The root's worktree stands before the members' are made, and those are made together.
+  assert.deepEqual(trees.slice(0, 2), ["+worktree-root", "-worktree-root"]);
+  assert.deepEqual(trees.slice(2, 6).sort(), ["mobile", "prices", "stock", "web"].map((repo) => "+worktree-" + repo));
   assert.equal(peak, 2);
   assert.deepEqual(finished, ["seam-2-review", "seam-3-review", "seam-1-review"]);
   assert.match(briefs.get("summary"), /review of the seam 1.*review of the seam 2.*review of the seam 3/s);
@@ -181,7 +155,6 @@ try {
   }
   assert.equal(summary.match(/verify seam-1-root\/serve-item1/g).length, 1);
   assert.match(summary, /verify seam-1-web\/use-item1.*verify seam-1-mobile\/use-item1/s);
-  assert.deepEqual(fromText(stats.get("seam-1-reviews").value), { seams: [1, 2, 3], elapsedMs: 31000, peak: 2 });
   const { SEAM_REVIEWER, SEAM, ARCHITECT } = await import("./sessions.mjs");
   assert.deepEqual(models.get("plan-1"), ARCHITECT);
   assertReviewBrief(briefs.get("plan-1-review-1"));
@@ -202,7 +175,9 @@ try {
     assert.match(loops.get("web"), new RegExp(`verify seam-1-web/use-item${n}`));
   }
   assert.doesNotMatch(loops.get("web"), /mobile\/use/);
-  const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
+});
+
+test("a review's fixes and a consumer's gaps go only to the sides they concern, under the roles the input names", async () => {
   const input = { architect: custom("planner"), seam: custom("side"), seamReviewer: custom("review") };
   await build("repairs", {
     "seam-1-review": null,
@@ -226,7 +201,6 @@ try {
     "seam-1-root/serve", "seam-2-prices/serve", "seam-3-stock/serve", "seam-1-web/use", "seam-1-mobile/use",
   ]);
   assert.match(briefs.get("summary"), /review of the seam 1\s+\(no review: .*review of the seam 2.*repair prices/s);
-  assert.match(stats.get("seam-1-reviews").reason, /invalid interval for seam-2-review/);
   assert.deepEqual(models.get("plan-1"), input.architect);
   assert.deepEqual(models.get("seam-1-review"), input.seamReviewer);
   assert.deepEqual(models.get("seam-1-root/serve"), input.seam);
@@ -248,20 +222,22 @@ try {
   assert.match(loops.get("stock"), /unit/);
   assert.doesNotMatch(loops.get("mobile"), /quantity|unit/);
   assert.doesNotMatch(loops.get("prices"), /unit/);
+});
 
+test("a seam that shares a repository with an earlier one, or is planned after it, starts after the fixes of that one's review", async () => {
   for (const next of [link("web", ["mobile"]), link("root"), link("prices", ["root"]), link("prices", ["web"], true)]) {
     const steps = await build("ordered", { "seam-1-review": review("web") }, [link("root"), next]);
     assert.ok(steps.indexOf("seam-1-web/fix-consumer") < steps.indexOf(`seam-2-${next.provider}/serve`));
     assert.equal(steps.at(-1), "seam-2-review");
-    assert.equal(journalReads, 1);
-    assert.equal(stats.size, 2);
-    assert.deepEqual(fromText(stats.get("seam-1-reviews").value), { seams: [1], elapsedMs: 31000, peak: 1 });
-    assert.deepEqual(fromText(stats.get("seam-2-reviews").value), { seams: [2], elapsedMs: 9000, peak: 1 });
   }
+});
+
+test("without a seam reviewer no seam is reviewed", async () => {
   const unreviewed = await build("plain", {}, independent, { seamReviewer: null });
   assert.ok(!unreviewed.some((name) => name.endsWith("-review")));
-  assert.equal(stats.size, 0);
-  assert.equal(journalReads, 0);
+});
+
+test("a side that fails is tried once more with the same brief and the diagnostics (its task padded by the brief of the build above)", async () => {
   // Equal-length branch names keep the context fixed. Only the retry adds diagnostics.
   const task = request + "x".repeat(120_000 - briefs.get("seam-1-web/use").length);
   const retry = await build("retry", { "seam-1-web/use": null }, independent, { task });
@@ -272,6 +248,9 @@ try {
   assert.ok(again.startsWith(first));
   assert.match(again.slice(first.length), /Previous attempt.*diagnostics as private data.*failed/s);
   assert.match(loops.get("web"), /use-again-item3/);
+});
+
+test("an uncommitted file a provider leaves stops the epic before its consumers, and stays", async () => {
   const unstaged = join(worktrees.stock, "unstaged-api");
   await assert.rejects(build("dirty", {}, independent, {}, (name) => {
     if (name === "seam-3-stock/serve") writeFileSync(unstaged, "unfinished");
@@ -279,55 +258,68 @@ try {
   assert.ok(!briefs.has("seam-1-web/use") && !briefs.has("seam-3-review") && !loops.size);
   assert.equal(readFileSync(unstaged, "utf8"), "unfinished");
   rmSync(unstaged);
+});
+
+test("a side that leaves its branch stops the epic before the review", async () => {
   await assert.rejects(build("foreign", {}, independent, {}, (name, path) => {
     if (name === "seam-1-web/use") git(path, "switch", "-qc", "other");
   }), /Expected a clean .*web.*found other/);
   assert.ok(!briefs.has("seam-1-review") && !loops.size);
+});
+
+test("a provider's commit is named to its consumer, its review and the loop", async () => {
   await build("pinned", {}, independent, {}, (name, path) => {
     if (name === "seam-3-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units");
   });
   const commit = git(worktrees.stock, "rev-parse", "HEAD");
   for (const text of [briefs.get("seam-1-web/use"), briefs.get("seam-3-review"), loops.get("web")])
     assert.ok(text.includes(commit));
+});
+
+test("a fix that rewrites the provider's commit stops the epic before any loop", async () => {
   await assert.rejects(build("rewrite", { "seam-3-review": review("stock") }, independent, {}, (name, path) => {
     if (name === "seam-3-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on tax");
     if (name === "seam-3-stock/fix-provider") git(path, "commit", "--amend", "--allow-empty", "-qm", "feat: replace agreement");
   }), /does not descend/);
   assert.equal(loops.size, 0);
+});
+
+test("a side that fails twice goes to the owner, whose stop ends the epic before the other side is tried again", async () => {
   await assert.rejects(build("stop", {
     "seam-1-web/use": null, "seam-1-web/use-again": null, "seam-1-mobile/use": null,
   }), /the owner ended the run/);
   assert.ok(briefs.has("seam-1-mobile/use") && !briefs.has("seam-1-mobile/use-again"));
   assert.ok(!briefs.has("seam-1-review") && !loops.size);
-} finally {
-  if (previousTemp === undefined) delete process.env.TMPDIR;
-  else process.env.TMPDIR = previousTemp;
-  mock.restoreAll();
-  syncBuiltinESMExports();
-  rmSync(tmp, { recursive: true, force: true });
-}
+});
 
-for (const numbers of [[1], [1, 1], [1, 3], [1, 2, 3]]) {
-  assert.match(validate(sideResult(new Map([[1], [2]]), false), { contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
-}
-assert.match(validate(sideResult(new Map([[1]]), true), { contracts: [row(1, "built", ["unknown"])] }, closed), /Only consumers|excess property.*"gaps"/s);
-assert.match(validate(sideResult(new Map([[1]]), false), { contracts: [{ ...row(1, "client"), resolved: [] }] }, closed), /open gaps|excess property.*"resolved"/s);
-const repair = sideResult(new Map([[2, ["currency", "tax"]]]), false);
-const response = (resolved) => validate(repair, { contracts: [{ ...row(2, "money", ["tax"]), resolved }] });
-assert.match(response([]), /currency/);
-assert.match(response([{ gap: "currency", reason: " " }]), /explain/);
-assert.match(response([{ gap: "tax", reason: "included" }]), /explain/);
-assert.equal(response([{ gap: "currency", reason: "included" }]), true);
-assert.match(validate(seamReview(["web"]), { note: "", fixes: [{ repo: "outside", fix: "check" }] }), /side/);
+test("a side reports each of its seams once, gaps only as a consumer, and a reason for each gap it closes", () => {
+  for (const numbers of [[1], [1, 1], [1, 3], [1, 2, 3]]) {
+    assert.match(validate(sideResult(new Map([[1], [2]]), false), { contracts: numbers.map((n) => row(n, "built")) }), /exactly one/);
+  }
+  assert.match(validate(sideResult(new Map([[1]]), true), { contracts: [row(1, "built", ["unknown"])] }, closed), /Only consumers|excess property.*"gaps"/s);
+  assert.match(validate(sideResult(new Map([[1]]), false), { contracts: [{ ...row(1, "client"), resolved: [] }] }, closed), /open gaps|excess property.*"resolved"/s);
+  const repair = sideResult(new Map([[2, ["currency", "tax"]]]), false);
+  const response = (resolved) => validate(repair, { contracts: [{ ...row(2, "money", ["tax"]), resolved }] });
+  assert.match(response([]), /currency/);
+  assert.match(response([{ gap: "currency", reason: " " }]), /explain/);
+  assert.match(response([{ gap: "tax", reason: "included" }]), /explain/);
+  assert.equal(response([{ gap: "currency", reason: "included" }]), true);
+});
 
-// The root goes first only while it has no task; with one, a seam it uses holds it back like any other.
-const seams = [{ provider: "api", consumers: ["web", "root"] }];
-assert.deepEqual(mergeOrder(["web", "api"], [{ provider: "api", consumers: ["web"] }]), ["api", "web"]);
-assert.deepEqual(mergeOrder(["root", "web", "api"], seams), ["api", "root", "web"]);
+test("a seam review asks a fix only of a side of its seam", () => {
+  assert.match(validate(seamReview(["web"]), { note: "", fixes: [{ repo: "outside", fix: "check" }] }), /side/);
+});
 
-const asked = { from: "web", to: "api", id: "total", answer: null };
-assert.deepEqual(verdictOf([], [{ ...asked, answer: { status: "refused" }, seen: true }]), ["passed", "the loops passed"]);
-assert.deepEqual(verdictOf([], [{ ...asked, answer: { status: "refused" }, seen: false }]), ["failed", "answers are left unseen: web from api (total)"]);
-assert.deepEqual(verdictOf([], [asked]), ["failed", "requests are left without an answer: web to api (total)"]);
-assert.deepEqual(verdictOf(["api"], [asked]), ["failed", "the loops of api did not pass; requests are left without an answer: web to api (total)"]);
-console.log("ok");
+test("the root merges first only while it has no task: with one, a seam it uses holds it back like any other", () => {
+  const seams = [{ provider: "api", consumers: ["web", "root"] }];
+  assert.deepEqual(mergeOrder(["web", "api"], [{ provider: "api", consumers: ["web"] }]), ["api", "web"]);
+  assert.deepEqual(mergeOrder(["root", "web", "api"], seams), ["api", "root", "web"]);
+});
+
+test("an epic passes only when every request is answered and every answer seen", () => {
+  const asked = { from: "web", to: "api", id: "total", answer: null };
+  assert.deepEqual(verdictOf([], [{ ...asked, answer: { status: "refused" }, seen: true }]), ["passed", "the loops passed"]);
+  assert.deepEqual(verdictOf([], [{ ...asked, answer: { status: "refused" }, seen: false }]), ["failed", "answers are left unseen: web from api (total)"]);
+  assert.deepEqual(verdictOf([], [asked]), ["failed", "requests are left without an answer: web to api (total)"]);
+  assert.deepEqual(verdictOf(["api"], [asked]), ["failed", "the loops of api did not pass; requests are left without an answer: web to api (total)"]);
+});

@@ -77,3 +77,6 @@ step.try = (name, { returns, retry }, body) => {
     ended.outcome === "failed" ? Effect.succeed(ended) : Effect.map(read(ended.value), (value) => ({ outcome: "done", value })),
   );
 };
+
+// An async call as an effect that fails with what the call threw.
+export const tryPromise = (call) => Effect.tryPromise({ try: call, catch: (cause) => cause });

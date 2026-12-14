@@ -120,8 +120,8 @@ public question and the build task. The epic receives them separately for planni
 - **The program's branches.** Every repository has `program/<id>`, and each milestone's build starts from it.
   The program checks all gates and shared rules at the selected commits, using current program heads
   for existing branches. It checks the resulting worktrees against those commits after setup.
-  Before branch creation it records the starting SHA and normalized path relative to the root in
-  `program/<id>/bases` or on the program issue (path digest). The group can move together.
+  Before branch creation it records the starting SHA and a digest of the normalized path relative to the root
+  on the program issue. The group can move together.
   Switching the main checkout or moving a named base leaves those ranges intact. Recovery stops if an
   existing branch lacks its starting record or no longer descends from that commit. A
   merged milestone moves those branches forward to the commit its build ended on. `main` is never touched: the owner
@@ -158,8 +158,9 @@ public question and the build task. The epic receives them separately for planni
   A failed loop fails the milestone. Its changes need a passing review before they run on a stand.
 - **Shared checks after writing or repairs.** Before merge the program compares binding rules at each
   reviewed root commit with the final root. A change stops the build before further checks. Otherwise
-  each member reviewed against a different root runs `ci` with the final root, even when tests were
-  only written. A rules change or failed check counts as a failed build and needs your decision.
+  each member whose `sharedChecks` the root changed since the root it was reviewed against runs `ci` with
+  the final root, even when tests were only written; so does one whose own commit moved since its review.
+  A rules change or failed check counts as a failed build and needs your decision.
 - **QA uses what was built as its user would, and the milestone is built again until it holds.** When the architect
   listed user actions in the milestone plan’s `qa`, its build
   passed and the requested end-to-end tests ran green, QA looks at the same stand. Each QA session goes once through
@@ -171,10 +172,10 @@ public question and the build task. The epic receives them separately for planni
   of a provider), walks no earlier work unless the task names it to be checked again, provokes no fault and waits for
   no timer: the loops' acceptance tests stay the gate. It says `pass`, `fail` or `blocked` of each check, without
   looking for why. Each planned id needs exactly one result, including a separate `blocked` for each action
-  that lacks an address or login. Each performed check needs its own readable nonempty evidence file even for a
-  local program. QA masks credentials and measures the file before submission. The workflow checks
+  that lacks an address or login. Each performed check needs its own readable nonempty evidence file.
+  QA masks credentials and measures the file before submission. The workflow checks
   the QA thread and its background tasks have stopped before verifying each capture.
-  For GitHub, QA keeps each submitted capture within 500 KiB, retaining larger originals separately.
+  QA keeps each submitted capture within 500 KiB, retaining larger originals separately.
   The workflow records SHA-256 hashes and commits disposable copies under the normal Git hooks.
   Before push the entire commit must contain exactly the declared regular files with their original
   blob hashes and no parents. The milestone issue links that commit. Delivery removes the Git copy.
@@ -360,7 +361,7 @@ See [GitHub](../README.md#github) for shared behaviour. A program uses one histo
 With a GitHub origin and no explicit `issue`, it finds or opens its issue by marker. A GitHub failure pauses
 the step. Resuming looks for the same marker even if the response to creation was lost. A supplied or
 discovered issue remains the program's issue across milestones and restarts. Without either a GitHub
-origin or an explicit issue the program keeps its history in T3, even if an origin is added later.
+origin or an explicit issue the program stops at once and says which of the two to give.
 The closing record of a merged milestone keeps each [reviewed comparison](../review-loop/README.md#before-and-after)
 whose commit the Git hooks accepted; the merge goes on without one they refused, and the report names its step.
 The report and PR show the latest pair per repository at its exact revisions. QA captures only the live stand.
@@ -445,8 +446,7 @@ and the marker `<!-- t3 program <id> -->` of its body and of each run's comment.
   Restore the published history or reopen a manually completed milestone to plan it again.
 - **A new clone** fetches the program branches from origin. A stale local branch advances only by fast-forward.
   A divergent checkout needs the owner to reconcile it. Every accepted SHA must be reachable from the
-  corresponding local and remote branches, even after a later drop. Unpublished work and stashes stay on
-  their machine. Only a program outside GitHub uses T3's store to track settlement.
+  corresponding local and remote branches, even after a later drop. Unpublished work and stashes stay on their machine.
 - **Repository names stay in the program.** A milestone may add a repository. It cannot remove,
   rename or redirect an existing member. The workflow checks the root commit before advancing any
   branch. Setup and recovery require all names in the program's starting commit records.

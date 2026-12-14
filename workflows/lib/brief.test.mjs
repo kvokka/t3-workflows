@@ -1,15 +1,20 @@
 // Replay a paused agent with journalled paths after the container loses its temporary files.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { replay } from "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { sandbox } from "./test-repos.mjs";
 
-const home = process.env.HOME = mkdtempSync(join(tmpdir(), "brief-"));
+const { dir: home, cleanup } = sandbox("brief");
+after(cleanup);
 const tmp = process.env.TMPDIR = join(home, "tmp");
 const { attempt, loopBriefs } = await import("./brief.mjs");
 const { default: program } = await import("../program.mjs");
-try {
+const { handoff } = await import("./review-loop-history.mjs");
+const { tooLarge } = await import("./persist.mjs");
+
+test("a paused agent is replayed with the journalled paths after the container lost its temporary files", async () => {
   mkdirSync(tmp);
   const history = replay();
   const rules = "rule ".repeat(30_000);
@@ -39,24 +44,23 @@ try {
   assert.equal(statSync(join(home, ".t3/workflow-files/run")).mode & 0o777, 0o700);
   await program.onEnd({}, { id: "run", outcome: "completed" }).run();
   assert.ok(paths.every((file) => !existsSync(file)));
-} finally {
-  rmSync(home, { recursive: true, force: true });
-}
+});
 
-const { handoff } = await import("./review-loop-history.mjs");
-const { tooLarge } = await import("./persist.mjs");
+test("a coder is handed the last review and the last report, a reviewer every report since that review", () => {
+  const history = [
+    "### Round 1, coder: done\nr1",
+    "### Round 1, review: 8/10, continue\nfix x",
+    "### Round 2, coder: ci\nr2",
+    "### Round 3, coder: done\nr3",
+  ];
+  assert.equal(handoff(history), [history[1], history[3]].join("\n\n"));
+  assert.equal(handoff(history, undefined, true), history.slice(1).join("\n\n"));
+  assert.equal(handoff(history.slice(0, 2)), history[1]);
+  assert.equal(handoff([]), "(none yet)");
+});
 
-const history = [
-  "### Round 1, coder: done\nr1",
-  "### Round 1, review: 8/10, continue\nfix x",
-  "### Round 2, coder: ci\nr2",
-  "### Round 3, coder: done\nr3",
-];
-assert.equal(handoff(history), [history[1], history[3]].join("\n\n"));
-assert.equal(handoff(history, undefined, true), history.slice(1).join("\n\n"));
-assert.equal(handoff(history.slice(0, 2)), history[1]);
-assert.equal(handoff([]), "(none yet)");
-
-assert.ok(tooLarge("the agent could not be started: Could not start the thread: Message exceeds 120,000 characters after expanding quotes (it has 120,446). Shorten it and try again."));
-assert.ok(!tooLarge("the agent timed out"));
-assert.ok(!tooLarge(undefined));
+test("only a message over the length T3 accepts is too large", () => {
+  assert.ok(tooLarge("the agent could not be started: Could not start the thread: Message exceeds 120,000 characters after expanding quotes (it has 120,446). Shorten it and try again."));
+  assert.ok(!tooLarge("the agent timed out"));
+  assert.ok(!tooLarge(undefined));
+});

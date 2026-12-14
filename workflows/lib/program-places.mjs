@@ -4,9 +4,12 @@ import { branchOf } from "./program-keys.mjs";
 import { leftOf } from "./program-left.mjs";
 import { planningOf } from "./plan-changes.mjs";
 import { basePair, basesFrom, requireMembers } from "./program-bases.mjs";
-import { checkProjects, checkRoadmap, loopOnly, mapAt, selectProjects } from "./project.mjs";
-import { LOOP, git, tree } from "./shell.mjs";
+import { checkRoadmap, loopOnly, mapAt, selectProjects } from "./project-map.mjs";
+import { checkProjects } from "./project-system.mjs";
+import { LOOP } from "./runs.mjs";
+import { git, tree } from "./shell.mjs";
 import { comment, marker, ownComments } from "./github.mjs";
+import { tryPromise } from "./step.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
 // Staging before the stash would replace the original index, including conflict stages.
@@ -41,15 +44,11 @@ export const checkMap = ({ root, goal }, head, setup) => Effect.tryPromise({
   catch: (cause) => cause,
 });
 
-const ledger = (branch) => T3.store.entry(`${branch}/bases`,
-  Schema.Record(Schema.String, Schema.Struct({ head: Schema.String, path: Schema.String })));
-
 export const sourcesOf = (root, branch, issue, base, options) => Effect.gen(function* () {
-  const bodies = issue ? yield* ownComments(root, issue) : null;
-  const records = bodies ? yield* Effect.try({ try: () => basesFrom(branch, bodies), catch: (cause) => cause })
-    : Option.getOrNull(yield* ledger(branch).get) ?? {};
+  const bodies = yield* ownComments(root, issue);
+  const records = yield* Effect.try({ try: () => basesFrom(branch, bodies), catch: (cause) => cause });
   const plan = yield* Effect.tryPromise({
-    try: () => selectProjects(root, branch, issue, records, base, options), catch: (cause) => cause,
+    try: () => selectProjects(root, branch, records, base, options), catch: (cause) => cause,
   });
   const repos = Object.fromEntries(Object.entries(plan.repos).map(([name, repo]) => [name, repo.path ?? repo]));
   return { ...plan, records, repos, bodies };
@@ -64,7 +63,7 @@ export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, go
   Effect.gen(function* () {
     const { records, repos, roadmap, projects, paths } =
       yield* sourcesOf(root, branch, issue, base, { localOnly: true, resume, initialRoot, goal });
-    const check = (places) => Effect.tryPromise({ try: () => checkProjects(projects, places), catch: (cause) => cause });
+    const check = (places) => tryPromise(() => checkProjects(projects, places));
     yield* check();
     // Publish the starting records before creating branches so a replay can distinguish
     // a partial setup from a branch the program never owned.
@@ -74,11 +73,9 @@ export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, go
       records[name] = { head: project.base, path: paths[name] };
       added.push(name);
     }
-    if (added.length) {
-      if (issue) yield* comment(root, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
+    if (added.length)
+      yield* comment(root, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
         `Starting commits for \`${branch}\`\n\n${added.map((name) => `- ${name}=${records[name].head}`).join("\n")}`);
-      else yield* ledger(branch).set(records);
-    }
     const places = {};
     for (const [name, { path }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, projects[name].base, undefined, { id });
@@ -88,7 +85,7 @@ export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, go
         return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
     }
     yield* check(places);
-    yield* Effect.tryPromise({ try: () => checkRoadmap(places.root, roadmap, undefined, goal), catch: (cause) => cause });
+    yield* tryPromise(() => checkRoadmap(places.root, roadmap, undefined, goal));
     const planning = yield* planningOf(branch).update((prior) =>
       Option.getOrNull(prior) ?? Object.fromEntries(Object.entries(projects).map(([name, { base }]) => [name, base])));
     return {
