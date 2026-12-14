@@ -20,6 +20,7 @@ add the row here and the reason in the README of the part it concerns, in the sa
 | Continuation | [Going on with a cancelled program](program/README.md#going-on-with-a-program) plans the open milestone again, even when its build had passed. T3 cannot continue a workflow run. That is on T3's roadmap, and the owner wants no replacement written here. Code: [lib/program-resume.mjs](lib/program-resume.mjs). | T3 ships continuing a run. |
 | Score | [The review score](review-loop/README.md#a-round) stays. The owner reads it to see quickly where the work stands. Blocking findings decide a pass. The score has no part in it. Removing the score is not to be proposed. Prompt: [reviewer.md](review-loop/reviewer.md). | The owner asks for it. |
 | Procedure | [The loop's brief](review-loop/README.md#a-round) holds the procedure of a round, because a loop also runs in a project that was never bootstrapped. The templates of project-bootstrap hold the project's facts. Prompt: [coder.md](review-loop/coder.md). | The owner asks for it. |
+| Coder profiles | [The coder profiles](../README.md#the-coder-profiles) hold the owner's choices for the sessions the workflows run on: ponytail in every main session, whatever its role, and the context limits of the `context-budget` plugin as they are. The reasons are there. | The owner asks for it. |
 
 ## Engineering findings
 
