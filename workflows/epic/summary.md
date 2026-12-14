@@ -12,8 +12,8 @@ The work is on the branch `{{branch}}` of each repository, in these worktrees:
 
 Leave publication and merge order to the workflow.
 
-The summary covers the epic, not its last step. It has three parts, since the owner reads the first two on a
-page that holds many epics and opens the third only when they want to know more.
+The summary covers the epic, not its last step. The owner reads `done` and `owner` on a page that holds many
+epics and opens `details` only to know more.
 
 `done`, two to four lines: what of the request works now, and in one line what of it is not
 done or was left for a later epic. No lists, no names of commits or branches.
@@ -40,7 +40,8 @@ done or was left for a later epic. No lists, no names of commits or branches.
   out when there is none;
 - what you would do about what stays open.
 
-Keep it short and plain: each part is passed on as you write it. Submit the three parts as your result, once.
+Keep it short and plain: each part is passed on as you write it. Submit `done`, `owner` and `details` as your
+result, once.
 
 ## The owner's request
 

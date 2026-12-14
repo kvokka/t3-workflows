@@ -13,4 +13,4 @@ Return `repos`, a nonempty array of exact repository names from the list, each o
 
 {{repos}}
 
-Submit your result once; the workflow waits through {{quiet}} of silence.
+{{submission}}
