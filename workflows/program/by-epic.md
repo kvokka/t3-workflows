@@ -6,7 +6,7 @@ review loop of its own.
 
 - `task` is for that architect. Not how to split the work across the repositories; and how it is checked is for the
   epic's criteria, which its architect writes.
-- An epic adds or changes at most two or three interfaces between repositories. Its fixed cost comes on top of a
-  milestone's: its scouts, its plan and the reviews of that plan.
+- Keep the interfaces between repositories that one milestone adds or changes few: each is built and reviewed as
+  a seam before any repository's loop starts.
 - The epic's architect may plan a first part of the milestone and leave the rest out: the report of the next run
   then names what it left out.

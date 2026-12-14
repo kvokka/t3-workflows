@@ -199,6 +199,7 @@ export const readPrompts = (folder, names) =>
     const shared = {
       publication: "publication", reviewPolicy: "review", hintsPolicy: "hints", observations: "observations",
       spending: "spending", submission: "submission", taskSize: "task-size", questionFormat: "question",
+      planFindings: "plan-findings", planHints: "plan-hints", milestoneStates: "milestone-states", ownerWords: "owner-words",
     };
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
