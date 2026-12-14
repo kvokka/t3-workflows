@@ -1,0 +1,124 @@
+// The stage of a whole review loop: scripted agents, CI results and snapshots of the tree in place of T3. `run` plays
+// one loop of the run `loop-test` and leaves what its sessions were told in `briefs`, its sessions and checks in `calls`
+// and what a session had to correct in `corrections`; `steps` holds the results the scenario gave its steps.
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after } from "node:test";
+import { commands, threadShow, fakeAgent, assertReviewBrief, fakeStep, git, validate } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
+
+const { dir: root, repo, cleanup } = sandbox("loop");
+after(cleanup);
+process.env.TMPDIR = root;
+const project = repo("paint");
+let previous;
+const writeGate = (command) => {
+  if (command === previous) return;
+  writeFileSync(join(project, "t3.json"), JSON.stringify({ scripts: [{ name: "ci", command }] }));
+  git(project, "add", "t3.json");
+  git(project, "commit", "-qm", "test: update gate");
+  previous = command;
+};
+const blocked = { status: "blocked", question: "Which colour?", report: "", observations: [] };
+const done = { status: "done", report: "ready", observations: [] };
+const feedback = { ...done, status: "ci", report: "check the palette" };
+const pass = { score: 9, findings: [], review: "", observations: [] };
+const low = { ...pass, score: 8 };
+const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
+const clean = { branch: "main", head: "h", dirty: 0 };
+const green = { ...clean, ci: "check", phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
+const red = { ...green, code: 1, excerpt: "bad brush" };
+const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
+const moved = { ...clean, head: "new" };
+const epic = { id: "art", repo: "paint", rules: "", gaps: [], rulesRoot: project, rootHead: "root-sha", rulesStamp: "policy", working: ["paint", "client", "palette"] };
+const { step } = T3;
+let slot;
+T3.within = (pool, { limit }, body) => Effect.gen(function* () {
+  assert.equal(slot, undefined);
+  assert.equal(limit, pool === "project-ci" ? 2 : 4);
+  slot = pool;
+  return yield* Effect.ensuring(body, Effect.sync(() => { slot = undefined; }));
+});
+T3.stop = (reason) => Effect.succeed(reason);
+
+let briefs, sessions, steps, calls, corrections;
+T3.step = fakeStep((name, options, body) => {
+  if (/^(ci|checks)-\d+$/.test(name)) {
+    assert.equal(slot, "project-ci");
+    calls.push(name);
+  }
+  if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
+  if (steps[name] instanceof Error) return Effect.fail(steps[name]);
+  if (name in steps) return Effect.succeed(steps[name]);
+  if (name.endsWith("/checkout")) return Effect.succeed(null);
+  if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
+  if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: steps.override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
+  if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
+  return step(name, options, body);
+});
+T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
+  assert.equal(slot, "loop-session");
+  calls.push(name);
+  assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
+  briefs[name] = brief;
+  if (name === "summary" && typeof sessions.summary === "function") return sessions.summary();
+  if (name === "summary") return sessions.summary ?? { outcome: "done", value: "the summary" };
+  if (thread) {
+    assert.equal(thread.threadId, name.split("-again")[0]);
+    assert.equal(model, undefined);
+    assert.doesNotMatch(brief, /paint it/);
+  } else assert.deepEqual(model, name.startsWith("coder-") ? CODER : REVIEWER);
+  if (!thread && name.startsWith("reviewer-")) {
+    const saved = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
+    assertReviewBrief(saved ? readFileSync(saved[1], "utf8") : brief);
+  }
+  assert.equal("checks" in returns.fields, name.startsWith("coder-"));
+  assert.ok(name in sessions, `unexpected session ${name}`);
+  const session = sessions[name];
+  if (session?.outcome === "failed") return session;
+  if (typeof session === "function") return { outcome: "done", value: session() };
+  if (!session) return { outcome: "failed", reason: "the agent did not return a result: its turn ended with none accepted" };
+  // A turn can correct earlier submissions before its final answer.
+  if (!Array.isArray(session)) return { outcome: "done", value: session };
+  for (const value of session.slice(0, -1)) {
+    const problem = validate(returns, value, { onExcessProperty: "error" });
+    if (problem === true) return { outcome: "done", value };
+    corrections.push(problem);
+  }
+  return { outcome: "done", value: session.at(-1) };
+});
+// The only command of a run is the read of its tree at the end, which the scenario's `end-tree` answers.
+commands.on = (file, args, opts) => {
+  if (threadShow(file, args)) return;
+  assert.equal(file, "git");
+  assert.equal(opts.cwd, project);
+  assert.ok(args.includes("--porcelain=v2"));
+  const { head, branch, dirty } = steps["end-tree"];
+  return `# branch.oid ${head}\n# branch.head ${branch}\n${dirty ? "? edit" : ""}`;
+};
+const loop = (await import("../review-loop.mjs")).default;
+const { CODER, REVIEWER } = await import("./sessions.mjs");
+const { Kept, keptKey } = await import("./review-loop-continue.mjs");
+const saved = T3.store.entry(keptKey("loop-test"), Kept);
+const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git") };
+const run = (agents, results = {}, input = {}) => {
+  writeGate("check");
+  briefs = {};
+  calls = [];
+  corrections = [];
+  sessions = agents;
+  steps = {
+    setup: { outcome: "done", value: setup },
+    budgets: { outcome: "done", value: { ci: 900, test: 20 } },
+    "end-head": clean.head, override: input.ci,
+    "end-tree": clean,
+    ...results,
+  };
+  return loop.body({ project, task: "paint it", ...input }, { id: "loop-test" }).run();
+};
+
+export {
+  project, setup, saved, run, writeGate, slot, briefs, steps, calls, corrections,
+  blocked, done, feedback, pass, bug, clean, green, red, moved, suggestion, epic,
+};

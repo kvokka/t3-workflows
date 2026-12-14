@@ -37,7 +37,7 @@ with its input: read them before you answer a question about how they work. You 
 
    Use the actual `base` (default `HEAD`) and the program's goal file when applicable. For a system
    with a shared overview, pass its repository names as `--system root,worker`. For a manual
-   continuation add `--program <id>` and, on GitHub, `--issue <program issue URL>`. Keep the original
+   continuation add `--program <id>` and `--issue <program issue URL>`. Keep the original
    `base` for new members. Check the route, paths and starting SHAs against the request. The launch
    check reads committed inputs even if another branch is checked out. Stop on a mismatch. For a
    missing registration give the owner the exact `t3 project add '<path>'` command there. Restore

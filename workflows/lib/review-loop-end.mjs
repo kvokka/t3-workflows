@@ -4,7 +4,10 @@ import { loopSlot } from "./parallel.mjs";
 import { oneShot } from "./persist.mjs";
 import { SUMMARIZER, SUMMARY_TIMEOUT } from "./sessions.mjs";
 import { Kept, keptKey } from "./review-loop-continue.mjs";
-import { LoopResult, fill, notify, resultOf, runLink, tree } from "./shell.mjs";
+import { LoopResult } from "./loop-result.mjs";
+import { fill } from "./prompts.mjs";
+import { resultOf } from "./runs.mjs";
+import { notify, runLink, tree } from "./shell.mjs";
 import { step } from "./step.mjs";
 import { inspectPair, pairText, testedHeads } from "./comparison.mjs";
 
@@ -23,8 +26,9 @@ const rounds = (history, previous, continued) => {
   ].filter(Boolean).join("\n\n");
 };
 
-// Only an epic writes its own final summary. Give it the complete short reports in private,
-// or let the loop's summarizer handle a longer or more involved history.
+// The summarizer gets a session only for reports no summary covers yet: a run that added none keeps the summary
+// it inherited. Only an epic writes its own final summary, so it alone gets one clean round of short reports as
+// they are, in private. Any other reader may publish the summary, and a raw report never stands in for it.
 const directReport = (input, id, history, { coded, review, ciRun }) => {
   const c = coded.value;
   if (!input.epic || !input.waited || input.continue || input.begun || input.followUps?.length || input.summarizer ||
@@ -44,7 +48,8 @@ export const ending = ({ input, run, prompts, budget, workspaceOf, history, answ
       const direct = approved && directReport(input, run.id, history, approved);
       let summary = null;
       let checkpoint;
-      if (setup && !direct) {
+      if (setup && !direct && history.length === (summarized?.through ?? 0)) summary = summarized?.text ?? null;
+      else if (setup && !direct) {
         const head = reviewedHead ?? (yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head)));
         const render = (ci) => fill(prompts.summary, {
           outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,

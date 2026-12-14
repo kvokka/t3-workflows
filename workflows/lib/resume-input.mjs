@@ -5,7 +5,8 @@ import { Payload as Epic, epicOptions } from "./epic-schema.mjs";
 import { BODY_LIMIT, comment, marker } from "./github.mjs";
 import { markerLine } from "./markers.mjs";
 import { Payload as Program } from "./program-keys.mjs";
-import { invalidLimits, notify } from "./shell.mjs";
+import { invalidLimits } from "./loop-result.mjs";
+import { notify } from "./shell.mjs";
 import { step } from "./step.mjs";
 
 const fields = (schema, names) => Object.fromEntries(names.map((name) => [name, schema.fields[name]]));

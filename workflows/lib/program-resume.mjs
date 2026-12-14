@@ -5,10 +5,12 @@ import { milestoneMark } from "./markers.mjs";
 import { Closing, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, closingOf, followUp, newestFirst, tagOf } from "./program-keys.mjs";
 import { sourcesOf } from "./program-places.mjs";
 import { syncProgram, verifyHeads } from "./program-publish.mjs";
-import { checkProjects } from "./project.mjs";
+import { checkProjects } from "./project-system.mjs";
 import { stopStands } from "./program-stack.mjs";
-import { epicsIn, historyOf, milestonesOf, settledAt } from "./program-told.mjs";
-import { LOOP, bullets, childrenOf, drainChildren, runsOf, settled, showRun } from "./shell.mjs";
+import { epicsIn, historyOf, milestonesOf } from "./program-told.mjs";
+import { bullets } from "./prompts.mjs";
+import { LOOP, childrenOf, drainChildren, runsOf, settled, showRun } from "./runs.mjs";
+import { tryPromise } from "./step.mjs";
 
 const S = Schema;
 
@@ -89,7 +91,7 @@ export const endStuck = (id, self) =>
     return ended;
   });
 
-// Where a program stands, for a run that goes on with it: by GitHub, or by T3 when the program is not there. A milestone
+// Where a program stands, for a run that goes on with it: by GitHub. A milestone
 // that is settled is followed by the next one. One that is not (its build stopped, failed or was cancelled) is planned
 // again under its number and on its issue, by a build of the key `<id>/m<n>.<attempt>`, which goes on with the work
 // begun (`left`: lib/program-left.mjs); `again` names what the attempt before left on GitHub, for the run to close.
@@ -112,7 +114,7 @@ export const resumeOf = (id, branch, root, base, issue, ended, self, { initialRo
     const heads = Object.fromEntries(Object.entries(projects).map(([name, project]) => [name, project.base]));
     const writes = Object.values(projects).filter(({ base, local, tip }) => base === tip && local !== tip);
     if (writes.length)
-      yield* Effect.tryPromise({ try: () => checkProjects(projects), catch: (cause) => cause });
+      yield* tryPromise(() => checkProjects(projects));
     const position = yield* positionOf(id, branch, root, issue, ended, projects, bodies);
     for (const project of writes) yield* syncProgram(branch, self, project);
     return { ...position, repos, roadmap, heads };
@@ -120,14 +122,14 @@ export const resumeOf = (id, branch, root, base, issue, ended, self, { initialRo
 
 const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
   Effect.gen(function* () {
-    const milestones = issue ? yield* milestonesOf(root, issue, id) : [];
+    const milestones = yield* milestonesOf(root, issue, id);
     const attempts = yield* milestoneBuilds(id, branch, root);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
-    const previous = issue ? yield* historyOf(root, issue, id, milestones, projects, latest, bodies) : null;
-    const n = issue ? milestones.length : latest;
+    const previous = yield* historyOf(root, issue, id, milestones, projects, latest, bodies);
+    const n = milestones.length;
     const lastIssue = milestones.find((m) => m.n === n);
     const ticket = lastIssue?.url ?? null;
-    const closing = issue && Option.getOrNull(yield* closingOf(branch).get);
+    const closing = Option.getOrNull(yield* closingOf(branch).get);
     if (closing) {
       const confirmed = lastIssue?.state === "CLOSED";
       if (closing.n !== n || closing.ticket !== ticket || (confirmed && previous?.record !== closing.mark))
@@ -136,10 +138,12 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
       return { milestone: n, attempt: 1, report: null, again: null, closing, confirmed };
     }
     if (n === 0) return { milestone: 1, attempt: 1, report: null, again: null };
-    const settled = issue ? (lastIssue.state === "CLOSED" ? previous : null) : yield* settledAt(root, issue, id, n);
-    if (settled) return { milestone: n + 1, attempt: 1, report: settled.report, before: settled.before, deferred: settled.deferred, again: null };
+    if (lastIssue.state === "CLOSED")
+      return { milestone: n + 1, attempt: 1, report: previous.report, before: previous.before, deferred: previous.deferred, again: null };
 
-    const said = ticket ? yield* ownComments(root, ticket) : [];
+    // T3 has no continuation of a workflow run, so the position of the run that was cancelled cannot be taken up:
+    // the milestone is planned again, and the work that run began is handed to the new plan.
+    const said = yield* ownComments(root, ticket);
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.
     const known = attempts.filter((r) => attemptOf(r.key).n === n);
@@ -150,7 +154,7 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
     const attempt = Math.max(1, ...known.map((r) => attemptOf(r.key).attempt), ...tried);
     const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
     // GitHub can recover remote tips without granting permission to shelve an unowned checkout.
-    const loops = issue ? Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}`, inferred: true })).reverse() : [];
+    const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}`, inferred: true })).reverse();
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
 
     const last = known[0] ?? told[0];
@@ -162,23 +166,20 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
       : known[0]
         ? `its ${by} ${last.id} ended ${last.status} without an accepted result`
         : `T3 no longer holds the run that built it${last ? `, the epic ${last.id}` : ""}`;
-    // The milestone before this one, as the first attempt was told of it.
-    const prior = issue ? previous : yield* settledAt(root, issue, id, n - 1);
     return {
       milestone: n,
       attempt: attempt + 1,
       report:
-        `Milestone ${n} did not end, and this run plans it again, under its number` +
-        (ticket ? ` and on its issue ${ticket}` : "") +
-        `: ${how}.` +
+        `Milestone ${n} did not end, and this run plans it again, under its number and on its issue ${ticket}: ${how}.` +
         (ended.length ? `\nThis run ended what could not go on:\n${bullets(ended)}` : "") +
-        (ticket ? `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` : "") +
-        (ticket ? `\nPublication may have stopped partway. Check each ${branch} for work already included.` : "") +
+        `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` +
+        `\nPublication may have stopped partway. Check each ${branch} for work already included.` +
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
-        (prior ? `\n\n## The milestone before it\n\n${prior.report}` : ""),
-      before: prior?.before ?? null,
-      deferred: prior?.deferred ?? null,
-      again: ticket ? { ticket, epic: last?.id ?? "", how } : null,
+        // The milestone before this one, as the first attempt was told of it.
+        (previous ? `\n\n## The milestone before it\n\n${previous.report}` : ""),
+      before: previous?.before ?? null,
+      deferred: previous?.deferred ?? null,
+      again: { ticket, epic: last?.id ?? "", how },
       builds: builds.map(({ id, workflow, key, inferred }) => ({ id, workflow, key, ...(inferred && { inferred }) })),
     };
   });

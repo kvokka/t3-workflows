@@ -42,13 +42,12 @@ export const tipOf = async (cwd, branch) => {
   return tip;
 };
 
-export const selectSource = async (path, branch, issue, record, base, { localOnly = false } = {}) => {
+export const selectSource = async (path, branch, record, base, { localOnly = false } = {}) => {
   const local = await resolve(path, `refs/heads/${branch}`);
-  const remote = !localOnly && (issue || await git(path, ["remote", "get-url", "origin"], 2));
-  const tip = remote ? await tipOf(path, branch) : null;
+  const tip = localOnly ? null : await tipOf(path, branch);
   if (!record && (local || tip)) throw new Error(`Missing starting commit for existing ${branch} in ${path}`);
   let head = local ?? tip;
-  if (issue && local && tip && local !== tip && !await isAncestor(path, tip, local)) {
+  if (local && tip && local !== tip && !await isAncestor(path, tip, local)) {
     if (!await isAncestor(path, local, tip)) throw new Error(`${branch} in ${path} diverged from origin (${tip})`);
     head = tip;
   }

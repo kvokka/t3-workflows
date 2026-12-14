@@ -1,34 +1,45 @@
 // The order of a program's runs by their keys (lib/program-keys.mjs), without T3: `node lib/program-keys.test.mjs`.
 import assert from "node:assert/strict";
-import { fakeAgent, validate } from "./test-runtime.mjs";
+import { test } from "node:test";
+import { fakeAgent, fakeStep, validate } from "./test-runtime.mjs";
 
 const { milestoneResult, newestFirst, Payload } = await import("./program-keys.mjs");
 const { UNREVIEWED } = await import("./plan-review.mjs");
 const milestone = milestoneResult(true, UNREVIEWED);
-assert.match(validate(Payload, { root: "/o/shop", goal: "Export", program: "ab.c" }), /Invalid program id/);
-
-// The milestone decides, then the attempt, then the build after QA, however large the one after it is.
-const order = ["p/m2", "p/m1.1000", "p/m1.2/qa1", "p/m1.2", "p/m1/qa100", "p/m1/qa99", "p/m1"];
-assert.deepEqual(newestFirst([...order].reverse().map((key) => ({ key }))).map((r) => r.key), order);
-
 const draft = { done: false, note: "" };
 const plan = { ...draft, title: "Export", task: "Export CSV" };
 const finish = { done: true, note: "Done", coverage: [{ criterion: "CSV", repo: "root", file: "guide", line: 1 }] };
-for (const valid of [plan, { ...plan, title: "🐈".repeat(70) }, { ...draft, question: "Which format?" },
-  { ...draft, stop: "Cancel" }, finish])
-  assert.equal(validate(milestone, valid), true);
-for (const invalid of [draft, { ...plan, title: "  " }, { ...plan, title: "🐈".repeat(71) }, { ...plan, task: "\t" },
-  { ...draft, question: "  " }, { ...draft, question: "Ask?", stop: "Stop" }, { ...finish, question: "More?" },
-  { ...plan, question: "Ask?" }, { ...finish, task: "do more" }, { ...finish, note: " " },
-  { ...finish, coverage: undefined }, { ...finish, coverage: [] }, { ...plan, prdSource: "abc" }])
-  assert.notEqual(validate(milestone, invalid), true);
 
-const { architect } = await import("./program-architect.mjs");
-T3.agent = fakeAgent(() => ({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }));
-const result = await architect({
-  run: { id: "planner" }, input: { goal: "CSV", epic: { planReviewers: [] } },
-  setup: { loop: true, places: {}, repos: {} }, prompts: { milestone: "" },
-  publish: () => assert.fail("a blank question must not publish"),
-  asking: () => assert.fail("a blank question must not reach the owner"),
-}).run();
-assert.equal(result.task, plan.task);
+test("a program id holds no dot", () => {
+  assert.match(validate(Payload, { root: "/o/shop", goal: "Export", program: "ab.c" }), /Invalid program id/);
+});
+
+test("the milestone decides the order of runs, then the attempt, then the build after QA", () => {
+  const order = ["p/m2", "p/m1.1000", "p/m1.2/qa1", "p/m1.2", "p/m1/qa100", "p/m1/qa99", "p/m1"];
+  assert.deepEqual(newestFirst([...order].reverse().map((key) => ({ key }))).map((r) => r.key), order);
+});
+
+test("a milestone is a plan, a question, a stop or the end, and never two of them", () => {
+  for (const valid of [plan, { ...plan, title: "🐈".repeat(70) }, { ...draft, question: "Which format?" },
+    { ...draft, stop: "Cancel" }, finish])
+    assert.equal(validate(milestone, valid), true);
+  for (const invalid of [draft, { ...plan, title: "  " }, { ...plan, title: "🐈".repeat(71) }, { ...plan, task: "\t" },
+    { ...draft, question: "  " }, { ...draft, question: "Ask?", stop: "Stop" }, { ...finish, question: "More?" },
+    { ...plan, question: "Ask?" }, { ...finish, task: "do more" }, { ...finish, note: " " },
+    { ...finish, coverage: undefined }, { ...finish, coverage: [] }, { ...plan, prdSource: "abc" }])
+    assert.notEqual(validate(milestone, invalid), true);
+});
+
+test("a blank question or stop beside a plan reaches neither GitHub nor the owner", async () => {
+  const { architect } = await import("./program-architect.mjs");
+  T3.agent = fakeAgent(() => ({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }));
+  // The program's issue holds no comment.
+  T3.step = fakeStep((name, _, body) => name === "heard" ? Effect.succeed({ comments: [], remaining: 0 }) : body);
+  const result = await architect({
+    run: { id: "planner" }, input: { goal: "CSV", epic: { planReviewers: [] } }, issue: "https://github.com/o/shop/issues/1",
+    setup: { loop: true, places: {}, repos: {} }, prompts: { milestone: "" },
+    publish: () => assert.fail("a blank question must not publish"),
+    asking: () => assert.fail("a blank question must not reach the owner"),
+  }).run();
+  assert.equal(result.task, plan.task);
+});

@@ -4,15 +4,17 @@ import { basename, join } from "node:path";
 import { t3Path } from "./run-files.mjs";
 import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 import { exec, git, gitFor, hasBranch, runScript, scriptsOf, tree } from "./shell.mjs";
-import { checkProjects, mapAt, selectBases } from "./project.mjs";
+import { mapAt, selectBases } from "./project-map.mjs";
+import { checkProjects } from "./project-system.mjs";
 import { commitOf } from "./project-revisions.mjs";
+import { tryPromise } from "./step.mjs";
 
 export const resolveCommit = (repo, base) =>
-  Effect.tryPromise({ try: () => commitOf(repo, base), catch: (cause) => cause });
+  tryPromise(() => commitOf(repo, base));
 
 // Paths are relative to the main checkout even when a different commit supplies the map.
 export const readConfig = (root, required, base) =>
-  Effect.tryPromise({ try: () => mapAt(root, required, base), catch: (cause) => cause });
+  tryPromise(() => mapAt(root, required, base));
 
 // Journal the commits before setup or planning. A later draft can add any project to the scouts.
 export const configOf = (root, base = "HEAD", plannedHeads) => Effect.tryPromise({

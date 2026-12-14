@@ -1,4 +1,4 @@
-// A run started and waited for (`child` of lib/shell.mjs): what its step shows, how it ends, and what becomes of it when
+// A run started and waited for (`child` of lib/runs.mjs): what its step shows, how it ends, and what becomes of it when
 // the run that waits is cancelled. Without T3: `node lib/child.test.mjs`.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -36,8 +36,8 @@ Object.assign(T3, {
     }),
   cancel: (id, reason) => Effect.sync(() => { cancels.push([id, reason]); looks = [{ title: "r1", status: "completed", endedAt: "then" }]; }),
 });
-const { child } = await import("./shell.mjs");
-const wait = (every = 20) => child({ ...waited, parentTag }, "a", run.workflow, run.key, { project: "/o/app", task: "t" }, every).run();
+const { child, pace } = await import("./runs.mjs");
+const wait = (look = 20) => (pace.look = look, child({ ...waited, parentTag }, "a", run.workflow, run.key, { project: "/o/app", task: "t" }).run());
 const begin = (...all) => (steps.clear(), (parentTag = "program-p"), (looks = all), (parents = children = stopped = 0), (reason = "the owner stopped it"), (cancels = []));
 
 test("the step shows each title of the started run and why it is paused", async () => {
@@ -88,13 +88,14 @@ test("a parent cancel between child reads interrupts the pause and checks the ch
 });
 
 test("a wave slows only once all children wait, then rechecks every page on cancellation", async () => {
-  const { launch, wavePoll } = await import("./shell.mjs");
+  const { launch, wavePoll } = await import("./runs.mjs");
   const prefix = "epic/build/";
   const parent = { run: "epic", tag: "m1" };
   const rows = [];
   const stopped = [];
   const scans = [];
   let checks = 0;
+  pace.look = 5;
   T3.start = fakeStart(({ name }, _, { key }) => {
     const id = key.slice(prefix.length);
     const status = { root: "running", app: "waiting", api: "paused" }[id];
@@ -124,9 +125,9 @@ test("a wave slows only once all children wait, then rechecks every page on canc
     Object.assign(rows.find((r) => r.id === id), { status: "stopped", endedAt: "then" });
   });
   const waits = await Effect.all(["root", "app", "api"].map((name) =>
-    launch(parent, name, "review-loop", prefix + name, { project: "/o/" + name }, 5))).run();
-  const poll = await wavePoll(parent, prefix, 5).run();
-  const outcomes = await Effect.all(waits.map((wait) => wait(poll))).run();
+    launch(parent, name, "review-loop", prefix + name, { project: "/o/" + name }))).run();
+  const poll = await wavePoll(parent, prefix).run();
+  const outcomes = await Effect.all(waits.map((wait) => wait(poll)), { concurrency: "unbounded" }).run();
   assert.deepEqual(outcomes.map((r) => r.outcome), ["completed", "stopped", "stopped"]);
   assert.deepEqual(stopped, [["app", "owner"], ["api", "owner"]]);
   assert.deepEqual(scans, [1, 2, 3, 4, 10, 11, 13, 14]);

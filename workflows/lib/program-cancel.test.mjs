@@ -1,35 +1,26 @@
 // Interrupt the real milestone start, before its waiting step can forward cancellation.
 import assert from "node:assert/strict";
-import childProcess, { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { mock, test } from "node:test";
-import { fakeStart, fakeStep, projectCommand, records } from "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { commands, fakeStart, fakeStep, git, records } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
-const tmp = process.env.HOME = mkdtempSync(join(tmpdir(), "cancel-"));
-process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
-const root = join(tmp, "o", "product");
-mkdirSync(root, { recursive: true });
-const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
-git("init", "-qb", "program/p");
-git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--allow-empty", "-qm", "test: begin");
+const { repo, cleanup: removeFiles } = sandbox("cancel");
+after(removeFiles);
+const root = repo("product", { branch: "program/p" });
 
 const parent = "full-run";
 const key = "p/m1";
 const input = { root, program: "p", goal: "Buy" };
 const calls = [];
 let active, cleanup, lost;
-const { execFile } = childProcess;
-mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (projectCommand(file, args)) return execFile(file, args, options, done);
-  if (file === "t3" && args[2] === parent) return done(null, JSON.stringify({ run: { endedAt: null }, steps: [] }), "");
-  assert.deepEqual([file, ...args], ["t3", "workflow", "show", active.id, "--json"]);
+commands.runs[parent] = { run: { endedAt: null }, steps: [] };
+// T3 shows no other run than the one started, with its cleanup as the scenario left it.
+commands.on = (file, args) => {
+  if (file !== "t3" || args[2] === parent) return;
+  assert.deepEqual(args, ["workflow", "show", active.id, "--json"]);
   calls.push(cleanup);
-  done(null, JSON.stringify({ run: active, steps: [{ name: "onEnd", status: cleanup }] }), "");
-});
-syncBuiltinESMExports();
+  return { run: active, steps: [{ name: "onEnd", status: cleanup }] };
+};
 
 Object.assign(T3, {
   step: fakeStep((name, _, body) => /^(loop|epic)-1$/.test(name) ? Effect.fail(new Error("wait interrupted")) : body),
@@ -65,7 +56,7 @@ for (const workflow of ["epic", "review-loop"]) {
       const start = buildOf({
         input, run: { id: parent }, id: "p", n: 1, m: "m1", branch: "program/p",
         setup: { loop: workflow === "review-loop", worktree: root, places: { root } },
-        milestone: { task: "Pay", title: "Buy", heads: { root: git("rev-parse", "program/p").toString().trim() } }, prompts: { task: "{{task}}" },
+        milestone: { task: "Pay", title: "Buy", heads: { root: git(root, "rev-parse", "program/p") } }, prompts: { task: "{{task}}" },
       });
       await assert.rejects(start("").run(), lost ? /reply lost/ : /wait interrupted/);
       const slot = `children/${workflow}/${key}`;
@@ -86,7 +77,7 @@ for (const workflow of ["epic", "review-loop"]) {
 }
 
 test("a pre-existing run with the exact key cannot be borrowed or cancelled without a handoff", async () => {
-  const { child } = await import("./shell.mjs");
+  const { child } = await import("./runs.mjs");
   active = { id: "earlier", workflow: "epic", key, endedAt: null, status: "running" };
   calls.length = 0;
   await assert.rejects(child({ run: parent, tag: "m1" }, "epic-1", "epic", key, { root }).run(), /already run earlier/);
@@ -97,7 +88,7 @@ test("a pre-existing run with the exact key cannot be borrowed or cancelled with
 });
 
 test("a replay after the start reply was lost can recover the same run", async () => {
-  const { child } = await import("./shell.mjs");
+  const { child } = await import("./runs.mjs");
   const start = () => child({ run: parent, tag: "m1" }, "epic-1", "epic", key, { root }).run();
   active = undefined;
   lost = true;
@@ -112,7 +103,7 @@ test("a replay after the start reply was lost can recover the same run", async (
 });
 
 test("the child can complete setup after a lost dispatch reply and a delayed retry", async () => {
-  const { child } = await import("./shell.mjs");
+  const { child } = await import("./runs.mjs");
   const { claim } = await import("./ownership.mjs");
   const { default: loop } = await import("../review-loop.mjs");
   const { step } = T3;
@@ -145,7 +136,7 @@ test("the child can complete setup after a lost dispatch reply and a delayed ret
 });
 
 test("a conflicting child id or a duplicate start by another parent cannot authorize cancellation", async () => {
-  const { child } = await import("./shell.mjs");
+  const { child } = await import("./runs.mjs");
   const slot = `children/epic/${key}`;
   active = { id: "foreign", workflow: "epic", key, endedAt: null, status: "running" };
   records.set(slot, { parent, workflow: "epic", key, id: "mine" });

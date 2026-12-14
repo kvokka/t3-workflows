@@ -1,9 +1,10 @@
 // The rules of the system that reach the sessions of an epic: the root's `engineering/system/`, as the skill project-bootstrap
 // lays it out.
 import { createHash } from "node:crypto";
-import { OVERVIEW, checkedSystem, systemIn } from "./project.mjs";
-import { READ_RETRY, step } from "./step.mjs";
-import { bullets, publicStep } from "./shell.mjs";
+import { OVERVIEW, checkedSystem, systemIn } from "./project-system.mjs";
+import { READ_RETRY, step, tryPromise } from "./step.mjs";
+import { bullets } from "./prompts.mjs";
+import { publicStep } from "./shell.mjs";
 import { onBranch } from "./ownership.mjs";
 
 const S = Schema;
@@ -12,14 +13,14 @@ const SystemRules = S.Struct({
   always: S.Array(S.Struct({ file: S.String, text: S.String })),
   topics: S.Array(S.Struct({ name: S.String, file: S.String, when: S.String, text: S.String })),
 });
-export const rulesOf = (root) => Effect.tryPromise({ try: () => systemIn(root), catch: (cause) => cause });
+export const rulesOf = (root) => tryPromise(() => systemIn(root));
 
 export const rootAt = (worktree, branch, expected) =>
   Effect.map(onBranch({ worktree, branch, clean: true }, expected), ({ head }) => head);
 export const Snapshot = S.Struct({ head: S.String, rules: SystemRules });
 export const snapshotOf = (path, branch, expected) => Effect.gen(function* () {
   const head = yield* rootAt(path, branch, expected);
-  const rules = yield* Effect.tryPromise({ try: () => checkedSystem(path, head), catch: (cause) => cause });
+  const rules = yield* tryPromise(() => checkedSystem(path, head));
   yield* rootAt(path, branch, head);
   return { head, rules };
 });
@@ -53,7 +54,7 @@ export const ruleFailures = (run, name, root, branch, approved) => Effect.gen(fu
   const checked = yield* step.try(name, { returns: S.Boolean, retry: READ_RETRY }, Effect.gen(function* () {
     const current = rulesStamp((yield* snapshotOf(root.worktree, branch, root.head)).rules);
     for (const { head, rules } of approved) {
-      const previous = rules ?? (yield* Effect.tryPromise({ try: () => systemIn(root.worktree, head), catch: (cause) => cause }));
+      const previous = rules ?? (yield* tryPromise(() => systemIn(root.worktree, head)));
       if (current !== rulesStamp(previous)) return false;
     }
     return true;

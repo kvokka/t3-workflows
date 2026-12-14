@@ -2,7 +2,7 @@
 // issue so that no other start can act on a journalled view of a free issue.
 import { isDeepStrictEqual } from "node:util";
 import { includeSuccessors } from "./program-stop.mjs";
-import { findRun, retiredWithoutCleanup, showRun, startRun } from "./shell.mjs";
+import { findRun, retiredWithoutCleanup, showRun, startRun } from "./runs.mjs";
 
 const S = Schema;
 const Claim = S.Struct({

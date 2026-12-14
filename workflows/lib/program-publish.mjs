@@ -3,7 +3,8 @@ import { pushCommit, rootFirst } from "./github.mjs";
 import { madeFor, worktreePath } from "./epic-repos.mjs";
 import { ancestor, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 import { tipOf } from "./project-revisions.mjs";
-import { exec, git, hasBranch, tree } from "./shell.mjs";
+import { exec, git, hasBranch } from "./shell.mjs";
+import { tryPromise } from "./step.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
 export const recover = (path, names) =>
@@ -26,8 +27,7 @@ export const recover = (path, names) =>
     return tips;
   });
 
-export const remoteTip = (path, branch) =>
-  Effect.tryPromise({ try: () => tipOf(path, branch), catch: (cause) => cause });
+const remoteTip = (path, branch) => tryPromise(() => tipOf(path, branch));
 
 // A paused publication may find earlier pushes already on origin, even under newer commits.
 // Push only the accepted SHA. A normal push refuses divergence and concurrent unrelated changes.
@@ -66,10 +66,9 @@ const advance = (path, branch, self, tip, local) =>
       if (checkout.path !== cwd)
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
       yield* claim(cwd, { id: self });
-      const owned = yield* madeFor(cwd, branch);
-      const current = yield* tree(cwd);
-      if (!owned || current.branch !== branch || current.head !== local || current.dirty)
+      if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
+      yield* onBranch({ worktree: cwd, branch, clean: true }, local);
       yield* git(cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }
   });

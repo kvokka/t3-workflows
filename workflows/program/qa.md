@@ -35,7 +35,8 @@ Check every planned scenario once, by the shortest route. Keep its id.
 - For each performed check, save a separate file under `{{evidence}}` (make the folder). Name it for the check.
   Capture the running stand alone. Never check out or run another revision for comparison. Take a screenshot
   of a page or terminal UI, or a recording where a flow matters. For plain CLI output or a call, save a text
-  file with what you sent and what came back. Mask each token, password and key with `***`. {{delivery}}
+  file with what you sent and what came back. Mask each token, password and key with `***`.
+  These files go to GitHub. Each must fit in 500 KiB.
   Before submitting, check each size with `wc -c`. For a large capture keep the original and save a smaller
   version separately, such as a focused screenshot or a short clip showing the full action. Use plain filenames
   without hidden directories. Keep original output intact. If no suitable file fits, report the blocker.

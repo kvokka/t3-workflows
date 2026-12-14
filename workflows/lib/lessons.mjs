@@ -3,9 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { rulesOf, rulesStamp } from "./epic-rules.mjs";
+import { FAULT_LINE, RESULT_HEADING } from "./review-loop-ci.mjs";
 import { exec, git, tree } from "./shell.mjs";
-import { gateIn, OVERVIEW } from "./project.mjs";
-import { READ_RETRY, step } from "./step.mjs";
+import { gateIn } from "./project-map.mjs";
+import { OVERVIEW, systemIn } from "./project-system.mjs";
+import { READ_RETRY, step, tryPromise } from "./step.mjs";
 
 const S = Schema;
 const HOUR = 3600000;
@@ -113,7 +115,7 @@ const fingerprint = async (root, name, evidence) => {
 };
 const rules = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
-  "engineering/system/rules.md", "engineering/system/rules/**",
+  "engineering/system/rules.md", "engineering/system/rules/**", "engineering/rules/**",
   "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
   "engineering/decisions.md", "engineering/reviews.md", ".read-guard.json",
   ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
@@ -170,13 +172,13 @@ const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   const state = writing ? yield* tree(cwd) : null;
   const [head, branch] = state ? [state.head, state.branch] :
     (yield* git(cwd, "rev-parse", "HEAD", "--abbrev-ref", "HEAD")).split("\n");
-  if (branch === "HEAD" || branch === "(detached)" || branch !== setup.branch)
+  if (branch === "(detached)" || branch !== setup.branch)
     return yield* Effect.fail(new Error("The branch changed"));
   if (state?.dirty) return yield* Effect.fail(new Error("The worktree has uncommitted changes"));
   return head;
 });
 
-const inspect = ({ setup, input, answers, begun }, head, visible, reports = []) => Effect.gen(function* () {
+const inspect = ({ setup, input }, head, visible, reports = []) => Effect.gen(function* () {
   const cwd = setup.worktree;
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
   const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
@@ -193,11 +195,14 @@ const inspect = ({ setup, input, answers, begun }, head, visible, reports = []) 
     catch: (error) => error,
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
-  const shared = input.epic?.rulesStamp ?? setup.shared?.head;
+  // A standalone member pins a root commit. Its rules count, as an epic's do, not the commit.
+  const pinned = setup.shared && (yield* tryPromise(() => systemIn(setup.shared.root, setup.shared.head)));
+  const shared = input.epic?.rulesStamp ?? (pinned && rulesStamp(pinned));
   if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== shared)
     return yield* Effect.fail(new Error("The shared rules changed during this wave"));
-  const ci = input.ci ?? (yield* Effect.tryPromise({ try: () => gateIn(cwd, head, true), catch: (cause) => cause })).ci;
-  const policy = digest(JSON.stringify([shared, answers, begun, ci, paths.map((f) => [f, hashes.get(f).hash])]));
+  const ci = input.ci ?? (yield* tryPromise(() => gateIn(cwd, head, true))).ci;
+  // Only what binds every run of the project. A run's own answers and handoff would end the hint with the run.
+  const policy = digest(JSON.stringify([shared, ci, paths.map((f) => [f, hashes.get(f).hash])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
     ? digest(JSON.stringify(files.map((f) => [f, hashes.get(f).hash]))) : "";
   if ((yield* git(cwd, "rev-parse", "HEAD")) !== head)
@@ -254,15 +259,14 @@ const relevant = (notes, include) => {
 // Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths.
 const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
   const none = { shown: 0, invalidated: 0, hints: [] };
-  if (ctx.setup.branch === "HEAD") return none;
   const entry = book(ctx.input.project);
   const before = yield* read(entry);
   if (!before.notes.length) return none;
   const { worktree, base } = ctx.setup;
   const head = yield* headOf(ctx);
   const query = new Set(words(ctx.task));
-  const lines = error.split("\n").filter((line) => line.trim() && !line.startsWith("The lines that name a result"));
-  const errors = lines.filter((line) => /error|fail|panic|exception|fatal|assert/i.test(line));
+  const lines = error.split("\n").filter((line) => line.trim() && line !== RESULT_HEADING);
+  const errors = lines.filter((line) => FAULT_LINE.test(line));
   for (const line of [...(errors.length ? errors.slice(-6) : lines.slice(-4)), ...blocking.slice(0, 8)])
     for (const word of words(line.slice(0, 320))) query.add(word);
   for (const args of [["diff", "--name-only", "--no-renames", "-z", base, "--"], ["ls-files", "--others", "--exclude-standard", "-z"]]) {
@@ -303,7 +307,7 @@ const candidates = ({ projects, branch, root, task }) => Effect.gen(function* ()
     if (root) epic ??= { rulesRoot: root, rulesStamp: rulesStamp(yield* rulesOf(root)) };
     const input = { project, epic };
     const setup = { worktree, branch };
-    const ctx = { setup, input, answers: [] };
+    const ctx = { setup, input };
     const head = yield* headOf(ctx);
     const visible = yield* scoped(setup, head, notes);
     const { matching } = yield* inspect(ctx, head, visible);
@@ -369,14 +373,21 @@ const update = ({ run, setup }, name, notes, checked, reports, counts) => {
     counts.rejected--;
   }
   if (!counts.accepted) return notes;
-  return [...added, ...changed.values(), ...notes.filter((n) => !changed.has(n.id))].slice(0, LIMIT);
+  // At the limit an unconfirmed offer goes first, then the hint confirmed longest ago.
+  const recent = (n) => n.confirmations.at(-1)?.at ?? n.at;
+  const kept = [...added, ...changed.values(), ...notes.filter((n) => !changed.has(n.id))]
+    .sort((a, b) => Number(unconfirmed(a)) - Number(unconfirmed(b)) || recent(b) - recent(a)).slice(0, LIMIT);
+  const cut = added.filter((n) => !kept.includes(n)).length;
+  counts.accepted -= cut;
+  counts.rejected += cut;
+  return kept;
 };
 
 const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
   const counts = { proposed: observations.length, accepted: 0, rejected: observations.length, confirmed: 0, reused: 0, withdrawn: 0 };
   const reports = observations.slice(0, 3).flatMap((r, i) => valid(r, session)
     ? [{ ...r, index: i + 1, files: r.files && [...new Set(r.files)].sort() }] : []);
-  if (!reports.length || ctx.setup.branch === "HEAD") return Effect.succeed(counts);
+  if (!reports.length) return Effect.succeed(counts);
   const entry = book(ctx.input.project);
   const before = yield* read(entry);
   const targets = before.notes.filter((n) => reports.some((r) => r.kind === "offer" ? key(n) === key(r) : n.id === r.id));

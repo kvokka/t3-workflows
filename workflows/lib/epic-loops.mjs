@@ -1,7 +1,10 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
 // pass, and the board of requests settled; and the rules of the system, which each wave reads again.
 import { Board, board, unanswered, unseen } from "./requests.mjs";
-import { LOOP, LoopResult, bullets, launch, wavePoll, loopLimits, loopPassed, childResult, tree } from "./shell.mjs";
+import { LoopResult, loopLimits, loopPassed, childResult } from "./loop-result.mjs";
+import { bullets } from "./prompts.mjs";
+import { LOOP, launch, wavePoll } from "./runs.mjs";
+import { tree } from "./shell.mjs";
 import { FAN_OUT } from "./parallel.mjs";
 import { begunFor } from "./brief.mjs";
 import { keepPair } from "./comparison.mjs";
@@ -29,9 +32,8 @@ export const verdictOf = (failed, rows) => {
 
 export const loopsOf = (ctx) =>
   Effect.gen(function* () {
-    const { input, run, id, branch, issue, headline, plan, repos, places, last, tickets, working, owner, log, end } = ctx;
+    const { input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end } = ctx;
     // Seams use the accepted plan. Later waves may take committed changes from root work.
-    const { snapshot } = ctx;
     const heads = Object.fromEntries(working.map((repo) => [repo, repo === "root" ? snapshot.head : places[repo].base]));
     let accepted = snapshot;
     const stamp = rulesStamp(snapshot.rules);

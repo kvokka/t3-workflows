@@ -8,7 +8,7 @@ import { runFiles } from "./run-files.mjs";
 import { comment, marker } from "./github.mjs";
 import { live } from "./live.mjs";
 import { Ran } from "./program-keys.mjs";
-import { repoVariable } from "./project.mjs";
+import { repoVariable } from "./project-map.mjs";
 import { onBranch } from "./ownership.mjs";
 import { Stand, onStand, publicStep, scriptsOf, withSnapshot } from "./shell.mjs";
 import { READ_RETRY, step } from "./step.mjs";
@@ -218,8 +218,7 @@ export const standDown = (c, tag) =>
     const down = yield* live(name, { returns: S.NullOr(Down) }, (prints) => tryDown(c.run.id, prints));
     if (down === null || down.stopped) return;
     const head = `⚠️ The first stop of stand ${tag} failed`;
-    if (c.ticket)
-      yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.root, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
+    yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.root, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
     yield* live(`${name}/retry`, { returns: S.NullOr(S.String) }, (prints) => stopStands(c.run.id, prints));
     c.heads.push(`${head}. Cleanup succeeded on retry.`);
     c.shows.push(`### ${c.heads.at(-1)}\n\n${down.said}`);

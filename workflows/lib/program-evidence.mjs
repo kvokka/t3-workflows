@@ -9,8 +9,9 @@ import { oneShot } from "./persist.mjs";
 import { scenarios } from "./program-keys.mjs";
 import { addresses } from "./program-stack.mjs";
 import { QA, QUIET, SESSION_TIMEOUT, existingWorktree } from "./sessions.mjs";
-import { bullets, fill, git, publicStep } from "./shell.mjs";
-import { READ_RETRY, step } from "./step.mjs";
+import { bullets, fill } from "./prompts.mjs";
+import { git, publicStep } from "./shell.mjs";
+import { READ_RETRY, step, tryPromise } from "./step.mjs";
 
 const S = Schema;
 const limit = 500 * 1024;
@@ -19,11 +20,11 @@ const Result = S.Struct({
   checks: S.Array(S.Struct({ id: S.String, expected: S.String, state: State, seen: S.String, shot: S.String, bytes: S.Number })),
   report: S.String,
 });
-export const qaResult = (scenarios, folder, online) => Result.check(S.makeFilter(({ checks }) => {
+export const qaResult = (scenarios, folder) => Result.check(S.makeFilter(({ checks }) => {
   if (checks.length !== scenarios.length || scenarios.some(({ id }) => checks.filter((c) => c.id === id).length !== 1))
     return "Return one check per planned id, including blocked actions.";
   if (checks.some((c) => !c.expected.trim() || !c.seen.trim())) return "Describe the expected result and observation or blocker.";
-  if (online && checks.some((c) => c.bytes > limit)) return "Keep the original and submit a smaller capture of at most 500 KiB.";
+  if (checks.some((c) => c.bytes > limit)) return "Keep the original and submit a smaller capture of at most 500 KiB.";
   const files = new Set();
   for (const check of checks) {
     if (check.state === "blocked" && !check.shot && check.bytes === 0) continue;
@@ -51,26 +52,25 @@ export const checkLine = (c, published, folder) => {
   return `- ${{ pass: "✅", fail: "❌", blocked: "⛔" }[c.state]} ${c.id} · ${c.expected}: ${c.seen}${shot}`;
 };
 
-const io = (body) => Effect.tryPromise({ try: body, catch: (cause) => cause });
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const original = (folder, file, online) => io(async () => {
+const original = (folder, file) => tryPromise(async () => {
   const path = join(folder, file);
   const info = await lstat(path);
   if (!info.isFile() || !info.size || await realpath(path) !== join(await realpath(folder), file))
     throw new Error(`Expected a nonempty evidence file under ${folder}: ${file}`);
-  if (online && info.size > limit)
+  if (info.size > limit)
     throw new Error(`${path} exceeds 500 KiB. Submit a smaller capture. Keep the original.`);
   return readFile(path);
 });
 
 const Evidence = S.Record(S.String, S.String);
-export const evidence = (folder, checks, online) => Effect.gen(function* () {
+export const evidence = (folder, checks) => Effect.gen(function* () {
   const hashes = Object.create(null);
   for (const check of checks) {
     const file = shotOf(check, folder);
     if (!file && check.state === "blocked") continue;
     if (!file) return yield* Effect.fail(new Error(`Missing evidence for ${check.id}`));
-    const bytes = yield* original(folder, file, online);
+    const bytes = yield* original(folder, file);
     if (bytes.length !== check.bytes) return yield* Effect.fail(new Error(`QA evidence size changed: ${file}`));
     hashes[file] = digest(bytes);
   }
@@ -78,18 +78,18 @@ export const evidence = (folder, checks, online) => Effect.gen(function* () {
 });
 
 const Copy = S.Struct({ path: S.String, head: S.String });
-export const discard = (path) => io(() => rm(path, { force: true, recursive: true }));
+export const discard = (path) => tryPromise(() => rm(path, { force: true, recursive: true }));
 export const commitEvidence = (runId, folder, hashes, branch) => Effect.gen(function* () {
-  const path = yield* io(() => workingCopy(runId, "evidence-"));
+  const path = yield* tryPromise(() => workingCopy(runId, "evidence-"));
   const files = Object.keys(hashes);
   const expected = new Set();
   return yield* Effect.catch(Effect.gen(function* () {
     yield* git(path, "init", "-q");
     for (const file of files) {
-      const bytes = yield* original(folder, file, true);
+      const bytes = yield* original(folder, file);
       if (digest(bytes) !== hashes[file]) return yield* Effect.fail(new Error(`The original changed after verification: ${file}`));
       const target = join(path, file);
-      yield* io(async () => {
+      yield* tryPromise(async () => {
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, bytes, { flag: "wx" });
       });
@@ -140,13 +140,12 @@ export const publishComparisons = (run, branch, repos) => Effect.gen(function* (
 // check the same commits again before and after QA. Only a verified copy can reach push.
 export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(function* () {
   const { input, milestone, prompts } = c;
-  const online = Boolean(c.issue);
   const base = stand.env.EPIC_EVIDENCE;
   let previous;
   let name;
   for (const label of [tag, `${tag}-recapture`]) {
     const folder = yield* step(`qa-start-${label}`, { returns: S.String, retry: previous ? undefined : READ_RETRY },
-      Effect.andThen(verify(), previous ? io(() => mkdtemp(`${base}-recapture-`)) : Effect.succeed(base)));
+      Effect.andThen(verify(), previous ? tryPromise(() => mkdtemp(`${base}-recapture-`)) : Effect.succeed(base)));
     const checked = yield* oneShot(c.run.id, `qa-${label}`, {
       writes: true,
       project: input.root,
@@ -155,10 +154,9 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
       title: `${c.headline} · QA ${label}`,
       timeout: SESSION_TIMEOUT,
       quiet: QUIET,
-      returns: qaResult(milestone.qa, folder, online),
+      returns: qaResult(milestone.qa, folder),
       brief: fill(prompts.qa, {
         scenarios: scenarios(milestone.qa),
-        delivery: online ? "These files go to GitHub. Each must fit in 500 KiB." : "These files stay on the host.",
         task: milestone.task,
         summary: stored.summary ?? "(none)",
         branch: c.branch,
@@ -181,9 +179,8 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
     if (!checks.some((x) => x.state !== "blocked" || x.shot)) return result;
 
     name = `shots-${label}`;
-    let saved = yield* step.try(name, { returns: Evidence }, evidence(folder, checks, online));
+    let saved = yield* step.try(name, { returns: Evidence }, evidence(folder, checks));
     if (saved.outcome === "done") {
-      if (!online) return result;
       name = `commit-shots-${label}`;
       saved = yield* step.try(name, { returns: Copy }, commitEvidence(c.run.id, folder, saved.value, branch));
       if (saved.outcome === "done") return { ...result, copy: saved.value };

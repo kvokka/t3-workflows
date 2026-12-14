@@ -168,7 +168,7 @@ branch at its expected commit: the reviewed commit of a task, the accepted plan 
 task, the starting commit of any other repository. If a checkout moved, restore the expected revision and
 preserve any other work before retrying the paused step.
 
-A run that ends without cancellation records its result in T3. Once the root has a worktree,
+A run that ends without cancellation records its result in T3. Once seams or loops have run,
 the result includes a summary of the whole epic. With `thread`, T3 also [saves the report](../README.md#start-and-follow-a-run).
 Nothing is merged, and nothing is pushed unless the run has an issue: see [GitHub](#github).
 
@@ -219,8 +219,7 @@ each client team builds its calls together. Each side reports the seam number, s
 Only clients report gaps.
 
 A provider addresses its own gaps. Each seam gets a read-only review comparing the committed code with
-each side's reports, test results and outstanding checks, up to two reviews at once. The step
-`seam-<first seam number>-reviews` records how long a batch's reviews took and how many ran at once.
+each side's reports, test results and outstanding checks, up to two reviews at once.
 The epic collects all results in plan order before starting repairs.
 
 Providers fix their defects first. Consumers then fix theirs together per repository. A repair must repeat
@@ -235,8 +234,8 @@ Every changed root needs CI at its final commit. The root loop supplies that che
 For an architect's commit without a root loop the epic runs `ci` alone. An unchanged root needs no extra run.
 
 A member runs shared checks from a [temporary checkout](../review-loop/README.md#shared-checks) of the wave's
-root commit, and its loop records the tested pair as `head` and `rootHead`. When the final root differs, the
-epic runs that member's CI again on the reviewed commit without a fixer or another agent session. These final
+root commit, and its loop records the tested pair as `head` and `rootHead`. When the final root has since changed
+a member's `sharedChecks`, the epic runs that member's CI again on the reviewed commit without a fixer or another agent session. These final
 checks share the [server CI limit](../README.md#limits). A failure blocks a pass. Changed rules require a
 [new plan](#the-rules-of-the-system). The overview remains informational.
 

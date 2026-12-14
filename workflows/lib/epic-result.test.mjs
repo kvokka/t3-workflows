@@ -1,18 +1,19 @@
 // Exercise the full result with all program checkouts, including a neighbour outside the plan.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { after, test } from "node:test";
 import { fakeStart, git, records, replay } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
-const tmp = mkdtempSync(join(tmpdir(), "epic-result-"));
+const { dir: tmp, cleanup } = sandbox("epic-result");
+after(cleanup);
 process.env.HOME = process.env.TMPDIR = tmp;
 process.env.PATH = tmp + ":" + process.env.PATH;
-writeFileSync(join(tmp, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
 const root = join(tmp, "o/root"), api = join(tmp, "o/api"), web = join(tmp, "o/web");
 const worktrees = { root, api, web };
-const repos = { root: { path: "." }, api: { path: "../api" }, web: { path: "../web", sharedChecks: ["check"] } };
+const repos = { root: { path: "." }, api: { path: "../api", sharedChecks: ["check"] }, web: { path: "../web", sharedChecks: ["check"] } };
 const head = (path) => git(path, "rev-parse", "HEAD");
 const commit = (path, file, content) => {
   writeFileSync(join(path, file), content);
@@ -26,20 +27,39 @@ const { default: epic } = await import("../epic.mjs");
 const { fromText } = await import("./step.mjs");
 const { declare, seenBy } = await import("./requests.mjs");
 
-try {
-  for (const cwd of Object.values(worktrees)) {
-    mkdirSync(cwd, { recursive: true });
-    git(cwd, "init", "-qb", "main");
-    const ci = cwd === root ? 'if grep -qx docs-red engineering/decisions.md; then exit 42; fi' : 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
-    commit(cwd, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: "exit 23" }] }));
-  }
-  commit(root, "epic.json", JSON.stringify({ repos }));
-  mkdirSync(join(root, "engineering/system"), { recursive: true });
-  const rules = "engineering/system/rules.md";
-  commit(root, rules, "accepted text");
-  commit(root, "check", "exit 0");
-  const base = commit(web, "web-only", "yes");
-  for (const id of ["moved", "dirty", "switched", "late", "ok", "restored", "same", "docs-red", "red", "green", "web-red", "overview", "recover", "board", "escaped"]) {
+for (const cwd of Object.values(worktrees)) {
+  mkdirSync(cwd, { recursive: true });
+  git(cwd, "init", "-qb", "main");
+  const ci = cwd === root ? 'if grep -qx docs-red engineering/decisions.md; then exit 42; fi' : 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
+  commit(cwd, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: "exit 23" }] }));
+}
+commit(root, "epic.json", JSON.stringify({ repos }));
+mkdirSync(join(root, "engineering/system"), { recursive: true });
+const rules = "engineering/system/rules.md";
+commit(root, rules, "accepted text");
+commit(root, "check", "exit 0");
+const base = commit(web, "web-only", "yes");
+
+// One epic per scenario, in this order, over the same checkouts.
+const shows = {
+  moved: "a commit in a neighbour outside the plan stops the epic without a result",
+  dirty: "an uncommitted file in a neighbour outside the plan stops the epic without a result",
+  switched: "a neighbour outside the plan that left its branch stops the epic without a result",
+  late: "an edit of a neighbour during the summary stops the epic, which ends once the edit is gone",
+  ok: "a member's build passes after the root's CI at the head of the plan",
+  restored: "a file that planning may not change, restored by the architect, lets the build go on",
+  same: "a plan that commits nothing runs no CI of the root",
+  "docs-red": "a plan whose commit fails the root's CI fails the epic at that head",
+  red: "a root task that breaks the shared check fails the member's CI, and the member keeps the root it was built with",
+  green: "a root task that changes the shared check runs CI again in every repository that uses it",
+  "web-red": "a root task that breaks a neighbour outside the plan fails the epic",
+  overview: "a root that moved without touching what a gate consumes leaves the pair its loop tested",
+  recover: "a stopped root loop goes on with the owner's words, and the rules it changed fail the epic, whose summary has the latest runs only",
+  board: "a request and its answer start a wave each, also after the run was interrupted between them",
+  escaped: "a file that planning may not change and the architect keeps stops the epic before any loop",
+};
+for (const [id, name] of Object.entries(shows)) {
+  test(name, async () => {
     const rootTask = ["red", "green", "web-red", "overview", "recover"].includes(id);
     const jobs = rootTask ? ["root", "api"] : id === "board" ? ["api", "web"] : ["api"];
     const journal = replay();
@@ -119,7 +139,7 @@ try {
       assert.equal(records.get("run-results/" + id).disposition, "stopped");
       assert.equal(runs.length, 0);
       await epic.onEnd({}, { id, outcome: "stopped" }).run();
-      continue;
+      return;
     }
     if (id === "board") await assert.rejects(run(), /interrupted before receipt/);
     if (["moved", "dirty", "switched", "late"].includes(id)) {
@@ -155,9 +175,11 @@ try {
       assert.deepEqual(Object.fromEntries(result.repos.map((r) => [r.repo, r.head])), {
         root: rootTask ? head(root) : accepted, api: head(api), web: base,
       });
-      assert.equal(result.repos.find((r) => r.repo === "api").rootHead, ["red", "recover"].includes(id) ? accepted : head(root));
+      assert.equal(result.repos.find((r) => r.repo === "api").rootHead, ["red", "recover", "overview"].includes(id) ? accepted : head(root));
       assert.equal(journal.journal.has("final-rules"), rootTask);
-      const rechecked = rootTask && id !== "recover";
+      // A root that moved without touching what a gate consumes leaves the pair its loop tested.
+      if (id === "overview") assert.deepEqual(fromText(journal.journal.get("shared-checks")), []);
+      const rechecked = rootTask && !["recover", "overview"].includes(id);
       assert.equal(journal.journal.has("final-ci-api"), rechecked);
       if (rechecked) assert.equal(fromText(journal.journal.get("final-ci-api")).code, id === "red" ? 9 : 0);
       if (id === "recover") {
@@ -174,7 +196,5 @@ try {
       }
     }
     await epic.onEnd({}, { id, outcome: "completed" }).run();
-  }
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
+  });
 }

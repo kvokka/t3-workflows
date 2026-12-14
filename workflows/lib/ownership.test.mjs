@@ -1,58 +1,48 @@
 // Real repositories, fake T3. Every call that could inspect the server goes through this stub.
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mock } from "node:test";
+import { after, test } from "node:test";
 import { versions } from "./versions.mjs";
-import { git, projectCommand, records } from "./test-runtime.mjs";
+import { commands, git, records } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
-const tmp = mkdtempSync(join(tmpdir(), "owner-"));
-const project = join(tmp, "o", "paint");
-const other = join(tmp, "o", "other");
+const { dir: tmp, repo, cleanup: removeFiles } = sandbox("owner");
+after(removeFiles);
+const project = repo("paint");
+const other = repo("other");
 const alias = join(tmp, "alias");
 const worktree = join(tmp, "o", "topic");
-const runs = new Map();
+git(project, "worktree", "add", "-qb", "topic", worktree);
+symlinkSync(worktree, alias);
+const runs = commands.runs;
 let threadPath, writer;
-const { execFile } = childProcess;
-mock.method(childProcess, "execFile", (file, args, options, done) => {
-  if (projectCommand(file, args)) return execFile(file, args, options, done);
-  assert.equal(file, "t3");
-  if (args[0] === "thread" && args[2] === "writer") return done(null, JSON.stringify({ thread: writer }), "");
-  if (args[0] === "thread") return done(null, JSON.stringify({ thread: { worktreePath: threadPath } }), "");
-  const reply = runs.get(args[2]);
-  assert.ok(reply, args[2]);
-  done(null, JSON.stringify(typeof reply === "function" ? reply() : reply), "");
-});
-syncBuiltinESMExports();
+commands.threads = { thread: () => ({ worktreePath: threadPath }), writer: () => writer };
 
 const { claim, release } = await import("./ownership.mjs");
 const { worktreeOf } = await import("./epic-repos.mjs");
 const { placeOf } = await import("./review-loop-setup.mjs");
 const { inherit, keptKey } = await import("./review-loop-continue.mjs");
-const { settled, git: workflowGit, tree } = await import("./shell.mjs");
+const { pace, settled } = await import("./runs.mjs");
+pace.look = 1;
+const { git: workflowGit, tree } = await import("./shell.mjs");
 const place = (id, extra = {}, previous) => placeOf({ project, worktree, ...extra }, previous, id).run();
 const parent = (id, child) => {
   const workflow = id === "program" ? "epic" : "review-loop";
   records.set(`children/${workflow}/${id}`, { parent: id, id: child, workflow, key: id });
-  runs.set(id, {
-    run: { status: "waiting", endedAt: null },
-    steps: [],
-  });
+  runs[id] = { run: { status: "waiting", endedAt: null }, steps: [] };
 };
 const cancelled = (steps) => ({ run: { status: "cancelled", workflow: "review-loop", version: versions["review-loop"] }, steps });
+const { default: loop } = await import("../review-loop.mjs");
+const base = git(project, "rev-parse", "main");
+const file = join(worktree, "uncommitted");
+const epic = { id: "feature", repo: "root" };
+const now = new Date(0).toISOString();
+const script = { name: "ci", status: "failed", startedAt: now };
+const cleanup = (status) => ({ name: "onEnd", status, startedAt: now });
+const agent = { name: "coder", kind: "agent", threadId: "writer", status: "failed" };
 
-try {
-  for (const root of [project, other]) {
-    mkdirSync(root, { recursive: true });
-    git(root, "init", "-qb", "main");
-    git(root, "config", "core.hooksPath", "/dev/null");
-    git(root, "commit", "--allow-empty", "-qm", "start");
-  }
-  git(project, "worktree", "add", "-qb", "topic", worktree);
-  symlinkSync(worktree, alias);
+test("the workflow's git reads a worktree with GIT_TRACE set", async () => {
   const head = git(worktree, "rev-parse", "HEAD");
   const trace = process.env.GIT_TRACE;
   try {
@@ -66,19 +56,32 @@ try {
     if (trace === undefined) delete process.env.GIT_TRACE;
     else process.env.GIT_TRACE = trace;
   }
-  // A skill that selected a linked worktree must keep it even if the thread now has none.
+});
+
+test("a selected linked worktree is kept even if the thread has none, and only a registered Git root is a place", async () => {
   assert.equal((await place("linked", { thread: "thread" })).worktree, worktree);
   await release("linked").run();
   threadPath = other;
   await assert.rejects(place("wrong", { thread: "thread", worktree: undefined }), /not a worktree/);
   mkdirSync(join(worktree, "sub"));
   await assert.rejects(place("wrong", { worktree: join(worktree, "sub") }), /not a Git root/);
+});
 
-  // Two aliases can pass the initial read together. The atomic update decides the winner.
-  for (const id of ["a", "b"]) runs.set(id, { run: { status: "paused", endedAt: null }, steps: [] });
+test("of two aliases that pass the first read together one wins, and only its continuation takes the place over", async (t) => {
+  for (const id of ["a", "b"]) runs[id] = { run: { status: "paused", endedAt: null }, steps: [] };
+  // Each claim has read the owners before the other writes them: only the update can refuse the second.
+  const { entry } = T3.store;
+  const both = Promise.withResolvers();
+  let reads = 0;
+  const together = t.mock.method(T3.store, "entry", (key, schema) => {
+    const owners = entry(key, schema);
+    const wait = () => Effect.promise(() => (++reads === 2 && both.resolve(), both.promise));
+    return key.startsWith("worktrees") ? { ...owners, get: Effect.tap(owners.get, wait) } : owners;
+  });
   const claims = await Promise.allSettled([place("a"), place("b", { worktree: alias })]);
+  together.mock.restore();
   assert.equal(claims.filter((c) => c.status === "fulfilled").length, 1);
-  assert.match(claims.find((c) => c.status === "rejected").reason.message, /belongs to run|Another run claimed/);
+  assert.match(claims.find((c) => c.status === "rejected").reason.message, /Another run claimed/);
   const first = claims[0].value ? "a" : "b";
   const setup = claims.find((c) => c.value).value;
   assert.equal(setup.worktree, worktree);
@@ -88,7 +91,7 @@ try {
   await release(first).run();
 
   records.set(keptKey(first), { ...setup, task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1 });
-  runs.set(first, cancelled([{ name: "onEnd", status: "completed" }]));
+  runs[first] = cancelled([{ name: "onEnd", status: "completed" }]);
   const previous = await inherit(first).run();
   assert.deepEqual(await place("next", { worktree: alias }, previous), setup);
   await release("next").run();
@@ -103,13 +106,12 @@ try {
   git(worktree, "branch", "-m", "topic");
   await assert.rejects(place("wrong", { base: "HEAD" }, previous), /does not descend/);
   await release("wrong").run();
+});
 
-  const file = join(worktree, "uncommitted");
+test("an uncommitted edit of the owner stops a loop and an epic before they touch the checkout", async () => {
   writeFileSync(file, "owner edit");
-  const epic = { id: "feature", repo: "root" };
   await assert.rejects(place("fake", { epic }), /uncommitted/);
   await release("fake").run();
-  const base = git(project, "rev-parse", "main");
   const prepare = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature" }).run();
   await assert.rejects(prepare(), /uncommitted/);
   assert.equal(git(worktree, "branch", "--show-current"), "topic");
@@ -117,7 +119,9 @@ try {
   assert.equal(readFileSync(file, "utf8"), "owner edit");
   rmSync(file);
   await release("feature").run();
+});
 
+test("a program's build starts only on its milestone branch", async () => {
   await claim(worktree, { id: "builder" }).run();
   parent("builder", "start");
   await assert.rejects(place("start", {
@@ -125,8 +129,9 @@ try {
   }), /Expected milestone.*topic/);
   await release("start").run();
   await release("builder").run();
+});
 
-  // Program → epic → loop. The next dependent loop can start only after its sibling settles.
+test("program, epic and loop hand one checkout down, and the next loop starts only after its sibling settles", async () => {
   await claim(worktree, { id: "program" }).run();
   parent("program", "feature");
   const build = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature", parent: "program", key: "program", workflow: "epic" }).run();
@@ -164,9 +169,9 @@ try {
   assert.equal(checkpoint.branch, "epic/feature");
   assert.equal(checkpoint.base, base);
   writeFileSync(file, "unfinished loop");
-  runs.set("loop", { run: { status: "waiting", endedAt: null }, steps: [] });
+  runs.loop = { run: { status: "waiting", endedAt: null }, steps: [] };
   await assert.rejects(place("other", child), /belongs to run loop/);
-  runs.set("loop", cancelled([{ name: "onEnd", status: "completed" }]));
+  runs.loop = cancelled([{ name: "onEnd", status: "completed" }]);
   parent("feature", "more");
   await place("more", { epic, waited: child.waited }, checkpoint);
   assert.equal(readFileSync(file, "utf8"), "unfinished loop");
@@ -175,29 +180,27 @@ try {
   await assert.rejects(place("outsider"), /belongs to run program/);
   await release("program").run();
   git(worktree, "restore", "uncommitted");
+});
 
-  // A process can restart after cancellation but before T3 starts cleanup.
-  const now = new Date(0).toISOString();
-  const script = { name: "ci", status: "failed", startedAt: now };
-  const cleanup = (status) => ({ name: "onEnd", status, startedAt: now });
+test("a cancelled run settles once T3 ended its cleanup, and never with a failed writer whose thread is unknown", async () => {
   const pending = [[script], [cleanup("running")], [cleanup("completed"), { kind: "agent", status: "running" }], [cleanup("completed")]];
-  runs.set("draining", () => cancelled(pending.shift()));
-  await settled("draining", { every: 1 }).run();
+  runs.draining = () => cancelled(pending.shift());
+  await settled("draining").run();
   assert.equal(pending.length, 0);
   const retired = cancelled([script]);
   retired.run.version--;
-  runs.set("retired", retired);
-  await settled("retired", { every: 1 }).run();
-  runs.set("missing", cancelled([]));
-  await assert.rejects(settled("missing", { every: 0 }).run(), /Cleanup pending/);
-
-  // A failed step with a thread can still be writing after a stop or a cancel.
-  const agent = { name: "coder", kind: "agent", threadId: "writer", status: "failed" };
+  runs.retired = retired;
+  await settled("retired").run();
+  runs.missing = cancelled([]);
+  await assert.rejects(settled("missing").run(), /Cleanup pending/);
   retired.steps.push({ ...agent, threadId: null, detail: "its turn could not be stopped" });
   await assert.rejects(settled("retired").run(), /without its thread id/);
+});
+
+test("a failed agent step keeps the checkout while its thread can still be writing after a stop or a cancel", async () => {
   for (const status of ["stopped", "cancelled"]) {
     await claim(worktree, { id: "old" }).run();
-    runs.set("old", { run: { status, endedAt: now }, steps: [agent, cleanup("completed")] });
+    runs.old = { run: { status, endedAt: now }, steps: [agent, cleanup("completed")] };
     writer = { threadId: "writer", status: "running", activeRunId: "turn" };
     await assert.rejects(place("new"), /Agent stop unconfirmed.*writer/);
     assert.deepEqual(records.get(`worktrees${worktree}`), ["old"]);
@@ -205,12 +208,13 @@ try {
     assert.equal((await place("new")).worktree, worktree);
     await release("new").run();
   }
-  // Cancellation can preempt the idle check after the writer returned its result.
+});
+
+test("a cancel that preempts the idle check waits for the writer's background work, then for the cleanup's retries", async () => {
   await claim(worktree, { id: "submitted" }).run();
   const end = { ...cleanup("failed"), attempts: 4 };
-  runs.set("submitted", cancelled([{ ...agent, status: "completed" }, end]));
+  runs.submitted = cancelled([{ ...agent, status: "completed" }, end]);
   writer = { threadId: "writer", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ kind: "subagent", taskId: "docs" }] };
-  const { default: loop } = await import("../review-loop.mjs");
   const cancel = () => loop.onEnd({ project, waited: {} }, { id: "submitted", outcome: "cancelled" }).run();
   for (let n = 0; n < end.attempts; n++) await assert.rejects(cancel(), /Agent stop unconfirmed.*writer/);
   await assert.rejects(place("next"), /Agent stop unconfirmed.*writer/);
@@ -221,20 +225,20 @@ try {
   end.attempts++;
   assert.equal((await place("next")).worktree, worktree);
   await release("next").run();
-  // A failed cleanup of the lessons must leave the checkout free.
+});
+
+test("a failed cleanup of the lessons leaves the checkout free", async () => {
   await place("ended");
   const { transaction } = T3.store;
   T3.store.transaction = () => Effect.fail(new Error("Cannot prune lessons"));
   await assert.rejects(loop.onEnd({ project }, { id: "ended", outcome: "completed" }).run(), /Cannot prune lessons/);
   T3.store.transaction = transaction;
   assert.equal(records.has(`worktrees${worktree}`), false);
+});
 
-  runs.set("broken", cancelled([cleanup("failed")]));
-  await assert.rejects(settled("broken", { every: 1 }).run(), /Cleanup failed/);
+test("a failed cleanup settles only with the record of an idle cancellation", async () => {
+  runs.broken = cancelled([cleanup("failed")]);
+  await assert.rejects(settled("broken").run(), /Cleanup failed/);
   records.set("cancellation/broken", "idle");
   await settled("broken").run();
-} finally {
-  mock.restoreAll();
-  syncBuiltinESMExports();
-  rmSync(tmp, { recursive: true, force: true });
-}
+});

@@ -1,11 +1,12 @@
 // The architect's decision to finish, on program branches of disposable repositories.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { after, test } from "node:test";
 import { fakeAgent, git, assertReviewBrief } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
-const { readPrompts } = await import("./shell.mjs");
+const { readPrompts } = await import("./prompts.mjs");
 const { ARCHITECT } = await import("./sessions.mjs");
 let notice, drafts, briefs, reviews, reviewBriefs, override, submitted;
 T3.agent = fakeAgent((name, { brief, model, thread }) => {
@@ -23,7 +24,8 @@ T3.agent = fakeAgent((name, { brief, model, thread }) => {
 });
 const { checkGoal } = await import("./program-completion.mjs");
 const { architect } = await import("./program-architect.mjs");
-const tmp = mkdtempSync(join(tmpdir(), "program-completion-"));
+const { dir: tmp, cleanup } = sandbox("program-completion");
+after(cleanup);
 const root = join(tmp, "o", "product");
 const peer = join(tmp, "o", "service");
 const branch = "program/p";
@@ -49,42 +51,51 @@ const run = (goal, ...answers) => {
   reviewBriefs = [];
   return architect({
     input: { root, goal, base: "main", architect: override, epic: { planReviewers: [] } }, run: { id: "test" }, n: 2, branch, setup,
+    issue: "https://github.com/o/product/issues/1",
     land: (goal) => Effect.sync(() => { submitted = goal; return { pulls: "" }; }),
     prompts, end: (reason, _, publicReason) => { notice = publicReason; return Effect.fail(new Error(reason)); },
   }).run();
 };
-try {
-  process.env.HOME = process.env.TMPDIR = tmp;
-  process.env.PATH = tmp + ":" + process.env.PATH;
-  writeFileSync(join(tmp, "mise"), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
-  for (const cwd of [root, peer]) {
-    mkdirSync(cwd, { recursive: true });
-    git(cwd, "init", "-qb", "main");
-    git(cwd, "config", "core.hooksPath", "/dev/null");
-    write(cwd, "README.md", "Product manual");
-    write(cwd, "t3.json", JSON.stringify({ scripts: [
-      { name: "ci", command: cwd === root ? 'echo checked >> "$HOME/checks"; ! grep -q broken README.md'
-        : 'echo "$EPIC_ROOT_SHA" >> "$HOME/pairs"; test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && test ! -f "$EPIC_ROOT/reject-service"' },
-      { name: "ci-fix", command: "exit 9" },
-    ] }));
-    if (cwd === root) write(cwd, "epic.json", '{"repos":{"root":{"path":"."},"service":{"path":"../service","sharedChecks":["reject-service"]}}}');
-    setup.bases[cwd === root ? "root" : "service"] = commit(cwd);
-    git(cwd, "switch", "-qc", branch);
-  }
-  write(peer, address.file, "\n\ntest('export', verifyExport);\n");
-  commit(peer);
-  git(peer, "switch", "-q", "main");
-  write(peer, "only-here.js", "\n\nabsent from the program");
-  commit(peer);
-  write(peer, "untracked.js", "\n\nonly on disk");
+process.env.TMPDIR = tmp;
+process.env.PATH = tmp + ":" + process.env.PATH;
+// The program's issue holds no comment.
+writeFileSync(join(tmp, "gh"), `#!/bin/sh\necho '{"data":{"resource":{"comments":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}'\n`, { mode: 0o755 });
+for (const cwd of [root, peer]) {
+  mkdirSync(cwd, { recursive: true });
+  git(cwd, "init", "-qb", "main");
+  git(cwd, "config", "core.hooksPath", "/dev/null");
+  write(cwd, "README.md", "Product manual");
+  write(cwd, "t3.json", JSON.stringify({ scripts: [
+    { name: "ci", command: cwd === root ? 'echo checked >> "$HOME/checks"; ! grep -q broken README.md'
+      : 'echo "$EPIC_ROOT_SHA" >> "$HOME/pairs"; test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && test ! -f "$EPIC_ROOT/reject-service"' },
+    { name: "ci-fix", command: "exit 9" },
+  ] }));
+  if (cwd === root) write(cwd, "epic.json", '{"repos":{"root":{"path":"."},"service":{"path":"../service","sharedChecks":["reject-service"]}}}');
+  setup.bases[cwd === root ? "root" : "service"] = commit(cwd);
+  git(cwd, "switch", "-qc", branch);
+}
+write(peer, address.file, "\n\ntest('export', verifyExport);\n");
+commit(peer);
+git(peer, "switch", "-q", "main");
+write(peer, "only-here.js", "\n\nabsent from the program");
+commit(peer);
+write(peer, "untracked.js", "\n\nonly on disk");
 
-  reviews = [];
-  const text = "Add export";
-  const page = { criterion: "Guide", repo: "root", file: "README.md", line: 1 };
-  // A damaged draft can reach this guard directly, never through a successful agent result.
+reviews = [];
+const text = "Add export";
+const page = { criterion: "Guide", repo: "root", file: "README.md", line: 1 };
+const goal = "./PRD.md";
+const checks = () => readFileSync(join(tmp, "checks"), "utf8").trim().split("\n").length;
+let source; // the commit that holds the goal before its retirement
+
+// A damaged draft can reach this guard directly, never through a successful agent result.
+test("a final draft with a blank note or no coverage is refused by the goal check itself", async () => {
   for (const invalid of [{ note: " \t" }, { coverage: undefined }, { coverage: [] }]) {
     await assert.rejects(checkGoal({ setup, branch }, { ...done, ...invalid }).run(), /nonempty final note|Give coverage/);
   }
+});
+
+test("coverage that names no committed line of the program goes back to the architect, and ends the program with its last turn", async () => {
   for (const change of [
     { criterion: " " }, { repo: "constructor" }, { file: "" }, { file: "only-here.js" }, { file: "untracked.js" },
     { line: 0 }, { line: 1 }, { line: 4 },
@@ -94,8 +105,14 @@ try {
     assert.match(briefs[1], /workflow refused/);
   }
   await assert.rejects(run(text, ...Array(3).fill({ ...done, coverage: [{ ...address, line: 0 }] })), /coverage/);
+});
+
+test("a member's checkout off the program's branch with a file of its own sends the goal back to the architect", async () => {
   assert.equal((await run(text, done, plan)).done, false);
   assert.match(briefs[1], /Expected a clean program/);
+});
+
+test("a gap the completion review finds goes to the architect's next turn; a review that fails or does not fit ends the run", async () => {
   git(peer, "switch", "-q", branch);
   rmSync(join(peer, "untracked.js"));
   for (const gap of ["Missing import criterion", "Unresolved owner obligation", "QA result was not checked"]) {
@@ -110,6 +127,9 @@ try {
   // A blank gap is the reviewer's to correct: the result is refused as a submission that does not fit.
   reviews = [{ outcome: "done", value: { gaps: ["Missing import criterion", " "] } }];
   await assert.rejects(run(text, done), /Completion review failed: Result missing or invalid.*completion-1/);
+});
+
+test("the reviewer of a reached goal gets the goal, the report, the coverage and the heads, on the model chosen for the architect", async () => {
   reviews = [];
   override = { instanceId: "local", model: "planner" };
   const checked = await run(text, { ...done, coverage: [page, address] });
@@ -118,8 +138,9 @@ try {
   assert.deepEqual(submitted.heads, { root: git(root, "rev-parse", branch), service: git(peer, "rev-parse", branch) });
   for (const head of Object.values(submitted.heads)) assert.ok(reviewBriefs[0].includes(head));
   assert.match(checked.note, /Guide.*root\/README.md:1.*Export.*service\/tests\/export.js:3/s);
+});
 
-  const checks = () => readFileSync(join(tmp, "checks"), "utf8").trim().split("\n").length;
+test("the root's CI ran once for that goal; a failure goes to the architect before any review, and a repair runs it again", async () => {
   assert.equal(checks(), 1);
   write(root, "README.md", "[broken](roadmap.md#gone)");
   commit(root);
@@ -131,8 +152,9 @@ try {
   commit(root);
   assert.ok((await run(text, done)).done);
   assert.equal(checks(), 3);
+});
 
-  // A root loop can supply proof for the final commit. A different command invalidates it.
+test("the proof of a root loop for the final commit saves the root's CI, and a proof of another command does not", async () => {
   const { ciOf, checkedGate } = await import("./review-loop-ci.mjs");
   write(root, "t3.json", '{"scripts":[{"name":"ci","command":"echo checked >> $HOME/checks"}]}');
   commit(root);
@@ -143,8 +165,10 @@ try {
   await checkedGate(root, branch).set({ head: ci.head, ci: "different", log: ci.log }).run();
   assert.ok((await run(text, done)).done);
   assert.equal(checks(), 5);
+});
 
-  // The service was built in an earlier milestone. A new shared gate invalidates its proof.
+// The service was built in an earlier milestone.
+test("a new shared check invalidates the service's proof, even of an unchanged service; a roadmap edit alone does not", async () => {
   const pairs = () => readFileSync(join(tmp, "pairs"), "utf8").trim().split("\n");
   assert.equal(pairs().length, 3);
   write(root, "reject-service", "changed check");
@@ -168,23 +192,25 @@ try {
   assert.ok((await run(text, done)).done);
   assert.equal(pairs().length, count);
   setup.bases.service = original;
+});
 
+test("only a goal that is the root's PRD.md has to be retired: another goal file finishes with the PRD and its links in place", async () => {
   await assert.rejects(run("PRD.md", done, done, done), /No retirement/);
   // A different goal file can finish with the root's unrelated PRD and its links still in place.
   write(root, "PRD.md", "# New product\nExport\n");
   write(root, roadmap, "[Goal](../PRD.md#export)");
   write(root, "brief.md", text);
-  const source = commit(root);
+  source = commit(root);
   assert.ok((await run("brief.md", done)).done);
   assert.doesNotMatch(briefs[0], /PRD\.md|prdSource|retirement/);
-  const goal = "./PRD.md";
   assert.equal((await run(goal, done, plan)).done, false);
   assert.match(briefs[0], /Retiring the root `PRD.md`.*`prdSource`/s);
   assert.match(briefs[1], /PRD.md/);
   assert.equal((await run(goal, plan)).done, false);
   assert.match(readFileSync(join(root, "PRD.md"), "utf8"), /Export/);
+});
 
-  // Interruption after the retirement commit. Resume from Git, including a correction to a stale pointer.
+test("a run interrupted after the retirement commit resumes from Git, with every pointer to the PRD corrected and its source named", async () => {
   git(root, "rm", "-q", "PRD.md");
   commit(root);
   const finish = { ...done, prdSource: source };
@@ -206,8 +232,9 @@ try {
   await assert.rejects(run(goal, done, done, done), /prdSource/);
   const wrong = { ...finish, prdSource: git(root, "rev-parse", "HEAD") };
   await assert.rejects(run(goal, wrong, wrong, wrong), /prdSource/);
+});
 
-  // The architect finds a gap on resume and puts the goal back before handing work to the next build.
+test("an architect that finds a gap on resume puts the retired goal back before it hands work to the next build", async () => {
   const reopened = await run(goal, plan, () => {
     git(root, "restore", "--source", source, "--", "PRD.md", roadmap);
     commit(root);
@@ -215,8 +242,10 @@ try {
   });
   assert.equal(briefs.length, 2);
   assert.equal(reopened.task, plan.task);
+});
 
-  // The parent of retirement alone can hide a missing criterion. A moved main must not change the comparison.
+// The parent of retirement alone can hide a missing criterion. A moved main must not change the comparison.
+test("the reviewer compares the retired goal with the one at the program's start, and passes a criterion removed only on the owner's decision", async () => {
   write(root, "AGENTS.md", "See the roadmap.");
   write(root, "engineering/overview.md", "Overview");
   write(root, "PRD.md", "Export\nImport\n");
@@ -250,8 +279,9 @@ try {
   assert.ok(finished.done);
   assert.equal(submitted.prdDiff, undefined);
   assert.doesNotMatch(finished.note, /-Import|decision 7/);
+});
 
-  // Goal review reopens a retirement. An internal pointer need not come back with the goal.
+test("a gap of the goal review reopens a retirement, and an internal pointer need not come back with the goal", async () => {
   write(root, "PRD.md", "Export\nImport\n");
   write(root, "AGENTS.md", "Read PRD.md");
   write(root, roadmap, "Goal: PRD.md");
@@ -273,7 +303,9 @@ try {
   });
   assert.match(briefs[1], /Missing Export tests/);
   assert.equal(more.task, plan.task);
-  // A file planning may not change goes back to the architect. Restored, the plan stands.
+});
+
+test("a file planning may not change goes back to the architect: restored, the plan stands, and left as it is, it ends the program", async () => {
   let changed;
   const restored = await run(goal, () => {
     changed = git(root, "rev-parse", "HEAD");
@@ -287,7 +319,6 @@ try {
   assert.match(briefs[1], new RegExp(`workflow refused.*Planning changed PRD.md.*restore the file to ${changed}`));
   assert.equal(restored.task, plan.task);
   assert.equal(restored.heads.root, git(root, "rev-parse", branch));
-  // Left as it is, it ends the program with the architect's last turn.
   await assert.rejects(run(goal, () => {
     write(root, "PRD.md", "Other work");
     commit(root);
@@ -295,6 +326,4 @@ try {
   }, plan, plan), /Planning changed PRD.md/);
   assert.equal(briefs.length, 3);
   assert.match(notice, /Planning changed files it may not.*plan-files-3/);
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+});

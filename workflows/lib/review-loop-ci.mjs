@@ -1,6 +1,6 @@
 // The full CI of review-loop.mjs and the checks its coders request: the project's CI command and budgets of time, a run
 // into its log, and what a session is shown of that log.
-import { STATUS, gateIn } from "./project.mjs";
+import { STATUS, gateIn } from "./project-map.mjs";
 import { onBranch } from "./ownership.mjs";
 import { commitOf } from "./project-revisions.mjs";
 import { mkdir, mkdtemp } from "node:fs/promises";
@@ -18,7 +18,7 @@ const CI_FIXES = "style: apply lint fixes";
 const CI_FIX_RUNS = 2;
 // What a session is shown of the CI's log: the lines that name a result or an error, and its end. The file holds the rest.
 const CI_FOUND = 40;
-const RESULT_HEADING = "The lines that name a result or an error:";
+export const RESULT_HEADING = "The lines that name a result or an error:";
 const RESULT_LINE = /test result|\b(passed|failed|FAILED|FAIL|panicked)\b|\b(error|warning)(\[\w+\])?:|\bError:/;
 // shortcut: picked by words, so a runner that words its results otherwise shows only in the end of the log; let the
 // project name the pattern once one does.
@@ -78,13 +78,15 @@ export const Ci = S.Struct({
   ...Tree.fields,
 });
 
+// A line of a log that names a fault.
+export const FAULT_LINE = /error|fail|panic|exception|fatal|assert/i;
 // Compare the diagnostic, never the timing, log path or coder's description.
 // Different faults can share an exit code. A timeout can cut off different tests.
 export const failureKey = (run, ready) => {
   const { head, rootHead, ci, fix, phase, code, timedOut, stable, dirty, excerpt, unreadable } = run;
   const lines = excerpt.replace(RESULT_HEADING, "").trim().split("\n");
   const diagnostic = timedOut || unreadable ? "" :
-    (lines.find((line) => /error|fail|panic|exception|fatal|assert/i.test(line)) ?? lines.at(-1))
+    (lines.find((line) => FAULT_LINE.test(line)) ?? lines.at(-1))
       .replace(/\/t3-snapshot-[a-zA-Z0-9]{6}(?=\/|\b)/g, "/t3-snapshot")
       .replace(/(?:\d{4}-\d\d-\d\dT)?\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?\s*(?:ms|s|seconds)\b/g, "");
   return JSON.stringify([head, rootHead, ci, fix, phase, code, timedOut, stable, dirty, ready.head, ready.dirty, diagnostic]);

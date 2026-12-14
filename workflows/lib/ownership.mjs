@@ -2,22 +2,20 @@
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
-import { commonDir, worktreesIn } from "./project.mjs";
+import { commonDir, worktreesIn } from "./project-map.mjs";
 import { isAncestor } from "./project-revisions.mjs";
-import { step } from "./step.mjs";
-import { Stand, binding, exec, findRun, settled, showRun, tree } from "./shell.mjs";
+import { step, tryPromise } from "./step.mjs";
+import { binding, byKey, settled, showRun } from "./runs.mjs";
+import { Stand, exec, tree } from "./shell.mjs";
 
-export const worktrees = (path) => Effect.tryPromise({ try: () => worktreesIn(path), catch: (cause) => cause });
+export const worktrees = (path) => tryPromise(() => worktreesIn(path));
 
-export const canonical = (path) => Effect.tryPromise({
-  try: async () => {
-    if (!isAbsolute(path)) throw new Error(`Expected an absolute path: ${path}`);
-    return realpath(path);
-  },
-  catch: (cause) => cause,
+export const canonical = (path) => tryPromise(async () => {
+  if (!isAbsolute(path)) throw new Error(`Expected an absolute path: ${path}`);
+  return realpath(path);
 });
 
-const commonOf = (path) => Effect.tryPromise({ try: () => commonDir(path), catch: (cause) => cause });
+const commonOf = (path) => tryPromise(() => commonDir(path));
 
 // Check both roots even if Git lists the path. A folder may have been replaced on disk.
 export const verifyTree = (repo, path) => Effect.gen(function* () {
@@ -30,8 +28,7 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
   return common;
 });
 
-export const ancestor = (path, from, to) =>
-  Effect.tryPromise({ try: () => isAncestor(path, from, to), catch: (cause) => cause });
+export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout.
 export const onBranch = ({ project, common, worktree, branch, base, clean }, head) => Effect.gen(function* () {
@@ -58,7 +55,7 @@ export const awaitHandoff = ({ run: parent, key }, workflow, id) => Effect.gen(f
       if (link?.parent !== parent || link.workflow !== workflow || link.key !== key || (link.id && link.id !== id))
         return yield* Effect.fail(new Error(`No reservation for ${workflow} ${key} from ${parent} to ${id}`));
       if (link.id === id) return true;
-      if (!(yield* findRun({ workflow, keyPrefix: key }, (r) => r.key === key && r.id === id)))
+      if ((yield* byKey(workflow, key))?.id !== id)
         return yield* Effect.fail(new Error(`Cannot verify ${workflow} ${key} as ${id}`));
       if (i >= HANDOFF_WAITS)
         return yield* Effect.fail(new Error(`Run ${parent} has not recorded that it started ${id}. Resume it, then resume this run.`));

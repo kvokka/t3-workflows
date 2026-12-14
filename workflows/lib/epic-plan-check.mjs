@@ -1,5 +1,5 @@
 // Check the parts of a plan the workflow must be able to route without ambiguity.
-import { TOPICS } from "./project.mjs";
+import { TOPICS } from "./project-system.mjs";
 
 export const planErrors = (draft, names, topics) => {
   const tasks = draft.repos.map((r) => r.repo);

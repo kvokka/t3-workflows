@@ -2,19 +2,21 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { git, records } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
 const { git: runGit, runScript } = await import("./shell.mjs");
 const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("./epic-repos.mjs");
 const { standOf, stopStands } = await import("./program-stack.mjs");
 const { placeOf } = await import("./review-loop-setup.mjs");
 const { default: loop } = await import("../review-loop.mjs");
-const tmp = mkdtempSync(join(tmpdir(), "script-replay-"));
-const cwd = join(tmp, "o", "root");
+const { dir: tmp, repo, cleanup } = sandbox("script-replay");
+after(cleanup);
+const cwd = repo("root");
 const alias = join(tmp, "alias");
 const order = join(tmp, "order");
 process.env.HOME = process.env.TMPDIR = tmp;
@@ -53,28 +55,27 @@ const testCrash = async (retry, script = hold, log, wait = 300) => {
     rmSync(release, { force: true });
   }
 };
-try {
-  mkdirSync(cwd, { recursive: true });
-  symlinkSync(cwd, alias);
-  git(cwd, "init", "-q");
-  git(cwd, "commit", "--allow-empty", "-qm", "test: baseline");
-  const retry = 'echo retry >> "$HOME/order"';
+symlinkSync(cwd, alias);
+git(cwd, "config", "core.hooksPath", tmp);
+process.env.PATH = `${tmp}:${process.env.PATH}`;
+writeFileSync(join(tmp, "t3"), `#!/bin/sh
+test "$*" = "workflow show old --json" || exit 1
+cat "$HOME/journal"
+`, { mode: 0o755 });
+const retry = 'echo retry >> "$HOME/order"';
+const input = { project: cwd };
+const show = (status) => writeFileSync(join(tmp, "journal"), JSON.stringify({
+  run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status }],
+}));
+
+test("a script waits for the orphan a killed worker left in its checkout, also when it comes by another path", async () => {
   await testCrash(async () => {
     const result = await runScript(retry, alias, { log: join(tmp, "ci.log") }).run();
     assert.equal(result.code, 0);
   });
+});
 
-  // A completed cancellation can leave an orphaned CI writing after the worker dies.
-  // The next run needs the checkout for an agent, without replaying any command.
-  process.env.PATH = `${tmp}:${process.env.PATH}`;
-  writeFileSync(join(tmp, "t3"), `#!/bin/sh
-test "$*" = "workflow show old --json" || exit 1
-cat "$HOME/journal"
-`, { mode: 0o755 });
-  const input = { project: cwd };
-  const show = (status) => writeFileSync(join(tmp, "journal"), JSON.stringify({
-    run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status }],
-  }));
+test("after a cancellation the next run gets the checkout only once the orphaned CI has left it, and replays no command", async () => {
   await placeOf(input, null, "old").run();
   let next;
   await testCrash(async () => {
@@ -87,9 +88,9 @@ cat "$HOME/journal"
   }, `${hold}; touch late`, join(tmp, "old.log"));
   assert.match(next, /1 uncommitted paths/);
   rmSync(join(cwd, "late"));
+});
 
-  // A server slot can be reassigned while the old CI is still running. One other checkout
-  // can start immediately. A third must wait even though it has its own checkout lock.
+test("while the old CI still runs, one other checkout starts at once and a third waits, though it holds its own checkout's lock", async () => {
   const ci = (repo, command, seconds = 10) => {
     const path = join(tmp, "o", repo);
     mkdirSync(path);
@@ -111,26 +112,30 @@ cat "$HOME/journal"
     rmSync(busy, { force: true });
     assert.equal((await peer).code, 0);
   }
+});
 
-  git(cwd, "config", "core.hooksPath", tmp);
+test("a git command whose hook writes waits for the orphan too", async () => {
   writeFileSync(join(tmp, "post-checkout"), `#!/bin/sh\n${retry}\n`, { mode: 0o755 });
   await testCrash(() => runGit(cwd, "switch", "-c", "next").run());
+});
 
-  // Cancellation stops the stand from a private snapshot, sharing the original checkout's lock.
+test("cancellation stops the stand from a private snapshot, sharing the original checkout's lock", async () => {
   const env = { HOME: tmp, PATH: process.env.PATH, EPIC_ID: "m1", EPIC_EVIDENCE: join(tmp, "epic-m1", "1") };
   const stand = { head: git(cwd, "rev-parse", "HEAD"), cwd, env, up: "true", down: retry };
   await standOf("run/m1").set(stand).run();
   await testCrash(() => stopStands("run").run());
+});
 
-  // A registered worktree can still be in its post-checkout hook. Setup waits for it.
+test("setup waits for a registered worktree that is still in its post-checkout hook", async () => {
   const setup = { name: "setup", command: retry, runOnWorktreeCreate: true };
   writeFileSync(join(cwd, "t3.json"), JSON.stringify({ scripts: [setup] }));
   git(cwd, "add", "t3.json");
   git(cwd, "commit", "-qm", "test: setup");
   writeFileSync(join(tmp, "post-checkout"), `#!/bin/sh\n${hold}\n`);
   await testCrash(() => prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run(), "setup");
+});
 
-  // A nonzero post-checkout leaves a clean, locked registration too.
+test("a nonzero post-checkout leaves a clean, locked registration, and after the repair only the failed worktree is made again (with the setup script above)", async () => {
   const branch = "epic/broken";
   const path = await worktreePath(cwd, branch).run();
   const prepare = () => worktreeOf(cwd, branch, git(cwd, "rev-parse", "HEAD"), undefined, { id: "broken" }).run();
@@ -147,19 +152,19 @@ cat "$HOME/journal"
   assert.equal((await prepare()).path, path);
   assert.equal(readFileSync(order, "utf8"), "fixed\nretry\n");
   rmSync(order);
+});
 
-  // A successful hook can leave the right commit on another branch.
+test("a hook that leaves the right commit on another branch fails the worktree", async () => {
   git(cwd, "branch", "personal-work");
   writeFileSync(join(tmp, "post-checkout"), "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n");
   const base = git(cwd, "rev-parse", "HEAD");
   await assert.rejects(worktreeOf(cwd, "epic/moved", base, undefined, { id: "moved" }).run(), /personal-work/);
   assert.equal(existsSync(order), false);
+});
 
-  // The original worker is no longer available to kill a descendant ignoring TERM.
+test("a script waits out a descendant that ignores TERM after its worker is gone", async () => {
   await crash(`sh -c 'trap "" TERM; echo start >> "$HOME/order"; sleep 1.2; echo late >> "$HOME/order"' & wait`, 1);
   const result = await runScript(`${retry}; sleep .4`, cwd).run();
   assert.equal(result.code, 0);
   assert.equal(readFileSync(order, "utf8"), "start\nretry\n");
-} finally {
-  rmSync(tmp, { recursive: true, force: true });
-}
+});

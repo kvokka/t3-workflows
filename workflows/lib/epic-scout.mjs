@@ -3,14 +3,14 @@ import { FAN_OUT } from "./parallel.mjs";
 import { oneShot } from "./persist.mjs";
 import { SCOUT, QUIET } from "./sessions.mjs";
 import { Digest, PLANS, SCOUT_TIMEOUT } from "./epic-schema.mjs";
-import { fill } from "./shell.mjs";
+import { fill } from "./prompts.mjs";
 import { taskFor } from "./epic-text.mjs";
 
 const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
 
 export const scoutsOf = (ctx, turn) =>
   Effect.gen(function* () {
-    const { input, run, branch, places, worktree, repos, names, about, inRepo, prompts, headline } = ctx;
+    const { input, run, branch, places, worktrees, repos, names, about, inRepo, prompts, headline } = ctx;
     const root = places.root.path;
     let candidates = names;
     if (names.length > 5) {
@@ -27,7 +27,7 @@ export const scoutsOf = (ctx, turn) =>
     const found = new Map();
     const scout = (selected, head) => Effect.gen(function* () {
       const fresh = selected.filter((name) => !found.has(name));
-      for (const name of fresh) places[name] ??= yield* worktree(name);
+      yield* worktrees(fresh);
       const results = yield* Effect.all(
         fresh.map((name) =>
           oneShot(run.id, `scout-${name}`, {

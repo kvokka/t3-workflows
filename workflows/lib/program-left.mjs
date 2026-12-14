@@ -7,7 +7,8 @@ import { Kept, keptKey } from "./review-loop-continue.mjs";
 import { handoff } from "./review-loop-history.mjs";
 import { ancestor } from "./ownership.mjs";
 import { recover } from "./program-publish.mjs";
-import { LOOP, git, hasBranch, runLink, runsOf } from "./shell.mjs";
+import { LOOP, runsOf } from "./runs.mjs";
+import { git, hasBranch, runLink } from "./shell.mjs";
 
 // The stand's loops work on the build's branch. Their keys belong to the program run,
 // while their tags identify the milestone attempt and are shared across programs.

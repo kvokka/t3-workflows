@@ -342,11 +342,11 @@ For server data below, replace `~/.t3` with `$T3CODE_HOME` when set. Use that sa
 | A checkout's [reservation](#worktree-ownership) | T3's store, `worktrees<absolute real path>` |
 | A cancelled run's cleanup | T3's store, `cancellation/<run id>`: `draining`, then `idle` once its children and agents have stopped |
 | A run's reports and question notices | T3's store, `notifications/<thread>/<run>/<step>` |
-| A program's history location | T3's store, `program/<id>/issue` with the issue URL, a pending lookup or local mode |
-| A program's starting commits, issue title and loop attempts | T3's store, `program/<id>/bases`, `program/<id>/name` and `program/<id>/loops/m<n>[.<attempt>]` |
+| A program's history location | T3's store, `program/<id>/issue` with the issue URL or a pending lookup |
+| A program's issue title and loop attempts | T3's store, `program/<id>/name` and `program/<id>/loops/m<n>[.<attempt>]` |
 | Commits before planning and a published milestone awaiting closure | T3's store, `program/<id>/planning` and `program/<id>/closing` |
 | An epic's board and private planning answers | T3's store, `epic/<id>/board` and `epic/<full run id>/answers` |
-| A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`); of a program that is not on GitHub, T3's store, `program/<id>/m<n>` |
+| A milestone merged or dropped: what the next one is told of it, and whether its stand alone failed it | the milestone's issue, closed, and the comment that closed it (`lib/program-told.mjs`) |
 | For a program's cancel: each stand until its `stack-down` exits 0 | T3's store, `stands/<run id>/<EPIC_ID>` |
 | A chain’s latest stop or withdrawal (a null URL) | T3's store, `program-stops/<first run id in chain>` |
 | A pending GitHub command, an immediate stop for its exact key and the newest command comment read on an issue | T3’s store, `github-starts/<encoded issue URL>`, `github-stops/<command run id>` and `github-commands/<encoded issue URL>` |
@@ -418,7 +418,7 @@ stops, timeouts, unknown states, start failures, missing results and a second fa
 
 | What is counted | At most | Then |
 |---|---|---|
-| rounds of planning of an epic | 6: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist). A newly scouted group adds a planning turn | the epic ends without a plan |
+| rounds of planning of an epic | 4, 6 where the plan is reviewed: the first, and one for each answer of the owner, each review that sends the plan back and each plan that cannot be run (a repository or a topic it names does not exist). A newly scouted group adds a planning turn | the epic ends without a plan |
 | rounds of planning of a milestone | 3 including replies to the owner and corrections after a failed goal check, 5 where the milestone's task is reviewed, plus a turn for each extra batch of comments waiting at the start | the program ends |
 | reviews of a plan | 2 | it is built, or the owner is asked when the architect refuses a blocking finding |
 | full CI cycles of a loop | `ciCycles`, default 15 | a green result can still reach review, another required cycle [ends the run](review-loop/README.md#the-end) |
@@ -487,7 +487,7 @@ program](program/README.md#going-on-with-a-program).
 when updating them. Runs use these defaults unless the input selects a model. The native `writer` and `helper`
 roles live in the [coder profiles](../README.md#subagents).
 
-The [prompt loader](lib/shell.mjs) expands a shared insert only in the prompts that request it:
+The [prompt loader](lib/prompts.mjs) expands a shared insert only in the prompts that request it:
 [publication](lib/publication.md), [submission](lib/submission.md), [questions](lib/question.md), [task size](lib/task-size.md), [review](lib/review.md), [plan findings](lib/plan-findings.md), [the planners' observations](lib/plan-hints.md), [how the milestone before ended](lib/milestone-states.md) and [the owner's words](lib/owner-words.md).
 It puts [the owner's language](../README.md#the-owners-language) in place of `{{ownerLanguage}}`, in a shared rule too.
 Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged and never run or commission checks.

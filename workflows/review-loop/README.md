@@ -102,7 +102,8 @@ Reviewers only read existing evidence.
 
    T3 asks the same reviewer to correct a score outside 0–10 or a blank finding.
    Each correction belongs to the same review, with no new coder or CI cycle. If T3 exhausts its corrections,
-   the loop checks the failed thread is idle before summarizing and stops without passing.
+   the loop checks the failed thread is idle and starts one new reviewer session, `reviewer-<round>-fresh`, on the
+   same tested commit. If that session gives no valid result either, the loop stops without passing.
    The failed agent step holds the reason. Only valid reviews enter the
    history and update the score.
 
@@ -150,7 +151,7 @@ The code is [`lib/lessons.mjs`](../lib/lessons.mjs). The sessions get [the hint 
 - **Scope.** A hint belongs to one project. One left at the loop's base stays on its branch. One on a later
   commit follows that commit into its descendants, including the next milestone after a fast-forward.
   A squash alone carries none. A detached checkout shares nothing.
-- **What invalidates it.** The cited files, the CI command, the owner's answers and the instructions the
+- **What invalidates it.** The cited files, the CI command and the instructions the
   session works under must still match: agent instructions, hooks, system and shared rules, recorded decisions
   and the project's guides under `engineering/`. Mark any other binding guide with the Git attribute `t3-rule`,
   for example `CONTRIBUTING.md t3-rule` in `.gitattributes`, and keep it a regular file in this repository.
@@ -299,6 +300,7 @@ concerns. A report over 3,000 characters goes to the loop's summarizer in full.
 
 Otherwise a summarizer uses the previous summary, outstanding review, evidence links, owner answers and
 rounds since that summary to report what is done, what stays open, what the owner decided and what comes next.
+A run that added no report since that summary starts no summarizer and keeps the summary it inherited, if any.
 T3 [saves the report](../README.md#start-and-follow-a-run) under the starting thread id when supplied.
 If the summary session fails, the report names its failure class
 and links the run. The provider error stays in the journal. The result (how it ended, the branch, `HEAD`, the score, the summary) is in

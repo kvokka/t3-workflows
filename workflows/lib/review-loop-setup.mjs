@@ -1,6 +1,8 @@
 import { ancestor, canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
-import { sharedRoot } from "./project.mjs";
-import { LOOP, exec, git } from "./shell.mjs";
+import { sharedRoot } from "./project-map.mjs";
+import { LOOP } from "./runs.mjs";
+import { exec, git } from "./shell.mjs";
+import { tryPromise } from "./step.mjs";
 
 export const placeOf = (input, inherited, id) =>
   Effect.gen(function* () {
@@ -38,6 +40,6 @@ export const placeOf = (input, inherited, id) =>
     const shared = input.shared ?? inherited?.shared;
     if (shared && (input.epic || input.waited)) return yield* Effect.fail(new Error("shared is a standalone input only"));
     const place = { base, branch, worktree, common, project };
-    if (shared) place.shared = yield* Effect.tryPromise({ try: () => sharedRoot(shared, project), catch: (cause) => cause });
+    if (shared) place.shared = yield* tryPromise(() => sharedRoot(shared, project));
     return place;
   });

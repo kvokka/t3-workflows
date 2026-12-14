@@ -1,48 +1,52 @@
 // Retry setup in real worktrees through the entry points of an epic and a program, without T3.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import os from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mock } from "node:test";
-import "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { git } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
+const { dir: tmp, repo, cleanup } = sandbox("worktree-setup");
+after(cleanup);
 const { configOf, removeWorktree, worktreeOf } = await import("./epic-repos.mjs");
 const { rulesOf, rulesText, topicsOf } = await import("./epic-rules.mjs");
-const { worktreesIn } = await import("./project.mjs");
+const { worktreesIn } = await import("./project-map.mjs");
 const { setupOf } = await import("./program-places.mjs");
 
-const tmp = mkdtempSync(join(os.tmpdir(), "worktree-setup-"));
-const root = join(tmp, "o", "product");
+const root = repo("product", { files: { ".gitignore": "attempts\nready\n", "t3.json": JSON.stringify({ scripts: [
+  { name: "ci", command: "true" },
+  { name: "first", command: "echo first >> attempts", runOnWorktreeCreate: true },
+  { name: "setup", command: "echo setup >> attempts && test -f ready", runOnWorktreeCreate: true },
+] }) } });
 const config = (value) => {
   writeFileSync(join(root, "epic.json"), typeof value === "string" ? value : JSON.stringify(value));
   git(root, "add", "epic.json");
   git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "map");
 };
-const git = (path, ...args) => execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-try {
-  mock.method(os, "homedir", () => tmp);
-  process.env.PATH = `${tmp}:${process.env.PATH}`;
-  writeFileSync(join(tmp, "t3"), "#!/bin/sh\nexit 77\n", { mode: 0o755 });
-  syncBuiltinESMExports();
-  mkdirSync(root, { recursive: true });
-  git(root, "init", "-q", "-b", "main");
-  git(root, "config", "core.hooksPath", "/dev/null");
-  writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [
-    { name: "ci", command: "true" },
-    { name: "first", command: "echo first >> attempts", runOnWorktreeCreate: true },
-    { name: "setup", command: "echo setup >> attempts && test -f ready", runOnWorktreeCreate: true },
-  ] }));
-  writeFileSync(join(root, ".gitignore"), "attempts\nready\n");
-  git(root, "add", "t3.json", ".gitignore");
-  git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "project");
-  const head = git(root, "rev-parse", "HEAD");
+const setup = (branch, base, id, resume) => setupOf(root, branch, base, id, resume, "https://github.com/o/product/issues/1").run();
+process.env.PATH = `${tmp}:${process.env.PATH}`;
+writeFileSync(join(tmp, "t3"), "#!/bin/sh\nexit 77\n", { mode: 0o755 });
+// GitHub keeps the comments on the program's issue: the starting commits of its branches.
+writeFileSync(join(tmp, "said"), "");
+writeFileSync(join(tmp, "gh"), `#!/bin/sh
+cd "${tmp}"
+if test "$1 $2" = "issue comment"; then jq -n --arg body "$5" '{body: $body, viewerDidAuthor: true}' >> said
+else jq -s '{data: {resource: {comments: {nodes: ., pageInfo: {hasNextPage: false}}}}}' said
+fi`, { mode: 0o755 });
+git(root, "config", "core.hooksPath", "/dev/null");
+const head = git(root, "rev-parse", "HEAD");
+const entry = { path: "." };
+let kept; // the program's setup on a map of its own
+
+test("a root without an epic.json has no map", async () => {
   await assert.rejects(configOf(root).run(), /no readable epic.json/);
-  for (const workflow of ["epic", "program"]) {
+});
+
+for (const workflow of ["epic", "program"]) {
+  test(`a worktree of the ${workflow} runs the committed setup again until it passes, then never again, and stays its own`, async () => {
     const branch = `${workflow}/test`;
     const path = join(tmp, ".t3", "worktrees", "product", `${workflow}-test`);
-    const prepare = (resume) => (workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }) : setupOf(root, branch, "main", workflow, resume)).run();
+    const prepare = (resume) => workflow === "epic" ? worktreeOf(root, branch, head, undefined, { id: workflow }).run() : setup(branch, "main", workflow, resume);
     await assert.rejects(prepare(), /setup in .* exited 1/);
     // A local edit left while setup was paused cannot replace the committed commands.
     writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"setup","command":"echo wrong >> attempts","runOnWorktreeCreate":true}]}');
@@ -96,17 +100,20 @@ try {
       await assert.rejects(prepare(), /was not created/);
       assert.equal(git(path, "branch", "--show-current"), branch);
     }
-  }
+  });
+}
 
+test("a worktree the owner made at the program's path is left as it is, and the program gets no branch", async () => {
   const foreign = join(tmp, ".t3", "worktrees", "product", "program-foreign");
   git(root, "worktree", "add", "-b", "owner", foreign);
   writeFileSync(join(foreign, "pending"), "editing");
-  await assert.rejects(setupOf(root, "program/foreign", "main", "next").run(), /was not created/);
+  await assert.rejects(setup("program/foreign", "main", "next"), /was not created/);
   assert.equal(git(foreign, "status", "--porcelain"), "?? pending");
   assert.equal(git(foreign, "stash", "list"), "");
   assert.equal(git(root, "branch", "--list", "program/foreign"), "");
+});
 
-  const entry = { path: "." };
+test("the map is read at the commit asked for, and the program's branch above keeps the one it started with", async () => {
   config({ repos: { root: entry }, roadmap: "plan.md" });
   const base = git(root, "rev-parse", "HEAD");
   assert.deepEqual(await configOf(root).run(), { repos: { root: { path: root, about: "", base } } });
@@ -114,7 +121,7 @@ try {
   git(root, "branch", "epic/stale", head);
   await assert.rejects(worktreeOf(root, "epic/stale", base, root, { id: "stale" }).run(), /epic\/stale .* is no longer at/);
   assert.equal(git(root, "branch", "--show-current"), "main");
-  const kept = await setupOf(root, "program/test", undefined, "program").run();
+  kept = await setup("program/test", undefined, "program");
   assert.equal(kept.loop, true);
   assert.equal(kept.roadmap, "engineering/roadmap.md"); // the branch has its own map
   config({ repos: { root: { ...entry, ci: "./ci" } } });
@@ -122,10 +129,11 @@ try {
   config('{"repos":{"root":{"path":"."},"root":{"path":"."}}}');
   await assert.rejects(configOf(root).run(), /duplicate key/);
   assert.equal((await configOf(root, base).run()).repos.root.path, root);
-  assert.equal((await setupOf(root, "program/test", base, "program").run()).roadmap, "engineering/roadmap.md");
+  assert.equal((await setup("program/test", base, "program")).roadmap, "engineering/roadmap.md");
   await assert.rejects(configOf(root, head).run(), /no readable epic.json/);
+});
 
-  // Only the root worktree holds the system map, shared rules and topics as the architect left them.
+test("that program's root worktree gives the shared rules, the overview and the topics chosen, and names the others by their `When:`", async () => {
   const system = join(kept.worktree, "engineering", "system");
   mkdirSync(join(system, "rules"), { recursive: true });
   writeFileSync(join(system, "rules.md"), "shared rule");
@@ -144,9 +152,11 @@ try {
   assert.ok(task.includes(kept.worktree));
   assert.match(task, /engineering\/system\/rules\/stand.md[^]*running the system/);
   assert.doesNotMatch(task, /stand details/);
+});
 
+test("a map whose names, paths or worktree folders collide, or whose repos are a list, is refused before a branch is made", async () => {
   config({ repos: { alias: { path: "." } } });
-  await assert.rejects(setupOf(root, "program/invalid").run(), /the name "root" and the path "\." go together/);
+  await assert.rejects(setup("program/invalid"), /the name "root" and the path "\." go together/);
   config({ repos: { root: entry, api: { path: "../other/product" } } });
   await assert.rejects(configOf(root).run(), /root .*product\) and api .*other\/product\) share the worktree folder/);
   const api = join(tmp, "o", "api");
@@ -160,12 +170,8 @@ try {
   config({ repos: [{ name: "service", path: "../api" }] });
   await assert.rejects(configOf(root).run(), /repos must be an object keyed by repository name/);
   config({ repos: [{ name: "root", path: "." }, { name: "service", path: "../api" }] });
-  await assert.rejects(setupOf(root, "program/invalid").run(), /repos must be an object keyed by repository name/);
+  await assert.rejects(setup("program/invalid"), /repos must be an object keyed by repository name/);
   config({ repos: { root: entry, service: { path: "../api" }, billing: { path: "../payments/api" } } });
-  await assert.rejects(setupOf(root, "program/collision").run(), /service .*\/api\) and billing .*payments\/api\) share the worktree folder/);
+  await assert.rejects(setup("program/collision"), /service .*\/api\) and billing .*payments\/api\) share the worktree folder/);
   assert.equal(git(root, "branch", "--list", "program/collision"), "");
-} finally {
-  mock.restoreAll();
-  syncBuiltinESMExports();
-  rmSync(tmp, { recursive: true, force: true });
-}
+});

@@ -6,35 +6,12 @@ import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./s
 import { sideText, taskFor, withProviders } from "./epic-text.mjs";
 import { EPIC } from "./program-keys.mjs";
 import { checkTurn, oneShot, persist } from "./persist.mjs";
-import { bullets, fill, showRun } from "./shell.mjs";
+import { bullets, fill } from "./prompts.mjs";
 import { READ_RETRY, step } from "./step.mjs";
 import { hasOpenGaps, seamReview, sideResult } from "./epic-schema.mjs";
 
 const { title } = T3;
 const REVIEW_CONCURRENCY = 2;
-const reviewName = (s) => `seam-${s.number}-review`;
-
-// Read actual intervals from the journal. Timing the wait here would measure replay instead.
-const reviewStats = (journal, batch) => Effect.gen(function* () {
-  const steps = yield* journal;
-  const events = [];
-  for (const s of batch) {
-    const entry = steps.get(reviewName(s));
-    const start = Date.parse(entry?.startedAt);
-    const end = Date.parse(entry?.endedAt);
-    if (!(end > start)) return yield* Effect.fail(new Error(`Missing or invalid interval for ${reviewName(s)}`));
-    events.push([start, 1], [end, -1]);
-  }
-  // At the same instant a slot is released before it can be filled again.
-  events.sort(([a, x], [b, y]) => a - b || x - y);
-  let active = 0;
-  let peak = 0;
-  for (const [, delta] of events) {
-    active += delta;
-    peak = Math.max(peak, active);
-  }
-  return { seams: batch.map((s) => s.number), elapsedMs: events.at(-1)[0] - events[0][0], peak };
-});
 
 function* batches(seams) {
   let batch = [];
@@ -64,12 +41,13 @@ const contract = (s, repo) => {
   ].filter(Boolean).join("\n\n");
 };
 
-export const seamsOf = (ctx) =>
+// Beside the run's context: the commit each repository stands at, the rules a session is told, and the criteria and
+// neighbours of its brief.
+export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
   Effect.gen(function* () {
-    const { input, run, headline, branch, issue, plan, repos, places, inRepo, criteria, neighbours, rulesFor, prompts, log, end } = ctx;
+    const { input, run, headline, branch, issue, plan, repos, places, inRepo, prompts, log, end } = ctx;
     yield* title(`seams · ${headline}`);
     const seams = [];
-    const { heads } = ctx;
     const side = (phase, repo, group) => {
       const recoverWork = input.begun && (phase === "serve" || phase === "use") && !seams.some((s) => s.sides.has(repo));
       const previous = new Map(group.map((s) => [s.number, s.sides.get(repo)?.gaps]));
@@ -82,6 +60,8 @@ export const seamsOf = (ctx) =>
           : prompts[`seam-${phase}`].trim();
       const label = `${numbers.length === 1 ? "seam" : "seams"} ${numbers.join(", ")}`;
       const name = `seam-${numbers[0]}-${repo}/${phase}`;
+      // Each phase of a seam gets a new session, never the thread of the phase before: that thread would carry the
+      // earlier phases' context and outlive the prompt cache between phases, which costs more than a full brief.
       const start = (step, more, correction) =>
         attempt(run.id, step, {
           writes: true,
@@ -162,7 +142,7 @@ export const seamsOf = (ctx) =>
     const seamReviewer = input.seamReviewer === undefined ? SEAM_REVIEWER : input.seamReviewer;
     const review = (s) => {
       const sides = [s.provider, ...s.consumers];
-      return oneShot(run.id, reviewName(s), {
+      return oneShot(run.id, `seam-${s.number}-review`, {
         project: repos[s.provider].path,
         workspace: inRepo(s.provider),
         model: seamReviewer,
@@ -184,8 +164,7 @@ export const seamsOf = (ctx) =>
         }),
       });
     };
-    const groups = [...batches(plan.seams)];
-    for (const batch of groups) {
+    for (const batch of batches(plan.seams)) {
       yield* turn(batch, "serve", (s) => [s.provider]);
       yield* turn(batch, "use", (s) => s.consumers);
       yield* turn(batch, "gaps", (s) => s.gaps.length ? [s.provider] : []);
@@ -202,17 +181,6 @@ export const seamsOf = (ctx) =>
         yield* turn(batch, "fix-consumer", (s) => s.consumers.filter((repo) => fixesFor(s, repo).length));
       }
       seams.push(...batch);
-    }
-    // Share only a successful read. Each batch keeps its own measurement or failure on replay.
-    let index;
-    const journal = Effect.gen(function* () {
-      return index ??= new Map((yield* showRun(run.id)).steps.map((row) => [row.name, row]));
-    });
-    if (seamReviewer) for (const batch of groups) {
-      yield* step.try(`seam-${batch[0].number}-reviews`, {
-        returns: Schema.Struct({ seams: Schema.Array(Schema.Number), elapsedMs: Schema.Number, peak: Schema.Number }),
-        retry: READ_RETRY,
-      }, reviewStats(journal, batch));
     }
     return seams;
   });

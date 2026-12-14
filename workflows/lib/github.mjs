@@ -4,7 +4,8 @@
 // A step may run twice. Each write first looks for what it would make
 // (an issue or a comment by the marker in its body, a pull request by its branch, a relation by reading it) and makes
 // only what is missing.
-import { bullets, exec, git, notify } from "./shell.mjs";
+import { bullets } from "./prompts.mjs";
+import { exec, git, notify } from "./shell.mjs";
 import { OWNERS } from "./connected.mjs";
 import { epicIssue, markerLine } from "./markers.mjs";
 import { inputFile } from "./run-files.mjs";
@@ -81,28 +82,30 @@ export const partsOf = (cwd, issue, { last, links } = {}) => {
   return Effect.map(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
 };
 // The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
-export const ownComments = (cwd, issue) =>
-  Effect.map(issueComments(cwd, issue), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body));
+const own = (cwd, issue) =>
+  Effect.map(issueComments(cwd, issue, OWN), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt));
+export const ownComments = (cwd, issue) => Effect.map(own(cwd, issue), (comments) => comments.map((c) => c.body));
 
 // What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
 // "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository
-// neither, so the step of a caller may fail there: it holds nothing back.
-const STATUSES = "query($url: URI!) { resource(url: $url) { ... on Issue { id repository { planningStatuses(first: 30) { nodes { id name } } } } } }";
+// neither, so the step of a caller may fail there: it holds nothing back. One read tells what the issue has, and only
+// what differs is written.
+const SIGNS = "query($url: URI!) { resource(url: $url) { ... on Issue { id issueType { name } status { id } repository { planningStatuses(first: 30) { nodes { id name } } } } } }";
 const SET_STATUS = "mutation($issue: ID!, $status: ID!) { setIssueStatus(input: {issueId: $issue, statusId: $status}) { clientMutationId } }";
 export const sign = (cwd, issue, { type, status }) =>
   Effect.gen(function* () {
     const failed = [];
-    if (type) {
+    const read = yield* exec("gh", ["api", "graphql", "-f", `query=${SIGNS}`, "-f", `url=${issue}`], cwd);
+    const found = read.code === 0 ? JSON.parse(read.stdout).data?.resource : null;
+    if (type && found?.issueType?.name !== type) {
       const typed = yield* exec("gh", ["issue", "edit", issue, "--type", type], cwd);
       if (typed.code !== 0) failed.push(`the type ${type}: ${typed.out.trim()}`);
     }
     if (status) {
-      const read = yield* exec("gh", ["api", "graphql", "-f", `query=${STATUSES}`, "-f", `url=${issue}`], cwd);
-      const found = read.code === 0 ? JSON.parse(read.stdout).data?.resource : null;
       const to = found?.repository.planningStatuses.nodes.find((s) => s.name === status);
-      const set = to
-        ? yield* exec("gh", ["api", "graphql", "-f", `query=${SET_STATUS}`, "-f", `issue=${found.id}`, "-f", `status=${to.id}`], cwd)
-        : { code: 1, out: read.code === 0 ? "the repository has no such status" : read.out };
+      const set = !to ? { code: 1, out: read.code === 0 ? "the repository has no such status" : read.out }
+        : found.status?.id === to.id ? { code: 0 }
+        : yield* exec("gh", ["api", "graphql", "-f", `query=${SET_STATUS}`, "-f", `issue=${found.id}`, "-f", `status=${to.id}`], cwd);
       if (set.code !== 0) failed.push(`the status ${status}: ${set.out.trim()}`);
     }
     return failed.length > 0 ? yield* Effect.fail(new Error(failed.join("; "))) : issue;
@@ -114,16 +117,18 @@ export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 // What those who may write to the repository wrote on `issue` and no run has read: a run's own comment carries a
 // marker. A reaction acknowledges the original text, and a receipt identifies an edit.
 // Commands and comments by passers-by are excluded.
-const COMMENTS =
-  "query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { title body viewerDidAuthor comments(first: 100, after: $cursor) { nodes { id url body createdAt viewerDidAuthor lastEditedAt authorAssociation author { login } editor { login } reactionGroups { content viewerHasReacted } } pageInfo { hasNextPage endCursor } } } } }";
+const commentsOf = (fields, issue = "") =>
+  `query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { ${issue} comments(first: 100, after: $cursor) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`;
+const OWN = commentsOf("url body viewerDidAuthor lastEditedAt"); // what finding a run's own comment takes
+const COMMENTS = commentsOf("id url body createdAt viewerDidAuthor lastEditedAt authorAssociation author { login } editor { login } reactionGroups { content viewerHasReacted }", "title body viewerDidAuthor");
 // Read every page in chronological order, including markers older than the newest page.
-export const issueComments = (cwd, issue) =>
+export const issueComments = (cwd, issue, query = COMMENTS) =>
   Effect.gen(function* () {
     let cursor;
     let result;
     const nodes = [];
     do {
-      const args = ["api", "graphql", "-f", `query=${COMMENTS}`, "-f", `url=${issue}`];
+      const args = ["api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`];
       if (cursor) args.push("-f", `cursor=${cursor}`);
       result = (yield* json(cwd, ...args)).data.resource;
       nodes.push(...result.comments.nodes);
@@ -230,7 +235,7 @@ export const markRead = (cwd, batch) =>
 // A comment on an issue, one per marker; its address.
 export const comment = (cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const found = (yield* issueComments(cwd, issue)).comments.nodes.find((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body) === mark);
+    const found = (yield* own(cwd, issue)).find((c) => markerLine(c.body) === mark);
     return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
   });
 

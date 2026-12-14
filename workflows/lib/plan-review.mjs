@@ -1,10 +1,11 @@
-// An epic's plan and a milestone built directly by a loop share the same review rounds.
+// What the planning of an epic and of a program's milestone share: the architect's thread, the turns of a plan, the
+// rounds of its review and the questions to the owner.
 import { FAN_OUT } from "./parallel.mjs";
 import { attempt } from "./brief.mjs";
-import { QUIET, REVIEW_TIMEOUT } from "./sessions.mjs";
+import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "./sessions.mjs";
 import { publicFailure, checkTurn, persist } from "./persist.mjs";
 import { Findings, validFindings, findingsText, repliesText, weighing } from "./findings.mjs";
-import { bullets } from "./shell.mjs";
+import { bullets } from "./prompts.mjs";
 
 const S = Schema;
 
@@ -15,8 +16,8 @@ export const UNREVIEWED = { findings: [], missing: [] };
 
 // Every draft can answer the last review, including a clarification or an invalid draft.
 // A fresh review replaces this state. Only an explicit [] withdraws a refusal between drafts.
-export const answered = (found, draft) => draft.replies === undefined ? found : { ...found, replies: draft.replies };
-export const resolved = ({ findings, missing }) => ({ findings: findings.filter((f) => f.weight !== "blocking"), missing });
+const answered = (found, draft) => draft.replies === undefined ? found : { ...found, replies: draft.replies };
+const resolved = ({ findings, missing }) => ({ findings: findings.filter((f) => f.weight !== "blocking"), missing });
 
 // Never collect a reply that needs another draft when the architect cannot take another turn.
 export const planQuestion = ({ turn, limit, open, subject, found, approve, about, plan, stop }) => {
@@ -77,7 +78,7 @@ export const remarksOf = ({ findings }) => {
 
 // Reviewers run together. One valid result, even an empty findings list, is enough.
 // When all fail, recover the first configured reviewer without repeating the whole round.
-export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief, revise }) =>
+const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief, revise }) =>
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
       attempt(tell.runId, step, {
@@ -124,4 +125,79 @@ export const reviewOf = ({ name, tell, reviewers, reviewed, found: before, sessi
           "and what accepting it would change and cost (`cost`).",
       },
     };
+  });
+
+// The architect's thread: `opening` starts its first session, with `first` at the end of that brief, and each later
+// one goes on in it. A session gives its result, or null when it gave none and the owner ended the run.
+export const architectOf = (tell, who, opening, first = "") => {
+  let thread = null;
+  return (tag, returns, brief) => Effect.gen(function* () {
+    const session = yield* persist(
+      tag,
+      (name, more, correction) => attempt(tell.runId, name, {
+        writes: true,
+        ...(correction || thread ? { thread: correction ?? thread } : opening),
+        timeout: SESSION_TIMEOUT,
+        quiet: QUIET,
+        returns,
+        brief: correction ? more : brief + (thread ? "" : first) + more,
+      }),
+      { ...tell, who },
+    );
+    if (!session) return null;
+    thread = session.thread;
+    return session.value;
+  });
+};
+
+// A plan through its turns. Each has a session of the architect (`draft`: its result by the turn, what stands of the
+// last review and the words it gets), the workflow's own check of the draft (`check`), a round of review for a draft
+// that asks nothing (`review`: what `reviewOf` takes of the caller) and the question to the owner (`ask`).
+// `check` and `ask` answer `{ stop }` to end planning, or nothing to go on. `check` answers `{ said }` to give the
+// architect another turn with those words, one more than the budget with `extra`, and `{ plan }` for what stands as
+// it is. `ask` answers `{ answer }`, the owner's and maybe none, for another turn.
+// The result: `{ stop }`, `{ plan }`, the draft to build with what its reviews left, `{ draft, found }`, or the turns
+// used up, `{ limit, said }`.
+export const planning = ({ turns, reviewers, tell, draft: session, check, review, ask }) =>
+  Effect.gen(function* () {
+    // Each review can send the plan back, which costs a session of the architect.
+    let limit = turns + (reviewers.length > 0 ? PLAN_REVIEWS : 0);
+    let said;
+    let found = UNREVIEWED;
+    let reviewed = 0; // the rounds of review the plan had
+    let earlier = "(none: this is the first review)"; // what the reviews before found, and the architect's replies
+    for (let n = 1; n <= limit; n++) {
+      const draft = yield* session(n, found, said);
+      if (!draft) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
+      found = answered(found, draft);
+      const open = draft.question?.trim();
+      const checked = yield* check({ n, last: n === limit, draft, open, found });
+      if (checked.stop || checked.plan) return checked;
+      if (checked.said) {
+        ({ said } = checked);
+        if (checked.extra) limit++;
+        continue;
+      }
+      // A plan with an open question waits for the owner's answer before it is reviewed.
+      if (!open && reviewed < PLAN_REVIEWS && reviewers.length > 0) {
+        reviewed++;
+        if (found.replies?.length) earlier += `\n\nWhat the architect did not take:\n\n${repliesText(found.replies)}`;
+        const round = yield* reviewOf({ tell, reviewers, reviewed, found, ...review({ n, draft, reviewed, earlier }) });
+        if (round.stop) return round;
+        ({ found } = round);
+        if (round.back) {
+          ({ earlier, said } = round.back);
+          continue;
+        }
+      }
+      const asked = yield* ask({ n, limit, draft, open, found });
+      if (asked.stop) return asked;
+      if (asked.answer === undefined) return { draft, found };
+      // The owner has spoken on what stood: the next plan is not held to it again.
+      if (!open) found = resolved(found);
+      said = Option.isSome(asked.answer)
+        ? `The owner answered: ${asked.answer.value.reason}`
+        : "The owner left it unanswered: decide it yourself and say what you chose.";
+    }
+    return { limit, said };
   });

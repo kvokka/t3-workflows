@@ -2,6 +2,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { tryPromise } from "./step.mjs";
 
 // Match T3's base directory, including a home-relative value set outside a shell.
 export const t3Path = (...parts) => {
@@ -21,14 +22,10 @@ export const workingCopy = async (id, prefix) => {
   return mkdtemp(join(folder, prefix));
 };
 
-export const inputFile = (runId, text) => Effect.tryPromise({
-  try: async () => {
-    const path = join(await workingCopy(runId, "brief-"), "input.md");
-    await writeFile(path, text, { mode: 0o400, flag: "wx" });
-    return path;
-  },
-  catch: (cause) => cause,
+export const inputFile = (runId, text) => tryPromise(async () => {
+  const path = join(await workingCopy(runId, "brief-"), "input.md");
+  await writeFile(path, text, { mode: 0o400, flag: "wx" });
+  return path;
 });
 
-export const discardCopies = (id) =>
-  Effect.tryPromise({ try: () => rm(scratch(id), { recursive: true, force: true }), catch: (cause) => cause });
+export const discardCopies = (id) => tryPromise(() => rm(scratch(id), { recursive: true, force: true }));

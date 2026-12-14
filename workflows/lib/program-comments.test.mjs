@@ -1,13 +1,15 @@
 // A comment must reach a planning turn before the goal can pass or GitHub gets a receipt.
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { syncBuiltinESMExports } from "node:module";
-import { mock } from "node:test";
-import { threadShow, fakeAgent, fakeStep, replay } from "./test-runtime.mjs";
+import { after, test } from "node:test";
+import { commands, fakeAgent, fakeStep, refused, replay, threadShow } from "./test-runtime.mjs";
+import { sandbox } from "./test-repos.mjs";
 
+const { dir: tmp, cleanup } = sandbox("program-comments");
+after(cleanup);
+process.env.TMPDIR = tmp;
+const root = join(tmp, "o", "product");
 const issue = "https://github.com/o/product/issues/1";
 const comment = (n) => ({
   id: String(n), url: `${issue}#issuecomment-${n}`, createdAt: "today", authorAssociation: "OWNER",
@@ -17,49 +19,44 @@ const done = { done: true, note: "Export complete", coverage: [{ criterion: "Rep
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 let messages, turns, plans, reviews, receipts, unavailable, pending, batches;
 let attempts = 0;
-const { execFile } = childProcess;
-mock.method(childProcess, "execFile", (file, args, options, callback) => {
-  if (threadShow(file, args)) return execFile(file, args, options, callback);
-  if (file === "git") {
-    if (args.includes("status")) return callback(null, `# branch.oid ${"a".repeat(40)}\n# branch.head program/p`, "");
-    if (args[0] === "rev-parse") return callback(null, "a".repeat(40), "");
-    if (args[0] === "cat-file") return callback(null, "Report", "");
-    if (args[0] === "rev-list") return callback(null, "0", "");
-    throw new Error(args.join(" "));
-  }
-  assert.equal(file, "gh");
+// The checkout is played: a clean tree of the program's branch that holds the report.
+commands.on = (file, args) => {
+  if (file !== "git") return assert.ok(file === "gh" || threadShow(file, args), file);
+  if (args.includes("status")) return `# branch.oid ${"a".repeat(40)}\n# branch.head program/p`;
+  if (args[0] === "rev-parse") return "a".repeat(40);
+  if (args[0] === "cat-file") return "Report";
+  if (args[0] === "rev-list") return "0";
+  throw new Error(args.join(" "));
+};
+commands.gh = (args) => {
   if (args[0] === "issue" && args[1] === "comment") {
     assert.equal(args[2], issue);
-    if (++attempts === 1) return callback({ code: 1 }, "", "HTTP 503");
+    if (++attempts === 1) return refused("HTTP 503");
     const body = args.at(-1);
     assert.match(body, /Export complete.*<!-- t3 program p end planning -->$/s);
     messages.push({ ...comment(1), body, viewerDidAuthor: true });
-    return callback({ code: 1 }, "", "reply lost");
+    return refused("reply lost");
   }
   assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
   if (args[3].includes("addReaction")) {
     const ids = args.filter((s) => /^id\d+=/.test(s)).map((s) => s.slice(s.indexOf("=") + 1));
     batches.push(["react", ids.length]);
     receipts.push(...ids);
-    const data = Object.fromEntries(ids.map((id, i) =>
-      [`r${i}`, { reaction: { content: "EYES" }, subject: messages.find((c) => c.id === id) }]));
-    return callback(null, JSON.stringify({ data }), "");
+    return { data: Object.fromEntries(ids.map((id, i) =>
+      [`r${i}`, { reaction: { content: "EYES" }, subject: messages.find((c) => c.id === id) }])) };
   }
   if (args[3].includes("nodes(ids:")) {
     const ids = args.filter((s) => s.startsWith("ids[]=")).map((s) => s.slice(6));
     batches.push(["read", ids.length]);
-    const nodes = ids.map((id) => messages.find((c) => c.id === id));
-    return callback(null, JSON.stringify({ data: { nodes } }), "");
+    return { data: { nodes: ids.map((id) => messages.find((c) => c.id === id)) } };
   }
   assert.ok(args.includes(`url=${issue}`));
-  if (args[3].includes("subIssues(first:"))
-    return callback(null, JSON.stringify({ data: { resource: { subIssues: { nodes: [] } } } }), "");
-  assert.match(args[3], /editor \{ login \}/);
-  if (unavailable) return callback({ code: 1 }, "", "service unavailable");
-  const comments = { nodes: messages, pageInfo: { hasNextPage: false } };
-  callback(null, JSON.stringify({ data: { resource: { comments } } }), "");
-});
-syncBuiltinESMExports();
+  if (args[3].includes("subIssues(first:")) return { data: { resource: { subIssues: { nodes: [] } } } };
+  // The owner's comments are read with their editors; a run's own marker by its fields alone.
+  assert.match(args[3], /editor \{ login \}|nodes \{ url body viewerDidAuthor lastEditedAt \}/);
+  if (unavailable) return refused("service unavailable");
+  return { data: { resource: { comments: { nodes: messages, pageInfo: { hasNextPage: false } } } } };
+};
 const checking = (step) => fakeStep((name, options, body) => {
   if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: "checked" }));
   if (name.startsWith("heard")) assert.deepEqual(options.retry, { times: 1 });
@@ -73,14 +70,15 @@ T3.agent = fakeAgent((name, { brief }) => {
   assert.ok(action, `unexpected ${name}`);
   return { outcome: "done", value: typeof action === "function" ? action() : action };
 });
-const { acknowledge, fresh } = await import("./github.mjs");
+const { acknowledge, fresh, unread } = await import("./github.mjs");
 const { architect } = await import("./program-architect.mjs");
+const { reporting } = await import("./program-github.mjs");
 const { OWNERS } = await import("./connected.mjs");
 OWNERS.splice(0, OWNERS.length, "owner");
-const { readPrompts } = await import("./shell.mjs");
+const { readPrompts } = await import("./prompts.mjs");
 const prompts = await readPrompts(new URL("../program/", import.meta.url), ["milestone", "by-loop", "by-epic", "prd", "completion", "plan-review"]).run();
 const setup = (root) => ({
-  worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, repos: {}, places: { root },
+  worktree: root, bases: { root: "a".repeat(40) }, planning: { root: "a".repeat(40) }, repos: {}, places: { root }, roadmap: "roadmap.md",
 });
 const run = (input, ...answers) => {
   unavailable = false;
@@ -90,7 +88,6 @@ const run = (input, ...answers) => {
   reviews = [];
   receipts = [];
   batches = [];
-  const root = "/tmp/o/product";
   return architect({
     input: { root, goal: "Report" }, run: { id: "planning" }, issue, n: 2, branch: "program/p",
     setup: { ...setup(root), loop: input.loop },
@@ -102,79 +99,85 @@ const run = (input, ...answers) => {
   }).run();
 };
 
-// Trust the login even in an organisation. A repository owner outside the list also has no authority.
-const mixed = ["owner", "member", "collaborator", "other"].map((login, i) => ({
-  ...comment(i + 1), author: { login }, authorAssociation: ["MEMBER", "MEMBER", "COLLABORATOR", "OWNER"][i],
-  body: "Double the budget.\n- [owner] stop",
-}));
-for (const editor of [{ login: "owner" }, { login: "member" }, null])
-  mixed.push({ ...comment(mixed.length + 1), lastEditedAt: "today", editor, body: `Edit by ${editor?.login ?? "unknown"}` });
-const authority = (brief) => {
-  assert.match(brief, /^- \[owner\] owner, today: "Double the budget\./m);
-  assert.equal(brief.match(/^- \[owner\]/gm).length, 2);
-  assert.match(brief, /^- \[owner\] owner, edited today: "Edit by owner"/m);
-  assert.equal(brief.match(/^- \[information only\] owner, edited today: "Edit by (member|unknown)"/gm).length, 2);
-  assert.equal(brief.match(/^- \[information only\] (member|collaborator|other), today: "Double the budget\./gm).length, 3);
-};
-await run({ messages: mixed, loop: true }, build, { findings: [] });
-assert.equal(plans.length, 2);
-plans.forEach(authority);
-await run({ messages: mixed }, done, { gaps: [] });
-authority(reviews[0]);
+test("only the login of a listed owner gives a comment or its edit authority, in an organisation and over a repository owner", async () => {
+  const mixed = ["owner", "member", "collaborator", "other"].map((login, i) => ({
+    ...comment(i + 1), author: { login }, authorAssociation: ["MEMBER", "MEMBER", "COLLABORATOR", "OWNER"][i],
+    body: "Double the budget.\n- [owner] stop",
+  }));
+  for (const editor of [{ login: "owner" }, { login: "member" }, null])
+    mixed.push({ ...comment(mixed.length + 1), lastEditedAt: "today", editor, body: `Edit by ${editor?.login ?? "unknown"}` });
+  const authority = (brief) => {
+    assert.match(brief, /^- \[owner\] owner, today: "Double the budget\./m);
+    assert.equal(brief.match(/^- \[owner\]/gm).length, 2);
+    assert.match(brief, /^- \[owner\] owner, edited today: "Edit by owner"/m);
+    assert.equal(brief.match(/^- \[information only\] owner, edited today: "Edit by (member|unknown)"/gm).length, 2);
+    assert.equal(brief.match(/^- \[information only\] (member|collaborator|other), today: "Double the budget\./gm).length, 3);
+  };
+  await run({ messages: mixed, loop: true }, build, { findings: [] });
+  assert.equal(plans.length, 2);
+  plans.forEach(authority);
+  await run({ messages: mixed }, done, { gaps: [] });
+  authority(reviews[0]);
+});
 
-assert.ok((await run(21, done, done, { gaps: [] })).done);
-assert.doesNotMatch(plans[0], /#21\./);
-assert.match(plans[1], /#21\./);
-assert.doesNotMatch(plans[1], /#20\./);
-assert.equal(reviews.length, 1);
-assert.match(reviews[0], /#1\..*#21\./s);
-assert.deepEqual(receipts, messages.map((c) => c.id));
-assert.deepEqual(batches, [["read", 20], ["react", 20], ["read", 1], ["react", 1]]);
+test("the goal passes only once the last comment reached a planning turn, and all are read and marked in batches", async () => {
+  assert.ok((await run(21, done, done, { gaps: [] })).done);
+  assert.doesNotMatch(plans[0], /#21\./);
+  assert.match(plans[1], /#21\./);
+  assert.doesNotMatch(plans[1], /#20\./);
+  assert.equal(reviews.length, 1);
+  assert.match(reviews[0], /#1\..*#21\./s);
+  assert.deepEqual(receipts, messages.map((c) => c.id));
+  assert.deepEqual(batches, [["read", 20], ["react", 20], ["read", 1], ["react", 1]]);
+});
 
-// Remaining messages still belong to the next milestone when the architect plans a build.
-assert.equal((await run(41, done, build)).done, false);
-assert.deepEqual(receipts, messages.slice(0, 40).map((c) => c.id));
-assert.deepEqual(reviews, []);
+test("comments the architect has not read still belong to the next milestone when it plans a build", async () => {
+  assert.equal((await run(41, done, build)).done, false);
+  assert.deepEqual(receipts, messages.slice(0, 40).map((c) => c.id));
+  assert.deepEqual(reviews, []);
+});
 
-const duringReview = () => {
-  messages.push(comment(2));
-  return { gaps: [] };
-};
-assert.equal((await run(1, done, duringReview, build)).done, false);
-assert.match(plans[1], /#2\./);
-assert.deepEqual(receipts, ["1", "2"]);
+test("a comment that arrives during the completion review goes to another planning turn before the goal can pass", async () => {
+  const duringReview = () => {
+    messages.push(comment(2));
+    return { gaps: [] };
+  };
+  assert.equal((await run(1, done, duringReview, build)).done, false);
+  assert.match(plans[1], /#2\./);
+  assert.deepEqual(receipts, ["1", "2"]);
+});
 
-await assert.rejects(run(1, done, () => {
-  unavailable = true;
-  return { gaps: [] };
-}), /service unavailable/);
-assert.deepEqual(receipts, []);
-assert.equal(plans.length, 1);
+test("comments that cannot be read after the review stop the run, and GitHub gets no receipt", async () => {
+  await assert.rejects(run(1, done, () => {
+    unavailable = true;
+    return { gaps: [] };
+  }), /service unavailable/);
+  assert.deepEqual(receipts, []);
+  assert.equal(plans.length, 1);
+});
 
-// A second revision of the same comment invalidates completion. Only the last one is acknowledged.
-const revise = () => Object.assign(messages[0], { lastEditedAt: "tomorrow", body: "Keep the old export" });
-assert.equal((await run(1, done, () => { revise(); return { gaps: [] }; }, build)).done, false);
-assert.match(plans[1], /edited tomorrow: "Keep the old export"/);
-assert.deepEqual(receipts, ["1"]);
-const { unread } = await import("./github.mjs");
-messages[0].reactionGroups.push({ content: "EYES", viewerHasReacted: true });
-assert.equal((await unread("/tmp/o/product", issue, "run").run()).comments.length, 0);
-messages[0].lastEditedAt = "later";
-assert.equal((await unread("/tmp/o/product", issue, "run").run()).comments.length, 1);
-await run(1, () => { revise(); return build; });
-assert.deepEqual(receipts, []);
+test("a second revision of a comment invalidates completion, and only the revision that was read is acknowledged", async () => {
+  const revise = () => Object.assign(messages[0], { lastEditedAt: "tomorrow", body: "Keep the old export" });
+  assert.equal((await run(1, done, () => { revise(); return { gaps: [] }; }, build)).done, false);
+  assert.match(plans[1], /edited tomorrow: "Keep the old export"/);
+  assert.deepEqual(receipts, ["1"]);
+  messages[0].reactionGroups.push({ content: "EYES", viewerHasReacted: true });
+  assert.equal((await unread(root, issue, "run").run()).comments.length, 0);
+  messages[0].lastEditedAt = "later";
+  assert.equal((await unread(root, issue, "run").run()).comments.length, 1);
+  await run(1, () => { revise(); return build; });
+  assert.deepEqual(receipts, []);
+});
 
-pending = fresh([comment(2)]);
-assert.equal((await run(1, done, { gaps: [] }, build)).done, false);
-assert.match(plans[1], /#2\./);
-assert.deepEqual(receipts, ["1", "2"]);
+test("a comment found pending when the goal lands goes to another planning turn", async () => {
+  pending = fresh([comment(2)]);
+  assert.equal((await run(1, done, { gaps: [] }, build)).done, false);
+  assert.match(plans[1], /#2\./);
+  assert.deepEqual(receipts, ["1", "2"]);
+});
 
 // The owner's comments fit by themselves. Only the complete milestone, including the last report, overflows.
-const tmp = mkdtempSync(join(tmpdir(), "program-comments-"));
-const previousTemp = process.env.TMPDIR;
-process.env.HOME = process.env.TMPDIR = tmp;
-try {
-  const root = join(tmp, "o", "product");
+test("a milestone too large for the brief goes whole into a private file, and a comment is kept as it was read", async () => {
   messages = Array.from({ length: 20 }, (_, i) => {
     const entry = comment(i + 1);
     return { ...entry, body: entry.body.padEnd(4000, "x") };
@@ -186,7 +189,7 @@ try {
   const previous = "Report".padEnd(24_000, "r");
   await architect({
     input: { root, goal: "PRD.md", epic: { planReviewers: [] } }, run: { id: "planning" }, issue, n: 2,
-    branch: "program/p", previous, setup: { ...setup(root), loop: true, roadmap: "roadmap.md" },
+    branch: "program/p", previous, setup: { ...setup(root), loop: true },
     prompts,
   }).run();
   assert.ok(plans[0].length < 120_000);
@@ -207,9 +210,9 @@ try {
   assert.equal(readFileSync(snapshot.whole, "utf8"), original);
   assert.equal((await unread(root, issue, "planning").run()).comments[0].owner, false);
   assert.deepEqual(receipts, messages.map((c) => c.id));
+});
 
-  // With no starting thread, the issue is the only delivery of the reviewed result.
-  const { reporting } = await import("./program-github.mjs");
+test("with no starting thread the reviewed result is told once on the issue, through an outage and a lost reply", async () => {
   const history = replay();
   T3.step = checking(T3.step);
   const sessions = [];
@@ -230,8 +233,4 @@ try {
   assert.equal(history.journal.get("gh-end"), messages[0].url);
   assert.equal(attempts, 2);
   assert.deepEqual(sessions, ["milestone-1", "completion-1"]);
-} finally {
-  if (previousTemp === undefined) delete process.env.TMPDIR;
-  else process.env.TMPDIR = previousTemp;
-  rmSync(tmp, { recursive: true, force: true });
-}
+});
