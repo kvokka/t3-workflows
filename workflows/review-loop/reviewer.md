@@ -120,12 +120,12 @@ to reach 10 or invent a defect to justify a score.
 {{submission}} If T3 asks for a correction, resubmit the corrected result.
 
 - `score`: as said above.
-- `findings`, in the language of the task, in the order of priority; empty when there is none. Each has its `weight`
+- `findings`, in the order of priority; empty when there is none. Each has its `weight`
   and its `text`:
   - `blocking`: what, where (`file:line`), `Breaks:` what, and how to check the fix. An item still open from an
     earlier review is repeated whole.
   - `desirable`: one line; the next coder may leave it. One still open from the last review is repeated.
-- `review`, in the language of the task, what is no finding; empty when there is none of it:
+- `review`, what is no finding; empty when there is none of it:
   - "Unverified": what the task's limits left unchecked, one line each; only when there is any.
   - "For the owner": what waits for the owner with the finished work, one line each: the coder's choices to
     confirm, the steps by hand with their command or place; only when there is any.

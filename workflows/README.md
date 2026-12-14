@@ -88,6 +88,9 @@ repositories that have to change.
   [decision](reviews.md#owner-decisions), recorded there with each provider's reason.
 - **Interfaces come first.** Where two repositories meet (a **seam**), the interface is built and committed
   before the loops start, so they build in parallel on agreed code and not on what each guesses of the other.
+- **Agents write English, and the owner reads their own language.** What one session writes for another is in
+  English, whatever language the task is in. Only what the owner reads as an agent wrote it is in
+  [the owner's language](../README.md#the-owners-language). This is the owner's [decision](reviews.md#owner-decisions).
 - **No chat between agents.** A session reads its neighbours' worktrees itself. What it needs a neighbour to do is
   a **request** on the epic's board, which the workflow carries from round to round and from loop to loop.
 - **Tests hold the behaviour.** What the work must keep doing is held by the acceptance tests each repository writes
@@ -486,6 +489,7 @@ roles live in the [coder profiles](../README.md#subagents).
 
 The [prompt loader](lib/shell.mjs) expands a shared insert only in the prompts that request it:
 [publication](lib/publication.md), [submission](lib/submission.md), [questions](lib/question.md), [task size](lib/task-size.md), [review](lib/review.md), [plan findings](lib/plan-findings.md), [the planners' observations](lib/plan-hints.md), [how the milestone before ended](lib/milestone-states.md) and [the owner's words](lib/owner-words.md).
+It puts [the owner's language](../README.md#the-owners-language) in place of `{{ownerLanguage}}`, in a shared rule too.
 Reviewers inspect code, tests, diffs and results. They leave worktrees unchanged and never run or commission checks.
 The coder, workflow and QA keep their verification duties. Loop sessions share the [hint policy](lib/hints.md)
 and [observation fields](lib/observations.md). Planners and plan reviewers share the [spending policy](lib/spending.md).

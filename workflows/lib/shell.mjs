@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { TREE_STATUS, scriptsIn, stateOf } from "./project.mjs";
 import { live } from "./live.mjs";
+import { ownerLanguage } from "./owner-language.mjs";
 import { CI_LIMIT } from "./parallel.mjs";
 import { discardCopies, runFiles } from "./run-files.mjs";
 import { step } from "./step.mjs";
@@ -204,11 +205,12 @@ export const readPrompts = (folder, names) =>
     const loaded = {};
     return Object.fromEntries(await Promise.all(names.map(async (name) => {
       let prompt = await readFile(new URL(`${name}.md`, folder), "utf8");
-      for (const [key, file] of Object.entries(shared)) {
+      for (const key of [...Object.keys(shared), "ownerLanguage"]) { // a shared rule can name the language
         const slot = `{{${key}}}`;
         if (!prompt.includes(slot)) continue;
-        loaded[key] ??= readFile(new URL(`./${file}.md`, import.meta.url), "utf8");
-        prompt = prompt.replace(slot, (await loaded[key]).trim());
+        loaded[key] ??= key in shared ? readFile(new URL(`./${shared[key]}.md`, import.meta.url), "utf8") : ownerLanguage(folder);
+        const text = (await loaded[key]).trim();
+        prompt = prompt.replaceAll(slot, () => text);
       }
       return [name, prompt];
     })));
@@ -475,10 +477,7 @@ export const childResult = ({ runId, outcome }, schema, branch, worktree) => Eff
   return stopped ? { ...result, outcome: publicStep(runId, "result", "Child run stopped") } : result;
 });
 export const loopPassed = (result) => result?.disposition === "passed";
-export const loopFields = {
-  ciCycles: S.optional(S.Number),
-  reviews: S.optional(S.Number),
-};
+export const loopFields = { ciCycles: S.optional(S.Number), reviews: S.optional(S.Number) };
 export const loopLimits = ({ ciCycles = 15, reviews = 3 } = {}) => ({ ciCycles, reviews });
 export const invalidLimits = ({ milestones, ciCycles, reviews }) => {
   const positive = (n) => n === undefined || (Number.isSafeInteger(n) && n > 0);

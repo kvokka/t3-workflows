@@ -114,8 +114,8 @@ whoever plans it reads `rest` and nothing else of this plan.
   plan builds all of it.
 - `root`: what you changed in the root repository, with the commit; empty when nothing.
 - `question`: only as said above.
-- `decisions`: the obligations you left out as said above, one line each, as a question the owner answers in a line:
-  what it is, what taking it on would cost, what the plan assumes instead. Empty when none.
+- `decisions`, in {{ownerLanguage}}: the obligations you left out as said above, one line each, as a question the
+  owner answers in a line: what it is, what taking it on would cost, what the plan assumes instead. Empty when none.
 
 ## The owner's request
 

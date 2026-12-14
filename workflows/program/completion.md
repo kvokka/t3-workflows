@@ -15,7 +15,7 @@ Check each criterion against the code and what the cited tests or documentation 
 obligations and unresolved failures or missing checks in the milestone reports, including earlier milestones.
 Apply the owner's QA policy. Do not add requirements.
 
-Return `gaps` with concrete unfinished work, evidence and locations. Return an empty array only when the goal
+Return `gaps`, in English, with concrete unfinished work, evidence and locations. Return an empty array only when the goal
 and its obligations are met and the relevant results are verified.
 
 ## Goal
