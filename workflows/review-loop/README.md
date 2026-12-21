@@ -157,7 +157,7 @@ The code is [`lib/lessons.mjs`](../lib/lessons.mjs). The sessions get [the hint 
   checkout shares nothing.
 - **What invalidates it.** The cited files, the CI command and the instructions the
   session works under must still match: agent instructions, hooks, system and shared rules, recorded decisions
-  and the project's guides under `engineering/`. Mark any other binding guide with the Git attribute `t3-rule`,
+  and the project's guides and reading map (`engineering/reading.toml`). Mark any other binding guide with the Git attribute `t3-rule`,
   for example `CONTRIBUTING.md t3-rule` in `.gitattributes`, and keep it a regular file in this repository.
   Without a development guide at the standard path or files marked this way, the loop checks every `.md` file
   Git lists except the system overview. While the shared rules differ from the wave's snapshot, the loop

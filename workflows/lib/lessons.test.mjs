@@ -153,7 +153,8 @@ test("a hint ends with a change to a file it cites or to a rules file, in its sc
   assert.match(await recall(session("overview")), /acceptance/);
   for (const file of ["AGENTS.md", "engineering/system/rules.md", "engineering/system/rules/lint.md",
     "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-    "engineering/development.md", "engineering/decisions.md", "src/CLAUDE.md", ".codex/hooks.json", "t3.json"]) {
+    "engineering/development.md", "engineering/decisions.md", "engineering/reading.toml",
+    "src/CLAUDE.md", ".codex/hooks.json", "t3.json"]) {
     write(file, "new policy");
     assert.equal(await recall(session(file)), "(none)", file);
     if (file === "AGENTS.md") write(file, "Use lint --fix");
