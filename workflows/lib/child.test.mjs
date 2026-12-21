@@ -82,17 +82,18 @@ test("a parent cancel between child reads interrupts the pause and checks the ch
     begin(paused, paused, ended ? { title: "r", status: "completed", endedAt: "then" } : paused);
     stopped = 3;
     await wait(2);
-    assert.equal(parents, ended ? 3 : 4);
+    assert.equal(parents, 3);
     assert.deepEqual(cancels, ended ? [] : [["c1", reason]]);
   }
 });
 
-test("a wave slows only once all children wait, then rechecks every page on cancellation", async () => {
+test("a wave slows only once all children wait and reads cancelled children without another wave poll", async () => {
   const { launch, wavePoll } = await import("./runs.mjs");
   const prefix = "epic/build/";
   const parent = { run: "epic", tag: "m1" };
   const rows = [];
   const stopped = [];
+  const rechecked = [];
   const scans = [];
   let checks = 0;
   pace.look = 5;
@@ -109,7 +110,10 @@ test("a wave slows only once all children wait, then rechecks every page on canc
       return [{ id: "another" }, ...(checks >= 13 ? [{ id: parent.run, detail: "owner" }] : [])];
     }
     assert.equal(workflow, "review-loop");
-    if (keyPrefix !== prefix) return rows.filter((r) => r.key.startsWith(keyPrefix));
+    if (keyPrefix !== prefix) {
+      if (stopped.length) rechecked.push(keyPrefix);
+      return rows.filter((r) => r.key.startsWith(keyPrefix));
+    }
     if (!before) {
       scans.push(checks);
       return Array.from({ length: limit }, (_, i) => ({ id: `other-${i}` }));
@@ -130,5 +134,6 @@ test("a wave slows only once all children wait, then rechecks every page on canc
   const outcomes = await Effect.all(waits.map((wait) => wait(poll)), { concurrency: "unbounded" }).run();
   assert.deepEqual(outcomes.map((r) => r.outcome), ["completed", "stopped", "stopped"]);
   assert.deepEqual(stopped, [["app", "owner"], ["api", "owner"]]);
-  assert.deepEqual(scans, [1, 2, 3, 4, 10, 11, 13, 14]);
+  assert.deepEqual(scans, [1, 2, 3, 4, 10, 11, 13]);
+  assert.deepEqual(rechecked.sort(), [prefix + "api", prefix + "app"]);
 });

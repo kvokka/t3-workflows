@@ -105,7 +105,6 @@ export const child = (...args) => Effect.flatMap(launch(...args), (wait) => wait
 const endOf = (waiting, parentTag, runId, workflow, key, report, poll) =>
   Effect.gen(function* () {
     const lookup = () => findRun({ workflow, keyPrefix: key }, (r) => r.id === runId);
-    const stop = (parent) => T3.cancel(runId, parent.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
     let row = yield* lookup();
     for (let before, shown; ; ) {
       const { title, status, detail, endedAt } = row;
@@ -120,25 +119,28 @@ const endOf = (waiting, parentTag, runId, workflow, key, report, poll) =>
       const now = status === "paused" ? `${title} · paused: ${detail}` : title;
       if (now !== shown) report(now);
       shown = now;
+      let cancelled;
       if (poll) {
-        const { cancelled, rows } = yield* poll();
-        row = rows.get(runId) ?? (yield* lookup());
-        if (cancelled && row.endedAt === null) yield* stop(cancelled);
-        continue;
-      }
-      // A program has a different tag from its build and waits for just one child.
-      const ticks = unchanged(row, before) ? IDLE_TICKS : 1;
-      before = row;
-      for (let tick = 0; tick < ticks; tick++) {
-        const cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
-        if (cancelled) {
-          if (tick > 0) break;
-          yield* stop(cancelled);
+        const wave = yield* poll();
+        cancelled = wave.cancelled;
+        row = wave.rows.get(runId) ?? (yield* lookup());
+      } else {
+        // A program has a different tag from its build and waits for just one child.
+        const ticks = unchanged(row, before) ? IDLE_TICKS : 1;
+        before = row;
+        for (let tick = 0; tick < ticks; tick++) {
+          cancelled = yield* findRun({ status: "cancelled", tag: parentTag }, (r) => r.id === waiting);
+          if (cancelled) break;
+          yield* Effect.promise(() => delay(pace.look));
         }
-        yield* Effect.promise(() => delay(pace.look));
-        if (cancelled) break;
+        row = yield* lookup();
       }
-      row = yield* lookup();
+      if (cancelled && row.endedAt === null) {
+        yield* T3.cancel(runId, cancelled.detail ?? `the run ${waiting}, which waited for it, was cancelled`);
+        // Read the outcome immediately. If another caller is still cancelling, the wave paces its own retry.
+        row = yield* lookup();
+        if (!poll && row.endedAt === null) yield* Effect.promise(() => delay(pace.look));
+      }
     }
   });
 // T3 keeps the thread id on its agent step, even when cancellation cuts the body

@@ -11,18 +11,17 @@ export const Model = S.Struct({
 // Workflow defaults are fixed at definition time. Each caller applies its own input overrides.
 const claude = (model) => ({ instanceId: "claude-coder", model, options: [{ id: "effort", value: "high" }] });
 const codex = (model, effort = "high") => ({ instanceId: "codex-coder", model, options: [{ id: "reasoningEffort", value: effort }] });
-const opus = claude("claude-opus-5-5");
-const fable = claude("claude-fable-5-2");
+const opus = claude("claude-opus-5-6");
 const astra = codex("gpt-6.3-astra");
 const terra = "gpt-6.1-terra";
 
 export const ARCHITECT = astra;
-export const SCOUT = claude("claude-sonnet-5-5");
-export const PLAN_REVIEWERS = [fable];
+export const SCOUT = claude("claude-sonnet-5-6");
+export const PLAN_REVIEWERS = [opus];
 export const SEAM = opus;
 export const SEAM_REVIEWER = astra;
 export const CODER = astra;
-export const REVIEWER = fable;
+export const REVIEWER = opus;
 export const QA = codex(terra, "medium");
 export const SUMMARIZER = codex(terra);
 
