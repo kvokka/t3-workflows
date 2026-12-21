@@ -112,7 +112,7 @@ const rules = [
   "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
   "engineering/system/rules.md", "engineering/system/rules/**", "engineering/rules/**",
   "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-  "engineering/decisions.md", "engineering/reviews.md", ".read-guard.json",
+  "engineering/decisions.md", "engineering/reviews.md", "engineering/reading.toml",
   ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
 
