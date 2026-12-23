@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,8 @@ def run(*args, cwd=home):
 
 
 def isolate(port):
-    # Landlock restricts TCP binds and connects in this process and every child.
+    # Landlock restricts TCP binds and connects in this process and every child. Any ruleset also refuses to rename or
+    # link between folders unless a rule allows it, and git and T3 do both.
     if sys.platform != "linux" or os.uname().machine not in ("x86_64", "aarch64"):
         raise RuntimeError("Run the scheduler trial on Linux x86-64 or ARM64 with Landlock TCP support.")
     libc = ctypes.CDLL(None, use_errno=True)
@@ -38,7 +40,11 @@ def isolate(port):
         return rc
 
     tcp = 3  # LANDLOCK_ACCESS_NET_BIND_TCP | LANDLOCK_ACCESS_NET_CONNECT_TCP
-    rules = require(libc.syscall(444, pair(0, tcp), 16, 0))  # landlock_create_ruleset
+    refer = 1 << 13  # LANDLOCK_ACCESS_FS_REFER
+    rules = require(libc.syscall(444, pair(refer, tcp), 16, 0))  # landlock_create_ruleset
+    slash = os.open("/", os.O_PATH)
+    require(libc.syscall(445, rules, 1, struct.pack("=Qi", refer, slash), 0))  # LANDLOCK_RULE_PATH_BENEATH
+    os.close(slash)
     require(libc.syscall(445, rules, 2, pair(tcp, port), 0))  # LANDLOCK_RULE_NET_PORT
     require(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
     require(libc.syscall(446, rules, 0))  # landlock_restrict_self
