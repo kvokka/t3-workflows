@@ -6,33 +6,33 @@
 //   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
 //
 // Its design and its input: program/README.md. What the workflows share: README.md.
-import { begunFor, privateHandoff } from "./lib/brief.mjs";
-import { versions } from "./lib/versions.mjs";
+import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
+import { versions } from "./src/engine/versions.mjs";
 import { isAbsolute } from "node:path";
-import { goalPath } from "./lib/project-map.mjs";
+import { goalPath } from "./src/project/map.mjs";
 import { fileURLToPath } from "node:url";
-import { markerLine } from "./lib/markers.mjs";
-import { ASKS, cancelledPulls, forgetPulls, abandon, comment, marker, push, sign } from "./lib/github.mjs";
-import { architect } from "./lib/program-architect.mjs";
-import { planningOf } from "./lib/plan-changes.mjs";
-import { verifyGoal } from "./lib/program-completion.mjs";
-import { buildOf } from "./lib/program-build.mjs";
-import { reporting } from "./lib/program-github.mjs";
-import { cancelIssue, milestoneIssue, programIssue, programName } from "./lib/program-issue.mjs";
-import { PROGRAM, Payload, Setup, tagOf } from "./lib/program-keys.mjs";
-import { cancelHandoff, stopUrl, successorKey } from "./lib/program-stop.mjs";
-import { closeAll, settle } from "./lib/program-merge.mjs";
-import { checkOf } from "./lib/program-stand.mjs";
-import { release } from "./lib/ownership.mjs";
-import { setupOf } from "./lib/program-places.mjs";
-import { stopOnCancel } from "./lib/program-stack.mjs";
-import { Resume, endStuck, resumeOf } from "./lib/program-resume.mjs";
-import { invalidLimits } from "./lib/loop-result.mjs";
-import { bullets, readPrompts } from "./lib/prompts.mjs";
-import { finishWork, startRun } from "./lib/runs.mjs";
-import { cancellation, exec, notify, publicStep, pendingNotice } from "./lib/shell.mjs";
-import { recordRestart, remember } from "./lib/resume-input.mjs";
-import { READ_RETRY, step } from "./lib/step.mjs";
+import { markerLine } from "./src/github/markers.mjs";
+import { ASKS, cancelledPulls, forgetPulls, abandon, comment, marker, push, sign } from "./src/github/github.mjs";
+import { architect } from "./src/program/architect.mjs";
+import { planningOf } from "./src/planning/changes.mjs";
+import { verifyGoal } from "./src/program/completion.mjs";
+import { buildOf } from "./src/program/build.mjs";
+import { reporting } from "./src/program/github.mjs";
+import { cancelIssue, milestoneIssue, programIssue, programName } from "./src/program/issue.mjs";
+import { PROGRAM, Payload, Setup, tagOf } from "./src/program/keys.mjs";
+import { cancelHandoff, stopUrl, successorKey } from "./src/program/stop.mjs";
+import { closeAll, settle } from "./src/program/merge.mjs";
+import { checkOf } from "./src/program/stand.mjs";
+import { release } from "./src/runs/ownership.mjs";
+import { setupOf } from "./src/program/places.mjs";
+import { stopOnCancel } from "./src/program/stack.mjs";
+import { Resume, endStuck, resumeOf } from "./src/program/resume.mjs";
+import { invalidLimits } from "./src/runs/results.mjs";
+import { bullets, readPrompts } from "./src/sessions/prompts.mjs";
+import { finishWork, startRun } from "./src/runs/runs.mjs";
+import { cancellation, exec, notify, publicStep, pendingNotice } from "./src/engine/shell.mjs";
+import { recordRestart, remember } from "./src/github/saved-input.mjs";
+import { READ_RETRY, step } from "./src/engine/step.mjs";
 
 const { workflow, stop, title, subject } = T3;
 const S = Schema;
@@ -147,7 +147,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts(new URL("./program/", import.meta.url), ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
+        readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
       );
       const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);
@@ -317,7 +317,7 @@ export default workflow(
       const tokens = yield* step.try(
         usage,
         { returns: S.String },
-        Effect.flatMap(exec("node", [fileURLToPath(new URL("./lib/usage.mjs", import.meta.url)), run.id]), (r) =>
+        Effect.flatMap(exec("node", [fileURLToPath(new URL("./bin/usage.mjs", import.meta.url)), run.id]), (r) =>
           r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`lib/usage.mjs: ${r.out.trim()}`)),
         ),
       );

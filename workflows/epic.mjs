@@ -6,25 +6,25 @@
 //   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
 //
 // Its design and its input: epic/README.md. What the workflows share: README.md.
-import { versions } from "./lib/versions.mjs";
-import { existingWorktree } from "./lib/sessions.mjs";
-import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, marker, questions, readIssue, sign, subIssue } from "./lib/github.mjs";
-import { unseen } from "./lib/requests.mjs";
-import { invalidLimits, loopPassed } from "./lib/loop-result.mjs";
-import { bullets, fill, readPrompts } from "./lib/prompts.mjs";
-import { finishWork, findRun } from "./lib/runs.mjs";
-import { cancellation, pendingNotice } from "./lib/shell.mjs";
-import { FAN_OUT } from "./lib/parallel.mjs";
-import { Config, Payload, Place } from "./lib/epic-schema.mjs";
-import { awaitHandoff, release } from "./lib/ownership.mjs";
-import { configOf, worktreeOf } from "./lib/epic-repos.mjs";
-import { builtSeams, gapsOf, neighboursOf, seamLines } from "./lib/epic-text.mjs";
-import { finishOf } from "./lib/epic-finish.mjs";
-import { planOf } from "./lib/epic-plan.mjs";
-import { loopsOf, verdictOf } from "./lib/epic-loops.mjs";
-import { seamsOf } from "./lib/epic-seams.mjs";
-import { remember } from "./lib/resume-input.mjs";
-import { READ_RETRY, step } from "./lib/step.mjs";
+import { versions } from "./src/engine/versions.mjs";
+import { existingWorktree } from "./src/settings/roles.mjs";
+import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, marker, questions, readIssue, sign, subIssue } from "./src/github/github.mjs";
+import { unseen } from "./src/loop/board.mjs";
+import { invalidLimits, loopPassed } from "./src/runs/results.mjs";
+import { bullets, fill, readPrompts } from "./src/sessions/prompts.mjs";
+import { finishWork, findRun } from "./src/runs/runs.mjs";
+import { cancellation, pendingNotice } from "./src/engine/shell.mjs";
+import { FAN_OUT } from "./src/engine/slots.mjs";
+import { Config, Payload, Place } from "./src/epic/schema.mjs";
+import { awaitHandoff, release } from "./src/runs/ownership.mjs";
+import { configOf, worktreeOf } from "./src/runs/worktrees.mjs";
+import { builtSeams, gapsOf, neighboursOf, seamLines } from "./src/epic/text.mjs";
+import { finishOf } from "./src/epic/finish.mjs";
+import { planOf } from "./src/epic/plan.mjs";
+import { loopsOf, verdictOf } from "./src/epic/loops.mjs";
+import { seamsOf } from "./src/epic/seams.mjs";
+import { remember } from "./src/github/saved-input.mjs";
+import { READ_RETRY, step } from "./src/engine/step.mjs";
 
 const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
@@ -68,7 +68,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts(new URL("./epic/", import.meta.url), [
+        readPrompts("epic", [
           "scout",
           "select",
           "architect",

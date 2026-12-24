@@ -4,32 +4,32 @@
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
 //
 // Its design and its input: review-loop/README.md. What the workflows share: README.md.
-import { epicOf, epicPrompts } from "./lib/review-loop-epic.mjs";
-import { versions } from "./lib/versions.mjs";
-import { ciLogs } from "./lib/run-files.mjs";
-import { CODER, REVIEWER, existingWorktree } from "./lib/sessions.mjs";
-import { lessons, finishLessons } from "./lib/lessons.mjs";
-import { weighing } from "./lib/findings.mjs";
-import { Seen, declare, declaredText, seenBy, unanswered } from "./lib/requests.mjs";
-import { ASKS, comment, marker, questions } from "./lib/github.mjs";
-import { checkTurn, missingResult, persist } from "./lib/persist.mjs";
-import { invalidLimits, loopLimits } from "./lib/loop-result.mjs";
-import { fill, readPrompts } from "./lib/prompts.mjs";
-import { LOOP, finishWork } from "./lib/runs.mjs";
-import { cancellation, Tree, runLink, pendingNotice, tree } from "./lib/shell.mjs";
-import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./lib/review-loop-schemas.mjs";
-import { Budgets, Gate, budgetsOf, ciOfProject, minutes } from "./lib/review-loop-ci.mjs";
-import { ciPhase, ciState } from "./lib/review-loop-cycle.mjs";
-import { MILESTONE_KEY } from "./lib/program-keys.mjs";
-import { attempt, commitsOf, loopBriefs, privateHandoff, takeOver } from "./lib/brief.mjs";
-import { coderEntry, handoff, reviewEntry } from "./lib/review-loop-history.mjs";
-import { Inherited, Kept, inherit, keptKey } from "./lib/review-loop-continue.mjs";
-import { loopSlot } from "./lib/parallel.mjs";
-import { ending } from "./lib/review-loop-end.mjs";
-import { Comparison, folderFor, inspectPair, pairText, testedHeads } from "./lib/comparison.mjs";
-import { awaitHandoff, onBranch, release } from "./lib/ownership.mjs";
-import { placeOf } from "./lib/review-loop-setup.mjs";
-import { READ_RETRY, step } from "./lib/step.mjs";
+import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
+import { versions } from "./src/engine/versions.mjs";
+import { ciLogs } from "./src/engine/files.mjs";
+import { CODER, REVIEWER, existingWorktree } from "./src/settings/roles.mjs";
+import { lessons, finishLessons } from "./src/hints/hints.mjs";
+import { weighing } from "./src/sessions/findings.mjs";
+import { Seen, declare, declaredText, seenBy, unanswered } from "./src/loop/board.mjs";
+import { ASKS, comment, marker, questions } from "./src/github/github.mjs";
+import { checkTurn, missingResult, persist } from "./src/sessions/persist.mjs";
+import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
+import { fill, readPrompts } from "./src/sessions/prompts.mjs";
+import { LOOP, finishWork } from "./src/runs/runs.mjs";
+import { cancellation, Tree, runLink, pendingNotice, tree } from "./src/engine/shell.mjs";
+import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./src/loop/schemas.mjs";
+import { Budgets, Gate, budgetsOf, ciOfProject, minutes } from "./src/ci/ci.mjs";
+import { ciPhase, ciState } from "./src/loop/cycle.mjs";
+import { MILESTONE_KEY } from "./src/program/keys.mjs";
+import { attempt, commitsOf, loopBriefs, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
+import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
+import { Inherited, Kept, inherit, keptKey } from "./src/loop/continue.mjs";
+import { loopSlot } from "./src/engine/slots.mjs";
+import { ending } from "./src/loop/end.mjs";
+import { Comparison, folderFor, inspectPair, pairText, testedHeads } from "./src/evidence/comparison.mjs";
+import { awaitHandoff, onBranch, release } from "./src/runs/ownership.mjs";
+import { placeOf } from "./src/loop/setup.mjs";
+import { READ_RETRY, step } from "./src/engine/step.mjs";
 
 const { workflow, title, subject, tags } = T3;
 const S = Schema;
@@ -67,7 +67,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts(new URL("./review-loop/", import.meta.url), [
+        readPrompts("review-loop", [
           "coder", "reviewer", "summary", provider, ...(input.epic ? epicPrompts : []),
         ]),
       );

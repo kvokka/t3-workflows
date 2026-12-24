@@ -3,19 +3,19 @@
 // No model reads a comment.
 //
 // GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
-import { versions } from "./lib/versions.mjs";
-import { Begun } from "./lib/epic-schema.mjs";
-import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./lib/commands.mjs";
-import { Stuck, begunBy, runTree, stuckOf, wake } from "./lib/commands-resume.mjs";
-import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./lib/commands-start.mjs";
-import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./lib/program-stop.mjs";
-import { release } from "./lib/ownership.mjs";
-import { OWNERS, ROOTS } from "./lib/connected.mjs";
-import { abandon, comment, isCommand, markRead, marker } from "./lib/github.mjs";
-import { EPIC, PROGRAM } from "./lib/program-keys.mjs";
-import { LOOP, findRun } from "./lib/runs.mjs";
-import { recordRestart, restore, sizeAdvice, tooLarge } from "./lib/resume-input.mjs";
-import { READ_RETRY, step } from "./lib/step.mjs";
+import { versions } from "./src/engine/versions.mjs";
+import { Begun } from "./src/epic/schema.mjs";
+import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./src/commands/commands.mjs";
+import { Stuck, begunBy, runTree, stuckOf, wake } from "./src/commands/resume.mjs";
+import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./src/commands/start.mjs";
+import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./src/program/stop.mjs";
+import { release } from "./src/runs/ownership.mjs";
+import { OWNERS, ROOTS } from "./src/settings/connected.mjs";
+import { abandon, comment, isCommand, markRead, marker } from "./src/github/github.mjs";
+import { EPIC, PROGRAM } from "./src/program/keys.mjs";
+import { LOOP, findRun } from "./src/runs/runs.mjs";
+import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
+import { READ_RETRY, step } from "./src/engine/step.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
 const S = Schema;
