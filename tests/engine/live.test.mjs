@@ -1,7 +1,7 @@
-// What a long script prints, shown while it runs (lib/live.mjs): `node lib/live.test.mjs`.
+// What a long script prints, shown on the run's page while it runs.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
 import { join } from "node:path";
+import { after, test } from "node:test";
 import "../support/runtime.mjs";
 import { sandbox } from "../support/repos.mjs";
 
@@ -12,7 +12,7 @@ T3.step = (name, _options, body) => Effect.promise(async () => {
   return steps.get(name);
 });
 const { live } = await import("../../workflows/src/engine/live.mjs");
-const { runScript } = await import("../../workflows/src/engine/shell.mjs");
+const { runScript } = await import("../../workflows/src/engine/exec.mjs");
 const { dir: cwd, cleanup } = sandbox("live");
 after(cleanup);
 const shown = () => [...steps].filter(([name]) => name.startsWith("e2e/out-")).map(([, text]) => text);

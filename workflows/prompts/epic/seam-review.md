@@ -18,6 +18,7 @@ The sides and their worktrees are below; read their files there.
 - The sides agree: each call matches the shape, the errors and the authentication as the serving side defined them.
 - It is the repository's own way of defining an interface, versioned, and its errors and authentication are there.
 - The using side builds only the call, the serving side only the interface and its stubs: not the feature.
+- A breach of a shared law on either side is a fix.
 - Compare each side’s build and test reports with the committed interface and client. Distinguish results from
   outstanding checks for the loops. Record missing evidence in `note` and concrete defects in `fixes`.
 
@@ -38,12 +39,6 @@ matter of taste is no fix: the loops still change their own code behind the seam
 ## What the users lacked at first
 
 {{gaps}}
-
-## The rules of the system
-
-They bind every side: a breach of one is a fix.
-
-{{rules}}
 
 ## The criteria of the epic
 

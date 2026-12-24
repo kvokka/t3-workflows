@@ -1,37 +1,23 @@
-// T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run().
-//
-// How a test file is laid out (lib/ownership.test.mjs, lib/program-history.test.mjs, lib/epic.test.mjs):
-// - First the setup, at the top level: `const { dir, repo, cleanup } = sandbox("<name>")` with `after(cleanup)` and the
-//   repositories `repo("<name>", { files, origin })` (lib/test-repos.mjs); GitHub, `fakeGitHub(url)` (lib/test-github.mjs);
-//   what T3 prints and what else a command answers (`commands`, below); the fakes of `T3.*`; and every
-//   `await import()` of the code under test.
-// - Then one `test("what it shows", async () => { ... })` per scenario, its body indented as usual. The name is the
-//   behaviour, as a sentence: a reader of a red line knows what broke.
-// - No top-level `await` after the first `test()`: a test starts while the module still loads, so setup between tests
-//   races with them. What a scenario prepares for itself stands inside its test.
-// Scenarios that build on each other's state: top-level tests run one at a time, in the order of the file. What a later
-// one needs of an earlier one is a `let` or a `const` of the module that the earlier one fills. Such a scenario says so
-// in its name ("a resume of that program ...", "... (on the rules above)") or is merged with the one it needs, so a red
-// line shows which ones fell with it. Each scenario sets the switches it relies on (`T3.step`, `hub.on`) itself.
-// A file holds at most 500 lines: split a longer one by group of scenarios into `<name>-<part>.test.mjs`, each part with
-// the setup it needs. Setup that the parts share moves to `lib/test-<concern>.mjs` only when it is more than a few lines.
-// A helper of one file stays in that file, and the answers of a scenario stay in its test: in `hub.on`, `commands.on`
-// or the fake of `T3.*`. An assert of a fixture fails the test wherever it stands: no step or `Effect.catch` holds it.
+// T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run(). Schema is that of
+// Effect, the release T3 runs on, so every reply, input, step result and store entry passes the codecs it passes there.
+// How a test file is laid out: engineering/docs/tests.md.
 import childProcess, { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { createRequire, syncBuiltinESMExports } from "node:module";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { mock } from "node:test";
 import assert from "node:assert/strict";
+import { Schema as real } from "effect";
 
-// The tests that run project CI use their own temporary HOME for the server's locks.
-delete process.env.T3CODE_HOME;
+// Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
+for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CI_BUDGET_SECONDS", "TEST_BUDGET_SECONDS", "GITHUB_TOKEN", "GH_TOKEN"]) delete process.env[name];
+process.env.XDG_CONFIG_HOME = join(tmpdir(), "no-settings-of-a-person");
 
 export const assertReviewBrief = (brief) => {
   assert.match(brief, /Inspect code, diffs, tests.*logs.*worktree unchanged/s);
-  assert.match(brief, /Never run tests.*targeted or filtered.*builds, lint, CI.*Never delegate or request such runs/s);
-  assert.match(brief, /revision and scope.*missing, skipped or inconclusive evidence/s);
+  assert.match(brief, /Never run tests.*filtered.*builds, lint, CI.*never delegate or request such runs/s);
+  assert.match(brief, /revision and scope.*missing, skipped or inconclusive/s);
   assert.doesNotMatch(brief, /{{reviewPolicy}}|Run targeted tests only|filtered tests pass where cheap|^- `checks`:/m);
 };
 
@@ -39,7 +25,7 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
   { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
 // The one stand-in for execFile. Only git, `tail` and the workflow's locked commands run for real, in the test's
-// temporary repositories; `age` is played, and `mise` gives a project no environment. The test sets what answers the rest: `gh` (lib/test-github.mjs), a thread of
+// temporary repositories; `age` is played, and no Engineering Principles is installed. The test sets what answers the rest: `gh` (lib/test-github.mjs), a thread of
 // `t3 thread show` (one not named has finished its work) and a run of `t3 workflow show`, each as the value or a function
 // giving it, and `on(file, args, options)` for whatever else its scenario plays or watches: undefined lets a call go on.
 // An answer is the text printed, a value printed as JSON, refused(), or a promise of one. With `sealed` set, `age`
@@ -58,7 +44,7 @@ const answer = (file, args, options) => {
   const own = commands.on?.(file, args, options);
   if (own !== undefined) return own;
   if (file === "gh" && commands.gh) return commands.gh(args, options);
-  if (file === "mise" && !played(file)) return {};
+  if (file === "claude" && !played(file)) return refused("claude is not installed");
   if (file !== "t3") return;
   const [what, verb, id] = args;
   if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
@@ -78,7 +64,7 @@ mock.method(childProcess, "execFile", (file, args, ...rest) => {
   if (reply instanceof Promise) return void reply.then(send);
   if (reply !== undefined) return send(reply);
   const real = projectCommand(file, args) || file === "tail" || played(file);
-  assert.ok(real, `no answer for ${file} ${args.join(" ")}: see commands in lib/test-runtime.mjs`);
+  assert.ok(real, `no answer for ${file} ${args.join(" ")}: see commands in tests/support/runtime.mjs`);
   return execFile(file, args, ...rest, done);
 });
 syncBuiltinESMExports();
@@ -150,48 +136,22 @@ globalThis.Effect = {
 };
 
 globalThis.Option = { isNone: (o) => o === null, isSome: (o) => o !== null, getOrNull: (o) => o?.value ?? null };
-// Without Effect, check top-level fields and the workflow's own filters. Only String marks a text step.
-const coders = {
-  String: { ast: { _tag: "String" } },
-  Struct: (fields) => ({ ast: {}, fields, check: (validate) => ({ fields, validate }) }),
-  makeFilter: (validate) => validate,
-  decodeSync: (schema) => (value, options) => {
-    if (options?.onExcessProperty === "error" && Object.hasOwn(schema, "fields")) {
-      for (const key of Object.keys(value))
-        if (!Object.hasOwn(schema.fields, key)) throw new Error(`excess property "${key}"`);
-    }
-    if (Object.hasOwn(schema, "validate")) {
-      const result = schema.validate(value);
-      if (result !== true) throw new Error(result);
-    }
-    return value;
-  },
-  encodeEffect: () => succeed,
-  decodeEffect: () => succeed,
+// The codecs as effects of this runtime.
+const coded = (run) => (value) => attempt({ try: () => run(value), catch: (cause) => cause });
+globalThis.Schema = {
+  ...real,
+  encodeEffect: (codec) => coded(real.encodeSync(codec)),
+  decodeEffect: (codec) => coded(real.decodeSync(codec)),
 };
-globalThis.Schema = new Proxy(function () {}, { get: (_, name) => coders[name] ?? Schema, apply: () => Schema });
-
-// T3's codec drops a field its entry's schema lacks, so such a write is lost unseen. The store here refuses it;
-// without Effect, only at the top level.
+// T3's codec drops a field its entry's schema lacks, so such a write is lost unseen. The store here refuses it, and keeps
+// records as encoded JSON values so that a test can seed or damage them between passes.
 const closed = { onExcessProperty: "error" };
-const known = (schema) => (value) => structuredClone(coders.decodeSync(schema)(value, value && typeof value === "object" ? closed : undefined));
-let storeCodec = (schema) => ({ encode: known(schema), decode: known(schema) });
-// Contract runs load the same Schema codecs as T3, only in the isolated test process.
-if (process.env.T3_TEST_EFFECT) {
-  const { Schema: real } = createRequire(process.env.T3_TEST_EFFECT + "/package.json")("effect");
-  // Keep records as encoded JSON values so a test can seed or damage the store between passes.
-  storeCodec = (schema) => {
-    const codec = real.fromJsonString(real.toCodecJson(schema));
-    const encode = real.encodeSync(codec);
-    const decode = real.decodeSync(codec);
-    return { encode: (value) => JSON.parse(encode(value, closed)), decode: (value) => decode(JSON.stringify(value), closed) };
-  };
-  Schema = {
-    ...real,
-    encodeEffect: (codec) => (value) => attempt({ try: () => real.encodeSync(codec)(value), catch: (cause) => cause }),
-    decodeEffect: (codec) => (value) => attempt({ try: () => real.decodeSync(codec)(value), catch: (cause) => cause }),
-  };
-}
+const storeCodec = (schema) => {
+  const codec = real.fromJsonString(real.toCodecJson(schema));
+  const encode = real.encodeSync(codec);
+  const decode = real.decodeSync(codec);
+  return { encode: (value) => JSON.parse(encode(value, closed)), decode: (value) => decode(JSON.stringify(value), closed) };
+};
 
 export const validate = (schema, value, options) => {
   try {
@@ -271,6 +231,7 @@ globalThis.T3 = {
   title: () => Effect.void,
   tags: () => Effect.void,
   within: (_pool, _options, body) => body,
+  sleep: () => Effect.void,
   step: fakeStep((_name, _options, body) => body),
   store: {
     transaction,

@@ -1,10 +1,11 @@
 // T3 retries a cut-short turn after interrupting it, and asks for corrections on the original
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
-import { attempt } from "./brief.mjs";
-import { questions } from "../github/github.mjs";
-import { confirmStop, idle, stopUnconfirmed } from "../runs/runs.mjs";
-import { exec, publicStep, runLink } from "../engine/shell.mjs";
+import { exec } from "../engine/exec.mjs";
+import { publicStep, runLink } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
+import { questions } from "../github/questions.mjs";
+import { confirmStop, idle, stopUnconfirmed } from "../runs/runs.mjs";
+import { attempt } from "./brief.mjs";
 
 export const tooLarge = (reason) => /Message exceeds [\d,]+ characters/.test(reason ?? "");
 

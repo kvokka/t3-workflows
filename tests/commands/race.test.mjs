@@ -1,13 +1,19 @@
-// Separate webhook journals share one T3 store. A pause frees the concurrency slot.
+// Commands on one issue that overlap: a run that pauses frees its slot, so the next comment is handled before it goes on.
+// Each webhook has a journal of its own, and all share one T3 store.
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { after, test } from "node:test";
-import { commands, fakeStart, fakeStep, records, refused, replay } from "../support/runtime.mjs";
-import { sandbox } from "../support/repos.mjs";
 import { versions } from "../../workflows/src/engine/versions.mjs";
+import { settingsPath } from "../../workflows/src/settings/file.mjs";
+import { sandbox } from "../support/repos.mjs";
+import { commands, fakeStart, fakeStep, records, refused, replay } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("commands");
 after(cleanup);
 const root = repo("shop");
+mkdirSync(dirname(settingsPath()), { recursive: true });
+writeFileSync(settingsPath(), `[commands.repositories]\n"o/shop" = ${JSON.stringify(root)}\n`);
 const url = "https://github.com/o/shop/issues/1";
 const slot = `github-starts/${encodeURIComponent(url)}`;
 const latest = `github-commands/${encodeURIComponent(url)}`;
@@ -31,7 +37,7 @@ commands.on = (file, args) => {
 commands.gh = (args) => {
   if (args[1].startsWith("repos/")) {
     const id = args[1].split("/").at(-1);
-    return { id: Number(id), node_id: "N" + id, html_url: (issue.url ?? url) + "#issuecomment-" + id, body, user: { login: "owner" },
+    return { id: Number(id), node_id: "N" + id, html_url: issue.url + "#issuecomment-" + id, body, user: { login: "owner" },
       created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z" };
   }
   if (args[1] === "graphql") {
@@ -39,6 +45,8 @@ commands.gh = (args) => {
       const id = args.find((a) => a.startsWith("id0=")).slice(4);
       return { data: { r0: { subject: { id }, reaction: { content: "EYES" } } } };
     }
+    if (args.join(" ").includes("trusted-users.toml"))
+      return { data: { repository: { object: { text: 'github = ["owner"]', isTruncated: false } } } };
     if (fail === "read" && args.join(" ").includes("comments(first:")) return refused("offline");
     return { data: { resource: issue } };
   }
@@ -67,10 +75,6 @@ Object.assign(T3, {
     return { runId: id };
   }),
 });
-const { OWNERS, ROOTS } = await import("../../workflows/src/settings/connected.mjs");
-OWNERS.splice(0, OWNERS.length, "owner");
-ROOTS.clear();
-ROOTS.set("o/shop", root);
 const { default: command } = await import("../../workflows/github-comment.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const webhook = (id, text) => {
@@ -91,7 +95,7 @@ const webhook = (id, text) => {
 const reset = () => {
   records.clear();
   fail = null;
-  issue = { title: "Buy", body: "", viewerDidAuthor: false, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
+  issue = { url, title: "Buy", body: "", viewerDidAuthor: false, author: { login: "owner" }, editor: null, lastEditedAt: null, timelineItems: { nodes: [] }, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
   runs = [];
   starts = cancelled.length = replies.length = wakes.length = shows.length = 0;
   owner = { endedAt: null, status: "paused" };
@@ -484,11 +488,11 @@ test("a stop reaches the successors dispatched while it ran, and one dispatched 
     assert.deepEqual(cancelled, hard ? ["aa11", "next"] : []);
     assert.equal(records.get("program-stops/aa11").hard, hard);
     // Even a successor dispatched after the cancellation sweep stops before planning.
-    const input = { root, goal: "Buy", program: "abcd1234", milestone: 2, chain: "aa11" };
+    const input = { project: root, goal: "Buy", program: "abcd1234", chain: { first: "aa11", milestone: 2, report: "" } };
     const history = replay();
     await assert.rejects(history.run(program.body(input, { id: "next" })), /stopped the program before milestone 2/);
-    assert.deepEqual([...history.journal.keys()], ["handoff"]);
+    assert.deepEqual([...history.journal.keys()], ["settings", "handoff"]);
     T3.step = fakeStep((name, _, effect) => name === "headline" ? Effect.fail(Error("reached planning")) : effect);
-    await assert.rejects(program.body({ ...input, chain: "ff22" }, { id: "restart" }).run(), /reached planning/);
+    await assert.rejects(program.body({ ...input, chain: { ...input.chain, first: "ff22" } }, { id: "restart" }).run(), /reached planning/);
   }
 });

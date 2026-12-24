@@ -1,193 +1,278 @@
-// Exercise the full result with all program checkouts, including a neighbour outside the plan.
+// How an epic ends: its result over the platform and its members, a neighbour outside the plan among them, from the
+// architect's commits through the loops, their requests of each other and the checks before it passes.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { after, test } from "node:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { fakeStart, git, records, replay } from "../support/runtime.mjs";
-import { sandbox } from "../support/repos.mjs";
 
-const { dir: tmp, cleanup } = sandbox("epic-result");
-after(cleanup);
-process.env.HOME = process.env.TMPDIR = tmp;
-process.env.PATH = tmp + ":" + process.env.PATH;
-const root = join(tmp, "o/root"), api = join(tmp, "o/api"), web = join(tmp, "o/web");
-const worktrees = { root, api, web };
-const repos = { root: { path: "." }, api: { path: "../api", sharedChecks: ["check"] }, web: { path: "../web", sharedChecks: ["check"] } };
-const head = (path) => git(path, "rev-parse", "HEAD");
-const commit = (path, file, content) => {
-  writeFileSync(join(path, file), content);
-  git(path, "add", file);
-  git(path, "commit", "-qm", "test: change " + file);
-  return head(path);
-};
 T3.stop = (reason) => Effect.fail(new Error(reason));
-T3.ask = () => Effect.succeed({ value: { choice: "more", reason: "keep my work" } });
 const { default: epic } = await import("../../workflows/epic.mjs");
 const { fromText } = await import("../../workflows/src/engine/step.mjs");
+const { CHANGED_LAWS } = await import("../../workflows/src/epic/loops.mjs");
 const { declare, seenBy } = await import("../../workflows/src/loop/board.mjs");
 
-for (const cwd of Object.values(worktrees)) {
-  mkdirSync(cwd, { recursive: true });
-  git(cwd, "init", "-qb", "main");
-  const ci = cwd === root ? 'if grep -qx docs-red engineering/decisions.md; then exit 42; fi' : 'test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"';
-  commit(cwd, "t3.json", JSON.stringify({ scripts: [{ name: "ci", command: ci }, { name: "ci-fix", command: "exit 23" }] }));
-}
-commit(root, "epic.json", JSON.stringify({ repos }));
-mkdirSync(join(root, "engineering/system"), { recursive: true });
-const rules = "engineering/system/rules.md";
-commit(root, rules, "accepted text");
-commit(root, "check", "exit 0");
-const base = commit(web, "web-only", "yes");
-
-// One epic per scenario, in this order, over the same checkouts.
-const shows = {
-  moved: "a commit in a neighbour outside the plan stops the epic without a result",
-  dirty: "an uncommitted file in a neighbour outside the plan stops the epic without a result",
-  switched: "a neighbour outside the plan that left its branch stops the epic without a result",
-  late: "an edit of a neighbour during the summary stops the epic, which ends once the edit is gone",
-  ok: "a member's build passes after the root's CI at the head of the plan",
-  restored: "a file that planning may not change, restored by the architect, lets the build go on",
-  same: "a plan that commits nothing runs no CI of the root",
-  "docs-red": "a plan whose commit fails the root's CI fails the epic at that head",
-  red: "a root task that breaks the shared check fails the member's CI, and the member keeps the root it was built with",
-  green: "a root task that changes the shared check runs CI again in every repository that uses it",
-  "web-red": "a root task that breaks a neighbour outside the plan fails the epic",
-  overview: "a root that moved without touching what a gate consumes leaves the pair its loop tested",
-  recover: "a stopped root loop goes on with the owner's words, and the rules it changed fail the epic, whose summary has the latest runs only",
-  board: "a request and its answer start a wave each, also after the run was interrupted between them",
-  escaped: "a file that planning may not change and the architect keeps stops the epic before any loop",
+const names = ["platform", "api", "web"];
+// The platform's CI fails on a decision that says so.
+const gate = '{"scripts":[{"name":"ci","command":"if grep -qx red engineering/decisions.md; then exit 42; fi"}]}';
+const head = (path) => git(path, "rev-parse", "HEAD");
+const write = (path, file, text) => {
+  mkdirSync(dirname(join(path, file)), { recursive: true });
+  writeFileSync(join(path, file), text);
 };
-for (const [id, name] of Object.entries(shows)) {
-  test(name, async () => {
-    const rootTask = ["red", "green", "web-red", "overview", "recover"].includes(id);
-    const jobs = rootTask ? ["root", "api"] : id === "board" ? ["api", "web"] : ["api"];
-    const journal = replay();
-    const runs = [];
-    let accepted, summary;
-    T3.agent = journal.agent((name, { brief }) => {
-      if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
-      if (name.startsWith("plan-")) {
-        const file = ["escaped", "restored", "overview"].includes(id) ? "service.js" : "engineering/decisions.md";
-        if (name === "plan-1") accepted = id === "same" ? head(root) : commit(root, file, id);
-        else {
-          // A file planning may not change goes back to the architect, which restores it or runs out of turns.
-          assert.match(brief, /the workflow, not the owner.*Planning changed service\.js.*root review-loop/s);
-          if (id === "restored") {
-            git(root, "revert", "--no-edit", "HEAD");
-            accepted = head(root);
-          } else assert.equal(id, "escaped");
-        }
-        return { outcome: "done", value: {
-          title: "Build", root: "plan", criteria: ["built"], seams: [],
-          repos: jobs.map((repo) => ({ repo, task: "build", done: "works", rules: [] })),
-        } };
-      }
-      assert.equal(name, "summary");
-      summary = brief;
-      if (id === "late") writeFileSync(join(web, "edit"), "late");
-      return { outcome: "done", value: { done: "built", owner: [], details: "" } };
-    });
-    T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
-    let pause = true;
-    T3.start = fakeStart(async ({ name }, input, { key }) => {
-      const { repo, rootHead } = input.epic;
-      const runId = key.replaceAll("/", "-");
-      const retry = key.includes("/build-more-");
-      const stopped = id === "recover" && repo === "root" && !retry;
-      assert.equal(rootHead, accepted);
-      if (repo === "root" && id === "overview")
-        assert.equal(git(root, "diff", "--name-only", input.base, accepted), "service.js");
-      assert.match(input.epic.rules, /accepted text/);
-      if (id === "board") {
-        const request = { id: "color", to: "web", need: "blue", why: "theme" };
-        const answer = { id: "color", from: "api", status: "done", note: "ready" };
-        const { rows } = await seenBy(id, repo).run();
-        if (key.includes("/build-answers-") && pause) {
-          pause = false;
-          throw new Error("interrupted before receipt");
-        }
-        if (repo === "api") await declare(id, repo, [request], [], rows).run();
-        else if (key.includes("/build-requests-")) await declare(id, repo, [], [answer], rows).run();
-      } else if (repo === "root") {
-        if (stopped) writeFileSync(join(root, rules), "unfinished");
-        else if (retry) {
-          assert.deepEqual(input.followUps, [{ source: "owner", text: "keep my work" }]);
-          assert.equal(readFileSync(join(root, rules), "utf8"), "unfinished");
-          commit(root, rules, "finished");
-        } else if (id === "overview") commit(root, "engineering/system/overview.md", "Reference");
-        else commit(root, "check", id === "red" ? "exit 9" : id === "web-red" ? "test ! -e web-only" : "exit 0\n# new check");
-      } else {
-        commit(api, "feature", id);
-        if (id === "moved") commit(web, "extra", "unreviewed");
-        if (id === "dirty") writeFileSync(join(web, "edit"), "unfinished");
-        if (id === "switched") git(web, "switch", "-qc", "other");
-      }
-      runs.push({ id: runId, workflow: name, key, title: "build", status: stopped ? "stopped" : "completed", endedAt: "now" });
-      records.set("run-results/" + runId, {
-        disposition: stopped ? "stopped" : "passed", outcome: "checked", head: head(input.worktree),
-        branch: "epic/" + id, worktree: input.worktree, score: 9, summary: stopped ? "outdated summary" : "latest " + repo,
-        ...(repo !== "root" && { rootHead }),
-        ...(key === "board/build/web" && { comparison: { base: "a".repeat(40), head: base, format: "txt",
-          description: "Paint blue", folder: tmp, before: "b".repeat(64), after: "c".repeat(64) } }),
-      });
-      return { runId };
-    });
-    const run = () => journal.run(epic.body({ root, worktrees, task: "Build", planReviewers: [], base: "main" }, { id }));
-    if (id === "escaped") {
-      await assert.rejects(run(), /no plan after \d+ planning sessions.*service\.js.*root review-loop/);
-      assert.equal(records.get("run-results/" + id).disposition, "stopped");
-      assert.equal(runs.length, 0);
-      await epic.onEnd({}, { id, outcome: "stopped" }).run();
-      return;
+const commit = (path, file, text = "changed") => {
+  write(path, file, text);
+  git(path, "add", ".");
+  git(path, "commit", "-qm", `test: change ${file}`);
+  return head(path);
+};
+const answer = (value) => ({ outcome: "done", value });
+
+// The epic `id`, with a task for each of `jobs`. `plans[name]` is what the architect does in its session of that name,
+// given its brief, `loop` what a loop does in its repository, which may differ from a passed result in the fields it
+// returns, `summary` what happens while the summary is written and `ask` the owner's answer.
+const stage = (t, id, { jobs = ["api"], plans = {}, loop = ({ path }) => { commit(path, "feature"); }, summary, ask } = {}) => {
+  const { repo, cleanup } = sandbox("epic-result");
+  t.after(cleanup);
+  records.clear();
+  const places = Object.fromEntries(names.map((name) => [name, repo(name, {
+    files: { "t3.json": name === "platform" ? gate : GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf("api", "web") }) },
+  })]));
+  const bases = Object.fromEntries(names.map((name) => [name, head(places[name])]));
+  const { agent, journal, run } = replay();
+  const briefs = new Map();
+  const loops = []; // the input of each loop, with its wave
+  const runs = [];
+  T3.agent = agent((name, { brief }) => {
+    briefs.set(name, brief);
+    if (name.startsWith("scout-")) return answer({ involved: true, digest: name });
+    if (name === "summary") {
+      summary?.(places);
+      return answer({ done: "built", owner: [], details: "" });
     }
-    if (id === "board") await assert.rejects(run(), /interrupted before receipt/);
-    if (["moved", "dirty", "switched", "late"].includes(id)) {
-      await assert.rejects(run(), /Expected a clean .*web/);
-      assert.ok(!records.has("run-results/" + id));
-      if (id === "dirty" || id === "late") rmSync(join(web, "edit"));
-      if (id === "late") await run();
-    } else await run();
-    const result = records.get("run-results/" + id);
-    assert.equal(Boolean(result), !["moved", "dirty", "switched"].includes(id));
-    if (result) {
-      const reads = [...journal.journal.keys()].filter((name) => name.startsWith("board-"));
-      if (id === "board") {
-        assert.deepEqual(reads, ["board-build", "board-build-requests-1", "board-build-answers-1"]);
-        for (const name of reads) {
-          const wave = fromText(journal.journal.get(name.replace("board-", "rules-")).value);
-          assert.deepEqual(Object.keys(wave).sort(), ["head", "stamp"]);
-          assert.equal(wave.head, accepted);
-        }
-        assert.deepEqual(fromText(journal.journal.get(reads.at(-1))), []);
-        assert.equal(records.get("epic/board/board")[0].seen, true);
-        assert.equal(result.repos.find((r) => r.repo === "web").comparison.description, "Paint blue");
-        assert.equal(runs.length, 4);
-      } else if (id !== "recover") assert.deepEqual(reads, ["board-build"]);
-      assert.equal(result.disposition, ["red", "web-red", "docs-red", "recover"].includes(id) ? "failed" : "passed");
-      assert.equal(journal.journal.has("final-ci-web"), ["green", "red", "web-red"].includes(id));
-      if (id === "web-red") assert.match(result.outcome, /web .*failed CI with root/);
-      assert.equal(journal.journal.has("final-ci-root"), !rootTask && id !== "same");
-      if (id === "docs-red") {
-        assert.match(result.outcome, /root .*failed CI .*exit 42/);
-        assert.equal(fromText(journal.journal.get("final-ci-root")).head, accepted);
-      }
-      assert.deepEqual(Object.fromEntries(result.repos.map((r) => [r.repo, r.head])), {
-        root: rootTask ? head(root) : accepted, api: head(api), web: base,
-      });
-      assert.equal(result.repos.find((r) => r.repo === "api").rootHead, ["red", "recover", "overview"].includes(id) ? accepted : head(root));
-      assert.equal(journal.journal.has("final-rules"), rootTask);
-      // A root that moved without touching what a gate consumes leaves the pair its loop tested.
-      if (id === "overview") assert.deepEqual(fromText(journal.journal.get("shared-checks")), []);
-      const rechecked = rootTask && !["recover", "overview"].includes(id);
-      assert.equal(journal.journal.has("final-ci-api"), rechecked);
-      if (rechecked) assert.equal(fromText(journal.journal.get("final-ci-api")).code, id === "red" ? 9 : 0);
-      if (id === "recover") {
-        assert.match(result.outcome, /Shared rules changed/);
-        assert.doesNotMatch(summary, /outdated summary/);
-        assert.match(summary, /latest root/);
-      }
-    }
-    await epic.onEnd({}, { id, outcome: "completed" }).run();
+    assert.match(name, /^plan-\d+$/);
+    plans[name]?.(places, brief);
+    return answer({
+      title: "Build", shared: "", criteria: ["built"], seams: [], repos: jobs.map((repo) => ({ repo, task: "build", done: "works" })),
+    });
+  });
+  T3.ask = () => ask ? Effect.succeed({ value: ask }) : assert.fail("the owner is asked");
+  T3.runs = ({ keyPrefix }) => Effect.sync(() => runs.filter((r) => r.key.startsWith(keyPrefix)));
+  T3.start = fakeStart(async ({ name }, input, { key }) => {
+    const { repo } = input.parent.epic;
+    const [, wave] = key.split("/");
+    const given = await loop({ repo, wave, input, path: places[repo], places });
+    const { status = "completed", ...fields } = given ?? {};
+    loops.push({ ...input, wave });
+    const runId = key.replaceAll("/", "-");
+    runs.push({ id: runId, workflow: name, key, title: "build", status, endedAt: "now" });
+    records.set(`run-results/${runId}`, {
+      disposition: "passed", outcome: "checked", head: head(input.worktree), branch: `epic/${id}`, worktree: input.worktree,
+      score: 9, summary: `latest ${repo}`, ...fields,
+    });
+    return { runId };
+  });
+  const body = epic.body({ project: places.platform, worktrees: places, task: "Build", planReviewers: [], base: "main" }, { id });
+  return {
+    ...places, bases, briefs, loops, journal,
+    run: () => run(body),
+    result: () => records.get(`run-results/${id}`),
+    checked: () => [...journal.keys()].filter((name) => /^final-ci-\w+$/.test(name)),
+  };
+};
+const headsOf = ({ repos }) => Object.fromEntries(repos.map((r) => [r.repo, r.head]));
+
+for (const [id, name, act] of [
+  ["moved", "a commit in a neighbour outside the plan", (web) => commit(web, "extra")],
+  ["dirty", "an uncommitted file in a neighbour outside the plan", (web) => write(web, "edit", "unfinished")],
+  ["switched", "another branch in a neighbour outside the plan", (web) => git(web, "switch", "-qc", "other")],
+]) {
+  test(`${name} stops the epic without a result`, async (t) => {
+    const { briefs, run, result } = stage(t, id, { loop: ({ path, places }) => {
+      commit(path, "feature");
+      act(places.web);
+    } });
+    await assert.rejects(run(), /Expected a clean .*web/);
+    assert.ok(!briefs.has("summary"));
+    assert.equal(result(), undefined);
   });
 }
+
+test("an edit of a neighbour during the summary stops the epic, which ends once the edit is gone", async (t) => {
+  const { web, run, result } = stage(t, "late", { summary: ({ web }) => write(web, "edit", "late") });
+  await assert.rejects(run(), /Expected a clean .*web/);
+  assert.equal(result(), undefined);
+  rmSync(join(web, "edit"));
+  await run();
+  assert.equal(result().disposition, "passed");
+});
+
+test("what the architect alone committed passes the platform's CI once at the end, and no member's CI runs again", async (t) => {
+  let planned;
+  const { platform, api, bases, loops, journal, run, result, checked } = stage(t, "ok", {
+    // A law the plan was made with is no change after it.
+    plans: { "plan-1": ({ platform }) => { planned = commit(platform, "engineering/laws/api.md", "Version each interface"); } },
+  });
+  await run();
+  assert.equal(result().disposition, "passed");
+  assert.deepEqual(headsOf(result()), { platform: planned, api: head(api), web: bases.web });
+  assert.deepEqual(checked(), ["final-ci-platform"]);
+  const { head: at, code, stable } = fromText(journal.get("final-ci-platform"));
+  assert.deepEqual([at, code, stable], [planned, 0, true]);
+  assert.equal(loops.length, 1);
+  assert.equal(loops[0].base, bases.api);
+  assert.equal(loops[0].parent.epic.platform, platform);
+});
+
+test("a commit of the architect that fails the platform's CI fails the epic at that commit", async (t) => {
+  let planned;
+  const { run, result, checked } = stage(t, "red", {
+    plans: { "plan-1": ({ platform }) => { planned = commit(platform, "engineering/decisions.md", "red\n"); } },
+  });
+  await run();
+  assert.deepEqual(checked(), ["final-ci-platform"]);
+  assert.equal(result().disposition, "failed");
+  assert.ok(result().outcome.startsWith(`platform at ${planned} failed CI (exit 42)`), result().outcome);
+  assert.equal(headsOf(result()).platform, planned);
+});
+
+test("a plan that commits nothing runs no CI of the platform", async (t) => {
+  const { bases, run, result, checked } = stage(t, "same");
+  await run();
+  assert.equal(result().disposition, "passed");
+  assert.deepEqual(checked(), []);
+  assert.equal(headsOf(result()).platform, bases.platform);
+});
+
+test("with a task for the platform its loop reviews the architect's code from the epic's start, and no CI runs again", async (t) => {
+  const { platform, bases, loops, run, result, checked } = stage(t, "tasked", {
+    jobs: ["platform", "api"],
+    plans: { "plan-1": ({ platform }) => { commit(platform, "service.js"); } },
+    loop: ({ path }) => { commit(path, "engineering/docs/platform/overview.md"); },
+  });
+  await run();
+  assert.equal(result().disposition, "passed");
+  const { base, parent } = loops.find((loop) => loop.parent.epic.repo === "platform");
+  assert.equal(base, bases.platform);
+  assert.equal(git(platform, "diff", "--name-only", base, parent.epic.head), "service.js");
+  assert.equal(headsOf(result()).platform, head(platform));
+  assert.deepEqual(checked(), []);
+});
+
+test("a file that planning may not change goes back to the architect, and once it is restored the work goes on", async (t) => {
+  const { platform, briefs, loops, run, result } = stage(t, "restored", { plans: {
+    "plan-1": ({ platform }) => { commit(platform, "service.js"); },
+    "plan-2": ({ platform }) => { git(platform, "revert", "--no-edit", "HEAD"); },
+  } });
+  await run();
+  assert.match(briefs.get("plan-2"), /the workflow, not the owner.*Planning changed service\.js.*review loop of the platform/s);
+  assert.equal(loops.length, 1);
+  assert.equal(result().disposition, "passed");
+  assert.ok(!existsSync(join(platform, "service.js")));
+});
+
+test("a file that planning may not change and the architect keeps stops the epic before any loop", async (t) => {
+  const { loops, run, result } = stage(t, "escaped", { plans: { "plan-1": ({ platform }) => { commit(platform, "service.js"); } } });
+  await assert.rejects(run(), /no plan after 4 planning sessions.*service\.js.*review loop of the platform/);
+  assert.equal(result().disposition, "stopped");
+  assert.equal(loops.length, 0);
+});
+
+test("a stopped loop of the platform goes on with the owner's words, and the law it changed fails the epic at its end", async (t) => {
+  const law = "engineering/laws/api.md";
+  const { platform, briefs, loops, run, result } = stage(t, "recover", {
+    jobs: ["platform", "api"],
+    ask: { choice: "more", reason: "keep my work" },
+    loop: ({ repo, wave, path }) => {
+      if (repo === "api") return void commit(path, "feature");
+      if (wave === "build") {
+        write(path, law, "unfinished");
+        return { status: "stopped", disposition: "stopped", summary: "outdated summary" };
+      }
+      assert.equal(readFileSync(join(path, law), "utf8"), "unfinished");
+      commit(path, law, "finished");
+    },
+  });
+  await run();
+  assert.deepEqual(loops.map(({ wave, parent }) => [wave, parent.epic.repo]),
+    [["build", "platform"], ["build", "api"], ["build-more-1", "platform"]]);
+  assert.deepEqual(loops[2].parent.followUps, [{ source: "owner", text: "keep my work" }]);
+  assert.equal(result().disposition, "failed");
+  assert.equal(result().outcome, CHANGED_LAWS);
+  assert.equal(headsOf(result()).platform, head(platform));
+  // The summary tells of the latest loops only.
+  assert.match(briefs.get("summary"), /latest platform/);
+  assert.doesNotMatch(briefs.get("summary"), /outdated summary/);
+});
+
+test("without more rounds for a loop that did not pass, the epic goes on to fail or stops at once, as the owner says", async (t) => {
+  for (const [choice, disposition, outcome] of [
+    ["go on", "failed", "the loops of api did not pass"], ["stop", "stopped", "the owner ended the run after the loops"],
+  ]) {
+    const { api, loops, run, result } = stage(t, choice.replace(" ", "-"), {
+      jobs: ["api", "web"], ask: { choice },
+      loop: ({ repo, path }) => {
+        commit(path, "feature");
+        if (repo === "api") return { status: "stopped", disposition: "stopped", outcome: "no progress" };
+      },
+    });
+    if (choice === "stop") await assert.rejects(run(), { message: outcome });
+    else await run();
+    assert.equal(loops.length, 2);
+    assert.deepEqual([result().disposition, result().outcome], [disposition, outcome]);
+    // Its branch keeps the work.
+    assert.equal(headsOf(result()).api, head(api));
+  }
+});
+
+// A loop of the platform commits `file` while the api asks it for something, which starts a wave after that commit.
+const asking = (id, file) => async ({ repo, wave, path }) => {
+  const { rows } = await seenBy(id, repo).run();
+  if (repo === "api") return void await declare(id, repo, [{ id: "color", to: "platform", need: "blue", why: "theme" }], [], rows).run();
+  if (wave === "build") commit(path, file);
+  await declare(id, repo, [], rows.filter((q) => q.to === repo).map((q) => ({ from: q.from, id: q.id, status: "done", note: "ready" })), rows).run();
+};
+test("a change of the shared laws after the plan stops the next wave", async (t) => {
+  for (const [id, file] of [["law", "engineering/laws/api.md"], ["presets", "engineering/platform-presets.toml"]]) {
+    const { loops, run, result } = stage(t, id, { jobs: ["platform", "api"], loop: asking(id, file) });
+    await assert.rejects(run(), { message: CHANGED_LAWS });
+    assert.deepEqual(loops.map(({ wave }) => wave), ["build", "build"]);
+    assert.equal(result().disposition, "stopped");
+  }
+});
+
+test("a change of another document of the platform after the plan lets the next waves go on", async (t) => {
+  const { loops, run, result } = stage(t, "docs", { jobs: ["platform", "api"], loop: asking("docs", "engineering/docs/platform/overview.md") });
+  await run();
+  assert.deepEqual(loops.map(({ wave }) => wave), ["build", "build", "build-requests-1", "build-answers-1"]);
+  assert.equal(result().disposition, "passed");
+});
+
+test("a request and its answer start a wave each, also after the run was interrupted between them", async (t) => {
+  let pause = true;
+  const { bases, loops, journal, run, result } = stage(t, "board", { jobs: ["api", "web"], loop: async ({ repo, wave, path }) => {
+    const { rows } = await seenBy("board", repo).run();
+    if (wave === "build-answers-1" && pause) {
+      pause = false;
+      throw new Error("interrupted before receipt");
+    }
+    if (repo === "api") await declare("board", repo, [{ id: "color", to: "web", need: "blue", why: "theme" }], [], rows).run();
+    else if (wave === "build-requests-1") await declare("board", repo, [], [{ from: "api", id: "color", status: "done", note: "ready" }], rows).run();
+    if (repo === "web" && wave === "build") return { comparison: {
+      base: "a".repeat(40), head: head(path), format: "txt", description: "Paint blue", folder: path, before: "b".repeat(64), after: "c".repeat(64),
+    } };
+  } });
+  await assert.rejects(run(), /interrupted before receipt/);
+  await run();
+  assert.deepEqual(loops.map(({ wave, parent }) => [wave, parent.epic.repo]),
+    [["build", "api"], ["build", "web"], ["build-requests-1", "web"], ["build-answers-1", "api"]]);
+  const reads = [...journal.keys()].filter((name) => name.startsWith("board-"));
+  assert.deepEqual(reads, ["board-build", "board-build-requests-1", "board-build-answers-1"]);
+  assert.deepEqual(fromText(journal.get(reads.at(-1))), []);
+  assert.equal(records.get("epic/board/board")[0].seen, true);
+  assert.equal(result().disposition, "passed");
+  assert.equal(headsOf(result()).web, bases.web);
+  // The pair of a loop outlives the wave that only answered a request.
+  assert.equal(result().repos.find((r) => r.repo === "web").comparison.description, "Paint blue");
+});

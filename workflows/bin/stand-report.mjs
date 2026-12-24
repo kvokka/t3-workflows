@@ -1,4 +1,6 @@
-// Read-only evidence for the stand records written by lib/program-stack.mjs.
+// What T3 still records of the stands of programs, with their containers and logs. It changes nothing.
+//
+//   node bin/stand-report.mjs
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -30,7 +32,7 @@ function containers(id) {
 
 function logsOf(runId, id, evidence) {
   // Owner previews use the round, checks use an attempt number and may reread scripts after a loop.
-  if (typeof evidence !== "string" || basename(dirname(evidence)) !== `epic-${id}`) return "unknown (missing attempt)";
+  if (typeof evidence !== "string" || basename(dirname(evidence)) !== `evidence-${id}`) return "unknown (missing attempt)";
   const tag = basename(evidence);
   if (!/^\d+(?:-again\d+|-\d+(?:-written|-fixed)?)?$/.test(tag)) return "unknown (invalid attempt)";
   try {
@@ -47,7 +49,7 @@ function logsOf(runId, id, evidence) {
 const statusOf = (run) => run ? `${run.status}${run.retired ? ", retired" : ""}` : "unknown";
 
 function report() {
-  if (process.argv.length !== 2) throw Error("Usage: node stand-diagnostics.mjs");
+  if (process.argv.length !== 2) throw Error("Usage: node bin/stand-report.mjs");
   const stands = list("store", "list", "stands/");
   if (!stands.length) return console.log("No stand records found.");
   const programs = [];
@@ -74,7 +76,7 @@ function report() {
     console.log(`Stand ${id} | program run ${runId}: ${statusOf(owner)} | run result: ${result}`);
     console.log(`  Related program runs: ${related.map((r) => `${r.runId} (${statusOf(r)})`).join(", ") || "none found"}`);
     console.log(`  Docker ps (Compose project ${id}): ${containers(id)}`);
-    console.log(`  Saved stack logs: ${logsOf(runId, id, value?.env?.EPIC_EVIDENCE)}`);
+    console.log(`  Saved stack logs: ${logsOf(runId, id, value?.env?.STAND_EVIDENCE)}`);
   }
   console.log("Docker counts cover only the matching Compose project in the current context.");
 }

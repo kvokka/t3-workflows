@@ -4,60 +4,40 @@
 
 {{publication}}
 
-An epic builds one feature in several repositories at once. Its architect works in the root repository, which holds
-what the repositories share (the rules, the map of the system, its glossary), and sees the repositories only through the
-digests their scouts wrote below. It wrote the plan below; you review it before anything is built. This is review
-{{review}} of at most {{reviews}}: a blocking finding goes back to the architect, who revises the plan.
+An epic builds one feature in several repositories at once. Its architect works in the platform repository, which holds
+what the repositories share, and sees them only through the digests their scouts wrote below. You review its plan before
+anything is built. This is review {{review}} of at most {{reviews}}: a blocking finding goes back to the architect.
 
-What runs the plan: the seams it names are built first, as stubs of interfaces, the serving side before the using
-sides. Repositories with tasks then run their loops in parallel. Each loop has up to {{ciCycles}} full CI
-cycles and {{loopReviews}} reviews. A fresh coder acts on feedback. Only finished work on green CI reaches review.
-A loop that exhausts either limit without passing fails. The epic starts no system: the repositories' acceptance tests hold
-the criteria. A coder session works under the same context budget as your session; the architect has
-one session of at most {{timeout}} for the plan.
+What runs the plan: the seams are built first, as stubs of interfaces. Then the repositories with tasks run their loops
+in parallel, each with up to {{ciCycles}} full CI cycles and {{loopReviews}} reviews. A loop that exhausts either limit
+fails. The epic starts no system: the repositories' acceptance tests hold the criteria. The architect has one session of
+at most {{timeout}} for the plan.
 
 ## What you check
 
-Use the commits listed below. Read the architect's commit on `{{branch}}` in the root, including the
-shared rules and applicable topic files. Where a digest leaves a doubt, read the member's code at
-its listed commit with `git -C <path> show <commit>:<file>`. A checkout may have moved.
+Use the commits listed below. Read the architect's commit on `{{branch}}` in the platform. Where a digest leaves a
+doubt, read the member's code at its commit with `git -C <path> show <commit>:<file>`. A checkout may have moved.
 
 - **Size**: each task is {{taskSize}}, listed in the order to build it. A plan that asks for everything at once is the
-  most costly defect: name what to cut, and which first part works end to end. A task far below that while the
-  request holds more is a defect too: name what to take in.
-- **Criteria**. Numbered outcomes cover the request or the plan identifies what remains for a later epic.
-  Require an acceptance scenario for each behaviour and a verifiable reader task for instructions.
-  Exclude duplicate checks of earlier work, process checks and manual acceptance walks. Keep publishing
-  checks for explicitly requested releases.
-- **Tasks**. Each repository that needs to change has a task with an outcome and a check. Assign each
-  affected reader scenario to one owner, including shared guides. For behaviour, require a test in the
-  repository's own process. Reject waits for real timers, tests on external tools or a stand, and end-to-end
-  tests in an epic. Name the cheaper check that holds the same behaviour.
-{{spending}}
-  Flag avoidable spending or excess capacity. Name the suitable free tool or the measured size.
-- **Seams**: every interface the tasks cross is one, with every repository on it holding a task; `need` is the
-  behaviour each user needs, not a shape; one owner for what several would each write; a seam listed after those
-  it builds on. Check that dependent seams wait for their prerequisites. The plan starts a new batch before
-  these seam numbers (counting from one) — {{waits}}. A repeated provider or a change of role also starts
-  a batch. A consumer builds its calls together within a batch. Check startup first when the feature changes it.
-- Check the scope against the request and the project's release, compatibility and migration policy. Flag
-  missing protections for existing consumers, data and published interfaces even if no release is requested.
-  Flag new guarantees, gates or migrations without a basis in the request, owner decisions or project evidence.
-  Send proposals for new obligations to the owner through the architect's `decisions`.
-- **Against the project**: preserve binding decisions in `engineering/decisions.md` and required PR and release
-  checks. Product instructions belong in the publishing repository's loop. Keep `engineering/system/` limited
-  to shared rules, the map and glossary.
-- **Rules**: each task names in `Rules` every topic of the rules (below) whose line it comes under, and no other.
+  most costly defect: name what to cut, and which first part works end to end. A task far below that while the request
+  holds more is a defect too.
+- **Criteria**: numbered outcomes cover the request, or the plan names what remains. Each behaviour has a scenario a test
+  can hold, and each instruction a reader task that can be checked.
+- **Tasks**: each repository that needs to change has an outcome and a check in its own process. Reject waits for real
+  timers, tests on the deployed system and end-to-end tests, and name the cheaper check that holds the same.
+- **Seams**: every interface the tasks cross is one, with every repository on it holding a task. `need` is behaviour, not
+  shape. A seam stands after those it builds on. The plan starts a new batch before these seam numbers: {{waits}}. A
+  repeated provider or a change of role also starts one. Check startup first when the feature changes it.
+- **Scope**: nothing the request, a decision of the owner or a law of the project does not ask for, such as a new
+  guarantee, a gate or an expense, and no existing consumer, data or published interface left unprotected.
 
 ## What blocks in this plan
 
-- Blocking: a task that cannot be done as stated, or is too large for its loop; a seam that is missing or cannot
-  hold; a criterion that nothing checks, or whose check would pass while the behaviour does not hold; a check that
-  the repository's CI cannot carry; a part of the request that is neither built nor named as left out; parts that
-  contradict each other; a decision of the owner or a rule of the system broken; work or an expense that nobody
-  asked for.
-- Desirable: a wording, a number, an order that costs nothing, a topic of the rules too many, a task that could
-  have held more.
+- Blocking: a task that cannot be done as stated, or is too large for its loop; a seam that is missing or cannot hold; a
+  criterion that nothing checks, or whose check would pass while the behaviour does not hold; a part of the request that
+  is neither built nor named as left out; parts that contradict each other; a decision of the owner or a law broken; work
+  or an expense that nobody asked for.
+- Desirable: a wording, a number, an order that costs nothing, a task that could have held more.
 
 ## Your result
 
@@ -88,10 +68,6 @@ its listed commit with `git -C <path> show <commit>:<file>`. A checkout may have
 ## The repositories
 
 {{repos}}
-
-## The topics of the rules
-
-{{topics}}
 
 ## What their scouts found
 

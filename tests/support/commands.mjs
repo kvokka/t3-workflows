@@ -1,17 +1,21 @@
-// The commands of the owner on an issue (github-comment.mjs), whole, with GitHub and the engine played for
-// lib/commands*.test.mjs. A test sets what GitHub shows of the issue (`stage.issue`) and the runs T3 knows
-// (`stage.runs`), sends a comment with `on(body)`, and reads in `stage.calls` what the command did.
+// The commands on an issue (github-comment.mjs), whole, with GitHub and the engine played for tests/commands/. A test
+// sets the scene: what GitHub shows of the issue (`stage.issue`), who the project trusts (`stage.trusted`) and the runs
+// T3 knows (`stage.runs`). It sends a comment with `on(body)` and reads in `stage.calls` what the command did.
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { GATE, mapOf, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, refused as failed } from "./runtime.mjs";
-import { GATE, sandbox } from "./repos.mjs";
 
 const { dir: home, repo, cleanup: removeFiles } = sandbox("commands"); // the worktrees of the epics go there
 export { home, removeFiles };
-export const stage = { issue: null, runs: [], calls: [] };
-let said;
-export const cancelled = new Set();
+export const stage = { issue: null, runs: [], calls: [], trusted: null };
+const cancelled = new Set();
 export const cleanup = new Map();
 export const replies = () => stage.calls.filter(([what]) => what === "reply").map(([, body]) => body);
+export const did = () => stage.calls.map(([what]) => what);
+export const startedWith = () => stage.calls.find(([what]) => what === "start")?.[2];
+let said;
 // T3 shows each run of the scenario, cancelled and cleaned up as the scenario left it, and wakes a paused one.
 commands.on = (file, args) => {
   if (file !== "t3") return;
@@ -28,19 +32,21 @@ commands.on = (file, args) => {
 };
 commands.gh = (args) => {
   const line = args.join(" ");
+  if (line.startsWith("issue comment")) return stage.calls.push(["reply", args.at(-1)]), "https://reply";
   if (line.includes("subIssues(first:")) {
     const part = { url: "part", state: "OPEN", body: "<!-- t3 epic e1 api -->", viewerDidAuthor: true };
     return { data: { resource: { subIssues: { nodes: [part] } } } };
   }
   if (line.startsWith("issue close")) return stage.calls.push(["close", args[2]]), "";
   if (line.startsWith("api repos/")) return said;
+  if (line.includes("trusted-users.toml"))
+    return { data: { repository: { object: stage.trusted && { text: `github = ${JSON.stringify(stage.trusted)}`, isTruncated: false } } } };
   if (line.includes("addReaction")) {
     assert.ok(args.includes("id0=" + said.node_id));
     stage.calls.push(["seen"]);
     return { data: { r0: { subject: { id: said.node_id }, reaction: { content: "EYES" } } } };
   }
   if (line.startsWith("api graphql")) return { data: { resource: { ...stage.issue, url: URL } } };
-  if (line.startsWith("issue comment")) return stage.calls.push(["reply", args.at(-1)]), "https://reply";
   return failed(`unexpected: gh ${line}`);
 };
 const later = (body) => Effect.sync(body);
@@ -63,46 +69,63 @@ Object.assign(T3, {
 });
 
 export const { default: command } = await import("../../workflows/github-comment.mjs");
-const { OWNERS, ROOTS } = await import("../../workflows/src/settings/connected.mjs");
-OWNERS.splice(0, OWNERS.length, "owner");
-const files = { "t3.json": GATE, "epic.json": '{"repos":{"api":{"path":"../api"},"root":{"path":"."}}}' };
-export const root = repo("shop", { files });
-export const apiRepo = repo("api", { files });
+const { EpicInput } = await import("../../workflows/src/epic/schema.mjs");
+const { remember } = await import("../../workflows/src/github/saved-input.mjs");
+const { ProgramInput } = await import("../../workflows/src/program/keys.mjs");
+const { loadSettings, settingsPath } = await import("../../workflows/src/settings/file.mjs");
+export const root = repo("shop", { origin: true, files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") } });
+export const apiRepo = repo("api", { origin: true, files: { "t3.json": GATE } });
 for (const path of [root, apiRepo]) git(path, "branch", "stable");
-ROOTS.clear();
-ROOTS.set("o/shop", root);
-export const { remember } = await import("../../workflows/src/github/saved-input.mjs");
 
 export const URL = "https://github.com/o/shop/issues/1";
-export const asked = (body, { login = "owner", action = "created", repo = "o/shop" } = {}) => ({
+// The scene of a test, with nothing left of another. `identity`: the settings name a key, so inputs are sealed on the
+// issue too. Without it only T3's store keeps them.
+export const scene = (issue, runs = [], { identity = false } = {}) => {
+  Object.assign(stage, { issue, runs, calls: [], trusted: ["owner"] });
+  cancelled.clear();
+  cleanup.clear();
+  records.clear();
+  T3.step = step;
+  mkdirSync(dirname(settingsPath()), { recursive: true });
+  writeFileSync(settingsPath(), `[commands]\n${identity ? 'identity = "~/.ssh/id_ed25519"\n' : ""}
+[commands.repositories]\n"o/Shop" = ${JSON.stringify(join("~", "o", "shop"))}\n`);
+};
+export const asked = (body, { action = "created", repo = "o/shop" } = {}) => ({
   headers: { "x-github-event": "issue_comment" },
-  body: JSON.stringify({ action, comment: { id: 7, body, user: { login } }, repository: { full_name: repo } }),
+  body: JSON.stringify({ action, comment: { id: 7, body, user: { login: "owner" } }, repository: { full_name: repo } }),
 });
 export const link = ({ id, workflow, key, parent }) => records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
-// What the workflow does on the comment `body`, with the engine's own steps; `truth` is what GitHub has in place of
-// what the request says.
+// What the workflow does on the comment `body`, with the engine's own steps; `truth` is what GitHub has in place of what
+// the request says. The store keeps the inputs of earlier runs and nothing of an earlier command.
 export const on = async (body, { truth = {}, result, planning = {}, ...request } = {}) => {
   stage.calls = [];
   cancelled.clear();
-  records.clear();
+  for (const key of [...records.keys()]) if (!key.startsWith("inputs/")) records.delete(key);
   T3.step = step;
   for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);
   stage.runs.filter((r) => r.parent).forEach(link);
-  said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: request.login ?? "owner" },
+  said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: "owner" },
     created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z", ...truth };
   await command.body(asked(body, request), { id: "run" }).run();
   return stage.calls;
 };
 export const made = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
-export const at = (body, comments = []) => ({ title: "A shop", ...body, comments: { pageInfo: { hasNextPage: false }, nodes: comments } });
+export const at = (body, comments = []) => ({
+  title: "A shop", author: { login: "owner" }, editor: null, lastEditedAt: null, timelineItems: { nodes: [] },
+  ...body, comments: { pageInfo: { hasNextPage: false }, nodes: comments },
+});
 export const run = (workflow, id, more = {}) => ({ workflow, id, key: "k", tags: [], startedAt: "2025-01-01T00:00:10Z", endedAt: null, ...more });
 
+// The input of the run `run` as the workflow keeps it, in T3's store and in the comment this returns.
 export const save = async (workflow, id, input, run = id) => {
+  const before = stage.calls;
   stage.calls = [];
-  await remember(workflow, id, run, URL, { root, ...input }).run();
+  await remember({ workflow, id, run, issue: URL }, workflow === "epic" ? EpicInput : ProgramInput, { project: root, ...input }, await loadSettings()).run();
   const [body] = replies();
+  stage.calls = before;
   assert.doesNotMatch(body, /private|token|thread|worktrees|autoMerge/);
   return made(body);
 };
-export const model = { instanceId: "test", model: "chosen", options: [{ id: "effort", value: "high" }] };
+// A new T3, which knows the settings file and nothing of the runs before.
+export const loseStore = () => records.clear();

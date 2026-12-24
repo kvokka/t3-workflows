@@ -1,12 +1,11 @@
 // The hint counts, tokens and context of a run and the runs it started, as Markdown tables.
 //
-//   node ~/.t3/workflows/lib/usage.mjs <runId> [--titles]
+//   node bin/usage.mjs <runId> [--titles]
 //
-// A plain node script, not imported by T3: a workflow runs it with `exec`, and a change needs no restart. It reads
-// T3's own database, not an API: the footer names the T3 version it ran on, for when an update moves the tables.
-// A run's children are those whose input names it, `waited` (`child` in lib/runs.mjs); a session's
-// tokens are T3's count of each of its turns, with the size of its context at the turn's last call. Its context is
-// T3's record of each call, kept for a day or two.
+// A plain script, not imported by T3: a program runs it for its reports. It reads T3's own database, not an API, since
+// T3 offers none for these counts: the footer names the T3 version it ran on, for when an update moves the tables.
+// A run's children are those whose input names it as `parent`; a session's tokens are T3's count of each of its turns,
+// with the size of its context at the turn's last call. Its context is T3's record of each call, kept for a day or two.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
@@ -96,8 +95,8 @@ const tree = (db, runId) => {
   const runs = [{ id: runId, workflow, label: workflow }];
   if (!workflow) throw new Error(`no run ${runId}`);
   if (workflow === "review-loop") return runs;
-  // T3 has no index on waited.run. Scan it once, keeping only links between runs.
-  const links = db.prepare(`SELECT run_id, workflow, idempotency_key, json_extract(input_json, '$.waited.run') AS parent
+  // T3 has no index on parent.run. Scan it once, keeping only links between runs.
+  const links = db.prepare(`SELECT run_id, workflow, idempotency_key, json_extract(input_json, '$.parent.run') AS parent
     FROM workflow_runs WHERE parent IS NOT NULL ORDER BY rowid`);
   const children = Map.groupBy(links.iterate(), (c) => c.parent);
   const seen = new Set([runId]);

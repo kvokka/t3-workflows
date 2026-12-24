@@ -1,27 +1,30 @@
-// Makes this T3 server the one that answers the webhooks of every repository of lib/connected.mjs:
+// Makes this T3 server the one that answers the webhooks of every repository in `commands.repositories` of the settings:
 //
-//   node ~/.t3/workflows/lib/connect-hooks.mjs
+//   node bin/connect-github.mjs
 //
 // The address of the hook of github-comment.mjs lives as long as T3's data and its link to T3 Connect. The script puts
-// the present one in place of an older one, or makes the webhook, so it may run at any time and any number of times; the T3
-// daemon runs it at each start. A plain node script, not imported by T3. It prints no address: whoever has it may call it.
+// the present one in place of an older one, or makes the webhook, so it may run at any time and any number of times, for
+// example at each start of the server. It prints no address: whoever has it may call it. Exit code 1: a repository is
+// not connected, and the message says why.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout } from "node:timers/promises";
-import { ROOTS } from "../src/settings/connected.mjs";
 import { t3Path } from "../src/engine/files.mjs";
+import { nameOf } from "../src/project/platform.mjs";
+import { loadSettings, settingsPath } from "../src/settings/file.mjs";
 
 const WAIT = 120_000; // for the server and its tunnel, which may both be starting
 const OURS = "/wf-github-comment.github/"; // in the address of our webhook, whichever server made it
 
-const run = (file, args, input) => execFileSync(file, args, { input, encoding: "utf8", cwd: file === "gh" ? homedir() : undefined, stdio: ["pipe", "pipe", "pipe"] });
+const run = (file, args, { input, cwd = homedir() } = {}) =>
+  execFileSync(file, args, { input, cwd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], timeout: 60_000 });
 
 // T3 prints the path of a hook, and the public start of its address only for a scheduled task. That start ends with the
 // end of the tunnel's name, which T3 logs at each connection; the log before holds it when this one is just begun.
 const address = () => {
   const hook = JSON.parse(run("t3", ["workflow", "hooks", "--json"])).find((h) => h.workflow === "github-comment");
-  if (!hook) throw new Error("T3 has no workflow github-comment: apply the dotfiles");
+  if (!hook) throw new Error("T3 has no workflow github-comment: point T3CODE_WORKFLOWS at the folder of the workflows");
   const { relayUrl } = JSON.parse(run("t3", ["connect", "status", "--json"]));
   const log = t3Path("userdata/logs/relay-client.ndjson");
   const lines = [`${log}.1`, log].filter(existsSync).map((file) => readFileSync(file, "utf8")).join("");
@@ -32,33 +35,49 @@ const address = () => {
 // The address once a request to it reaches this server: only a run it started says so.
 const reached = async () => {
   const url = address();
-  const response = await fetch(url, { method: "POST", headers: { "x-github-event": "ping" }, body: "{}" });
+  const response = await fetch(url, { method: "POST", headers: { "x-github-event": "ping" }, body: "{}", signal: AbortSignal.timeout(20_000) });
   if (!(await response.json()).runId) throw new Error(`the hook's address answers ${response.status}: see \`t3 connect status\``);
   return url;
 };
 const waited = async (until) => {
-  try {
-    return await reached();
-  } catch (error) {
-    if (Date.now() > until) throw error;
-    await setTimeout(1000);
-    return waited(until);
+  for (;;) {
+    try {
+      return await reached();
+    } catch (error) {
+      if (Date.now() > until) throw error;
+      await setTimeout(1000);
+    }
   }
 };
 
-const url = await waited(Date.now() + WAIT);
-for (const repo of ROOTS.keys()) {
-  try {
-    const old = JSON.parse(run("gh", ["api", `repos/${repo}/hooks?per_page=100`])).find((h) => h.config.url?.includes(OURS));
-    const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
-    run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], JSON.stringify(hook));
-    console.log(`${repo}: ${!old ? "connected" : old.config.url === url ? "connected already" : "connected anew, in place of an older address"}`);
-  } catch (error) {
-    process.exitCode = 1;
-    console.error(
-      `${repo}: not connected: ${error.stderr?.trim() || error.message}\n` +
-        `  A webhook takes an admin of the repository. Its owner makes a token (https://github.com/settings/tokens/new?scopes=admin:repo_hook)\n` +
-        `  and runs: GH_TOKEN=<token> node ~/.t3/workflows/lib/connect-hooks.mjs`,
-    );
+const connect = (repo, path, url) => {
+  const origin = nameOf(run("git", ["remote", "get-url", "origin"], { cwd: realpathSync(path) }));
+  if (origin.toLowerCase() !== repo) throw new Error(`${path} is a checkout of ${origin}`);
+  const hooks = JSON.parse(run("gh", ["api", "--paginate", "--slurp", `repos/${repo}/hooks?per_page=100`])).flat();
+  const old = hooks.find((h) => h.config.url?.includes(OURS));
+  const hook = { active: true, events: ["issue_comment"], config: { url, content_type: "json" } };
+  run("gh", ["api", "--method", old ? "PATCH" : "POST", `repos/${repo}/hooks${old ? `/${old.id}` : ""}`, "--input", "-"], { input: JSON.stringify(hook) });
+  return !old ? "connected" : old.config.url === url ? "connected already" : "connected anew, in place of an older address";
+};
+
+try {
+  const { commands: { repositories } } = await loadSettings();
+  const names = Object.entries(repositories);
+  if (!names.length) throw new Error(`No repository to connect: name one under [commands.repositories] in ${settingsPath()}`);
+  const url = await waited(Date.now() + WAIT);
+  for (const [repo, path] of names) {
+    try {
+      console.log(`${repo}: ${connect(repo, path, url)}`);
+    } catch (error) {
+      process.exitCode = 1;
+      console.error(
+        `${repo}: not connected: ${error.stderr?.trim() || error.message}\n` +
+          "  A webhook takes an admin of the repository. Its owner makes a token (https://github.com/settings/tokens/new?scopes=admin:repo_hook)\n" +
+          "  and runs this script with it in GH_TOKEN.",
+      );
+    }
   }
+} catch (error) {
+  process.exitCode = 1;
+  console.error(error.message);
 }

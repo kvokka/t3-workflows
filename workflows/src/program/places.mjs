@@ -1,15 +1,18 @@
-// The program's branches and the worktrees its milestones are built in (program.mjs).
+// The program's branches and the worktrees its milestones are built in.
+import { tryPromise } from "../engine/step.mjs";
+import { git, tree } from "../git/tree.mjs";
+import { comment, ownComments } from "../github/comments.mjs";
+import { marker } from "../github/gh.mjs";
+import { planningOf } from "../planning/changes.mjs";
+import { checkRoadmap } from "../project/goal.mjs";
+import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
+import { writeRefs } from "../project/principles.mjs";
+import { checkGates, gateIn } from "../project/scripts.mjs";
+import { LOOP } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
+import { basePair, basesFrom, requireMembers, selectProjects } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { leftOf } from "./left.mjs";
-import { planningOf } from "../planning/changes.mjs";
-import { basePair, basesFrom, requireMembers } from "./bases.mjs";
-import { checkRoadmap, loopOnly, mapAt, selectProjects } from "../project/map.mjs";
-import { checkProjects } from "../project/system.mjs";
-import { LOOP } from "../runs/runs.mjs";
-import { git, tree } from "../engine/shell.mjs";
-import { comment, marker, ownComments } from "../github/github.mjs";
-import { tryPromise } from "../engine/step.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
 // Staging before the stash would replace the original index, including conflict stages.
@@ -33,65 +36,68 @@ export const home = (path, branch, builds) =>
     return yield* switchTo(path, branch, current.branch);
   });
 
-export const checkMap = ({ root, goal }, head, setup) => tryPromise(async () => {
-  const { repos } = await mapAt(root, false, head, goal);
-  requireMembers(setup.places, repos);
-  for (const [name, path] of Object.entries(setup.repos ?? {}))
-    if (name !== "root" && path !== repos[name].path)
-      throw new Error(`Restore the path for ${name} in epic.json. Expected ${path}.`);
+export const checkMap = ({ project }, head, setup) => tryPromise(async () => {
+  const { members } = await membersAt(project, head);
+  requireMembers(setup.places, members);
+  for (const [name, path] of Object.entries(setup.repos))
+    if (path !== members[name].path) throw new Error(`Restore the place of ${name} in ${MAP}. Expected ${path}.`);
 });
 
-export const sourcesOf = (root, branch, issue, base, options) => Effect.gen(function* () {
-  const bodies = yield* ownComments(root, issue);
+export const sourcesOf = (project, branch, issue, base, options) => Effect.gen(function* () {
+  const bodies = yield* ownComments(project, issue);
   const records = yield* Effect.try({ try: () => basesFrom(branch, bodies), catch: (cause) => cause });
-  const plan = yield* tryPromise(() => selectProjects(root, branch, records, base, options));
-  const repos = Object.fromEntries(Object.entries(plan.repos).map(([name, repo]) => [name, repo.path ?? repo]));
-  return { ...plan, records, repos, bodies };
+  const plan = yield* tryPromise(() => selectProjects(project, branch, records, base, options));
+  return { ...plan, records, bodies };
 });
 
-// The program's branch in the root and in every repository of epic.json, and a worktree of it in each: the root's is
-// where the architect keeps the roadmap, and every milestone is built in them, on its own branch, so one folder
-// per repository holds the builds of the whole program. All of it is made once and found again by the runs after.
-// A root without epic.json, or whose epic.json names no repository but the root itself, is the whole product: no
-// epic plans across repositories there, and a review loop of the root builds each milestone (`loop`).
-export const setupOf = (root, branch, base, id, resume, issue, { initialRoot, goal } = {}) =>
+// The program's branch in every repository of the map, and a worktree of it in each: the platform's is where the
+// architect keeps the roadmap, and every milestone is built in them, on its own branch, so one folder per repository
+// holds the builds of the whole program. All of it is made once and found again by the runs after.
+// A project whose map names no other repository is the whole product: no epic plans across repositories there, and a
+// review loop builds each milestone (`loop`).
+export const setupOf = (project, branch, base, id, resume, issue, { start, goal } = {}) =>
   Effect.gen(function* () {
-    const { records, repos, roadmap, projects, paths } =
-      yield* sourcesOf(root, branch, issue, base, { localOnly: true, resume, initialRoot, goal });
-    const check = (places) => tryPromise(() => checkProjects(projects, places));
-    yield* check();
+    const { records, repos, projects, paths } =
+      yield* sourcesOf(project, branch, issue, base, { localOnly: true, resume, start, goal });
+    yield* tryPromise(() => checkGates(projects));
     // Publish the starting records before creating branches so a replay can distinguish
     // a partial setup from a branch the program never owned.
     const added = [];
-    for (const [name, project] of Object.entries(projects)) {
+    for (const [name, { base: head }] of Object.entries(projects)) {
       if (records[name]) continue;
-      records[name] = { head: project.base, path: paths[name] };
+      records[name] = { head, path: paths[name] };
       added.push(name);
     }
     if (added.length)
-      yield* comment(root, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
+      yield* comment(project, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
         `Starting commits for \`${branch}\`\n\n${added.map((name) => `- ${name}=${records[name].head}`).join("\n")}`);
     const places = {};
-    for (const [name, { path }] of Object.entries(projects)) {
-      places[name] = yield* prepareWorktree(path, branch, projects[name].base, undefined, { id });
-      const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === "root")) ?? [];
+    for (const [name, { path, base: head }] of Object.entries(projects)) {
+      places[name] = yield* prepareWorktree(path, branch, head, undefined, { id });
+      const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === PLATFORM)) ?? [];
       const current = yield* home(places[name], branch, builds.map(branchOf));
-      if (current.head !== projects[name].base)
+      if (current.head !== head)
         return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
+      yield* tryPromise(() => gateIn(places[name], head, true));
     }
-    yield* check(places);
-    yield* tryPromise(() => checkRoadmap(places.root, roadmap, undefined, goal));
+    yield* tryPromise(() => checkRoadmap(places[PLATFORM], undefined, goal, project));
     const planning = yield* planningOf(branch).update((prior) =>
-      Option.getOrNull(prior) ?? Object.fromEntries(Object.entries(projects).map(([name, { base }]) => [name, base])));
+      Option.getOrNull(prior) ?? Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head])));
     return {
       planning: planning.value,
-      worktree: places.root,
-      roadmap,
+      worktree: places[PLATFORM],
       // Only now have the stopped sessions' uncommitted changes reached their stashes.
       left: resume?.builds ? yield* leftOf(places, branch, resume.builds, id, "setup") : null,
       repos,
       places,
       bases: Object.fromEntries(Object.entries(records).map(([name, { head }]) => [name, head])),
-      loop: loopOnly(repos),
+      loop: !Object.keys(repos).length,
     };
   });
+
+// Every repository with the commit the program started it from, and the revision files of the sessions in them: each
+// repository at the branch it stands on, the program's where `branches` names no other.
+export const refsOf = ({ input: { project }, setup: { repos, bases }, run, branch }, name, branches = {}) => {
+  const projects = Object.fromEntries(Object.entries({ [PLATFORM]: project, ...repos }).map(([repo, path]) => [repo, { path, base: bases[repo] }]));
+  return writeRefs(run.id, name, projects, Object.fromEntries(Object.keys(projects).map((repo) => [repo, branches[repo] ?? branch])));
+};

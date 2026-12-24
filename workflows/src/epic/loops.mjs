@@ -1,18 +1,19 @@
 // The loops of an epic: a wave of review-loop runs, one per repository, the owner asked about those that did not
-// pass, and the board of requests settled; and the rules of the system, which each wave reads again.
-import { Board, board, unanswered, unseen } from "../loop/board.mjs";
-import { LoopResult, loopLimits, loopPassed, childResult } from "../runs/results.mjs";
-import { bullets } from "../sessions/prompts.mjs";
-import { LOOP, launch, wavePoll } from "../runs/runs.mjs";
-import { tree } from "../engine/shell.mjs";
+// pass, and the board of requests settled.
 import { FAN_OUT } from "../engine/slots.mjs";
-import { begunFor } from "../sessions/brief.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { bullets } from "../engine/text.mjs";
 import { keepPair } from "../evidence/comparison.mjs";
-import { withProviders } from "./text.mjs";
-import { RECONCILES } from "./schema.mjs";
-import { CHANGED_RULES, WaveRules, waveRules, withOverview, snapshotOf, rootAt, rulesStamp, rulesText, manualChecks } from "./rules.mjs";
+import { Board, board, unanswered, unseen } from "../loop/board.mjs";
 import { Kept, keptKey } from "../loop/continue.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { LoopResult } from "../loop/schemas.mjs";
+import { lawsChanged, PLATFORM } from "../project/platform.mjs";
+import { onBranch } from "../runs/ownership.mjs";
+import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
+import { launch, LOOP, wavePoll } from "../runs/runs.mjs";
+import { begunFor } from "../sessions/brief.mjs";
+import { RECONCILES } from "./schema.mjs";
+import { withProviders } from "./text.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -30,41 +31,27 @@ export const verdictOf = (failed, rows) => {
   return why.length === 0 ? ["passed", "the loops passed"] : ["failed", why.join("; ")];
 };
 
-export const loopsOf = (ctx) =>
-  Effect.gen(function* () {
-    const { input, run, id, branch, issue, headline, plan, snapshot, repos, places, last, tickets, working, owner, log, end } = ctx;
-    // Seams use the accepted plan. Later waves may take committed changes from root work.
-    const heads = Object.fromEntries(working.map((repo) => [repo, repo === "root" ? snapshot.head : places[repo].base]));
-    let accepted = snapshot;
-    const stamp = rulesStamp(snapshot.rules);
-    yield* step("rules", { returns: S.String, retry: READ_RETRY }, rootAt(places.root.path, branch, snapshot.head));
-    const rulesFor = (names, writing = false) => {
-      const topics = plan.repos.filter((r) => names.includes(r.repo)).flatMap((r) => r.rules);
-      const text = rulesText(accepted.rules, topics, places.root.path, accepted.head);
-      if (!writing || names[0] === "root") return text;
-      return text + "\n\n" + manualChecks(places.root.path, accepted.head);
-    };
+// The laws each repository works under are those the plan was made and approved under.
+export const CHANGED_LAWS = "The shared laws changed after the plan was approved. Start a new epic to plan and review the work under the new laws.";
+
+export const loopsOf = (ctx) => {
+    const { input, run, settings, refs, id, branch, issue, headline, plan, planned, repos, places, last, tickets, working, owner, log, end } = ctx;
+    const platform = places[PLATFORM].path;
+    // Seams use the accepted plan. Later waves may take committed changes from the platform's own loop.
+    const heads = Object.fromEntries(working.map((repo) => [repo, repo === PLATFORM ? planned : places[repo].base]));
     // A wave of loops, in parallel: `tasks` gives each repository its task, a follow-up to its last loop when it had one.
     const wave = (tag, tasks, { more = false, gaps = {} } = {}) =>
       Effect.gen(function* () {
-        const expected = last.root ? last.root.result?.head : heads.root ?? snapshot.head;
-        // The child verifies ownership and ancestry in placeOf before a coder can touch unfinished work.
-        const recovery = more && Object.hasOwn(tasks, "root");
-        const read = yield* step.try(`rules-${tag}`, { returns: WaveRules, retry: READ_RETRY }, Effect.gen(function* () {
-          if (recovery) {
-            const at = yield* tree(places.root.path);
-            if (at.branch !== branch || (expected && expected !== at.head))
-              return yield* Effect.fail(new Error(`Cannot resume root on ${branch} at ${expected ?? "its last commit"}, found ${at.branch} at ${at.head}`));
-            if (at.dirty) return { head: accepted.head, stamp };
-          }
-          return waveRules(accepted, yield* snapshotOf(places.root.path, branch, expected));
-        }));
-        if (read.outcome === "failed") return yield* end(read.reason);
-        if (read.value.stamp !== stamp) return yield* end(CHANGED_RULES);
-        accepted = withOverview(accepted, read.value);
-        const rootHead = accepted.head;
+        const expected = last[PLATFORM] ? last[PLATFORM].result?.head : heads[PLATFORM] ?? planned;
+        // The child verifies ownership and ancestry before a coder can touch unfinished work.
+        const recovery = more && Object.hasOwn(tasks, PLATFORM);
+        const changed = yield* step.try(`laws-${tag}`, { returns: S.Boolean, retry: READ_RETRY },
+          Effect.flatMap(onBranch({ worktree: platform, branch, clean: !recovery }, expected), ({ head }) =>
+            tryPromise(() => lawsChanged(platform, planned, head))));
+        if (changed.outcome === "failed") return yield* end(changed.reason);
+        if (changed.value) return yield* end(CHANGED_LAWS);
         yield* title(`loops ${tag} · ${Object.keys(tasks).join(", ")} · ${headline}`);
-        const parent = { run: run.id, tag: input.waited?.tag ?? branch };
+        const parent = { run: run.id, tag: input.parent?.tag ?? branch };
         const prefix = `${run.id}/${tag}/`;
         const started = yield* Effect.all(
           Object.entries(tasks).map(([repo, task]) =>
@@ -86,15 +73,20 @@ export const loopsOf = (ctx) =>
                 ...source, followUps: [...(source.followUps ?? []), { source: more ? "owner" : "epic", text: task }],
               } : source;
               const pending = kept ? [] : gaps[repo] ?? before?.gaps ?? [];
+              const { begun, followUps, ...work } = next;
               const wait = yield* launch(parent, path, LOOP, prefix + repo, {
                 project: repos[repo].path,
                 worktree: places[repo].path,
-                epic: { id, repo, working, rules: rulesFor([repo]), rulesRoot: places.root.path, rootHead, rulesStamp: stamp, gaps: pending,
-                  ...(!next.continue && { head: heads[repo] }) },
-                ...next,
+                ...work,
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
-                ...(input.watcher ?? input.thread ? { watcher: input.watcher ?? input.thread } : {}),
+                ...(input.thread && { thread: input.thread }),
+                settings,
+                parent: {
+                  branch,
+                  ...(refs[repo] && { refs: refs[repo] }), ...(begun && { begun }), ...(followUps && { followUps }),
+                  epic: { id, repo, working, platform, gaps: pending, ...(!next.continue && { head: heads[repo] }) },
+                },
               });
               return { repo, path, wait, source: next, gaps: pending };
             }),
@@ -173,5 +165,5 @@ export const loopsOf = (ctx) =>
         }
         return rows;
       });
-    return { rulesFor, heads, wave, settle, reconcile };
-  });
+    return { heads, wave, settle, reconcile };
+};

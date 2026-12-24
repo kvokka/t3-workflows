@@ -1,10 +1,13 @@
+// The board where the repositories of an epic ask each other: which request and which answer a coder saw, and what a
+// submission may declare.
 import assert from "node:assert/strict";
-import test from "node:test";
+import { beforeEach, test } from "node:test";
 import { records, validate } from "../support/runtime.mjs";
 
 const { board, declare, seenBy, unseen, Requests } = await import("../../workflows/src/loop/board.mjs");
 const { coderResult } = await import("../../workflows/src/loop/schemas.mjs");
 const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
+beforeEach(() => records.clear());
 const epic = (repo) => ({ repo, working: ["client", "server", "other", "proxy"] });
 const done = { status: "done", report: "", observations: [] };
 const csv = { id: "export", to: "server", need: "CSV", why: "downloads" };
@@ -13,7 +16,6 @@ const read = () => board("demo").run();
 const ask = (shown, ...requests) => declare("demo", "client", requests, [], shown).run();
 const answer = (shown, ...answers) => declare("demo", "server", [], answers, shown).run();
 const setup = async () => {
-  await ask(await read());
   await ask([], csv);
   await answer(await read(), ready);
   return read();
@@ -33,10 +35,10 @@ test("parallel declarations merge unseen rows and replay leaves an unchanged boa
   const client = await view("client"), server = await view("server");
   assert.deepEqual(client.map((q) => q.from).sort(), ["client", "server"]);
   assert.deepEqual(server, client);
-  const answer = () => save("server", [], server, [ready]);
-  await answer();
+  const reply = () => save("server", [], server, [ready]);
+  await reply();
   const saved = records.get("epic/parallel/board");
-  await answer();
+  await reply();
   await save("client", [csv], client);
   assert.equal(records.get("epic/parallel/board"), saved);
   assert.equal((await view("other")).length, 1);
@@ -122,7 +124,7 @@ test("ids are unique per asker and answers must identify one incoming request", 
   const shown = await setup();
   const valid = (requests, answers) => validate(coderResult(epic("server"), shown), { ...done, requests, answers });
   for (const id of ["", " ", " export", "export "]) assert.match(valid([{ ...csv, id }]), /id/);
-  for (const to of ["server", "clinet", "root", "client "])
+  for (const to of ["server", "clinet", "platform", "client "])
     assert.match(valid([{ ...csv, to }]), /another repository with a task/);
   assert.equal(valid([{ ...csv, to: "client" }]), true);
   assert.match(valid([{ ...csv, to: "client" }, { ...csv, to: "proxy" }]), /unique/);

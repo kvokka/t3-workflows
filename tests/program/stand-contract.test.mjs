@@ -1,105 +1,135 @@
-// Independent processes find resources by the same identity after a lost startup reply.
+// What the workflow and a project's stack scripts owe each other: the environment they get, the resources they find
+// again under the same identity after a lost reply, and where all they print is kept.
 import assert from "node:assert/strict";
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { after, test } from "node:test";
-import { git, records } from "../support/runtime.mjs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
+import { commands, git, records } from "../support/runtime.mjs";
 
-const { dir: tmp, repo, cleanup: removeFiles } = sandbox("stand-contract");
-after(removeFiles);
-process.env.TMPDIR = tmp;
 const { standUp, scriptOn, stopStands, addresses } = await import("../../workflows/src/program/stack.mjs");
-const scripts = [
-  { name: "stack-up", command: `set -eu
-      test "$EPIC_ROOT" = "$EPIC_REPO_ROOT"
-      if ! test -f "$EPIC_STATE/resource"; then
-        mktemp "$HOME/$EPIC_ID.XXXXXX" > "$EPIC_STATE/resource"
-        if test "$EPIC_ID" != ready; then echo "Enable local access" >&2; exit 75; fi
-      fi
-      test -f "$(cat "$EPIC_STATE/resource")"
-      echo "https://$EPIC_ID.example.org trial-login" > "$EPIC_STATE/doors"
-      cat "$EPIC_STATE/doors"` },
-  { name: "stack-e2e", command: 'test "$(cat "$EPIC_STATE/doors")" = "https://$EPIC_ID.example.org trial-login" && test -f "$(cat "$EPIC_STATE/resource")"' },
-  { name: "stack-down", command: `set -eu
-      test "$EPIC_ROOT" = "$EPIC_REPO_ROOT"
-      if test -f "$EPIC_STATE/resource"; then
-        rm -f "$(cat "$EPIC_STATE/resource")" "$EPIC_STATE/resource" "$EPIC_STATE/doors"
-      fi` },
-];
-const root = repo("store", { files: { "t3.json": JSON.stringify({ scripts }) } });
-const resources = (id) => readdirSync(tmp).filter((file) => file.startsWith(id + "."));
-const start = async (id) => {
-  const branch = `epic/${id}`;
-  const worktree = join(tmp, "o", id);
-  git(root, "worktree", "add", "-qb", branch, worktree);
-  const c = { setup: { places: { root: worktree }, repos: {} }, run: { id } };
-  const repos = [{ repo: "root", head: git(root, "rev-parse", branch) }];
-  const up = () => standUp(c, { branch, repos }, "1").run();
-  const first = await up();
-  assert.equal(first.up.code, id === "ready" ? 0 : 75);
-  const original = resources(id);
-  assert.equal(original.length, 1);
-  if (id === "cancelled") return first.stand;
-  // A service can still write through the descriptor it inherited before the replay.
-  const stale = openSync(addresses(first.stand), "a");
-  const second = await up();
-  writeFileSync(stale, "orphan service");
-  closeSync(stale);
-  assert.doesNotMatch(readFileSync(addresses(second.stand), "utf8"), /orphan/);
-  assert.equal(second.up.code, 0);
-  assert.equal(first.stand.env.EPIC_STATE, second.stand.env.EPIC_STATE);
-  assert.deepEqual(resources(id), original);
-  assert.doesNotMatch(JSON.stringify(second.up), /trial-login/);
-  assert.doesNotMatch(readFileSync(join(tmp, ".t3/workflow-files", id, `stand-${id}/1/stack-up.log`), "utf8"), /trial-login/);
-  return second.stand;
+
+// A product with these stack scripts. `start(id)` brings up the stand of the epic `id`, whose worktree is its own.
+const product = (t, scripts) => {
+  const { dir, repo, cleanup } = sandbox("stand-contract");
+  t.after(cleanup);
+  records.clear();
+  commands.on = null;
+  const root = repo("store", { files: { "t3.json": JSON.stringify({ scripts: Object.entries(scripts).map(([name, command]) => ({ name, command })) }) } });
+  const start = async (id) => {
+    const branch = `epic/${id}`;
+    const worktree = join(dir, "o", id);
+    if (!git(root, "branch", "--list", branch)) git(root, "worktree", "add", "-qb", branch, worktree);
+    const c = { setup: { places: { platform: worktree }, repos: {} }, run: { id }, heads: [], shows: [] };
+    return standUp(c, { branch, repos: [{ repo: "platform", path: root, head: git(root, "rev-parse", branch) }] }, "1").run();
+  };
+  return { dir, start };
 };
-const prefix = join(tmp, ".t3/workflow-files/ready/stand-ready/1/stack-e2e");
-let ready, cancelled;
+const printedBy = (dir, id, file) => join(dir, ".t3/workflow-files", id, `stand-${id}/1`, file);
 
-test("a start repeated after a lost reply finds its resource again, and the stand's login stays out of the journal and the log", async () => {
-  [ready, cancelled] = await Promise.all([start("ready"), start("cancelled"), start("partial")]);
-  assert.match(readFileSync(addresses(ready), "utf8"), /trial-login/);
-  assert.equal(statSync(addresses(ready)).mode & 0o777, 0o600);
+// Every epic but `ready` needs an access of the owner first. The resource is made before that is found out.
+const RESOURCES = {
+  "stack-up": `set -eu
+    test "$STAND_REPO_PLATFORM" = "$PWD"
+    if ! test -f "$STAND_STATE/resource"; then
+      mktemp "$HOME/$STAND_ID.XXXXXX" > "$STAND_STATE/resource"
+      if test "$STAND_ID" != ready; then echo "Enable local access" >&2; exit 75; fi
+    fi
+    test -f "$(cat "$STAND_STATE/resource")"
+    echo "https://$STAND_ID.example.org trial-login" > "$STAND_STATE/doors"
+    cat "$STAND_STATE/doors"`,
+  "stack-e2e": 'test "$(cat "$STAND_STATE/doors")" = "https://$STAND_ID.example.org trial-login" && test -f "$(cat "$STAND_STATE/resource")"',
+  // It runs in a copy of the commit the stand started from.
+  "stack-down": `set -eu
+    test "$STAND_REPO_PLATFORM" = "$PWD"
+    if test -f "$STAND_STATE/resource"; then
+      rm -f "$(cat "$STAND_STATE/resource")" "$STAND_STATE/resource" "$STAND_STATE/doors"
+    fi`,
+};
+const resources = (dir, id) => readdirSync(dir).filter((file) => file.startsWith(`${id}.`));
+
+test("a start repeated after a lost reply finds its resource again, and the stand's login stays out of the journal and the log", async (t) => {
+  const { dir, start } = product(t, RESOURCES);
+  // A run cancelled during the start leaves half a stand: its record is there before the script runs.
+  commands.on = (_file, args, { env }) => {
+    if (args.includes(RESOURCES["stack-up"])) assert.ok(records.has(`stands/${env.STAND_ID}/${env.STAND_ID}`));
+  };
+  await Promise.all(["ready", "partial"].map(async (id) => {
+    const first = await start(id);
+    assert.equal(first.up.code, id === "ready" ? 0 : 75);
+    const made = resources(dir, id);
+    assert.equal(made.length, 1);
+    // A service can still write through the descriptor it inherited before the replay.
+    const stale = openSync(addresses(first.stand), "a");
+    const second = await start(id);
+    writeFileSync(stale, "orphan service");
+    closeSync(stale);
+    assert.equal(second.up.code, 0);
+    assert.equal(first.stand.env.STAND_STATE, second.stand.env.STAND_STATE);
+    assert.deepEqual(resources(dir, id), made);
+    const doors = addresses(second.stand);
+    assert.equal(readFileSync(doors, "utf8"), `https://${id}.example.org trial-login\n`);
+    assert.equal(statSync(doors).mode & 0o777, 0o600);
+    assert.doesNotMatch(JSON.stringify(second.up), /trial-login/);
+    assert.doesNotMatch(readFileSync(printedBy(dir, id, "stack-up.log"), "utf8"), /trial-login/);
+  }));
 });
 
-test("an unavailable log directory neither skips the cleanup nor makes a successful stop look failed (the stands above)", async () => {
-  const partial = join(tmp, ".t3/workflow-files/partial/stand-partial/1");
-  renameSync(partial, partial + ".saved");
-  writeFileSync(partial, "occupied");
-  const stopped = await stopStands("partial").run();
-  assert.match(stopped, /Could not save .*stack-down/);
+test("an unavailable log directory neither skips the cleanup nor makes a successful stop look failed", async (t) => {
+  const { dir, start } = product(t, RESOURCES);
+  const [ready] = await Promise.all([start("ready"), start("partial")]);
+  const logs = dirname(printedBy(dir, "partial", "stack-down.out"));
+  renameSync(logs, `${logs}.saved`);
+  writeFileSync(logs, "occupied");
+  assert.match(await stopStands("partial").run(), /Could not save .*stack-down/);
   assert.ok(!records.has("stands/partial/partial"));
-  assert.deepEqual(resources("partial"), []);
-  assert.equal((await scriptOn(ready, "stack-e2e").run()).code, 0);
+  assert.deepEqual(resources(dir, "partial"), []);
+  assert.equal((await scriptOn(ready.stand, "stack-e2e").run()).code, 0);
 });
 
-test("a stop repeated after a crash before its record was deleted ends clean and leaves another stand up (the stands above)", async () => {
+test("a stop repeated after a crash before its record was deleted ends clean and leaves another stand up", async (t) => {
+  const { dir, start } = product(t, RESOURCES);
+  const [ready] = await Promise.all([start("ready"), start("cancelled")]);
+  const saved = records.get("stands/cancelled/cancelled");
   await stopStands("cancelled").run();
-  assert.deepEqual(resources("cancelled"), []);
-  records.set("stands/cancelled/cancelled", cancelled);
+  assert.deepEqual(resources(dir, "cancelled"), []);
+  records.set("stands/cancelled/cancelled", saved);
   await stopStands("cancelled").run();
   assert.ok(!records.has("stands/cancelled/cancelled"));
-  assert.equal((await scriptOn(ready, "stack-e2e").run()).code, 0);
+  assert.equal((await scriptOn(ready.stand, "stack-e2e").run()).code, 0);
 });
 
-test("a line without a newline stays whole in the private file and bounded in the journal (the stand `ready` above)", async () => {
-  scripts[1].command = "head -c 1000000 /dev/zero | tr '\\0' x; printf end >&2";
-  writeFileSync(join(ready.cwd, "t3.json"), JSON.stringify({ scripts }));
-  const result = await scriptOn(ready, "stack-e2e").run();
+test("the stack scripts get the stand's own variables and none of the server's, but for the GitHub token of the build request, which no command line shows", async (t) => {
+  const { dir, start } = product(t, Object.fromEntries(["stack-build", "stack-up", "stack-e2e", "stack-down"].map((name) =>
+    [name, `env > "$HOME/${name}"${name === "stack-e2e" ? "; exit 3" : ""}`])));
+  const server = { SERVER_ONLY: "server", GH_TOKEN: "synthetic-token", PATH: process.env.PATH, HOME: dir };
+  t.mock.property(process, "env", server);
+  commands.on = (_file, args) => { assert.ok(!args.some((arg) => arg.includes(server.GH_TOKEN))); };
+  const { stand } = await start("bare");
+  const failed = await scriptOn(stand, "stack-e2e").run();
+  assert.equal(failed.said, "exited 3: Command failed (3)");
+  await stopStands("bare").run();
+  const own = ["HOME", "PATH", "STAND_EVIDENCE", "STAND_ID", "STAND_REPO_PLATFORM", "STAND_STATE"];
+  for (const name of ["stack-build", "stack-up", "stack-e2e", "stack-down"]) {
+    const variables = Object.fromEntries(readFileSync(join(dir, name), "utf8").trim().split("\n").map((line) => line.split("=", 2)));
+    const given = Object.keys(variables).filter((key) => !["PWD", "OLDPWD", "SHLVL", "_"].includes(key)).sort(); // the shell's own
+    assert.deepEqual(given, name === "stack-build" ? ["GH_TOKEN", ...own] : own, name);
+    assert.equal(variables.STAND_ID, "bare");
+  }
+});
+
+test("a line without a newline stays whole in the private file and bounded in the journal, and a file that cannot be replaced leaves it readable elsewhere", async (t) => {
+  const { dir, start } = product(t, { "stack-up": "true", "stack-down": "true", "stack-e2e": "head -c 1000000 /dev/zero | tr '\\0' x; printf end >&2" });
+  const { stand } = await start("ready");
+  const result = await scriptOn(stand, "stack-e2e").run();
   assert.equal(result.tail, "x".repeat(2997) + "end");
-  assert.equal(result.said, "exited 0: " + result.tail);
-  assert.equal(statSync(prefix + ".out").size, 1000000);
-  assert.equal(readFileSync(prefix + ".log", "utf8"), "end");
-});
-
-test("a failed rename leaves the original bytes readable and the exit status untouched (the script above)", async () => {
-  rmSync(prefix + ".log");
-  mkdirSync(prefix + ".log");
-  const failed = await scriptOn(ready, "stack-e2e").run();
-  assert.equal(failed.code, 0);
-  const path = /Could not save .*stack-e2e.log.*Inspect (.*)\./.exec(failed.tail)[1];
-  assert.equal(readFileSync(path, "utf8"), "end");
-  await stopStands("ready").run();
-  assert.deepEqual(resources("ready"), []);
+  assert.equal(result.said, `exited 0: ${result.tail}`);
+  assert.equal(statSync(printedBy(dir, "ready", "stack-e2e.out")).size, 1000000);
+  const log = printedBy(dir, "ready", "stack-e2e.log");
+  assert.equal(readFileSync(log, "utf8"), "end");
+  rmSync(log);
+  mkdirSync(log);
+  const unsaved = await scriptOn(stand, "stack-e2e").run();
+  assert.equal(unsaved.code, 0);
+  assert.equal(readFileSync(/Could not save .*stack-e2e.log.*Inspect (.*)\./.exec(unsaved.tail)[1], "utf8"), "end");
 });

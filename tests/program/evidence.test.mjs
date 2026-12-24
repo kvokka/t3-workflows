@@ -1,15 +1,16 @@
-// A hook may change the index even when it exits successfully.
+// Evidence is published exactly as it was captured: a Git hook may change the index even when it exits successfully.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { git } from "../support/runtime.mjs";
 import { sandbox } from "../support/repos.mjs";
+import { git } from "../support/runtime.mjs";
 
-const { commitEvidence, evidence } = await import("../../workflows/src/program/evidence.mjs");
-const { dir, cleanup } = sandbox("qa-hook");
+const { commitEvidence } = await import("../../workflows/src/evidence/publish.mjs");
+const { evidence } = await import("../../workflows/src/program/qa.mjs");
+const { dir, cleanup } = sandbox("evidence");
 after(cleanup);
-const folder = join(dir, "o", "demo");
+const folder = join(dir, "captured");
 const hooks = join(dir, "hooks");
 mkdirSync(folder, { recursive: true });
 mkdirSync(hooks);
@@ -17,7 +18,7 @@ git(dir, "config", "--global", "core.hooksPath", hooks);
 const shot = "capture.txt";
 writeFileSync(join(folder, shot), "seen\n");
 writeFileSync(join(folder, "second.txt"), "second");
-const hashes = await evidence(folder, [{ shot, bytes: 5 }, { shot: "second.txt", bytes: 6 }], true).run();
+const hashes = await evidence(folder, [{ shot, bytes: 5 }, { shot: "second.txt", bytes: 6 }]).run();
 
 for (const change of [
   "echo unrelated > report.txt && git add report.txt",

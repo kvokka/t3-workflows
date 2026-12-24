@@ -1,37 +1,33 @@
-// A standalone loop reads committed gates and can use the checks of a separate root.
+// A loop on a real project: the gate it reads from the commit, the branch and the base it holds its coder to, and when
+// repeated work counts as no progress.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { after, test } from "node:test";
-import { fakeAgent, git, records } from "../support/runtime.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { after, beforeEach, test } from "node:test";
+import { GATE, sandbox } from "../support/repos.mjs";
+import { commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
-const { dir: tmp, cleanup } = sandbox("loop-project");
+const { dir: tmp, repo, cleanup } = sandbox("loop-project");
 after(cleanup);
-process.env.HOME = tmp;
 process.env.TMPDIR = join(tmp, "scratch");
 mkdirSync(process.env.TMPDIR);
-process.env.PATH = tmp + ":" + process.env.PATH;
-const project = join(tmp, "o/worker");
-const root = join(tmp, "o/root");
 const write = (cwd, name, text) => writeFileSync(join(cwd, name), text);
 const commit = (cwd) => {
   git(cwd, "add", ".");
-  git(cwd, "commit", "-qm", "test: configure checks");
+  git(cwd, "commit", "--allow-empty", "-qm", "test: change the project");
   return git(cwd, "rev-parse", "HEAD");
 };
-const scripts = (cwd, ...scripts) => write(cwd, "t3.json", JSON.stringify({ scripts }));
 const calls = [];
-let code;
-let review;
+let project, code, review, made = 0;
+beforeEach(() => {
+  records.clear();
+  project = repo(`worker-${++made}`, { files: { "t3.json": GATE } });
+});
 T3.agent = fakeAgent((name, { brief }) => {
   calls.push(name);
   if (name.startsWith("reviewer")) review = brief;
-  if (!name.startsWith("coder")) assert.doesNotMatch(brief, /git clone --shared|Export EPIC_ROOT/);
-  const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [], ...code(brief) }
-    : name.startsWith("reviewer") ? { score: 9, findings: [], review: "done", observations: [] } : "summary";
+  const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [], ...code() }
+    : name.startsWith("reviewer") ? { score: 9, findings: [], review: "done", observations: [] } : { summary: "summary" };
   return { outcome: "done", value };
 });
 T3.stop = (reason) => Effect.fail(new Error(reason));
@@ -47,24 +43,10 @@ const run = async (id, options, coder = () => ({})) => {
     await loop.onEnd(input, { id, outcome: "completed" }).run();
   }
 };
-writeFileSync(join(tmp, "t3"), `#!/bin/sh
-test "$*" = "workflow show member --json" || exit 1
-echo '{"run":{"workflow":"review-loop","status":"completed"},"steps":[]}'`, { mode: 0o755 });
-for (const cwd of [root, project]) {
-  mkdirSync(cwd, { recursive: true });
-  git(cwd, "init", "-qb", "main");
-  git(cwd, "config", "user.name", "t");
-  git(cwd, "config", "user.email", "t@example.org");
-}
-const worktree = join(tmp, "o/linked");
-const cli = fileURLToPath(new URL("../../workflows/bin/check-project.mjs", import.meta.url));
-const select = (ref, ...args) => spawnSync(process.execPath, [cli, "--base", ref, "--member", worktree, ...args],
-  { cwd: root, encoding: "utf8" });
-let head, unrelated, verify, memberHead, shared; // the root and its member, from the scenario that makes them on
 
 test("a gate that git ignores is no gate, and a command the input gives runs in its place", async () => {
+  git(project, "rm", "-q", "--cached", "t3.json");
   write(project, ".gitignore", "t3.json\n");
-  scripts(project, { name: "ci", command: "true" });
   commit(project);
   await assert.rejects(run("ignored"), /No CI command.*t3.json.*pass "ci"/s);
   assert.deepEqual(calls, []);
@@ -75,7 +57,7 @@ test("a gate that git ignores is no gate, and a command the input gives runs in 
 test("a repeated failure costs one retry: changing times, log paths and prose do not grant more", async () => {
   const failing = 'echo attempt >> "$HOME/ci-history"; echo "error: no fonts after $$ms"; exit 8';
   await assert.rejects(run("red", { ci: failing, ciCycles: 15 }, () => ({ report: "attempt " + calls.length })),
-    /no progress.*ci.*exit 8.*2\/15.*0\/3/);
+    /no progress.*CI.*exit 8.*2\/15.*0\/3/);
   assert.deepEqual(calls, ["coder-1", "coder-2", "summary"]);
   assert.equal(readFileSync(join(tmp, "ci-history"), "utf8"), "attempt\nattempt\n");
   const evidence = records.get("review-loop/runs/red").evidence;
@@ -116,16 +98,15 @@ test("a branch that changes while the coder waits for a slot stops the run befor
     return within(pool, options, run);
   };
   try {
-    await assert.rejects(run("waiting", { ci: "true" }), /Expected main.*personal-work/);
+    await assert.rejects(run("waiting"), /Expected main.*personal-work/);
     assert.deepEqual(calls, []);
   } finally {
     T3.within = within;
   }
-  git(project, "switch", "-q", "main");
 });
 
 test("a coder that replaces the base commit stops the run before the review, whatever its branch and checks say", async () => {
-  await assert.rejects(run("amend", { ci: "true" }, () => {
+  await assert.rejects(run("amend", {}, () => {
     git(project, "commit", "--amend", "--allow-empty", "-qm", "rewrite base");
   }), /does not descend/);
   assert.ok(!calls.includes("reviewer-1"));
@@ -146,90 +127,27 @@ test("a gate or a requested check that switches the branch stops the run before 
 });
 
 test("a gate the coder takes out of the commit ends the run after that round", async () => {
-  write(project, ".gitignore", "");
-  commit(project);
   await assert.rejects(run("removed", {}, () => {
-    git(project, "rm", "--cached", "t3.json");
+    git(project, "rm", "-q", "--cached", "t3.json");
     write(project, ".gitignore", "t3.json\n");
     commit(project);
   }), /No CI command.*t3.json/s);
   assert.deepEqual(calls, ["coder-1", "summary"]);
 });
 
-test("the selection of a member takes a root commit or branch that lists it and a clean worktree", () => {
-  write(root, "epic.json", '{"repos":{"root":{"path":"."},"worker":{"path":"../worker"}}}');
-  write(root, "check", "exit 0");
-  head = commit(root);
-  write(root, "check", "exit 9");
-  write(root, "epic.json", '{"repos":{"root":{"path":"."}}}');
-  unrelated = commit(root);
-  verify = `test "$EPIC_ROOT_SHA" = "${head}" && test "$(git -C "$EPIC_ROOT" rev-parse HEAD)" = "$EPIC_ROOT_SHA" && sh "$EPIC_ROOT/check"`;
-  write(project, ".gitignore", "");
-  write(project, "source", "dirty");
-  scripts(project, { name: "ci", command: "exit 1" });
-  commit(project);
-  git(project, "worktree", "add", "-qb", "work", worktree);
-  scripts(worktree, { name: "ci", command: verify }, {
-    name: "ci-fix", command: `${verify} && { grep -q clean source || { echo clean >source && git add source; }; }`,
+test("a continuation can move the review base forward to the work of the run before, and never behind the base it was given", async () => {
+  const before = git(project, "rev-parse", "HEAD");
+  const base = commit(project);
+  let head;
+  await run("first", {}, () => {
+    head = commit(project);
+    return {};
   });
-  memberHead = commit(worktree);
-  // Neither the shared branch nor its commit exists in the member. The root's main
-  // checkout has moved to a map that no longer lists the member.
-  git(root, "branch", "rules-v2", head);
-  assert.match(select("HEAD").stderr, /is not a member/);
-  assert.match(select(head, "--launch", "epic", "--t3").stderr, /Use --member/);
-  for (const ref of ["rules-v2", head]) {
-    const selected = select(ref);
-    assert.equal(selected.status, 0, selected.stderr);
-    assert.deepEqual(JSON.parse(selected.stdout), { project, worktree, memberHead, shared: { root, head } });
-  }
-  scripts(worktree, { name: "ci", command: "changed" });
-  assert.match(select(head).stderr, /clean member worktree/);
-  git(worktree, "restore", "t3.json");
-  assert.equal(select(head, "--ci", verify).status, 0);
-});
-
-test("a root that does not list that member, is no full SHA or names no commit stops the run before any session", async () => {
-  git(project, "config", "core.hooksPath", tmp);
-  writeFileSync(join(tmp, "pre-commit"), `#!/bin/sh
-unset $(git rev-parse --local-env-vars)
-${verify} && echo "$EPIC_ROOT_SHA" >> "$HOME/hooks"`, { mode: 0o755 });
-  for (const [invalid, error] of [[unrelated, /is not a member/], ["HEAD", /full root commit SHA/], ["0".repeat(40), /names no commit/]]) {
-    await assert.rejects(run("missing", { worktree, shared: { root, head: invalid } }), error);
-    assert.deepEqual(calls, []);
-  }
-});
-
-test("a check missing from that root fails the same way under each temporary root, which is no progress", async () => {
-  ({ shared } = JSON.parse(select(head).stdout));
-  await assert.rejects(run("missing-check", { worktree, shared, ciCycles: 4, ci: 'sh "$EPIC_ROOT/checks/jobs"' }),
-    /no progress.*2\/4/);
-  assert.deepEqual(calls, ["coder-1", "coder-2", "summary"]);
-});
-
-test("the loop of that member runs its gate, fix, hook and requested check at the pinned root, and its continuation keeps the root", async () => {
-  const result = await run("member", { worktree, shared }, (brief) => {
-    assert.ok(brief.includes(root) && brief.includes(`EPIC_ROOT_SHA=${head}`));
-    return { checks: [{ command: `${verify} && echo "$EPIC_ROOT_SHA" > "$HOME/request"`, why: "shared" }] };
-  });
-  assert.equal(result.disposition, "passed");
-  assert.equal(result.rootHead, head);
-  assert.ok(review.includes(`\`${root}\` at \`${head}\``));
-  assert.deepEqual(records.get("review-loop/runs/member").shared, shared);
-  assert.equal(git(worktree, "show", "HEAD:source"), "clean");
-  for (const name of ["hooks", "request"]) assert.equal(readFileSync(join(tmp, name), "utf8"), head + "\n");
-  assert.equal((await run("more", { worktree, continue: "member" })).rootHead, head);
-});
-
-test("the commit of that loop's fix advances the review base: a continuation cannot go back before it", async () => {
-  // The fixer's commit advances the review base for a stand repair. Going back would
-  // let a later coder replace the branch and discard the saved base.
-  const repaired = git(worktree, "rev-parse", "HEAD");
-  assert.notEqual(repaired, memberHead);
-  const next = { worktree, continue: "member" };
-  await assert.rejects(run("back", { ...next, base: memberHead + "^" }), /does not descend/);
+  assert.equal(records.get("review-loop/runs/first").base, base);
+  commands.runs.first = { run: { workflow: "review-loop", status: "completed" }, steps: [] };
+  await assert.rejects(run("back", { continue: "first", base: before }), /does not descend/);
   assert.deepEqual(calls, []);
   assert.ok(!records.has("review-loop/runs/back"));
-  assert.equal((await run("forward", { ...next, base: repaired })).disposition, "passed");
-  assert.equal(records.get("review-loop/runs/forward").base, repaired);
+  assert.equal((await run("forward", { continue: "first", base: head })).disposition, "passed");
+  assert.equal(records.get("review-loop/runs/forward").base, head);
 });

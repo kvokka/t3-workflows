@@ -1,44 +1,39 @@
-// What review-loop.mjs runs on: the agents it starts and their time, its input, the results of its sessions
-// and the place it works in.
-import { Model } from "../settings/roles.mjs";
-import { DESCRIPTION, Proposal, validPair } from "../evidence/comparison.mjs";
-import { loopFields } from "../runs/results.mjs";
-import { Waited } from "../runs/runs.mjs";
-import { Findings, validFindings } from "../sessions/findings.mjs";
-import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./board.mjs";
+// What a review loop runs on: its input, the results of its sessions and the place it works in.
 import { Check } from "../ci/ci.mjs";
+import { Comparison, DESCRIPTION, Proposal, validPair } from "../evidence/comparison.mjs";
+import { limitFields } from "../runs/results.mjs";
+import { Parent } from "../runs/runs.mjs";
+import { Findings, validFindings } from "../sessions/findings.mjs";
+import { Choices, Settings } from "../settings/run.mjs";
+import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./board.mjs";
 
 const S = Schema;
 
-export const CODER_TIMEOUT = "2 hours";
-export const REVIEWER_TIMEOUT = "1 hour";
-// How long a session may stay silent between turns (it waits for its background work) before it is asked for its result.
-export const LOOP_QUIET = "30 minutes";
-
-const shared = S.optional(S.Struct({ root: S.String, head: S.String }));
 export const Payload = S.Struct({
-  project: S.String, // the root checkout of a repository registered as a T3 project
-  thread: S.optional(S.String), // the starting thread identifies the workspace and the report
+  project: S.String, // the main checkout of a repository registered as a T3 project
+  task: S.optional(S.String), // the task; with `continue`, a follow-up to it
+  thread: S.optional(S.String), // the starting thread: its place is where the run works, and it holds the report
   worktree: S.optional(S.String), // the folder the run works in, instead of the place of `thread`
-  branch: S.optional(S.String), // the branch a program lends to a build or a stand repair
-  shared, // the main checkout and pinned commit from standalone member preflight
-  // The wave gives the session its selection of rules and the loop a way to check all of them.
-  epic: S.optional(S.Struct({
-    head: S.optional(S.String), // accepted plan or seam commit, until a loop has saved its own checkpoint
-    id: S.String, repo: S.String, working: S.Array(S.String), rules: S.String, rulesRoot: S.String,
-    rootHead: S.String, rulesStamp: S.String, gaps: Gaps,
-  })),
-  waited: S.optional(Waited), // the run that waits for this one (`child` of lib/runs.mjs)
-  issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
-  watcher: S.optional(S.String), // the parent thread under which T3 keeps question notices
-  task: S.optional(S.String), // a task, a standalone follow-up or the program's stand report
-  begun: S.optional(S.String), // private handoff from a restarted epic or program
-  followUps: S.optional(S.Array(S.Struct({ source: S.Literals(["owner", "epic"]), text: S.String }))),
-  continue: S.optional(S.String), // an ended run of review-loop to go on from
-  ci: S.optional(S.String), // one-off command for a standalone run. Projects define the full gate in t3.json
   base: S.optional(S.String), // the commit the work is reviewed from; default: HEAD at the start, or the base of `continue`
-  ...loopFields,
-  summarizer: S.optional(Model),
+  continue: S.optional(S.String), // an ended run to go on from
+  ci: S.optional(S.String), // a command for this run in place of the project's script
+  issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
+  ...limitFields,
+  roles: S.optional(Choices),
+  settings: S.optional(Settings), // of the run that starts this one
+  // Set by the run that starts this one and waits for it: the branch it lends, the revision file of the sessions,
+  // private notes on earlier work, follow-ups to a `continue`, and the part in an epic.
+  parent: S.optional(S.Struct({
+    ...Parent.fields,
+    branch: S.String,
+    refs: S.optional(S.String),
+    begun: S.optional(S.String),
+    followUps: S.optional(S.Array(S.Struct({ source: S.Literals(["owner", "epic"]), text: S.String }))),
+    epic: S.optional(S.Struct({
+      head: S.optional(S.String), // the accepted plan or seam commit, until a loop has saved its own checkpoint
+      id: S.String, repo: S.String, working: S.Array(S.String), platform: S.String, gaps: Gaps,
+    })),
+  })),
 });
 
 const Observations = S.Array(S.Struct({
@@ -75,6 +70,9 @@ export const coderResult = (epic, shown) =>
       return epic ? validDeclaration(epic, shown, value) : true;
     }));
 
+export const SummaryResult = S.Struct({ summary: S.String })
+  .check(S.makeFilter(({ summary }) => !!summary.trim() || "Give the summary its text."));
+
 export const ReviewResult = S.Struct({
   publishComparison: S.optional(S.Boolean),
   score: S.Number,
@@ -88,5 +86,17 @@ export const ReviewResult = S.Struct({
 }));
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
-export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String, shared };
+export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String };
 export const Setup = S.Struct({ ...locationFields, project: S.String });
+
+// What the loop leaves for the run that waits for it.
+export const LoopResult = S.Struct({
+  disposition: S.Literals(["passed", "stopped"]),
+  outcome: S.String,
+  worktree: S.NullOr(S.String),
+  branch: S.NullOr(S.String),
+  head: S.NullOr(S.String),
+  comparison: S.optional(Comparison),
+  score: S.NullOr(S.Number),
+  summary: S.NullOr(S.String),
+});

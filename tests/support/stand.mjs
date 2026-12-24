@@ -1,91 +1,127 @@
-// The stand of a program's milestone for lib/program-stand*.test.mjs: a disposable repository with its own stack
-// scripts, with GitHub and T3 played. A scenario sets in `play` what its loops do, what QA gives and which step is cut.
+// The stand of a program's milestone, for the tests of its check (`checkOf`) and of what becomes of it (`settle`): each
+// test gets a product of its own with its stack scripts, GitHub and T3 played, and a journal it can replay.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { commands, fakeAgent, fakeStart, fakeStep, records } from "./runtime.mjs";
-import { sandbox } from "./repos.mjs";
+import { dirname, join } from "node:path";
+import { fakeGitHub } from "./github.mjs";
+import { mapOf, sandbox } from "./repos.mjs";
+import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 
-// GitHub, played: a milestone is a sub-issue of the program's issue, closed with its record as its last comment.
-export const ISSUE = "https://github.com/o/product/issues/1";
-const said = {}; // each issue's comments
-export const closed = {}; // the reason each milestone's issue was closed with
-commands.gh = (args) => {
-  const [kind, verb, issue] = args;
-  if (kind === "repo") return "https://github.com/o/product";
-  if (verb === "comment") return (said[issue] ??= []).push({ body: args.at(-1), viewerDidAuthor: true }), "comment";
-  if (verb === "close") return closed[issue] = args.at(-1), "";
-  const url = args.find((a) => a.startsWith("url=")).slice(4);
-  const milestones = Object.entries(closed).map(([url, reason]) => ({
-    url, viewerDidAuthor: true, state: "CLOSED", stateReason: reason === "completed" ? "COMPLETED" : "NOT_PLANNED",
-    body: `<!-- t3 program p m${url.split("/m").at(-1)} -->`, comments: { nodes: (said[url] ?? []).slice(-1) },
+const { checkOf } = await import("../../workflows/src/program/stand.mjs");
+const { settle } = await import("../../workflows/src/program/merge.mjs");
+const { MAP } = await import("../../workflows/src/project/platform.mjs");
+const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+const prompts = await readPrompts("program", ["qa", "e2e", "e2e-red", "stand-red"], "English").run();
+const settings = settingsFrom("", "settings.toml");
+
+export const URL = "https://github.com/o/shop";
+export const ISSUE = `${URL}/issues/1`;
+export const PROGRAM = "program/p";
+// What the plan asks QA for, and checks of it in the given states, each with the evidence `stand` leaves.
+export const scenarios = [{ id: "export", action: "Export orders" }];
+export const states = (...all) => all.map((state) => ({ id: "export", expected: "A file", state, seen: "s",
+  ...(state === "blocked" ? { shot: "", bytes: 0 } : { shot: "export.txt", bytes: 4 }) }));
+// Stack scripts of a stand that comes up and goes down.
+export const UP = { "stack-up": "true", "stack-down": "true" };
+
+// The product `o/shop` with the given members, on its program's branch, which is on origin too. Fields of the result:
+// - `dir`: HOME of the test; `root`: the checkout of the platform, where its milestones are built; `repos`: those of the
+//   members; `git(...args)`, `commit(file, text)` and `scripts(all)`: Git in the platform, and its stack scripts replaced;
+// - `hub`: GitHub; `journal`: the steps that settled; `restart()`: what follows is a new pass of the run over them;
+// - `milestone(n, plan, scripts)`: the context and the build's result of milestone `n`, built with these stack scripts; it
+//   begins a run of its own;
+// - `check({ c, stored }, build, from)` and `settle({ c }, end, answer, more)`: one after the other they are one pass, in
+//   which no step may have the name of another. `answer(spec, name, details)` is the owner's choice, null none.
+// A scenario sets `loops` (by the name of its step, what a review loop does; it gives whether the loop passed, or fields
+// of its result), `qa` (the checks of QA, or a function `(folder, name)` for them, which finds `export.txt` written) with
+// its `report`, and `before` and `after` (by the name of a step, what happens around its body). It reads the inputs of
+// the loops in `started` and the briefs of the sessions in `briefs`.
+export const stand = (t, { members = [] } = {}) => {
+  const { dir, repo, cleanup } = sandbox("stand");
+  t.after(cleanup);
+  records.clear();
+  Object.assign(commands, { on: null, threads: {}, runs: {} });
+  const files = members.length ? { [MAP]: mapOf(...members) } : {};
+  const root = repo("shop", { branch: PROGRAM, files, origin: true });
+  const repos = Object.fromEntries(members.map((name) => [name, repo(name, { branch: PROGRAM, origin: true })]));
+  const places = { platform: root, ...repos };
+  const bases = Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
+  const history = replay();
+  const s = { dir, root, repos, hub: fakeGitHub(URL), journal: history.journal, restart: () => { history.run(Effect.void); },
+    loops: {}, qa: states("pass"), report: "What a user gets", before: {}, after: {}, started: {}, briefs: {} };
+
+  const around = (run) => (name, options, body) => run(name, options, Effect.gen(function* () {
+    s.before[name]?.();
+    const value = yield* body;
+    s.after[name]?.();
+    return value;
   }));
-  return { data: { resource: { comments: { nodes: said[url] ?? [], pageInfo: { hasNextPage: false } }, subIssues: { nodes: milestones } } } };
-};
-
-export let steps = new Set(); // the names of a run's steps, each used once
-// What a scenario plays: a loop by its step (what it does in the repository, and whether it passes), the checks QA
-// gives, the step that runs out of time, and what happens before a step.
-export const play = { loops: {}, qa: [], cut: undefined, beforeStep: undefined };
-const step = (name, _options, body) => Effect.promise(() => {
-  assert.ok(!steps.has(name), `two steps ${name}`);
-  steps.add(name);
-  play.beforeStep?.(name);
-  return name === play.cut ? { said: "timeout", code: 124, timedOut: true, tail: "time limit" } : body.exit();
-});
-export let brief;
-const built = [{ id: "b4", key: "p/m4", workflow: "review-loop" }]; // the runs that built the program's milestones
-export let started = {}; // the input each was started with
-Object.assign(T3, {
-  step: fakeStep(step),
-  agent: fakeAgent((_, session) => {
-    brief = session.brief;
+  T3.step = Object.assign(around(T3.step), { try: around(T3.step.try) });
+  const runs = [];
+  T3.runs = ({ workflow }) => Effect.succeed(runs.filter((r) => r.workflow === workflow).reverse());
+  T3.start = fakeStart(({ name: workflow }, input, { key }) => {
+    const id = key.split("/").at(-1);
+    assert.ok(s.loops[id], `unexpected run ${id}`);
+    s.started[id] = input;
+    const result = s.loops[id]();
+    records.set(`run-results/${id}`, { disposition: result ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report of ${id}`,
+      worktree: input.worktree, branch: s.git("branch", "--show-current"), head: s.git("rev-parse", "HEAD"), ...(typeof result === "object" && result) });
+    runs.push({ id, key, workflow, title: id, status: "completed", endedAt: "then" });
+    return { runId: id };
+  });
+  T3.agent = history.agent((name, { brief }) => {
+    assert.ok(!(name in s.briefs), `${name} ran twice`);
+    s.briefs[name] = brief;
     const folder = /file under `([^`]+)`/.exec(brief)[1];
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "export.txt"), "CSV\n");
-    return { outcome: "done", value: { checks: play.qa, report: "" } };
-  }),
-  runs: ({ workflow }) => Effect.succeed(built.filter((r) => r.workflow === workflow).reverse()),
-  start: fakeStart(({ name: workflow }, input, { key }) => {
-    const name = key.split("/").at(-1);
-    started[name] = input;
-    built.push({ id: name, key, workflow, title: name, status: "completed", endedAt: "then" });
-    const passed = play.loops[name]();
-    records.set(`run-results/${name}`, {
-      disposition: passed ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report from ${name}`,
-      worktree: input.worktree, branch: git("branch", "--show-current"), head: name === "e2e-write-12" ? "other" : git("rev-parse", "HEAD"),
-    });
-    return { runId: name };
-  }),
-});
-const { checkOf } = await import("../../workflows/src/program/stand.mjs");
+    return { outcome: "done", value: { checks: typeof s.qa === "function" ? s.qa(folder, name) : s.qa, report: s.report } };
+  });
 
-export const scenarios = [{ id: "export", action: "Export orders" }];
-export const states = (...all) => all.map((state) => ({ id: "export", expected: "e", state, seen: "s", bytes: state === "blocked" ? 0 : 4, shot: state === "blocked" ? "" : "export.txt" }));
-export const { dir: tmp, cleanup } = sandbox("program-stand");
-export const root = join(tmp, "o", "product");
-mkdirSync(root, { recursive: true });
-const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
-const { qa: qaPrompt } = await readPrompts("program", ["qa"]).run();
-Object.assign(process.env, { TMPDIR: tmp, HOME: tmp, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
-export const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-export const commit = (file, text) => (writeFileSync(join(root, file), text), git("add", "-A"), git("commit", "-qm", file), git("rev-parse", "HEAD"));
-export const scripts = (all) => commit("t3.json", JSON.stringify({ scripts: Object.entries({ ci: "true", ...all }).map(([name, command]) => ({ name, command })) }));
-export const id = tmp.split("-").at(-1); // names the files the stands leave in the temporary folder
-// A run's context for milestone `n`, its branch checked out with the stack scripts `all`, and the build it ended with.
-export const run = (n, milestone, all) => {
-  steps = new Set();
-  started = {};
-  git("switch", "-q", "program/p");
-  git("switch", "-qc", `milestone/${id}-m${n}`);
-  const head = scripts({ ...all, m: `${n}` });
-  const prompts = { qa: qaPrompt, e2e: "", "e2e-red": "", "stand-red": "" };
-  const c = { input: { root }, run: { id: `run${n}` }, id: "p", branch: "program/p", n, m: `m${n}`, headline: "h", issue: ISSUE, ticket: `${ISSUE}/m${n}`, setup: { places: { root }, repos: {} }, milestone: { title: "t", task: "", ...milestone }, prompts, shows: [], heads: [] };
-  return { c, stored: { disposition: "passed", outcome: "built", branch: `milestone/${id}-m${n}`, repos: [{ repo: "root", path: root, worktree: root, head }], summary: "" } };
+  s.git = (...args) => git(root, ...args);
+  s.commit = (file, text) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+    s.git("add", "--", file);
+    s.git("commit", "-qm", file);
+    return s.git("rev-parse", "HEAD");
+  };
+  s.scripts = (all) => s.commit("t3.json", JSON.stringify({ scripts: Object.entries(all).map(([name, command]) => ({ name, command })) }));
+  s.milestone = (n, plan, scripts) => {
+    history.journal.clear();
+    s.restart();
+    const branch = `milestone/p-m${n}`;
+    for (const path of Object.values(places)) {
+      git(path, "switch", "-q", PROGRAM);
+      git(path, "switch", "-qc", branch);
+    }
+    s.scripts({ ci: `echo milestone ${n}`, ...scripts });
+    const ticket = s.hub.issue(`${URL}/issues/${n + 1}`, { parent: ISSUE, viewerDidAuthor: true, body: `<!-- t3 program p m${n} -->` }).url;
+    return {
+      c: { input: { project: root }, run: { id: `run${n}` }, settings, id: "p", branch: PROGRAM, n, m: `m${n}`, headline: "Shop", issue: ISSUE, ticket,
+        setup: { places, repos, bases, loop: !members.length, left: null }, milestone: { title: "Export", task: "Export the orders", ...plan },
+        prompts, shows: [], heads: [], where: "" },
+      stored: { disposition: "passed", outcome: "built", branch, summary: "Orders are exported",
+        repos: Object.entries(places).map(([repo, path]) => ({ repo, path, worktree: path, head: git(path, "rev-parse", "HEAD") })) },
+    };
+  };
+  s.check = ({ c, stored }, build, from) => checkOf(c, { runId: "built" }, stored, build, from).run();
+  // As program.mjs hands the outcome of the check on.
+  s.settle = ({ c }, end, answer = (spec) => assert.fail(`unexpected question: ${spec.title}`), more) => {
+    const { failed, blocked, stored } = end;
+    const fell = stored.disposition === "passed" && (failed || blocked !== null);
+    return settle({
+      ...c, ...end, changes: end.next.changes, fell, passed: stored.disposition === "passed" && !fell, round: 0, outcome: "its outcome",
+      publish: () => Effect.succeed(""), status: () => Effect.void, end: (reason) => Effect.succeed({ choice: "stop", reason }),
+      asking: (name, spec, details) => Effect.sync(() => {
+        const choice = answer(spec, name, details);
+        return choice && { value: typeof choice === "string" ? { choice } : choice };
+      }),
+      ...more,
+    }).run();
+  };
+  // The program's branch in the platform.
+  s.merged = () => s.git("rev-parse", PROGRAM);
+  return s;
 };
-export const check = ({ c, stored }, build) => checkOf(c, { runId: "b" }, stored, build).run();
-git("init", "-q", "-b", "program/p");
-git("init", "-q", "--bare", root + ".git");
-git("remote", "add", "origin", root + ".git");
-records.set("program/p/bases", { root: { path: ".", head: commit("f", "0") } });

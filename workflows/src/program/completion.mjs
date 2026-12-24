@@ -1,15 +1,17 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { dirname, join } from "node:path";
-import { goalPath } from "../project/map.mjs";
+import { checkedGate, ciOfProject } from "../ci/ci.mjs";
+import { finalCI, passedCI } from "../ci/final.mjs";
+import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
 import { step } from "../engine/step.mjs";
-import { rootAt } from "../epic/rules.mjs";
-import { finalCI, outdated, passedCI } from "../ci/final.mjs";
-import { checkedGate, ciOfProject } from "../ci/ci.mjs";
-import { checkMap } from "./places.mjs";
+import { bullets } from "../engine/text.mjs";
+import { git } from "../git/tree.mjs";
 import { retirement } from "../planning/changes.mjs";
-import { bullets } from "../sessions/prompts.mjs";
-import { exec, git } from "../engine/shell.mjs";
+import { goalPath, PRD, ROADMAP } from "../project/goal.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { onBranch } from "../runs/ownership.mjs";
+import { checkMap } from "./places.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
 
@@ -18,26 +20,26 @@ const blob = (path, spec) =>
   Effect.flatMap(exec("git", ["cat-file", "blob", spec], path), (r) =>
     r.code === 0 ? Effect.succeed(r.stdout) : refuse(`Cannot read ${spec} (git cat-file exited ${r.code}).`));
 
-// Links relative to their page or to the root, including reference definitions. The roadmap and agent
+// Links relative to their page or to the root of the repository, including reference definitions. The roadmap and agent
 // instructions can also point to the goal by name. A rule about the PRD lifecycle can still mention the name.
-const pointers = (root, ref, roadmap) =>
+const pointers = (cwd, ref) =>
   Effect.gen(function* () {
-    const found = yield* exec("git", ["grep", "-IlzF", "PRD.md", ref, "--", "*.md", `:(literal)${roadmap}`], root);
+    const found = yield* exec("git", ["grep", "-IlzF", PRD, ref, "--", "*.md"], cwd);
     if (found.code === 1) return [];
     if (found.code !== 0) return yield* refuse(found.out.trim());
     const left = [];
     for (const spec of found.stdout.split("\0").filter(Boolean)) {
       const file = spec.slice(ref.length + 1);
-      const text = yield* blob(root, spec);
+      const text = yield* blob(cwd, spec);
       const links = text.matchAll(/(?:\]\(|^ *\[[^\]]+\]:)\s*<?([^\s<>()#?]*PRD\.md)(?=[#?>)\s]|$)/gm);
-      const linked = [...links].some(([, link]) => join(link.startsWith("/") ? "." : dirname(file), link) === "PRD.md");
-      const named = [roadmap, "AGENTS.md", "CLAUDE.md"].includes(file) && /(?:^|[\s`'"])(?:\.\.?\/)*PRD\.md\b/m.test(text);
+      const linked = [...links].some(([, link]) => join(link.startsWith("/") ? "." : dirname(file), link) === PRD);
+      const named = [ROADMAP, "AGENTS.md", "CLAUDE.md"].includes(file) && /(?:^|[\s`'"])(?:\.\.?\/)*PRD\.md\b/m.test(text);
       if (linked || named) left.push(file);
     }
     return left;
   });
 
-export const prdGoal = ({ root, goal }) => goalPath(root, goal) === "PRD.md";
+export const prdGoal = ({ project, goal }) => goalPath(project, goal) === PRD;
 
 const Revisions = Schema.Record(Schema.String, Schema.String);
 export const Goal = Schema.NullOr(Schema.Struct({ coverage: Schema.String, heads: Revisions, prdDiff: Schema.optional(Schema.String) }));
@@ -53,15 +55,15 @@ export const verifyGoal = ({ setup, branch }, { heads }) =>
 
 export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdSource }, heads) =>
   Effect.gen(function* () {
-    const root = setup.worktree;
+    const cwd = setup.worktree;
     if (!done) {
       // If a retry uncovers unfinished work after retirement, the next planner still needs the goal.
-      if (!(yield* blob(root, `${heads.root}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
+      if (!(yield* blob(cwd, `${heads[PLATFORM]}:PRD.md`)).trim()) return yield* refuse("Restore the open goal in PRD.md before planning more work.");
       return null;
     }
     if (!note.trim()) return yield* refuse("Give the owner a nonempty final note.");
     if (!coverage?.length) return yield* refuse("Give coverage for each goal criterion.");
-    const ref = heads.root;
+    const ref = heads[PLATFORM];
     const files = new Map();
     const evidence = [];
     for (const { criterion, repo, file, line } of coverage) {
@@ -74,52 +76,43 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
     }
     let prdDiff;
     if (prdGoal(input)) {
-      if (yield* git(root, "ls-tree", ref, "--", "PRD.md")) return yield* refuse(`PRD.md is still on ${branch}.`);
-      const retired = yield* retirement(root, setup.bases.root, ref);
+      if (yield* git(cwd, "ls-tree", ref, "--", "PRD.md")) return yield* refuse(`PRD.md is still on ${branch}.`);
+      const retired = yield* retirement(cwd, setup.bases[PLATFORM], ref);
       if (!retired) return yield* refuse(`No retirement of PRD.md found on ${branch}.`);
-      const source = yield* git(root, "rev-parse", `${retired}^`);
-      if (source !== prdSource || !(yield* blob(root, `${source}:PRD.md`)).trim())
+      const source = yield* git(cwd, "rev-parse", `${retired}^`);
+      if (source !== prdSource || !(yield* blob(cwd, `${source}:PRD.md`)).trim())
         return yield* refuse("Give prdSource as the full parent commit of the retirement, with a readable PRD.md.");
-      const left = yield* pointers(root, ref, setup.roadmap);
+      const left = yield* pointers(cwd, ref);
       if (left.length) return yield* refuse(`Pointers to PRD.md remain in ${left.join(", ")}.`);
-      prdDiff = yield* git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", setup.bases.root, source, "--", "PRD.md");
+      prdDiff = yield* git(cwd, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", setup.bases[PLATFORM], source, "--", "PRD.md");
       evidence.push(`\`${source}:PRD.md\``);
-    } else if (prdSource !== undefined) return yield* refuse("Leave prdSource out for a goal other than the root PRD.md.");
+    } else if (prdSource !== undefined) return yield* refuse("Leave prdSource out for a goal other than PRD.md.");
     return { coverage: bullets(evidence), heads, ...(prdDiff && { prdDiff }) };
   });
 
-// Include members changed in earlier milestones. Their shared checks can change up to retirement.
+// CI of every repository the program changed, at the commits the goal is claimed for. A result the last loop or gate left
+// for the same commit and command counts.
 export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
   Effect.gen(function* () {
-    const root = { head: heads.root, worktree: setup.worktree };
-    const stepName = (repo) => repo === "root" ? name : `${name}/${repo}`;
+    const stepName = (repo) => repo === PLATFORM ? name : `${name}/${repo}`;
     const check = (repo) => step.try(stepName(repo), { returns: Schema.String }, Effect.gen(function* () {
-      if (repo === "root") yield* checkMap(input, root.head, setup);
       const head = heads[repo];
       const worktree = setup.places[repo];
-      const rootHead = repo === "root" ? undefined : root.head;
-      yield* rootAt(worktree, branch, head);
-      const gate = yield* ciOfProject(worktree, head);
+      if (repo === PLATFORM) yield* checkMap(input, head, setup);
+      yield* onBranch({ worktree, branch, clean: true }, head);
+      const ci = yield* ciOfProject(worktree, head);
       const proof = checkedGate(worktree, branch);
       const checked = Option.getOrNull(yield* proof.get);
-      if (checked?.head === head && checked.rootHead === rootHead &&
-          checked.ci === gate.ci && checked.fix === gate.fix) {
-        return checked.log;
-      }
+      if (checked?.head === head && checked.ci === ci) return checked.log;
       yield* proof.delete;
-      const result = yield* finalCI({ repo, worktree }, root, branch, gate.ci, run);
-      if (!passedCI(result, head))
-        return yield* refuse(`${repo === "root" ? "Root" : repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
-      yield* proof.set({ ...gate, head, ...(rootHead && { rootHead }), log: result.log });
+      const result = yield* finalCI({ repo, worktree }, branch, ci, run);
+      if (!passedCI(result, head)) return yield* refuse(`${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
+      yield* proof.set({ ci, head, log: result.log });
       return result.log;
     }));
-    const first = yield* check("root");
+    const first = yield* check(PLATFORM);
     if (first.outcome === "failed") return { ...first, step: name };
-    const names = Object.keys(heads).filter((repo) => repo !== "root");
-    if (!names.length) return first;
-    const unchanged = names.filter((repo) => heads[repo] === setup.bases[repo]);
-    const affected = yield* outdated(`${name}-shared`, root, Object.fromEntries(unchanged.map((repo) => [repo, setup.bases.root])));
-    const members = names.filter((repo) => heads[repo] !== setup.bases[repo] || affected.includes(repo));
+    const members = Object.keys(heads).filter((repo) => repo !== PLATFORM && heads[repo] !== setup.bases[repo]);
     const results = yield* Effect.all(members.map(check), { concurrency: CI_LIMIT });
     const failed = members.filter((_, i) => results[i].outcome === "failed").map(stepName);
     if (!failed.length) return first;

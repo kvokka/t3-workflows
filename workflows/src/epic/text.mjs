@@ -1,5 +1,6 @@
 // The lists in an epic's briefs and reports.
-import { bullets } from "../sessions/prompts.mjs";
+import { bullets } from "../engine/text.mjs";
+import { PLATFORM } from "../project/platform.mjs";
 import { begunFor, privateHandoff } from "../sessions/brief.mjs";
 
 export const withProviders = (repo, seams) =>
@@ -10,13 +11,13 @@ export const taskFor = ({ task, input }, names) =>
 
 // Review the architect's commit and each member's starting commit. Builders need
 // each other's ongoing work, except for repositories with no epic worktree.
-export const neighboursOf = ({ repos, places }, { repo, working, rootHead }) =>
-  bullets(Object.entries(repos).filter(([name]) => name !== repo).map(([name, { about, path, base }]) => {
+export const neighboursOf = ({ repos, places }, { repo, working, planned }) =>
+  bullets(Object.entries(repos).filter(([name]) => name !== repo).map(([name, { repository, path, base }]) => {
     const place = places[name]?.path;
-    const head = name === "root" ? rootHead : base;
-    const at = rootHead ? ` at \`${head}\`` : place ? "" : `, read only commit \`${head}\``;
-    const outside = working && name !== "root" && !working.includes(name) ? ", not part of this epic" : "";
-    return `\`${name}\`${about ? ` (${about})` : ""}: \`${place ?? path}\`${at}${outside}`;
+    const head = name === PLATFORM ? planned : base;
+    const at = planned ? ` at \`${head}\`` : place ? "" : `, read only commit \`${base}\``;
+    const outside = working && name !== PLATFORM && !working.includes(name) ? ", not part of this epic" : "";
+    return `\`${name}\`${repository ? ` (${repository})` : ""}: \`${place ?? path}\`${at}${outside}`;
   }));
 
 // The groups of a report to the owner, each led by one sign.

@@ -1,17 +1,19 @@
-// The order of a program's runs by their keys (lib/program-keys.mjs), without T3: `node lib/program-keys.test.mjs`.
+// The keys and results of a program: the order of its runs, and what a session of the architect may give.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeAgent, fakeStep, validate } from "../support/runtime.mjs";
 
 const { milestoneResult, newestFirst, Payload } = await import("../../workflows/src/program/keys.mjs");
+const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { UNREVIEWED } = await import("../../workflows/src/planning/review.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const milestone = milestoneResult(true, UNREVIEWED);
 const draft = { done: false, note: "" };
 const plan = { ...draft, title: "Export", task: "Export CSV" };
-const finish = { done: true, note: "Done", coverage: [{ criterion: "CSV", repo: "root", file: "guide", line: 1 }] };
+const finish = { done: true, note: "Done", coverage: [{ criterion: "CSV", repo: "platform", file: "guide", line: 1 }] };
 
 test("a program id holds no dot", () => {
-  assert.match(validate(Payload, { root: "/o/shop", goal: "Export", program: "ab.c" }), /Invalid program id/);
+  assert.match(validate(Payload, { project: "/o/shop", goal: "Export", program: "ab.c" }), /Invalid program id/);
 });
 
 test("the milestone decides the order of runs, then the attempt, then the build after QA", () => {
@@ -31,12 +33,12 @@ test("a milestone is a plan, a question, a stop or the end, and never two of the
 });
 
 test("a blank question or stop beside a plan reaches neither GitHub nor the owner", async () => {
-  const { architect } = await import("../../workflows/src/program/architect.mjs");
   T3.agent = fakeAgent(() => ({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }));
   // The program's issue holds no comment.
   T3.step = fakeStep((name, _, body) => name === "heard" ? Effect.succeed({ comments: [], remaining: 0 }) : body);
   const result = await architect({
-    run: { id: "planner" }, input: { goal: "CSV", epic: { planReviewers: [] } }, issue: "https://github.com/o/shop/issues/1",
+    run: { id: "planner" }, input: { project: "/o/shop", goal: "CSV", planReviewers: [] }, issue: "https://github.com/o/shop/issues/1",
+    settings: settingsFrom("", "settings.toml"),
     setup: { loop: true, places: {}, repos: {} }, prompts: { milestone: "" },
     publish: () => assert.fail("a blank question must not publish"),
     asking: () => assert.fail("a blank question must not reach the owner"),

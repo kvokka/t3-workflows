@@ -1,15 +1,16 @@
-// What a run writes on a program's issue: a milestone under it (lib/program-issue.mjs) and the 👀 on a comment it read
-// (`markRead` of lib/github.mjs), with a `gh` of the test's own, without T3 or GitHub: `node lib/program-issue.test.mjs`.
+// What a run writes on a program's issue: a milestone under it, within the number of sub-issues GitHub takes, and the
+// 👀 on a comment it read.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commands, records, refused } from "../support/runtime.mjs";
 
-const { markRead, marker } = await import("../../workflows/src/github/github.mjs");
+const { markRead } = await import("../../workflows/src/github/comments.mjs");
+const { marker } = await import("../../workflows/src/github/gh.mjs");
 const { milestoneIssue } = await import("../../workflows/src/program/issue.mjs");
 
 // A `gh` of a program's issue with `held` sub-issues, u1 the first, in a repository whose issue for milestone 1 is
 // `found`. One reaction has an error and a comment changes during the same request.
-const cwd = "/tmp/o/shop";
+const cwd = "/o/shop";
 let held, found;
 const row = (id, lastEditedAt = "read") => ({ reaction: { content: "EYES" }, subject: { id, lastEditedAt } });
 commands.gh = (args) => {

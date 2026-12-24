@@ -1,30 +1,40 @@
-// epic: one feature built in several repositories at once, from the root repository that describes them: scouts, the
+// epic: one feature built in several repositories at once, from the platform repository that names them: scouts, the
 // architect's plan, the seams between the repositories, a review loop per repository, and their requests of each other.
-// Nothing is merged: the run leaves the branch `epic/<id>` in the root and in each scouted repository (with `base`,
+// Nothing is merged: the run leaves the branch `epic/<id>` in the platform and in each scouted repository (with `base`,
 // in every one), a summary and its result.
 //
-//   t3 workflow start epic --key <unique> --input '{"root":"/abs/root","thread":"<id>","task":"..."}'
+//   t3 workflow start epic --key <unique> --input '{"project":"/abs/platform","thread":"<id>","task":"..."}'
 //
-// Its design and its input: epic/README.md. What the workflows share: README.md.
-import { versions } from "./src/engine/versions.mjs";
-import { existingWorktree } from "./src/settings/roles.mjs";
-import { ASKS, cancelledPulls, forgetPulls, Issue, abandon, blockedBy, comment, marker, questions, readIssue, sign, subIssue } from "./src/github/github.mjs";
-import { unseen } from "./src/loop/board.mjs";
-import { invalidLimits, loopPassed } from "./src/runs/results.mjs";
-import { bullets, fill, readPrompts } from "./src/sessions/prompts.mjs";
-import { finishWork, findRun } from "./src/runs/runs.mjs";
-import { cancellation, pendingNotice } from "./src/engine/shell.mjs";
+// How it works and its input: docs/epic.md.
+import { cancellation, forgetAddress } from "./src/engine/links.mjs";
+import { pendingNotice } from "./src/engine/notices.mjs";
 import { FAN_OUT } from "./src/engine/slots.mjs";
-import { Config, Payload, Place } from "./src/epic/schema.mjs";
-import { awaitHandoff, release } from "./src/runs/ownership.mjs";
-import { configOf, worktreeOf } from "./src/runs/worktrees.mjs";
-import { builtSeams, gapsOf, neighboursOf, seamLines } from "./src/epic/text.mjs";
+import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
+import { bullets, fill } from "./src/engine/text.mjs";
+import { versions } from "./src/engine/versions.mjs";
+import { configOf } from "./src/epic/config.mjs";
 import { finishOf } from "./src/epic/finish.mjs";
-import { planOf } from "./src/epic/plan.mjs";
 import { loopsOf, verdictOf } from "./src/epic/loops.mjs";
+import { planOf } from "./src/epic/plan.mjs";
+import { Config, EpicInput, Payload, Place } from "./src/epic/schema.mjs";
 import { seamsOf } from "./src/epic/seams.mjs";
+import { builtSeams, gapsOf, neighboursOf, seamLines } from "./src/epic/text.mjs";
+import { comment } from "./src/github/comments.mjs";
+import { marker } from "./src/github/gh.mjs";
+import { abandon, blockedBy, readRequest, Request, sign, subIssue, untrusted } from "./src/github/issues.mjs";
+import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
+import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
-import { READ_RETRY, step } from "./src/engine/step.mjs";
+import { unseen } from "./src/loop/board.mjs";
+import { PLATFORM } from "./src/project/platform.mjs";
+import { checkPresets, writeRefs } from "./src/project/principles.mjs";
+import { awaitHandoff, release } from "./src/runs/ownership.mjs";
+import { invalidLimits, loopPassed } from "./src/runs/results.mjs";
+import { EPIC, findRun, finishWork } from "./src/runs/runs.mjs";
+import { worktreeOf } from "./src/runs/worktrees.mjs";
+import { existingWorktree } from "./src/sessions/limits.mjs";
+import { readPrompts } from "./src/sessions/prompts.mjs";
+import { settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
@@ -40,30 +50,36 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* finishWork(end, { children: true });
-        if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
+        if (end.outcome !== "cancelled") {
+          forgetAddress(end.id);
+          return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
+        }
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
-        const pulls = yield* cancelledPulls(input.root, end.id);
+        const pulls = yield* cancelledPulls(input.project, end.id);
         const text = (private_) =>
           `## The epic \`${end.id.slice(0, 8)}\` was cancelled\n\n${cancellation(end, private_)}` +
           (stood ? ` It stood at: ${stood}.` : "") +
           `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
           "Cleanup closes the issues it made for its repositories." + pulls;
-        if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-        if (input.issue) yield* abandon(input.root, input.issue, marker("epic", end.id, "end", "cancelled"), end.id, text(false));
+        if (input.thread && !input.parent) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
+        if (input.issue) yield* abandon(input.project, input.issue, marker("epic", end.id, "end", "cancelled"), end.id, text(false));
         yield* forgetPulls(end.id);
+        forgetAddress(end.id); // last: the texts above link to it
       }),
   },
   (input, run) =>
     Effect.gen(function* () {
-      if (input.waited) yield* awaitHandoff(input.waited, "epic", run.id);
+      const settings = yield* settingsOf(input, run);
+      const { parent } = input;
+      if (parent) yield* awaitHandoff(parent, EPIC, run.id);
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
       const id = run.id.slice(0, 8);
       const branch = `epic/${id}`;
-      const read = input.issue ? yield* step.try("issue", { returns: Issue, retry: READ_RETRY }, readIssue(input.root, input.issue)) : null;
+      const read = input.issue ? yield* step.try("issue", { returns: Request, retry: READ_RETRY }, readRequest(input.project, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
-      const request = input.task ?? (issue ? `${read.value.title}\n\n${read.value.body}` : "");
-      if (issue && !input.waited) yield* remember("epic", run.id, run.id, issue, { ...input, task: request });
+      const request = input.task ?? (issue && read.value.text) ?? "";
+      if (issue && !parent && request) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput, { ...input, task: request }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const prompts = yield* step(
         "prompts",
@@ -79,37 +95,38 @@ export default workflow(
           "seam-review",
           "repo-task",
           "summary",
-        ]),
+        ], settings.language),
       );
-      if (input.thread) yield* subject({ threadId: input.thread });
-      yield* tags([input.waited?.tag ?? branch]);
+      if (input.thread && !parent) yield* subject({ threadId: input.thread });
+      yield* tags([parent?.tag ?? branch]);
       yield* title(`plan · ${headline}`);
 
       // What the run gathered, for the summary. All of it is rebuilt on a replay from the stored results of the steps.
       const log = [];
-      const places = {}; // repository -> its worktree and base, the root as "root"
+      const places = {}; // repository -> its worktree and base
       const last = {}; // repository -> the last run of its loop
-      const tickets = {}; // repository -> its sub-issue of `issue`; none when the root alone has a task
+      const tickets = {}; // repository -> its sub-issue of `issue`; none when the platform alone has a task
       let asked = 0; // the questions the run asked, to name them
 
       const end = (reason) => Effect.gen(function* () {
         yield* finishOf(ctx, "stopped", reason);
         return yield* stop(reason);
       });
-      const asking = questions(input.root, issue, run.id, input);
+      const asking = questions(input.project, issue, run.id, input);
       const owner = (question, details) => asking(`owner-${++asked}`, { ...question, title: `${question.title} · ${headline}` }, details);
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
-      // What the phases share, each taking what it needs. The repositories join it once epic.json is read, the plan
+      // What the phases share, each taking what it needs. The repositories join it once their map is read, the plan
       // once it is approved.
-      const ctx = { input, run, id, branch, task: request, headline, issue, prompts, log, places, last, tickets, owner, end, inRepo };
+      const ctx = { input, run, settings, id, branch, task: request, headline, issue, prompts, log, places, last, tickets, owner, end, inRepo };
 
-      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.root, input.base, input.plannedHeads));
+      const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.project, input.base, parent?.heads));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
-      if (!request.trim()) return yield* end("the run has no task: give `task`, or `issue` to take it from");
+      if (!request.trim())
+        return yield* end(issue && input.task === undefined && read.value.text === null ? untrusted(read.value) : "the run has no task: give `task`, or `issue` to take it from");
       const { repos } = config.value;
       const names = Object.keys(repos);
-      const about = (list) => bullets(list.map((name) => `\`${name}\`: ${repos[name].about}`));
+      const about = (list) => bullets(list.map((name) => `\`${name}\`${repos[name].repository ? ` (${repos[name].repository})` : ""}`));
 
       // A worktree for each of `list` that has none, made together: each repository has its own checkout and claim.
       const worktrees = (list) => Effect.gen(function* () {
@@ -117,36 +134,44 @@ export default workflow(
         const made = yield* Effect.all(fresh.map((name) => step(
           `worktree-${name}`,
           { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
-          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: input.waited?.run, workflow: "epic", key: input.waited?.key }),
+          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: parent?.run, workflow: EPIC, key: parent?.key }),
         )), { concurrency: FAN_OUT });
         for (const [i, name] of fresh.entries()) if (!made[i].stop) places[name] = made[i];
         const refused = made.find((place) => place.stop);
         if (refused) return yield* end(refused.stop);
       });
       Object.assign(ctx, { repos, names, about, worktrees });
-      // The root goes first: the architect may change what the repositories share, and they read it from this worktree.
-      yield* worktrees(["root"]);
+      // The platform goes first: the architect may change what the repositories share, and they read it from this worktree.
+      yield* worktrees([PLATFORM]);
       // From a `base`, a checkout shows another state than the epic's (a program's milestones are on its branch): every
       // repository gets its worktree first, for its scout, its neighbours and the stack.
       if (input.base) yield* worktrees(names);
+      // The revisions the sessions read the other repositories at: their starting commits for the plan, then the laws of
+      // the approved plan and the branches the loops build on.
+      const refsAt = (name, refs) => step(name, { returns: S.Record(S.String, S.String) }, writeRefs(run.id, name, repos, refs));
+      ctx.refs = yield* refsAt("refs-plan", Object.fromEntries(names.map((name) => [name, name === PLATFORM ? branch : repos[name].base])));
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(() => checkPresets(places[PLATFORM].path, ["coder", "utility"], ctx.refs[PLATFORM])));
+      if (laws.outcome === "failed") return yield* end(laws.reason);
 
       const planning = yield* planOf(ctx);
       if (planning.stop) return yield* end(planning.stop);
-      const { plan, snapshot } = planning;
+      const { plan, head: planned } = planning;
       const working = plan.repos.map((r) => r.repo);
-      Object.assign(ctx, { plan, snapshot, working });
-      // A criterion carries its own number, the one of the root's document of criteria: the run gives it no other.
+      Object.assign(ctx, { plan, planned, working });
+      ctx.refs = yield* refsAt("refs-build", Object.fromEntries(names.map((name) =>
+        [name, name === PLATFORM ? planned : working.includes(name) ? branch : repos[name].base])));
+      // A criterion carries the number the architect gave it: the run gives it no other.
       const criteria = bullets(plan.criteria);
       // The plan on GitHub: a comment on the epic's issue, and under it an issue in each repository with a task, blocked
       // by the issues of the repositories that serve it. A relation that GitHub refuses does not hold the work back.
-      // When the root alone has a task, the epic's issue is that task's: the plan on it says all a sub-issue would.
+      // When the platform alone has a task, the epic's issue is that task's: the plan on it says all a sub-issue would.
       if (issue) {
-        const alone = plan.repos.length === 1 && plan.repos[0].repo === "root";
-        if (input.push !== false) yield* step.try("gh-status", { returns: S.String }, sign(input.root, issue, { status: "In progress" }));
+        const alone = plan.repos.length === 1 && plan.repos[0].repo === PLATFORM;
+        if (input.push !== false) yield* step.try("gh-status", { returns: S.String }, sign(input.project, issue, { status: "In progress" }));
         yield* step(
           "gh-plan",
           { returns: S.String },
-          comment(input.root, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`),
+          comment(input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`),
         );
         for (const r of alone ? [] : plan.repos) {
           tickets[r.repo] = yield* step(
@@ -172,9 +197,9 @@ export default workflow(
       }
       const neighbours = (repo) => neighboursOf(ctx, { repo, working });
 
-      const { rulesFor, heads, wave, settle, reconcile } = yield* loopsOf(ctx);
+      const { heads, wave, settle, reconcile } = loopsOf(ctx);
 
-      const seams = yield* seamsOf(ctx, { heads, rulesFor, criteria, neighbours });
+      const seams = yield* seamsOf(ctx, { heads, criteria, neighbours });
       if (seams.length > 0) log.push(`# The seams\n\n${builtSeams(seams)}`);
 
       const failed = yield* wave(

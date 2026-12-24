@@ -1,5 +1,5 @@
-// GitHub, played for the `gh` calls of the workflows (lib/github.mjs): the issues of one repository with their
-// comments and sub-issues, and its pull requests. A test seeds and reads them, and plays what its scenario adds.
+// GitHub, played for the `gh` calls of the workflows: the issues of one repository with their comments and sub-issues,
+// its pull requests and its list of trusted users. A test seeds and reads them, and plays what its scenario adds.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { commands } from "./runtime.mjs";
@@ -20,22 +20,24 @@ const pushed = (cwd, branch) => {
 // - `issues`: by address, each `{ id, url, title, body, viewerDidAuthor, state, stateReason, parent, comments, type, status }`;
 //   `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one; `written`: every comment, in order;
 // - `pulls`: the pull requests, as GitHub's GraphQL shows them; `statuses`: the repository's `{ id, name }`;
+// - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing;
 // - `calls`: every call, its arguments joined by a space;
 // - `on(args, go, options)`: set by a scenario to play a call itself. `go()` does what GitHub would and gives its
 //   answer, so `go(); return refused("reply lost")` loses a reply and `return refused("offline")` the call.
 export const fakeGitHub = (url) => {
-  const hub = { url, issues: new Map(), pulls: [], statuses: [], calls: [], written: [], on: null };
+  const hub = { url, issues: new Map(), pulls: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
   const at = (address) => hub.issues.get(address) ?? hub.issue(address);
   const next = () => hub.issues.size + hub.pulls.length + 1;
   hub.issue = (address, fields) => {
-    const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [], ...fields };
+    const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [],
+      author: { login: "owner" }, editor: null, lastEditedAt: null, renamedBy: null, ...fields };
     hub.issues.set(address, issue);
     return issue;
   };
   hub.comment = (address, body, fields) => {
     const id = String(hub.written.length + 1);
     const comment = { id, url: `${address}#issuecomment-${id}`, body, createdAt: "2025-01-01T00:00:00Z", viewerDidAuthor: true, lastEditedAt: null,
-      authorAssociation: "MEMBER", author: { login: "t3" }, editor: null, reactionGroups: [], ...fields };
+      author: { login: "t3" }, editor: null, reactionGroups: [], ...fields };
     at(address).comments.push(comment);
     hub.written.push(comment);
     return comment;
@@ -45,7 +47,9 @@ export const fakeGitHub = (url) => {
   const plain = ({ id, url, title, body, viewerDidAuthor, state, stateReason }) => ({ id, url, title, body, viewerDidAuthor, state, stateReason });
   const part = (issue) => ({ ...plain(issue), comments: { nodes: issue.comments.slice(-1) }, subIssues: { nodes: parts(issue.url).map(plain) } });
   const whole = (issue) => ({
-    ...plain(issue), issueType: issue.type ? { name: issue.type } : null, status: issue.status ? { id: issue.status } : null,
+    ...plain(issue), author: issue.author, editor: issue.editor, lastEditedAt: issue.lastEditedAt,
+    timelineItems: { nodes: issue.renamedBy ? [{ actor: { login: issue.renamedBy } }] : [] },
+    issueType: issue.type ? { name: issue.type } : null, status: issue.status ? { id: issue.status } : null,
     repository: { planningStatuses: { nodes: hub.statuses } },
     comments: { nodes: issue.comments, pageInfo: { hasNextPage: false } }, subIssues: { nodes: parts(issue.url).map(part) },
   });
@@ -54,6 +58,8 @@ export const fakeGitHub = (url) => {
 
   const graphql = (args) => {
     const query = variable(args, "query");
+    if (query.includes("trusted-users.toml"))
+      return { data: { repository: { object: hub.trusted && { text: `github = ${JSON.stringify(hub.trusted)}`, isTruncated: false } } } };
     if (query.includes("pullRequests(")) {
       const nodes = hub.pulls.filter((p) => p.state === "OPEN" && p.headRefName === variable(args, "branch"));
       return [{ data: { repository: { ...target(), pullRequests: { nodes } } } }];

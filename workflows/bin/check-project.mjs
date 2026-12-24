@@ -1,168 +1,138 @@
-// The checks of a project for bootstrap and launch: node project.mjs in the root.
-import { basesFrom, programId } from "../src/program/bases.mjs";
-import {
-  TREE_STATUS, blob, checkRoadmap, commonDir, gateIn, goalPath, loopOnly, mapAt, mapSource, modesAt, projectMap,
-  regularPath, selectBases, selectProjects, sharedRoot, stateOf, worktreesIn,
-} from "../src/project/map.mjs";
-import { commitOf } from "../src/git/revisions.mjs";
-import { checkProjects } from "../src/project/system.mjs";
+// Whether a run can start in a project, before it costs anything:
+//
+//   node bin/check-project.mjs [--workflow review-loop|epic|program] [--base <ref>] [--goal <file>]
+//
+// Run it in the main checkout or a worktree of the project. It reads files, Git, T3 and GitHub, and changes nothing.
+// Each line says `ok`, `note` (it works, with this effect) or `fail` (what is missing and how to get it).
+// Exit code 0: a run can start. 1: something is missing. 2: wrong arguments.
 import { execFile } from "node:child_process";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { json } from "node:stream/consumers";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
+import { parse } from "smol-toml";
+import { commitOf, git, stateOf, TREE_STATUS, worktreesIn } from "../src/git/read.mjs";
+import { budgetsIn } from "../src/project/budgets.mjs";
+import { checkRoadmap, goalFile } from "../src/project/goal.mjs";
+import { membersAt, nameOf, PLATFORM } from "../src/project/platform.mjs";
+import { checkPresets, connectedTo, NOT_INSTALLED } from "../src/project/principles.mjs";
+import { gateIn, scriptsIn } from "../src/project/scripts.mjs";
+import { configHome, loadSettings, settingsPath } from "../src/settings/file.mjs";
 
-const run = promisify(execFile);
+const WORKFLOWS = ["review-loop", "epic", "program"];
+const TRUSTED = "trusted-users.toml";
 
-// A declaration may precede the file it protects. Flag possible typos at handoff.
-const warnMissingChecks = async (root, commit, source) => {
-  if (!source) return;
-  const checks = Object.entries(JSON.parse(source).repos).flatMap(([name, repo]) =>
-    (repo.sharedChecks ?? []).map((path) => ({ name, path })));
-  if (!checks.length) return;
-  const modes = await modesAt(root, commit, checks.map(({ path }) => path));
-  for (const { name, path } of checks)
-    if (!modes.has(path))
-      console.warn(`Warning: ${name}.sharedChecks path ${JSON.stringify(path)} is absent from root at ${commit}. Verify the gate's inputs.`);
-};
-
-// --goal names a file explicitly. A workflow's free-form goal can also be plain text.
-const checkGoalFile = async (root, file, commit, compare, program) => {
-  const read = async (ref) => {
-    if (!await regularPath(root, file, ref, "--goal")) return;
-    return ref ? blob(root, ref, file) : readFile(join(root, file), "utf8");
-  };
-  const selected = await read(commit);
-  // Completion verifies the retirement commit when resuming after PRD deletion.
-  if (!selected?.trim() && !(program && file === "PRD.md" && selected === undefined))
-    throw new Error(`--goal needs a nonempty file: ${file} in ${commit ?? root}`);
-  if (compare && selected !== await read())
-    throw new Error(`Working files differ from ${commit}: ${file}`);
-};
-
-const readEntry = async (key) => {
-  const { stdout } = await run("t3", ["workflow", "store", "list", key, "--json"], { timeout: 60_000 });
-  return JSON.parse(stdout).find((entry) => entry.key === key)?.value;
-};
-
-// Use the same source of starting commits as the program. Only unedited markers
-// written by the authenticated account can supply its ledger.
-const ledgerOf = async (cwd, branch, issue) => {
-  const options = { cwd, timeout: 60_000, maxBuffer: 64 << 20 };
-  const query = `query($url: URI!, $endCursor: String) {
-    resource(url: $url) { ... on Issue { comments(first: 100, after: $endCursor) {
-      nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor }
-    } } }
-  }`;
-  const { stdout } = await run("gh", ["api", "graphql", "--paginate", "--slurp", "-f", `query=${query}`, "-f", `url=${issue}`], options);
-  const rows = JSON.parse(stdout).flatMap(({ data }) => data.resource.comments.nodes);
-  return basesFrom(branch, rows.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body));
-};
-
-const workingState = async (cwd) => stateOf((await run("git", TREE_STATUS, { cwd, maxBuffer: 64 << 20 })).stdout, cwd);
-
-// Bootstrap compares edited inputs with the commits. Launch checks the committed
-// inputs directly, even when another branch is checked out in the main folders.
-const check = async () => {
+const options = () => {
   const string = { type: "string" };
-  const { values } = parseArgs({ options: {
-    system: string, base: string, worktree: { ...string, multiple: true }, t3: { type: "boolean" },
-    program: string, issue: string, goal: string, launch: string,
-    member: string, ci: string,
-  } });
-  const { launch, program, issue } = values;
-  if (values.ci !== undefined && (values.member === undefined || !values.ci.trim()))
-    throw new Error("--ci needs --member and a one-off CI command");
-  if (values.member !== undefined) {
-    if (Object.keys(values).some((key) => !["member", "base", "ci"].includes(key)))
-      throw new Error("Use --member <worktree> with only --base <root ref> and optional --ci <command>");
-    const [{ path: root }] = await worktreesIn(process.cwd());
-    const worktree = await realpath(values.member);
-    const trees = await worktreesIn(worktree);
-    const project = trees[0].path;
-    if (!trees.some((entry) => entry.path === worktree)) throw new Error(`${worktree} is not registered in ${project}`);
-    const shared = await sharedRoot({ root, head: await commitOf(root, values.base ?? "HEAD") }, project);
-    const { head: memberHead, branch, dirty } = await workingState(worktree);
-    if (branch === "(detached)" || memberHead === "(initial)" || dirty)
-      throw new Error(`Use a clean member worktree on a branch with a commit: ${worktree}`);
-    if (!values.ci) await gateIn(worktree, memberHead, true);
-    console.log(JSON.stringify({ project, worktree, memberHead, shared }));
-    return;
-  }
-  if (launch !== undefined && (!["epic", "program"].includes(launch) || !values.t3 || values.worktree))
-    throw new Error("Use --launch epic or --launch program with --t3 and no --worktree");
-  if (program !== undefined && (launch === "epic" || !programId.test(program)))
-    throw new Error("--program needs the id of a continuing program");
-  if ((program === undefined) !== (issue === undefined) || issue?.trim() === "")
-    throw new Error("--program and --issue go together: the program's id and its issue URL");
-  const root = process.cwd();
-  const [{ path: main }] = await worktreesIn(root);
-  const local = launch ? undefined : await mapSource(root);
-  const goal = goalPath(main, values.goal);
-  if (values.goal !== undefined && (!goal || goal.split("/").includes(".git")))
-    throw new Error("--goal needs a file inside the root repository");
-  const base = values.base ?? (launch || program || goal ? "HEAD" : undefined);
-  const branch = program && `program/${program}`;
-  let selected;
-  if (branch) {
-    const records = await ledgerOf(main, branch, issue);
-    // A run can stop after saving its name but before recording the starting commits.
-    const saved = records.root ? null : await readEntry(`${branch}/name`);
-    selected = await selectProjects(main, branch, records, base, { goal: goal ?? saved?.file, initialRoot: saved?.initialRoot });
-  } else if (base !== undefined) selected = await mapAt(main, launch === "epic", base, goal);
-  else selected = await projectMap(main, local, undefined, root, goal);
-  const projects = selected.projects ?? { root: { path: main }, ...selected.repos };
-  if (goal) await checkGoalFile(root, goal, selected.commit ?? projects.root.base, !launch, program);
-  const route = loopOnly(selected.repos) ? "review-loop" : "epic";
-  if (base !== undefined && launch !== "epic") console.log(`Program route at ${branch ?? base}: ${route}`);
-  if (values.system !== undefined) {
-    const expected = values.system.split(",").sort().join(",");
-    const actual = Object.keys(projects).sort().join(",");
-    if (expected !== actual)
-      throw new Error(`Expected --system ${expected}, got ${actual} (${route}). Check epic.json against the system overview.`);
-  }
-  if (base !== undefined) {
-    if (!launch && local !== await mapSource(main, selected.commit ?? projects.root.base))
-      throw new Error(`Working files differ from ${branch ?? base}: root/epic.json`);
-    if (!launch) {
-      await warnMissingChecks(main, selected.commit ?? projects.root.base, local);
-      await checkRoadmap(root, selected.roadmap, undefined, goal);
-    }
-    if (!branch) await selectBases(projects, selected.commit, base);
-  }
-  const places = { root };
-  for (const entry of values.worktree ?? []) {
-    const [, name, path] = /^([^=]+)=(.+)$/.exec(entry) ?? [];
-    if (!name || !Object.hasOwn(projects, name) || Object.hasOwn(places, name))
-      throw new Error(`--worktree needs a distinct member=path from epic.json, got ${entry}`);
-    places[name] = await realpath(path);
-  }
-  for (const [name, { path }] of Object.entries(projects)) {
-    const cwd = places[name] ??= await realpath(path);
-    if (cwd !== path && await commonDir(cwd) !== await commonDir(path))
-      throw new Error(`${cwd} is not a worktree of ${path}`);
-    const { head, dirty } = await workingState(cwd);
-    const changes = dirty ? " + local changes" : "";
-    console.log(`${name}  ${path}${cwd === path ? "" : `\n  checking ${cwd}`}\n  ${head}${changes}`);
-    const commit = projects[name].base;
-    if (commit) console.log(`  starts at ${commit}${commit === head ? "" : " (different from working HEAD)"}`);
-  }
-  await checkProjects(projects, launch ? undefined : places, values.system !== undefined);
-  if (!values.t3) return;
-  if (process.stdin.isTTY) throw new Error("Pipe the T3 project list as a JSON array to --t3");
-  const listed = await json(process.stdin);
-  if (!Array.isArray(listed)) throw new Error("Expected a JSON array of T3 projects");
-  const missing = Object.values(projects).filter(({ path }) =>
-    !listed.some((p) => p?.workspaceRoot === path && p.archivedAt == null && p.deletedAt == null));
-  if (missing.length) throw new Error(`No active T3 project at ${missing.map(({ path }) => path).join(", ")}`);
-  console.log("All project paths registered in T3");
-};
-
-if (import.meta.main) {
   try {
-    await check();
+    const { values } = parseArgs({ options: { workflow: { ...string, default: "review-loop" }, base: { ...string, default: "HEAD" }, goal: string } });
+    if (!WORKFLOWS.includes(values.workflow)) throw new Error(`--workflow must be one of ${WORKFLOWS.join(", ")}`);
+    if (values.goal !== undefined && values.workflow !== "program") throw new Error("--goal belongs to --workflow program");
+    return values;
   } catch (error) {
     console.error(error.message);
-    process.exitCode = 1;
+    process.exit(2);
   }
+};
+
+const run = (file, args, cwd) => new Promise((done, fail) => {
+  execFile(file, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
+    error ? fail(new Error(error.code === "ENOENT" ? `${file} is not on PATH` : (stderr || stdout || error.message).trim().split("\n")[0])) : done(stdout));
+});
+
+// Every check runs, and its failure is one line of the report.
+const check = async (what, body) => {
+  try {
+    const said = await body();
+    for (const line of [said].flat()) console.log(line.startsWith("note ") ? line : `ok   ${what}: ${line}`);
+    return true;
+  } catch (error) {
+    process.exitCode = 1;
+    console.log(`fail ${what}: ${error.message}`);
+    return false;
+  }
+};
+
+const { workflow, base, goal } = options();
+const [{ path: project }] = await worktreesIn(process.cwd()).catch((error) => {
+  console.error(`Run this in a Git checkout of the project. ${error.message}`);
+  process.exit(1);
+});
+
+await check("settings", async () => {
+  const { roles, instances } = await loadSettings();
+  const file = settingsPath().replace(homedir(), "~");
+  return `${file}, coder ${roles.coder.model} on ${instances[roles.coder.client]}, reviewer ${roles.reviewer.model} on ${instances[roles.reviewer.client]}`;
+});
+
+const projects = { [PLATFORM]: project };
+if (workflow !== "review-loop")
+  await check("repositories", async () => {
+    const { members } = await membersAt(project, base, { required: workflow === "epic" });
+    for (const [name, { path }] of Object.entries(members)) projects[name] = path;
+    const names = Object.keys(members);
+    return names.length ? `${names.join(", ")} in local copies` : "only this one, so a review loop builds each milestone";
+  });
+
+for (const [name, path] of Object.entries(projects)) {
+  await check(`${name} commit`, async () => {
+    const head = await commitOf(path, base);
+    const { dirty } = stateOf(await git(path, TREE_STATUS), path);
+    const lines = [`${head} in ${path}`];
+    if (dirty) lines.push(`note ${name}: ${dirty} uncommitted paths stay out of the run` + (workflow === "review-loop" ? ". A loop in this checkout refuses to start until they are committed or stashed" : ""));
+    return lines;
+  });
+  await check(`${name} CI`, async () => {
+    const commit = await commitOf(path, base);
+    const { ci, test } = await budgetsIn(path);
+    return `\`${await gateIn(path, commit)}\` within ${ci} seconds, one test within ${test}`;
+  });
+  await check(`${name} in T3`, async () => {
+    await run("t3", ["thread", "list", "--project", path, "--json"], path).catch((error) => {
+      throw new Error(`${error.message}. Start the T3 server, and register the project with: t3 project add '${path}'`);
+    });
+    return "registered";
+  });
+  if (name !== PLATFORM)
+    await check(`${name} laws`, async () => await connectedTo(path, await commitOf(path, base), project)
+      ? "connected to the platform"
+      : `note ${name}: .engineering-principles.toml names no platform and platformPath, so its sessions do not get the shared laws`);
+}
+await check("laws", async () => {
+  const said = await checkPresets(project, ["coder", "utility"]);
+  return said === NOT_INSTALLED ? `note laws: ${said}` : said;
+});
+
+if (workflow === "program") {
+  await check("plan", async () => {
+    const commit = await commitOf(project, base);
+    await checkRoadmap(project, commit, goal);
+    if (goal === undefined) return "the goal is a text";
+    const found = await goalFile(project, goal, commit);
+    if (!found?.text?.trim()) throw new Error(`${goal} is no file with text at ${commit}. Commit the goal first`);
+    return `the goal is ${found.file}`;
+  });
+  await check("stand", async () => (await scriptsIn(project, await commitOf(project, base))).some(({ name }) => name === "stack-up")
+    ? "stack-up and stack-down" : "note stand: t3.json has no stack-up, so a milestone that asks for QA or end-to-end tests counts as not checked until one adds it");
+}
+if (workflow !== "review-loop") {
+  await check("GitHub", async () => {
+    const { nameWithOwner, viewerPermission } = JSON.parse(await run("gh", ["repo", "view", "--json", "nameWithOwner,viewerPermission"], project));
+    if (!["ADMIN", "MAINTAIN", "WRITE"].includes(viewerPermission)) throw new Error(`gh may not write to ${nameWithOwner}`);
+    const origin = nameOf(await git(project, ["remote", "get-url", "origin"]));
+    const lines = [`${nameWithOwner}, where gh may write`];
+    if (origin.toLowerCase() !== nameWithOwner.toLowerCase())
+      lines.push(`note GitHub: the run pushes to ${origin}, its origin, and opens pull requests in ${nameWithOwner}. Choose the repository of gh with: gh repo set-default`);
+    return lines;
+  });
+  await check("trusted users", async () => {
+    // From the default branch on GitHub, as a run reads it.
+    const remote = await run("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/{owner}/{repo}/contents/engineering/${TRUSTED}`], project)
+      .catch((error) => { if (!error.message.includes("HTTP 404")) throw error; });
+    const source = remote ?? await readFile(join(configHome(), "engineering-principles", TRUSTED), "utf8").catch(() => undefined);
+    const names = source === undefined ? [] : parse(source).github ?? [];
+    if (!Array.isArray(names)) throw new Error(`github in ${TRUSTED} must be a list of usernames`);
+    const where = remote === undefined ? "your own list" : `engineering/${TRUSTED}`;
+    return names.length ? `${names.join(", ")}, from ${where}` : "note trusted users: there is no list, so no comment reaches an agent and nobody can give a /t3 command";
+  });
 }

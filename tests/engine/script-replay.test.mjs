@@ -1,34 +1,53 @@
-// Stop just the worker. Its script and any replay run in the test's own project.
+// A worker killed in the middle of a command, whose script goes on without it. Whatever needs the same checkout next,
+// the replay of the step included, waits for that orphan. Only the worker is killed. Each scenario has its own project.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { git, records } from "../support/runtime.mjs";
 import { sandbox } from "../support/repos.mjs";
+import { commands, git, records } from "../support/runtime.mjs";
 
-const { git: runGit, runScript } = await import("../../workflows/src/engine/shell.mjs");
+const { git: runGit } = await import("../../workflows/src/git/tree.mjs");
+const { runScript } = await import("../../workflows/src/engine/exec.mjs");
 const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
 const { standOf, stopStands } = await import("../../workflows/src/program/stack.mjs");
 const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 const { dir: tmp, repo, cleanup } = sandbox("script-replay");
 after(cleanup);
-const cwd = repo("root");
-const alias = join(tmp, "alias");
-const order = join(tmp, "order");
-process.env.HOME = process.env.TMPDIR = tmp;
+process.env.TMPDIR = tmp;
+const order = join(tmp, "order"); // what the scripts did, a line each
+const release = join(tmp, "release"); // the orphan ends once this exists
+const hooks = join(tmp, "hooks");
+mkdirSync(hooks);
+afterEach(() => {
+  for (const file of [order, release, join(hooks, "post-checkout")]) rmSync(file, { force: true });
+});
+
+const project = (name, files) => {
+  const cwd = repo(name, { files });
+  git(cwd, "config", "core.hooksPath", hooks);
+  return cwd;
+};
+const headOf = (cwd) => git(cwd, "rev-parse", "HEAD");
+const afterCheckout = (script) => writeFileSync(join(hooks, "post-checkout"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+const hold = 'echo start >> "$HOME/order"; while ! test -e "$HOME/release"; do sleep .02; done; echo finish >> "$HOME/order"';
+const retry = 'echo retry >> "$HOME/order"';
+const withSetup = { "t3.json": JSON.stringify({ scripts: [{ name: "setup", command: retry, runOnWorktreeCreate: true }] }) };
+
 const worker = `
   import { git } from "${new URL("../support/runtime.mjs", import.meta.url)}";
-  import { runScript } from "${new URL("../../workflows/src/engine/shell.mjs", import.meta.url)}";
+  import { runScript } from "${new URL("../../workflows/src/engine/exec.mjs", import.meta.url)}";
   import { prepareWorktree } from "${new URL("../../workflows/src/runs/worktrees.mjs", import.meta.url)}";
   const cwd = process.cwd();
   if (process.argv[1] === "setup") await prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run();
   else await runScript(process.argv[1], cwd, { seconds: Number(process.argv[2]), log: process.argv[3] }).run();
 `;
-const crash = async (script, seconds = 10, log = "") => {
+// Runs `script` in `cwd` (or sets a worktree up) in a worker of its own, which dies once the script has begun.
+const crash = async (cwd, script, { seconds = 10, log = "" } = {}) => {
   const wrapper = spawn(process.execPath, ["--input-type=module", "-e", worker, script, String(seconds), log], { cwd, stdio: "inherit" });
   const exited = once(wrapper, "exit");
   try {
@@ -40,61 +59,53 @@ const crash = async (script, seconds = 10, log = "") => {
     assert.deepEqual(await exited, [null, "SIGKILL"]);
   }
 };
-const hold = 'echo start >> "$HOME/order"; while ! test -e "$HOME/release"; do sleep .02; done; echo finish >> "$HOME/order"';
-const testCrash = async (retry, script = hold, log, wait = 300) => {
-  const release = join(tmp, "release");
-  await crash(script, 10, log);
+// `next` begins while the orphan of a crash still runs, and does its work only after it.
+const testCrash = async (cwd, next, { script = hold, log, wait = 300 } = {}) => {
+  await crash(cwd, script, { log });
   try {
     // Release the orphan only after the replacement has had a chance to run.
     const releaseLater = delay(wait).then(() => writeFileSync(release, ""));
-    await Promise.all([retry(), releaseLater]);
-    for (let i = 0; i < 100 && !readFileSync(order, "utf8").includes("finish"); i++) await delay(10);
+    await Promise.all([next(), releaseLater]);
     assert.equal(readFileSync(order, "utf8"), "start\nfinish\nretry\n");
   } finally {
-    rmSync(order, { force: true });
-    rmSync(release, { force: true });
+    // Also after a failure the orphan ends before the next scenario begins.
+    writeFileSync(release, "");
+    for (let i = 0; i < 100 && !readFileSync(order, "utf8").includes("finish"); i++) await delay(10);
   }
 };
-symlinkSync(cwd, alias);
-git(cwd, "config", "core.hooksPath", tmp);
-process.env.PATH = `${tmp}:${process.env.PATH}`;
-writeFileSync(join(tmp, "t3"), `#!/bin/sh
-test "$*" = "workflow show old --json" || exit 1
-cat "$HOME/journal"
-`, { mode: 0o755 });
-const retry = 'echo retry >> "$HOME/order"';
-const input = { project: cwd };
-const show = (status) => writeFileSync(join(tmp, "journal"), JSON.stringify({
-  run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status }],
-}));
 
 test("a script waits for the orphan a killed worker left in its checkout, also when it comes by another path", async () => {
-  await testCrash(async () => {
-    const result = await runScript(retry, alias, { log: join(tmp, "ci.log") }).run();
+  const cwd = project("alias");
+  const alias = join(tmp, "alias");
+  symlinkSync(cwd, alias);
+  await testCrash(cwd, async () => {
+    const result = await runScript(retry, alias, { log: join(tmp, "alias.log") }).run();
     assert.equal(result.code, 0);
   });
 });
 
 test("after a cancellation the next run gets the checkout only once the orphaned CI has left it, and replays no command", async () => {
+  const cwd = project("cancelled");
+  const input = { project: cwd };
+  const show = (status) => { commands.runs.old = { run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status }] }; };
   await placeOf(input, null, "old").run();
   let next;
-  await testCrash(async () => {
+  await testCrash(cwd, async () => {
     show("running");
     await loop.onEnd(input, { outcome: "cancelled", id: "old" }).run();
     assert.equal(records.get("cancellation/old"), "idle");
     show("completed");
     next = await placeOf(input, null, "next").run().catch((e) => e.message);
     appendFileSync(order, "retry\n");
-  }, `${hold}; touch late`, join(tmp, "old.log"));
+  }, { script: `${hold}; touch late`, log: join(tmp, "old.log") });
   assert.match(next, /1 uncommitted paths/);
-  rmSync(join(cwd, "late"));
 });
 
 test("while the old CI still runs, one other checkout starts at once and a third waits, though it holds its own checkout's lock", async () => {
-  const ci = (repo, command, seconds = 10) => {
-    const path = join(tmp, "o", repo);
-    mkdirSync(path);
-    return runScript(command, path, { seconds, log: join(tmp, `${repo}.log`) }).run();
+  const ci = (name, command, seconds = 10) => {
+    const path = join(tmp, "ci", name);
+    mkdirSync(path, { recursive: true });
+    return runScript(command, path, { seconds, log: join(tmp, `${name}.log`) }).run();
   };
   const busy = join(tmp, "busy");
   const peer = ci("peer", 'touch "$HOME/busy"; while test -e "$HOME/busy"; do sleep .02; done');
@@ -102,12 +113,12 @@ test("while the old CI still runs, one other checkout starts at once and a third
     for (let i = 0; i < 500 && !existsSync(busy); i++) await delay(10);
     assert.ok(existsSync(busy));
     // Both slots stay taken longer than the next command's entire execution budget.
-    await testCrash(async () => {
+    await testCrash(project("ci"), async () => {
       const began = Date.now();
       const result = await ci("next", retry, 1);
       assert.ok(Date.now() - began > 1000);
       assert.deepEqual(result, { code: 0, timedOut: false });
-    }, hold, join(tmp, "orphan.log"), 1300);
+    }, { log: join(tmp, "orphan.log"), wait: 1300 });
   } finally {
     rmSync(busy, { force: true });
     assert.equal((await peer).code, 0);
@@ -115,55 +126,54 @@ test("while the old CI still runs, one other checkout starts at once and a third
 });
 
 test("a git command whose hook writes waits for the orphan too", async () => {
-  writeFileSync(join(tmp, "post-checkout"), `#!/bin/sh\n${retry}\n`, { mode: 0o755 });
-  await testCrash(() => runGit(cwd, "switch", "-c", "next").run());
+  const cwd = project("hook");
+  afterCheckout(retry);
+  await testCrash(cwd, () => runGit(cwd, "switch", "-c", "next").run());
 });
 
 test("cancellation stops the stand from a private snapshot, sharing the original checkout's lock", async () => {
-  const env = { HOME: tmp, PATH: process.env.PATH, EPIC_ID: "m1", EPIC_EVIDENCE: join(tmp, "epic-m1", "1") };
-  const stand = { head: git(cwd, "rev-parse", "HEAD"), cwd, env, up: "true", down: retry };
-  await standOf("run/m1").set(stand).run();
-  await testCrash(() => stopStands("run").run());
+  const cwd = project("stand");
+  const env = { HOME: tmp, PATH: process.env.PATH, STAND_ID: "m1", STAND_EVIDENCE: join(tmp, "evidence-m1", "1") };
+  await standOf("run/m1").set({ head: headOf(cwd), cwd, env, up: "true", down: `test "$PWD" != "${cwd}" && ${retry}` }).run();
+  await testCrash(cwd, () => stopStands("run").run());
 });
 
 test("setup waits for a registered worktree that is still in its post-checkout hook", async () => {
-  const setup = { name: "setup", command: retry, runOnWorktreeCreate: true };
-  writeFileSync(join(cwd, "t3.json"), JSON.stringify({ scripts: [setup] }));
-  git(cwd, "add", "t3.json");
-  git(cwd, "commit", "-qm", "test: setup");
-  writeFileSync(join(tmp, "post-checkout"), `#!/bin/sh\n${hold}\n`);
-  await testCrash(() => prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run(), "setup");
+  const cwd = project("pending", withSetup);
+  afterCheckout(hold);
+  await testCrash(cwd, () => prepareWorktree(cwd, "program/new", headOf(cwd), undefined, { id: "run" }).run(), { script: "setup" });
 });
 
-test("a nonzero post-checkout leaves a clean, locked registration, and after the repair only the failed worktree is made again (with the setup script above)", async () => {
+test("a nonzero post-checkout leaves a clean, locked registration, and after the repair only the failed worktree is made again and set up", async () => {
+  const cwd = project("broken", withSetup);
   const branch = "epic/broken";
-  const path = await worktreePath(cwd, branch).run();
-  const prepare = () => worktreeOf(cwd, branch, git(cwd, "rev-parse", "HEAD"), undefined, { id: "broken" }).run();
-  writeFileSync(join(tmp, "post-checkout"), '#!/bin/sh\necho failed >&2\nexit 9\n');
+  const prepare = () => worktreeOf(cwd, branch, headOf(cwd), undefined, { id: "broken" }).run();
+  afterCheckout("echo failed >&2\nexit 9");
   await assert.rejects(prepare(), /failed/);
   await assert.rejects(prepare(), /post-checkout/);
+  const path = await worktreePath(cwd, branch).run();
   assert.equal(await madeFor(path, branch).run(), false);
   assert.match(git(cwd, "worktree", "list", "--porcelain"), /locked T3 worktree setup epic\/broken/);
   assert.equal(existsSync(order), false);
   // After repair, recreate only the failed worktree and keep the branch.
-  writeFileSync(join(tmp, "post-checkout"), '#!/bin/sh\necho fixed >> "$HOME/order"\n');
+  afterCheckout('echo fixed >> "$HOME/order"');
   git(cwd, "worktree", "unlock", path);
   git(cwd, "worktree", "remove", path);
   assert.equal((await prepare()).path, path);
   assert.equal(readFileSync(order, "utf8"), "fixed\nretry\n");
-  rmSync(order);
 });
 
-test("a hook that leaves the right commit on another branch fails the worktree", async () => {
+test("a hook that leaves the right commit on another branch fails the worktree before its setup", async () => {
+  const cwd = project("moved", withSetup);
   git(cwd, "branch", "personal-work");
-  writeFileSync(join(tmp, "post-checkout"), "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n");
-  const base = git(cwd, "rev-parse", "HEAD");
-  await assert.rejects(worktreeOf(cwd, "epic/moved", base, undefined, { id: "moved" }).run(), /personal-work/);
+  afterCheckout("git symbolic-ref HEAD refs/heads/personal-work");
+  await assert.rejects(worktreeOf(cwd, "epic/moved", headOf(cwd), undefined, { id: "moved" }).run(), /personal-work/);
   assert.equal(existsSync(order), false);
 });
 
 test("a script waits out a descendant that ignores TERM after its worker is gone", async () => {
-  await crash(`sh -c 'trap "" TERM; echo start >> "$HOME/order"; sleep 1.2; echo late >> "$HOME/order"' & wait`, 1);
+  const cwd = project("descendant");
+  await crash(cwd, `sh -c 'trap "" TERM; echo start >> "$HOME/order"; sleep 1.2; echo late >> "$HOME/order"' & wait`, { seconds: 1 });
   const result = await runScript(`${retry}; sleep .4`, cwd).run();
   assert.equal(result.code, 0);
   assert.equal(readFileSync(order, "utf8"), "start\nretry\n");

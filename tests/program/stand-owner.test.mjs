@@ -1,234 +1,217 @@
-// What of a stand goes to the owner, and what is merged or dropped without a question (lib/test-stand.mjs).
+// What of a milestone's stand goes to the owner, and what is merged or dropped without a question.
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
-import { records } from "../support/runtime.mjs";
-import { ISSUE, brief, check, cleanup, closed, commit, git, id, play, root, run, scenarios, started, states, steps, tmp } from "../support/stand.mjs";
+import { test } from "node:test";
+import { git, records } from "../support/runtime.mjs";
+import { ISSUE, PROGRAM, scenarios, stand, states, UP, URL } from "../support/stand.mjs";
 
-after(cleanup);
-const { checkOf } = await import("../../workflows/src/program/stand.mjs");
-const { settle } = await import("../../workflows/src/program/merge.mjs");
-const programHead = git("rev-parse", "program/p");
-let at, end;
+const all = { e2e: { write: "Check the CSV", run: { mode: "all" } } };
+const choices = (spec) => spec.choices.map((x) => x.value);
 
-test("a stopped writer keeps its commit for the owner's decision, and is no failure of the stand", async () => {
-  play.loops = { "e2e-write-10": () => (commit("unfinished", "work"), false) };
-  at = run(10, { e2e: { write: "a test", run: { mode: "none" } } }, {});
-  end = await check(at);
+test("a stopped writer keeps its commit for the owner's decision, and is no failure of the stand", async (t) => {
+  const s = stand(t);
+  const before = s.merged();
+  const plan = { e2e: { write: "Check the CSV", run: { mode: "none" } } };
+  s.loops = { "e2e-write-1": () => (s.commit("unfinished", "work"), false) };
+  const at = s.milestone(1, plan);
+  const end = await s.check(at);
   assert.equal(end.stored.disposition, "stopped");
-  assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
+  assert.equal(end.stored.repos[0].head, s.git("rev-parse", "HEAD"));
   assert.equal(end.failed, false);
-  assert.deepEqual(end.deferred, { e2e: { write: "a test", run: { mode: "none" } } });
-  const stopped = await settle({
-    ...at.c, where: "", stored: end.stored,
-    passed: false, fell: false, blocked: null, round: 0, shown: end.shown, outcome: "stopped",
-    publish: () => Effect.succeed(""), status: () => Effect.void,
-    asking: (_, spec) => Effect.sync(() => {
-      assert.deepEqual(spec.choices.map((x) => x.value), ["merge", "drop", "stop"]);
-      return { value: { choice: "drop", reason: "" } };
-    }),
-  }).run();
-  assert.equal(stopped.choice, "drop"); // only the owner's answer drops
-  assert.equal(git("rev-parse", "program/p"), programHead);
+  assert.deepEqual(end.deferred, plan);
+  const settled = await s.settle(at, end, (spec) => {
+    assert.deepEqual(choices(spec), ["merge", "drop", "stop"]);
+    return "drop";
+  });
+  assert.equal(settled.choice, "drop");
+  assert.equal(s.merged(), before);
+  assert.equal(s.git("show", `${at.stored.branch}:unfinished`), "work");
 });
 
-for (const [n, failed] of [[35, "e2e-write-35"], [36, "e2e-fix-36-1"], [37, "stand-fix-37-1"]]) {
-  test(`a dirty milestone is never offered for merge once ${failed} stopped`, async () => {
-    at = run(n, { e2e: { write: "write tests", run: { mode: "all" } } },
-      { "stack-up": n === 37 ? "false" : "true", "stack-down": "true", "stack-e2e": "false" });
-    play.loops = { [`e2e-write-${n}`]: () => true, [failed]: () => (writeFileSync(join(root, "pending"), "work"), false) };
-    end = await check(at);
+for (const failed of ["e2e-write-1", "e2e-fix-1-1", "stand-fix-1-1"]) {
+  test(`a milestone with uncommitted work is never offered for merge once ${failed} stopped`, async (t) => {
+    const s = stand(t);
+    const before = s.merged();
+    const pending = join(s.root, "pending");
+    s.loops = { "e2e-write-1": () => true, [failed]: () => (writeFileSync(pending, "work"), false) };
+    const at = s.milestone(1, all, { ...UP, "stack-up": failed === "stand-fix-1-1" ? "false" : "true", "stack-e2e": "false" });
+    const end = await s.check(at);
     assert.equal(end.stored.disposition, "stopped");
     assert.ok(end.shown);
-    const result = await settle({
-      ...at.c, ...end, passed: false, fell: false, round: 0, outcome: "stopped",
-      publish: () => Effect.succeed(""), status: () => Effect.void, end: () => Effect.succeed("stop"),
-      asking: (_, spec, privateText) => Effect.sync(() => {
-        assert.deepEqual(spec.choices.map((x) => x.value), ["drop", "stop"]);
-        assert.match(privateText, /1 uncommitted paths/);
-        return { value: { choice: "merge" } };
-      }),
-    }).run();
-    assert.equal(result, "stop");
-    assert.equal(git("rev-parse", "program/p"), programHead);
-    assert.equal(git("stash", "list"), "");
-    assert.equal(readFileSync(join(root, "pending"), "utf8"), "work");
-    rmSync(join(root, "pending"));
-  });
-}
-
-for (const [n, script, scenario] of [
-  [23, "stack-build", "retry"],
-  [24, "stack-up", "changed"],
-  [25, "stack-e2e", "retry"],
-  [26, "stack-up", "preview"],
-  [27, "stack-up", "replay"],
-]) {
-  test(`a prerequisite the code cannot supply goes to the owner at the first failure of ${script} (milestone ${n}: ${scenario})`, async () => {
-    const preview = scenario === "preview";
-    const ready = join(tmp, `ready-${n}`);
-    const needs = "Grant test access at https://example.org/settings";
-    const head = git("rev-parse", "program/p");
-    at = run(n, preview ? {} : { e2e: { write: "export", run: { mode: "all" } } }, {
-      "stack-build": "exit 1", "stack-up": "echo private-login", "stack-down": "true", "stack-e2e": "true",
-      [script]: `test -e '${ready}' || { echo '${needs}' >&2; exit 75; }`,
+    const settled = await s.settle(at, end, (spec, _, details) => {
+      assert.deepEqual(choices(spec), ["drop", "stop"]);
+      assert.match(details, /1 uncommitted paths/);
+      return "merge";
     });
-    at.c.input.autoMerge = !preview && scenario !== "changed";
-    play.loops = { [`e2e-write-${n}`]: () => true };
-    const ask = async (round, choice) => {
-      let asked = false;
-      const result = await settle({
-        ...at.c, ...end, where: "", passed: !end.blocked, fell: !!end.blocked, round, outcome: "checked",
-        publish: () => Effect.succeed(""), status: () => Effect.void,
-        end: (reason) => Effect.succeed({ choice: "stop", reason }),
-        asking: (name, spec, details) => Effect.sync(() => {
-          asked = true;
-          assert.ok(!records.has(`stands/run${n}/${id}-m${n}`));
-          assert.equal(name, `owner-merge-${n}${round ? "-again" + round : ""}`);
-          assert.deepEqual(spec.choices.map((x) => x.value), ["again", "stop"]);
-          assert.ok(spec.why.includes(script) && spec.why.includes("75"));
-          const facts = spec.facts.join("\n");
-          assert.ok(!facts.includes(needs) && details.includes(needs) && facts.includes(at.stored.repos[0].head));
-          assert.ok(!facts.includes("private-login"));
-          return choice ? { value: { choice } } : null;
-        }),
-      }).run();
-      assert.ok(asked);
-      assert.equal(result.choice, choice ?? "stop");
-      if (choice === "again") end.next.pinned = result.pinned;
-      assert.equal(git("rev-parse", "program/p"), head);
-      assert.equal(records.has(`stands/run${n}/${id}-m${n}`), false);
-    };
-    const retry = () => checkOf(at.c, end.built, end.stored, null, end.next).run();
-    end = await check(at);
-    if (script === "stack-build") {
-      assert.deepEqual(started, {});
-      assert.ok(!steps.has(`stand-up-${n}-1`));
-    }
-    await ask(0, "again");
-    if (scenario === "changed") {
-      commit("unexpected", "new commit while waiting");
-      await assert.rejects(retry(), /Expected a clean milestone/);
-      assert.ok(!steps.has(`stand-up-${n}-2`));
-      return;
-    }
-    if (scenario === "replay") {
-      // On replay the stack step may already be in the journal when stack-up resumes.
-      play.beforeStep = (name) => {
-        if (name === `stand-up-${n}-2`) commit("moved", "changed since stand configuration");
-      };
-      await assert.rejects(retry(), /Expected a clean milestone/);
-      play.beforeStep = undefined;
-      assert.ok(!records.has(`stands/run${n}/${id}-m${n}`));
-      return;
-    }
-    if (preview) {
-      end = await retry();
-      await ask(1, null);
-      return;
-    }
-    writeFileSync(ready, "");
-    end = await retry();
-    assert.deepEqual([end.failed, end.blocked, end.next.reworks], [false, null, 0]);
-    assert.equal(end.stored.repos[0].head, at.stored.repos[0].head);
-    assert.deepEqual(Object.keys(started), Object.keys(play.loops));
-    assert.equal((await settle({ ...at.c, ...end, passed: true, fell: false, round: 1, outcome: "passed" }).run()).choice, "merge");
-    assert.equal(git("rev-parse", "program/p"), at.stored.repos[0].head);
+    assert.equal(settled.choice, "stop");
+    assert.equal(s.merged(), before);
+    assert.equal(s.git("stash", "list"), "");
+    assert.equal(readFileSync(pending, "utf8"), "work");
   });
 }
 
-test("after `again` the owner's commits on the stand need a decision on their exact diff, and a commit after it stops the merge", async () => {
-  at = run(14, { qa: scenarios }, { "stack-up": "true", "stack-down": "true" });
-  play.qa = states("pass");
-  const before = at.stored.repos[0].head;
-  const repair = commit("manual", "owner repair");
-  end = await checkOf(at.c, { runId: "b" }, at.stored, null, { k: 1, writer: null, reworks: 0 }).run();
-  assert.deepEqual([end.failed, end.blocked], [false, null]);
-  const merging = settle({
-    ...at.c, stored: end.stored, passed: true, fell: false, round: 1, shown: end.shown, changes: end.next.changes,
-    outcome: "checked again", publish: () => Effect.succeed(""), status: () => Effect.void,
-    asking: (name, spec) => Effect.sync(() => {
-      assert.equal(name, "owner-merge-14-again1");
-      assert.ok(spec.facts.join("\n").includes(`root: ${before} → ${repair}`));
-      commit("later", "after the owner saw the diff");
-      return { value: { choice: "merge" } };
-    }),
-  });
-  const saved = git("rev-parse", "program/p");
-  await assert.rejects(merging.run(), /expected milestone.*found/);
-  assert.equal(git("rev-parse", "program/p"), saved);
-  assert.notEqual(git("rev-parse", at.stored.branch), repair);
-});
-
-for (const [n, choice] of [[19, "drop"], [20, "merge"]]) {
-  test(`${choice === "drop" ? "the owner's drop" : "an automatic merge"} cannot hand off a stand that does not stop`, async () => {
-    const calls = join(tmp, `calls-${n}`);
-    const before = git("rev-parse", "program/p");
-    at = run(n, { qa: scenarios }, { "stack-up": `echo up >> '${calls}'`, "stack-down": `echo down >> '${calls}'; exit 3` });
-    play.qa = states("pass");
-    end = await check(at);
-    const attempt = settle({
-      ...at.c, stored: end.stored, passed: choice === "merge", fell: false, blocked: null, round: 0, shown: end.shown,
-      publish: () => Effect.succeed(""), status: () => Effect.void, asking: () => Effect.succeed({ value: { choice } }),
-    });
-    await assert.rejects(attempt.run(), /did not stop: .* exited 3/);
-    assert.equal(readFileSync(calls, "utf8"), "up\ndown\ndown\n");
-    assert.equal(git("branch", "--show-current"), end.stored.branch);
-    assert.equal(git("rev-parse", "program/p"), before);
-    assert.ok(!(at.c.ticket in closed));
-    assert.ok(records.has(`stands/run${n}/${id}-m${n}`));
-  });
-}
-
-const asked = [];
-const settled = async (n, checks, plan = { qa: scenarios }) => {
-  at = run(n, plan, { "stack-up": "true", "stack-e2e": "true", "stack-down": n === 4 ? `test -e '${tmp}/retry' || { touch '${tmp}/retry'; exit 3; }` : "true" });
-  if (n === 5) {
-    const api = join(tmp, "o", "api");
-    git("clone", "-q", "-b", "program/p", root, api);
-    at.c.setup.places.api = at.c.setup.repos.api = api;
-  }
-  play.qa = checks;
-  end = await check({ ...at, stored: { ...at.stored, rest: "a part" } });
-  assert.ok(brief.includes("program/p..HEAD"));
-  assert.ok(brief.includes(root));
-  if (n === 5) assert.ok(brief.includes(at.c.setup.places.api));
-  return settle({
-    ...at.c, branch: "program/p", where: "", stored: end.stored, passed: !end.failed && !end.blocked, fell: end.failed || end.blocked !== null,
-    blocked: end.blocked, deferred: end.deferred, round: 0, shown: end.shown, outcome: "its outcome", publish: () => Effect.succeed(""), status: () => Effect.void,
-    asking: (name, spec) => Effect.sync(() => (asked.push([name, [spec.decide, spec.why, ...spec.facts].join("\n")]), { value: { choice: "drop", reason: "not worth it" } })),
-  }).run();
+// A milestone whose `script` ends with 75 until the file `ready` is there. `ask` settles it, and checks what the owner
+// is asked meanwhile. `retry` goes on after their answer.
+const lacking = (t, script, plan = all) => {
+  const s = stand(t);
+  const ready = join(s.dir, "ready");
+  const needs = "Grant test access at https://example.org/settings";
+  s.loops = { "e2e-write-1": () => true };
+  const at = s.milestone(1, plan, { ...UP, "stack-build": "exit 1", "stack-up": "echo private-login", "stack-e2e": "true",
+    [script]: `test -e '${ready}' || { echo '${needs}' >&2; exit 75; }` });
+  const before = s.merged();
+  const ask = async (end, choice, round = 0) => {
+    let asked = 0;
+    const settled = await s.settle(at, end, (spec, name, details) => {
+      asked++;
+      assert.ok(!records.has("stands/run1/p-m1"));
+      assert.equal(name, `owner-merge-1${round ? `-again${round}` : ""}`);
+      assert.deepEqual(choices(spec), ["again", "stop"]);
+      assert.ok(spec.why.includes(`\`${script}\` exited 75`));
+      const facts = spec.facts.join("\n");
+      assert.ok(facts.includes(at.stored.repos[0].head));
+      assert.ok(details.includes(needs) && !facts.includes(needs) && !facts.includes("private-login"));
+      return choice;
+    }, { round });
+    assert.equal(asked, 1);
+    assert.equal(settled.choice, choice ?? "stop");
+    assert.equal(s.merged(), before);
+    return settled;
+  };
+  return { s, at, ready, ask, retry: (end, { pinned }) => s.check(at, null, { ...end.next, pinned }) };
 };
 
-test("the first milestone that falls on its stand is merged unasked, with what its stand showed in the report", async () => {
-  closed[`${ISSUE}/m3`] = "not planned"; // the milestone before the first: dropped, so it did not fall
-  const merged = await settled(4, states("fail"));
-  assert.equal(merged.choice, "merge");
-  assert.deepEqual(asked, []);
-  assert.equal(git("rev-parse", "program/p"), git("rev-parse", `milestone/${id}-m4`));
-  assert.equal(closed[`${ISSUE}/m4`], "completed");
+for (const script of ["stack-build", "stack-e2e"]) {
+  test(`a prerequisite ${script} lacks goes to the owner at its first failure, and is checked again on the same commits`, async (t) => {
+    const { s, at, ready, ask, retry } = lacking(t, script);
+    const first = await s.check(at);
+    if (script === "stack-build") {
+      assert.deepEqual(s.started, {});
+      assert.ok(!s.journal.has("stand-up-1-1"));
+    }
+    const answered = await ask(first, "again");
+    writeFileSync(ready, "");
+    const end = await retry(first, answered);
+    assert.deepEqual([end.failed, end.blocked, end.next.reworks], [false, null, 0]);
+    assert.deepEqual(end.stored.repos, at.stored.repos);
+    assert.deepEqual(Object.keys(s.started), ["e2e-write-1"]);
+    assert.equal((await s.settle(at, end, undefined, { round: 1 })).choice, "merge");
+    assert.equal(s.merged(), at.stored.repos[0].head);
+  });
+}
+
+test("a commit made while the owner supplies a prerequisite stops the retry before the stand starts", async (t) => {
+  const { s, at, ask, retry } = lacking(t, "stack-up");
+  const first = await s.check(at);
+  const answered = await ask(first, "again");
+  s.commit("unexpected", "new commit while waiting");
+  await assert.rejects(retry(first, answered), /Expected a clean milestone/);
+  assert.ok(!s.journal.has("stack-1-2"));
+});
+
+test("a commit made after the retry configured its stand stops it too", async (t) => {
+  const { s, at, ask, retry } = lacking(t, "stack-up");
+  const first = await s.check(at);
+  const answered = await ask(first, "again");
+  s.before["stand-up-1-2"] = () => s.commit("moved", "changed since the stand was configured");
+  await assert.rejects(retry(first, answered), /Expected a clean milestone/);
+  assert.ok(!records.has("stands/run1/p-m1"));
+});
+
+test("a preview for the owner that lacks a prerequisite asks for it, and a question they withdraw ends the program", async (t) => {
+  const { s, at, ask, retry } = lacking(t, "stack-up", {});
+  at.c.input.autoMerge = false;
+  const first = await s.check(at);
+  const second = await retry(first, await ask(first, "again"));
+  await ask(second, null, 1);
+});
+
+test("after `again` the owner's commits on the milestone need a decision on their exact diff, and a commit after it stops the merge", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { qa: scenarios }, UP);
+  const program = s.merged();
+  const before = at.stored.repos[0].head;
+  const repair = s.commit("manual", "owner repair");
+  const end = await s.check(at, null, { k: 1, writer: null, reworks: 0 });
+  assert.deepEqual([end.failed, end.blocked], [false, null]);
+  await assert.rejects(s.settle(at, end, (spec, name) => {
+    assert.equal(name, "owner-merge-1-again1");
+    assert.ok(spec.facts.join("\n").includes(`platform: ${before} → ${repair}`));
+    s.commit("later", "after the owner saw the diff");
+    return "merge";
+  }, { round: 1 }), /expected milestone.*found/);
+  assert.equal(s.merged(), program);
+});
+
+for (const choice of ["drop", "merge"]) {
+  test(`${choice === "drop" ? "the owner's drop" : "an automatic merge"} cannot hand off a stand that does not stop`, async (t) => {
+    const s = stand(t);
+    const program = s.merged();
+    const calls = join(s.dir, "calls");
+    const at = s.milestone(1, { qa: scenarios }, { "stack-up": `echo up >> '${calls}'`, "stack-down": `echo down >> '${calls}'; exit 3` });
+    at.c.input.autoMerge = choice === "merge";
+    const end = await s.check(at);
+    await assert.rejects(s.settle(at, end, choice === "drop" ? () => "drop" : undefined), /did not stop: .* exited 3/);
+    assert.equal(readFileSync(calls, "utf8"), "up\ndown\ndown\n");
+    assert.equal(s.git("branch", "--show-current"), end.stored.branch);
+    assert.equal(s.merged(), program);
+    assert.equal(s.hub.issues.get(at.c.ticket).state, "OPEN");
+    assert.ok(records.has("stands/run1/p-m1"));
+  });
+}
+
+// Milestone `n` checked with these checks of QA, and settled.
+const settled = async (s, n, checks, answer, { plan = { qa: scenarios }, scripts = UP, rest = "a part" } = {}) => {
+  const at = s.milestone(n, plan, { ...scripts, "stack-e2e": "true" });
+  at.stored.rest = rest;
+  s.qa = checks;
+  const end = await s.check(at);
+  return { at, end, issue: s.hub.issues.get(at.c.ticket), ...await s.settle(at, end, answer) };
+};
+
+test("the first milestone that falls on its stand is merged unasked, with what its stand showed in the report", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  // The milestone before it was closed by hand: it did not fall.
+  s.hub.issue(`${URL}/issues/2`, { parent: ISSUE, viewerDidAuthor: true, body: "<!-- t3 program p m1 -->", state: "CLOSED", stateReason: "NOT_PLANNED" });
+  const once = join(s.dir, "once");
+  const { at, end, issue, choice, report } = await settled(s, 2, states("fail"), undefined,
+    { scripts: { ...UP, "stack-down": `test -e '${once}' || { touch '${once}'; exit 3; }` } });
+  for (const place of [`${PROGRAM}..HEAD`, s.root, s.repos.api]) assert.ok(s.briefs["qa-2-1"].includes(place), place);
+  assert.equal(choice, "merge");
+  for (const { path, head } of at.stored.repos)
+    for (const cwd of [path, `${path}.git`]) assert.equal(git(cwd, "rev-parse", PROGRAM), head);
+  assert.equal(issue.stateReason, "COMPLETED");
   assert.match(at.c.heads.at(-1), /Cleanup succeeded on retry/);
-  assert.ok(!records.has(`stands/run4/${id}-m4`));
+  assert.ok(!records.has("stands/run2/p-m2"));
   assert.deepEqual(end.deferred, { qa: scenarios });
-  assert.match(merged.report, /^Milestone 4, "t": its outcome\. It is merged[^]*left out[^]*a part[^]*What its stand showed:[^]*falls short[^]*did not stop/);
+  assert.match(report, /^Milestone 2, "Export": its outcome\. It is merged[^]*left out[^]*a part[^]*What its stand showed:[^]*falls short[^]*did not stop/);
 });
 
-test("the next one that falls goes to the owner, whose drop closes it as not planned", async () => {
-  const dropped = await settled(5, []);
-  assert.equal(dropped.choice, "drop");
-  assert.match(dropped.report, /The owner dropped it[^]*The owner said: not worth it/);
-  assert.doesNotMatch(dropped.report, /a part/);
-  assert.equal(asked[0][0], "owner-merge-5");
-  assert.match(asked[0][1], /could not be checked: QA gave no result[^]*The stand of milestone 4/);
-  assert.deepEqual([closed[`${ISSUE}/m5`], git("rev-parse", "program/p")], ["not planned", git("rev-parse", `milestone/${id}-m4`)]);
+test("the second milestone in a row to fall on its stand goes to the owner, whose drop closes it as not planned", async (t) => {
+  const s = stand(t);
+  await settled(s, 1, states("fail"));
+  const program = s.merged();
+  const { issue, choice, report } = await settled(s, 2, [], (spec, name) => {
+    assert.equal(name, "owner-merge-2");
+    assert.deepEqual(choices(spec), ["again", "merge", "drop", "stop"]);
+    assert.match(spec.why, /could not be checked: QA gave no result[^]*The stand of milestone 1/);
+    return { choice: "drop", reason: "not worth it" };
+  });
+  assert.equal(choice, "drop");
+  assert.match(report, /The owner dropped it[^]*The owner said: not worth it/);
+  assert.doesNotMatch(report, /a part/);
+  assert.deepEqual([issue.stateReason, s.merged()], ["NOT_PLANNED", program]);
 });
 
-test("one that holds in between is merged, and the count begins anew", async () => {
-  assert.equal((await settled(6, states("pass"))).choice, "merge");
-  const mixed = await settled(7, [...states("pass"), { ...states("blocked")[0], id: "csv" }],
-    { qa: [...scenarios, { id: "csv", action: "Download CSV" }], e2e: { write: "", run: { mode: "all" } } });
-  assert.equal(mixed.choice, "merge");
-  assert.deepEqual(end.deferred, { qa: [{ id: "csv", action: "Download CSV" }] });
-  assert.equal(asked.length, 1);
+test("a milestone that holds in between starts the count anew, and the checks that passed are owed no more", async (t) => {
+  const s = stand(t);
+  await settled(s, 1, states("fail"));
+  assert.equal((await settled(s, 2, states("pass"))).choice, "merge");
+  const csv = { id: "csv", action: "Download the CSV" };
+  const { end, choice } = await settled(s, 3, [...states("pass"), { ...states("blocked")[0], id: "csv" }], undefined,
+    { plan: { qa: [...scenarios, csv], e2e: { write: "", run: { mode: "all" } } } });
+  assert.equal(choice, "merge");
+  assert.match(end.blocked, /could not complete all planned checks/);
+  assert.deepEqual(end.deferred, { qa: [csv] });
 });

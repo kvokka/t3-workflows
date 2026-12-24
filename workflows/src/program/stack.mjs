@@ -1,19 +1,25 @@
-// The stack scripts of a program's milestone (program.mjs), as its stand runs them: the stand made from the worktrees
-// the milestone was built in, brought up by the root's `stack-up`, its other scripts run on it, all they print kept on
-// this machine, and its stop, the same for a run that goes on, one that is cancelled and one that cannot go on.
-// What is looked at on the stand, and what follows, is lib/program-stand.mjs.
+// The stack scripts of a milestone, as its stand runs them: the stand made from the worktrees the milestone was built in,
+// brought up by the project's `stack-up`, its other scripts run on it, all they print kept on this machine, and its stop,
+// the same for a run that goes on, one that is cancelled and one that cannot go on.
+// What is looked at on the stand, and what follows, is stand.mjs.
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { runScript } from "../engine/exec.mjs";
 import { runFiles } from "../engine/files.mjs";
-import { comment, marker } from "../github/github.mjs";
+import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
-import { Ran } from "./keys.mjs";
-import { repoVariable } from "../project/map.mjs";
-import { onBranch } from "../runs/ownership.mjs";
-import { Stand, onStand, publicStep, scriptsOf, withSnapshot } from "../engine/shell.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
+import { withSnapshot } from "../git/tree.mjs";
+import { comment } from "../github/comments.mjs";
+import { marker } from "../github/gh.mjs";
+import { PLATFORM, repoVariable } from "../project/platform.mjs";
+import { onBranch } from "../runs/ownership.mjs";
+import { scriptsOf } from "../runs/worktrees.mjs";
+import { Ran } from "./keys.mjs";
 
 const S = Schema;
+// The stand while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
+const Stand = S.Struct({ head: S.String, cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.String });
 const Check = S.Struct({ input: S.String, result: S.optional(S.NullOr(Ran)) });
 const Active = S.Struct({ ...Stand.fields, checks: S.optional(S.Record(S.String, Check)) });
 export const standOf = (id) => T3.store.entry(`stands/${id}`, Active);
@@ -26,32 +32,30 @@ const BUILD_ENV = ["GITHUB_TOKEN", "GH_TOKEN"];
 const kept = (names) => Object.fromEntries(names.filter((name) => name in process.env).map((name) => [name, process.env[name]]));
 
 // The stand of a milestone, named after the branch it was built on (`epic/<id>`, `milestone/<id>-m<n>`), from the
-// worktrees it was built in; null when the root has no `stack-up`. Read in the
-// root's worktree, which is on that branch until the milestone is merged or dropped: that branch may hold stack
-// scripts the root's checkout does not. The stack gets a bare environment, not the server's: what it starts would
+// worktrees it was built in; null when the project has no `stack-up`. Read in the platform's worktree, which is on that
+// branch until the milestone is merged or dropped: that branch may hold stack scripts the checkout does not. The stack gets a bare environment, not the server's: what it starts would
 // carry the server's secrets, where a session that looks at a process finds them. A secret the system needs is the
 // script's own to load.
-const standOfEpic = ({ setup, run }, epic, tag, head) =>
+const standOfBuild = ({ setup, run }, built, tag, head) =>
   Effect.gen(function* () {
-    const scripts = yield* scriptsOf(setup.places.root);
+    const scripts = yield* scriptsOf(setup.places[PLATFORM]);
     const command = (script) => scripts.find((s) => s.name === script)?.command ?? null;
     if (command("stack-up") === null) return null;
-    const id = epic.replace(/^[^/]+\//, "");
+    const id = built.replace(/^[^/]+\//, "");
     const env = {
       ...kept(STACK_ENV),
-      EPIC_ID: id,
-      EPIC_ROOT: setup.places.root,
-      EPIC_STATE: join(runFiles(run.id), "state", id, tag),
+      STAND_ID: id,
+      STAND_STATE: join(runFiles(run.id), "state", id, tag),
       // Per stand of the milestone (`tag`): one built again on the same branch keeps what the stand before showed.
-      EPIC_EVIDENCE: join(runFiles(run.id), `epic-${id}`, tag),
+      STAND_EVIDENCE: join(runFiles(run.id), `evidence-${id}`, tag),
       ...Object.fromEntries(Object.entries(setup.places).map(([name, path]) => [repoVariable(name), path])),
     };
-    return { head, cwd: setup.places.root, env, up: command("stack-up"), down: command("stack-down"), build: command("stack-build") };
+    return { head, cwd: setup.places[PLATFORM], env, up: command("stack-up"), down: command("stack-down"), build: command("stack-build") };
   });
 // Where all a stack script printed is kept, apart from the evidence, which goes to GitHub: `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
 // owner get a script's status and these paths, and read the files when the status is not enough.
-const printedIn = (stand) => join(stand.env.EPIC_EVIDENCE, "../..", `stand-${stand.env.EPIC_ID}`, basename(stand.env.EPIC_EVIDENCE));
+const printedIn = (stand) => join(stand.env.STAND_EVIDENCE, "../..", `stand-${stand.env.STAND_ID}`, basename(stand.env.STAND_EVIDENCE));
 export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
 // A retry of a failed stop appends to its files. Only its new output goes into this step.
@@ -59,8 +63,10 @@ export const printed = (stand, name) =>
 const ran = (stand, name, command, prints) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
-    const { code, timedOut, out, unsaved, warning } = yield* onStand(stand, command, prints && ((...files) => files.forEach(prints)), {
-      folder, name, append: name === "stack-down", private: name === "stack-up",
+    const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
+      env: stand.env, lock: stand.lock,
+      prints: prints && ((...files) => files.forEach(prints)),
+      keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
     });
     const tail = out.slice(-3000);
     return {
@@ -75,7 +81,7 @@ export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 // The start of a shell line that runs a command as the stand does: in its environment and no other, so that a start
 // that fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;
-// The root's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
+// The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
 // that writes the end-to-end tests may write the script that runs them.
 export const scriptOn = (stand, name, args = [], prints, output = name) =>
   Effect.flatMap(scriptsOf(stand.cwd), (scripts) => {
@@ -89,11 +95,11 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
   live(name, { returns: S.NullOr(Ran) }, (prints) => Effect.gen(function* () {
     const heads = yield* verify;
     const input = JSON.stringify([Object.entries(heads).sort(), names]);
-    const entry = standOf(`${runId}/${stand.env.EPIC_ID}`);
+    const entry = standOf(`${runId}/${stand.env.STAND_ID}`);
     const record = (result) => T3.store.transaction(Effect.gen(function* () {
       const current = Option.getOrNull(yield* entry.get);
       const prior = current?.checks?.[name];
-      if (current?.env.EPIC_STATE !== stand.env.EPIC_STATE || (prior && prior.input !== input) ||
+      if (current?.env.STAND_STATE !== stand.env.STAND_STATE || (prior && prior.input !== input) ||
           (result !== undefined && !prior))
         return yield* Effect.fail(new Error(`Cannot verify the stand, revisions or selection for ${name}. Cancel ${runId} and replan the milestone.`));
       if (prior && result === undefined) {
@@ -129,14 +135,14 @@ export const standHeads = (places, stored, base) =>
 export const prerequisite = (script, result, output = script) =>
   result?.code === 75 && !result.timedOut ? { script, output, tail: result.tail } : null;
 
-const prepareState = (stand) => Effect.promise(() => mkdir(stand.env.EPIC_STATE, { recursive: true, mode: 0o700 }));
+const prepareState = (stand) => Effect.promise(() => mkdir(stand.env.STAND_STATE, { recursive: true, mode: 0o700 }));
 const Stack = S.Struct({ ...Stand.fields, build: S.NullOr(S.String) });
 // QA and owner previews order images for the current commits. Only exit 75 blocks startup.
 export const prepareStand = (c, stored, tag, order = true) =>
   Effect.gen(function* () {
     const verify = standHeads(c.setup.places, stored);
     const stack = yield* step(`stack-${tag}`, { returns: S.NullOr(Stack), retry: READ_RETRY },
-      Effect.flatMap(verify, ({ root }) => standOfEpic(c, stored.branch, tag, root)));
+      Effect.flatMap(verify, (heads) => standOfBuild(c, stored.branch, tag, heads[PLATFORM])));
     if (!stack) return { stand: null };
     const { build: command, ...stand } = stack;
     if (!order || !command) return { stand };
@@ -154,11 +160,11 @@ export const upOf = (c, stand, tag, verify) =>
     Effect.gen(function* () {
       yield* verify;
       yield* prepareState(stand);
-      yield* Effect.promise(() => mkdir(stand.env.EPIC_EVIDENCE, { recursive: true, mode: 0o700 }));
-      yield* standOf(`${c.run.id}/${stand.env.EPIC_ID}`).set(stand);
+      yield* Effect.promise(() => mkdir(stand.env.STAND_EVIDENCE, { recursive: true, mode: 0o700 }));
+      yield* standOf(`${c.run.id}/${stand.env.STAND_ID}`).set(stand);
       return yield* ran(stand, "stack-up", stand.up, prints);
     }));
-// `{ stand, up }` of a stand brought up, both null when the root has no `stack-up`.
+// `{ stand, up }` of a stand brought up, both null when the project has no `stack-up`.
 export const standUp = (c, stored, tag) =>
   Effect.gen(function* () {
     const { stand, build, blocker } = yield* prepareStand(c, stored, tag);
@@ -181,10 +187,10 @@ const tryDown = (runId, prints) =>
     const left = [];
     const warnings = [];
     for (const { key, value: stand } of stands) {
-      const named = `the stand \`${stand.env.EPIC_ID}\``;
+      const named = `the stand \`${stand.env.STAND_ID}\``;
       // A snapshot that cannot be made leaves this stand up, and the other stands and the caller's notices their turn.
       const down = yield* Effect.catch(withSnapshot(stand.cwd, stand.head, (cwd) => {
-        const env = { ...stand.env, EPIC_ROOT: cwd, EPIC_REPO_ROOT: cwd };
+        const env = { ...stand.env, [repoVariable(PLATFORM)]: cwd };
         return ran({ ...stand, lock: stand.cwd, cwd, env }, "stack-down", stand.down, prints);
       }), (cause) => Effect.succeed({ unrun: cause.message }));
       if (down.warning) warnings.push(down.warning);
@@ -218,7 +224,7 @@ export const standDown = (c, tag) =>
     const down = yield* live(name, { returns: S.NullOr(Down) }, (prints) => tryDown(c.run.id, prints));
     if (down === null || down.stopped) return;
     const head = `⚠️ The first stop of stand ${tag} failed`;
-    yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.root, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
+    yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.project, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
     yield* live(`${name}/retry`, { returns: S.NullOr(S.String) }, (prints) => stopStands(c.run.id, prints));
     c.heads.push(`${head}. Cleanup succeeded on retry.`);
     c.shows.push(`### ${c.heads.at(-1)}\n\n${down.said}`);

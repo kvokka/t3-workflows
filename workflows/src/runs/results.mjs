@@ -1,7 +1,6 @@
-// What a review loop takes as its limits and leaves for the run that waits for it.
-import { Comparison } from "../evidence/comparison.mjs";
+// The limits of the runs, and what a finished child left for the run that waited for it.
+import { publicStep } from "../engine/links.mjs";
 import { readResult } from "./runs.mjs";
-import { publicStep } from "../engine/shell.mjs";
 
 const S = Schema;
 
@@ -20,23 +19,10 @@ export const childResult = ({ runId, outcome }, schema, branch, worktree) => Eff
   return stopped ? { ...result, outcome: publicStep(runId, "result", "Child run stopped") } : result;
 });
 export const loopPassed = (result) => result?.disposition === "passed";
-export const loopFields = { ciCycles: S.optional(S.Number), reviews: S.optional(S.Number) };
+export const limitFields = { ciCycles: S.optional(S.Number), reviews: S.optional(S.Number) };
 export const loopLimits = ({ ciCycles = 15, reviews = 3 } = {}) => ({ ciCycles, reviews });
 export const invalidLimits = ({ milestones, ciCycles, reviews }) => {
   const positive = (n) => n === undefined || (Number.isSafeInteger(n) && n > 0);
   if (!positive(milestones)) return "milestones must be a positive integer";
   if (!positive(ciCycles) || !positive(reviews)) return "ciCycles and reviews must be positive integers";
 };
-
-// What the loop leaves for the run that waits for it.
-export const LoopResult = S.Struct({
-  disposition: S.Literals(["passed", "stopped"]),
-  outcome: S.String,
-  worktree: S.NullOr(S.String),
-  branch: S.NullOr(S.String),
-  head: S.NullOr(S.String),
-  rootHead: S.optional(S.String), // the root commit used by a member that passed
-  comparison: S.optional(Comparison),
-  score: S.NullOr(S.Number),
-  summary: S.NullOr(S.String),
-});

@@ -1,10 +1,12 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
-import { pushCommit, rootFirst } from "../github/github.mjs";
-import { madeFor, worktreePath } from "../runs/worktrees.mjs";
-import { ancestor, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
-import { tipOf } from "../git/revisions.mjs";
-import { exec, git, hasBranch } from "../engine/shell.mjs";
+import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
+import { tipOf } from "../git/read.mjs";
+import { git, hasBranch } from "../git/tree.mjs";
+import { platformFirst, pushCommit } from "../github/pulls.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { ancestor, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { madeFor, worktreePath } from "../runs/worktrees.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
 export const recover = (path, names) =>
@@ -33,9 +35,9 @@ const remoteTip = (path, branch) => tryPromise(() => tipOf(path, branch));
 // Push only the accepted SHA. A normal push refuses divergence and concurrent unrelated changes.
 export const publishHeads = (branch, repos, places) =>
   Effect.gen(function* () {
-    if (!repos.some((r) => r.repo === "root") || repos.some((r) => !/^[0-9a-f]{40}$/.test(r.head)))
+    if (!repos.some((r) => r.repo === PLATFORM) || repos.some((r) => !/^[0-9a-f]{40}$/.test(r.head)))
       return yield* Effect.fail(new Error(`Cannot publish ${branch} without the accepted commits`));
-    for (const { repo, path, head } of rootFirst(repos)) {
+    for (const { repo, path, head } of platformFirst(repos)) {
       const tip = yield* remoteTip(path, branch);
       if (!tip || !(yield* ancestor(path, head, tip))) {
         yield* onBranch({ project: path, worktree: places[repo], branch, clean: true }, head);
@@ -73,6 +75,10 @@ const advance = (path, branch, self, tip, local) =>
     }
   });
 
+// Whether `ref` holds `head`. A new clone lacks a commit that no branch of its origin holds any more.
+const holds = (cwd, head, ref) => Effect.flatMap(exec("git", ["cat-file", "-e", `${head}^{commit}`], cwd), (known) =>
+  known.code ? Effect.succeed(false) : ancestor(cwd, head, ref));
+
 export const verifyHeads = (branch, repos, projects) =>
   Effect.gen(function* () {
     for (const { repo, path, head } of repos) {
@@ -80,7 +86,7 @@ export const verifyHeads = (branch, repos, projects) =>
       const tip = projects ? source?.tip : yield* remoteTip(path, branch);
       const cwd = source?.path ?? path;
       const local = source?.base ?? `refs/heads/${branch}`;
-      if (!tip || !(yield* ancestor(cwd, head, tip)) || (local !== tip && !(yield* ancestor(cwd, head, local))))
+      if (!tip || !(yield* holds(cwd, head, tip)) || (local !== tip && !(yield* holds(cwd, head, local))))
         return yield* Effect.fail(new Error(`${repo}: ${head} must be reachable on both ${branch} and origin/${branch}`));
     }
   });

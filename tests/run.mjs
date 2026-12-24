@@ -1,0 +1,28 @@
+// Runs the tests in a random order, each within the project's budget for one test.
+//
+//   node tests/run.mjs [--seed <number>] [files...]
+//
+// It prints the seed: `--seed` with the same files repeats that order. Without files it runs every test.
+import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
+import { globSync } from "node:fs";
+import { parseArgs } from "node:util";
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { seed: { type: "string" } } });
+const seed = values.seed ?? String(randomInt(2 ** 31));
+const files = globSync(positionals.length ? positionals : "tests/**/*.test.mjs").sort();
+if (!files.length) {
+  console.error(`No test files match ${positionals.join(" ")}`);
+  process.exit(1);
+}
+const seconds = Number(process.env.TEST_BUDGET_SECONDS || 20);
+console.log(`Random order with --seed ${seed}, ${seconds} seconds for one test`);
+const run = spawn(process.execPath, [
+  "--test", "--test-randomize", `--test-random-seed=${seed}`, `--test-timeout=${seconds * 1000}`,
+  ...(process.stdout.isTTY ? [] : ["--test-reporter=./tests/reporter.mjs", "--test-reporter-destination=stdout"]), ...files,
+], { stdio: "inherit" });
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
+run.on("exit", (code, signal) => {
+  if (code || signal) console.error(`Repeat with: node tests/run.mjs --seed ${seed} ${positionals.join(" ")}`);
+  process.exit(code ?? 1);
+});

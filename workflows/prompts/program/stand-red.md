@@ -1,7 +1,7 @@
 # Repair a failed stand start
 
 The milestone's build passed, and the start of its stand failed: `{{up}}` exited {{code}}. The stand's start is code of
-this repository, the root, on the milestone's branch, and its loops' gate passed with it: a start that fails is a
+this repository on the milestone's branch, and its loops' gate passed with it: a start that fails is a
 defect that gate should have caught. The repair must address the cause.
 
 ## How it is repaired

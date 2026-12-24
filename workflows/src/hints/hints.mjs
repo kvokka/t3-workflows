@@ -1,13 +1,13 @@
 // Short-lived leads for the next session. A matching file or quotation says nothing about the truth of the advice.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { join } from "node:path";
-import { rulesOf, rulesStamp } from "../epic/rules.mjs";
+import { join, sep } from "node:path";
 import { FAULT_LINE, RESULT_HEADING } from "../ci/ci.mjs";
-import { exec, git, tree } from "../engine/shell.mjs";
-import { gateIn } from "../project/map.mjs";
-import { OVERVIEW, systemIn } from "../project/system.mjs";
+import { exec } from "../engine/exec.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { git, tree } from "../git/tree.mjs";
+import { sharedLaws } from "../project/principles.mjs";
+import { gateIn } from "../project/scripts.mjs";
 
 const S = Schema;
 const HOUR = 3600000;
@@ -40,7 +40,7 @@ const prune = (entry, notes, remove) => {
 // The loop writes serially, so only its last write can still be waiting for acknowledgement.
 const receipt = (id) => T3.store.entry(`review-loop/receipt/${id}`, S.Struct({ name: S.String, counts: Counts }));
 // The owner's decision: an offer outlives its run, or the memory between runs would wait for a rare confirmation.
-export const finishLessons = (id) => receipt(id).delete;
+export const finishHints = (id) => receipt(id).delete;
 const once = (run, name, prepare) => step.try(name, { returns: Counts }, Effect.gen(function* () {
   const last = receipt(run.id);
   const previous = Option.getOrNull(yield* last.get);
@@ -87,11 +87,13 @@ const valid = (r, session) => {
     line(r.action, 160) && Array.isArray(r.files) && r.files.length > 0 && r.files.length <= 4 && r.files.every(path);
 };
 
-// Read only regular files under the worktree. Only the hash of a matching line goes into the store.
-const fingerprint = async (root, name, evidence) => {
+// Read only regular files under the worktree. Only the hash of a matching line goes into the store. A rules file can be
+// `linked` to another file of the checkout, as CLAUDE.md often is to AGENTS.md.
+const fingerprint = async (root, name, evidence, linked) => {
   const file = join(root, name);
   try {
-    if (await realpath(file) !== file) return null;
+    const path = await realpath(file);
+    if (path !== file && !(linked && path.startsWith(root + sep))) return null;
     const info = await stat(file);
     if (!info.isFile() || info.size > 2 ** 22) return null;
     const data = await readFile(file);
@@ -108,29 +110,16 @@ const fingerprint = async (root, name, evidence) => {
     throw error;
   }
 };
-const rules = [
-  "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**",
-  "engineering/system/rules.md", "engineering/system/rules/**", "engineering/rules/**",
-  "engineering/rules-code.md", "engineering/rules-tests.md", "engineering/rules-docs.md",
-  "engineering/decisions.md", "engineering/reviews.md", "engineering/reading.toml",
-  ".pre-commit-config.yaml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
+// What binds every session in the project: its agent maps, its laws and presets, and what its hooks and CI run. A change
+// to one of these files ends the hints made under it.
+const POLICY = [
+  "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", ".claude/rules/**", "CONTRIBUTING.md", "engineering/laws/**",
+  "engineering/presets.toml", "engineering/platform-presets.toml", ".engineering-principles.toml",
+  ".pre-commit-config.yaml", "prek.toml", ".codex/hooks.json", ".claude/settings.json", "t3.json",
 ].map((pattern) => `:(glob)${pattern}`);
-
-// A project can keep its own guide anywhere in the checkout. Without a known guide,
-// a change to any Markdown file except the system overview can change the rules.
-const policyFiles = (cwd) => Effect.gen(function* () {
-  // Ignore global attributes and keep every byte of each path, including leading spaces.
-  const list = (...patterns) => Effect.gen(function* () {
-    const args = ["-c", "core.attributesFile=/dev/null", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...patterns];
-    const result = yield* exec("git", args, cwd, { ...process.env, GIT_ATTR_NOSYSTEM: "1" });
-    if (result.code) return yield* Effect.fail(new Error(`git ls-files: ${result.out}`));
-    return result.stdout;
-  });
-  const guides = yield* list("engineering/development.md", ":(attr:t3-rule)");
-  const extra = guides ? [] : [":(glob,icase)**/*.md", `:(exclude,literal)${OVERVIEW}`];
-  const local = yield* list(...rules, ...extra);
-  return [...new Set((guides + local).split("\0").filter(Boolean))].sort();
-});
+const policyFiles = (cwd) => Effect.map(
+  git(cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...POLICY),
+  (list) => [...new Set(list.split("\0").filter(Boolean))].sort());
 
 // A base commit alone carries nothing to another branch. Later commits carry evidence and withdrawals
 // only to their descendants. A clone missing a possible withdrawal must not revive the hint.
@@ -183,17 +172,13 @@ const inspect = ({ setup, input }, head, visible, reports = []) => Effect.gen(fu
     const root = await realpath(cwd);
     const map = new Map();
     for (const name of new Set([...paths, ...files.filter((f) => tracked.includes(f))]))
-      map.set(name, await fingerprint(root, name, evidence));
+      map.set(name, await fingerprint(root, name, evidence, paths.includes(name)));
     return map;
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
-  // A standalone member pins a root commit. Its rules count, as an epic's do, not the commit. The root's own
-  // rules are among its files above, so its loop in an epic shares hints with a loop that runs there alone.
-  const pinned = setup.shared && (yield* tryPromise(() => systemIn(setup.shared.root, setup.shared.head)));
-  const shared = input.epic?.repo === "root" ? undefined : input.epic?.rulesStamp ?? (pinned && rulesStamp(pinned));
-  if (input.epic && rulesStamp(yield* rulesOf(input.epic.rulesRoot)) !== input.epic.rulesStamp)
-    return yield* Effect.fail(new Error("The shared rules changed during this wave"));
-  const ci = input.ci ?? (yield* tryPromise(() => gateIn(cwd, head, true))).ci;
+  // A member of a platform works under its laws too: in an epic those of the epic's branch.
+  const shared = yield* tryPromise(() => sharedLaws(input.project, head, input.parent?.epic?.platform));
+  const ci = input.ci ?? (yield* tryPromise(() => gateIn(cwd, head, true)));
   // Only what binds every run of the project. A run's own answers and handoff would end the hint with the run.
   const policy = digest(JSON.stringify([shared, ci, paths.map((f) => [f, hashes.get(f).hash])]));
   const stamp = (files) => files.every((f) => hashes.get(f))
@@ -287,17 +272,15 @@ const lookup = (ctx, { error = "", blocking = [] }) => Effect.gen(function* () {
 // The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
 const STABLE = 2;
 const independent = (n, confirmations) => new Set(confirmations.filter((c) => c.run !== n.run).map((c) => c.run)).size;
-const candidates = ({ projects, branch, root, task }) => Effect.gen(function* () {
+const candidates = ({ projects, branch, platform, task }) => Effect.gen(function* () {
   const ranked = [];
   const query = new Set(words(task));
-  let epic;
   for (const { repo, project, worktree } of projects) {
     const entry = book(yield* tryPromise(() => realpath(project)));
     const before = yield* read(entry);
     const notes = relevant(before.notes, (n) => !n.transient && independent(n, n.confirmations) >= STABLE);
     if (!notes.length) continue;
-    if (root) epic ??= { rulesRoot: root, rulesStamp: rulesStamp(yield* rulesOf(root)) };
-    const input = { project, epic: epic && { ...epic, repo } };
+    const input = { project, parent: platform && { epic: { platform } } };
     const setup = { worktree, branch };
     const ctx = { setup, input };
     const head = yield* headOf(ctx);
@@ -402,7 +385,7 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
   });
 });
 
-export const lessons = (ctx) => {
+export const hintsOf = (ctx) => {
   let first = true;
   let session;
   const recall = (name, feedback = {}) => Effect.gen(function* () {

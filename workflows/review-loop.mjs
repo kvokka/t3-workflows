@@ -1,35 +1,42 @@
-// A fresh coder pursues the task until it needs CI or is ready for review. Only finished work on a tested
+// review-loop: a fresh coder pursues the task until it needs CI or is ready for review. Only finished work on a tested
 // commit reaches a reviewer. CI feedback and reviews have separate limits.
 //
 //   t3 workflow start review-loop --key <unique> --input '{"project":"/abs/repo","thread":"<id>","task":"..."}'
 //
-// Its design and its input: review-loop/README.md. What the workflows share: README.md.
-import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
-import { versions } from "./src/engine/versions.mjs";
+// How it works and its input: docs/review-loop.md.
+import { Budgets, budgetsOf, ciOfProject, minutes } from "./src/ci/ci.mjs";
 import { ciLogs } from "./src/engine/files.mjs";
-import { CODER, REVIEWER, existingWorktree } from "./src/settings/roles.mjs";
-import { lessons, finishLessons } from "./src/hints/hints.mjs";
-import { weighing } from "./src/sessions/findings.mjs";
-import { Seen, declare, declaredText, seenBy, unanswered } from "./src/loop/board.mjs";
-import { ASKS, comment, marker, questions } from "./src/github/github.mjs";
-import { checkTurn, missingResult, persist } from "./src/sessions/persist.mjs";
-import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
-import { fill, readPrompts } from "./src/sessions/prompts.mjs";
-import { LOOP, finishWork } from "./src/runs/runs.mjs";
-import { cancellation, Tree, runLink, pendingNotice, tree } from "./src/engine/shell.mjs";
-import { CODER_TIMEOUT, coderResult, Payload, LOOP_QUIET, REVIEWER_TIMEOUT, ReviewResult, Setup } from "./src/loop/schemas.mjs";
-import { Budgets, Gate, budgetsOf, ciOfProject, minutes } from "./src/ci/ci.mjs";
-import { ciPhase, ciState } from "./src/loop/cycle.mjs";
-import { MILESTONE_KEY } from "./src/program/keys.mjs";
-import { attempt, commitsOf, loopBriefs, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
-import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
-import { Inherited, Kept, inherit, keptKey } from "./src/loop/continue.mjs";
+import { cancellation, forgetAddress, runLink } from "./src/engine/links.mjs";
+import { pendingNotice } from "./src/engine/notices.mjs";
 import { loopSlot } from "./src/engine/slots.mjs";
+import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
+import { fill } from "./src/engine/text.mjs";
+import { versions } from "./src/engine/versions.mjs";
+import { Comparison, folderFor, inspectPair, pairText } from "./src/evidence/comparison.mjs";
+import { Tree, tree } from "./src/git/tree.mjs";
+import { comment } from "./src/github/comments.mjs";
+import { marker } from "./src/github/gh.mjs";
+import { ASKS, questions } from "./src/github/questions.mjs";
+import { finishHints, hintsOf } from "./src/hints/hints.mjs";
+import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
+import { inherit, Inherited, Kept, keptKey } from "./src/loop/continue.mjs";
+import { ciPhase, ciState } from "./src/loop/cycle.mjs";
 import { ending } from "./src/loop/end.mjs";
-import { Comparison, folderFor, inspectPair, pairText, testedHeads } from "./src/evidence/comparison.mjs";
-import { awaitHandoff, onBranch, release } from "./src/runs/ownership.mjs";
+import { epicOf, epicPrompts } from "./src/loop/epic.mjs";
+import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
+import { coderResult, Payload, ReviewResult, Setup } from "./src/loop/schemas.mjs";
 import { placeOf } from "./src/loop/setup.mjs";
-import { READ_RETRY, step } from "./src/engine/step.mjs";
+import { MILESTONE_KEY } from "./src/program/keys.mjs";
+import { checkPresets } from "./src/project/principles.mjs";
+import { awaitHandoff, onBranch, release } from "./src/runs/ownership.mjs";
+import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
+import { finishWork, LOOP } from "./src/runs/runs.mjs";
+import { attempt, commitsOf, privateHandoff, shortened, takeOver } from "./src/sessions/brief.mjs";
+import { weighing } from "./src/sessions/findings.mjs";
+import { CODER_TIMEOUT, existingWorktree, LOOP_QUIET, SESSION_TIMEOUT } from "./src/sessions/limits.mjs";
+import { checkTurn, missingResult, persist } from "./src/sessions/persist.mjs";
+import { readPrompts } from "./src/sessions/prompts.mjs";
+import { sessionOf, settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, title, subject, tags } = T3;
 const S = Schema;
@@ -48,28 +55,32 @@ export default workflow(
       Effect.gen(function* () {
         yield* finishWork(end);
         if (end.outcome !== "cancelled") yield* release(end.id);
-        else if (!input.waited) {
+        else if (!input.parent) {
           const text = (private_) => `## The review loop \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\nIts work stays where it was made, as its last round left it.`;
           if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
           if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
         }
         // Last, so a failure here leaves the checkout free and the owner told.
-        yield* finishLessons(end.id);
+        yield* finishHints(end.id);
+        forgetAddress(end.id);
       }),
   },
   (input, run) =>
     Effect.gen(function* () {
-      if (input.waited) yield* awaitHandoff(input.waited, LOOP, run.id);
+      const settings = yield* settingsOf(input, run);
+      const { parent } = input;
+      const epic = parent?.epic;
+      if (parent) yield* awaitHandoff(parent, LOOP, run.id);
       else if (input.issue) yield* step("gh-start", { returns: S.String },
         comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
       const { ciCycles, reviews } = loopLimits(input);
-      const provider = CODER.instanceId === "codex-coder" ? "codex" : "claude"; // the coder's own part of its brief
+      const { client } = settings.roles.coder; // the coder's own part of its brief
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
         readPrompts("review-loop", [
-          "coder", "reviewer", "summary", provider, ...(input.epic ? epicPrompts : []),
-        ]),
+          "coder", "reviewer", "summary", client, ...(epic ? epicPrompts : []),
+        ], settings.language),
       );
 
       // What the sessions are told. All of it is rebuilt on a replay from the stored results of the steps.
@@ -82,14 +93,14 @@ export default workflow(
       let reviewed = 0;
       let reached = 0; // the last round reached
       let summarized;
-      let gaps = input.epic?.gaps ?? [];
+      let gaps = epic?.gaps ?? [];
       let task = input.task ?? "";
       let program = "";
-      let begun = input.begun;
+      let begun = parent?.begun;
       let headline = "(no task)";
 
-      if (input.thread) yield* subject({ threadId: input.thread });
-      if (input.waited) yield* tags([input.waited.tag]);
+      if (parent) yield* tags([parent.tag]);
+      else if (input.thread) yield* subject({ threadId: input.thread });
 
       // The agents work in the thread's place: its worktree, or the project's checkout.
       const workspaceOf = (setup) =>
@@ -113,13 +124,12 @@ export default workflow(
         );
       };
       const logs = ciLogs(run.id);
-      const budget = loopBriefs(run.id);
-      // The end of every run (lib/review-loop-end.mjs): a summary of the whole task, for `thread` and the run's result.
+      // The end of every run: a summary of the whole task, for `thread` and the run's result.
       const end = ending({
         input,
         run,
+        settings,
         prompts,
-        budget,
         workspaceOf,
         history,
         answers,
@@ -129,7 +139,7 @@ export default workflow(
       const invalid = invalidLimits(input);
       if (invalid) return yield* end(invalid);
       let inherited = null;
-      const followUps = [...(input.followUps ?? [])];
+      const followUps = [...(parent?.followUps ?? [])];
       if (input.continue) {
         const read = yield* step.try("inherit", { returns: Inherited, retry: READ_RETRY }, inherit(input.continue));
         if (read.outcome === "failed") return yield* end(`could not continue ${input.continue}: ${read.reason}`);
@@ -147,7 +157,7 @@ export default workflow(
         task = inherited.task;
         begun = inherited.begun;
         program = inherited.program ?? "";
-        if (input.task) followUps.push({ source: input.epic ? "epic" : input.waited ? "program" : "owner", text: input.task });
+        if (input.task) followUps.push({ source: epic ? "epic" : parent ? "program" : "owner", text: input.task });
       }
       for (const { source, text } of followUps) {
         if (source === "owner") answers.push(`### The owner's follow-up\n\n${text}`);
@@ -163,47 +173,50 @@ export default workflow(
       const { project: _, ...place } = setup; // what `keep` stores: a continuation is given its project anew
       yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
-      if (input.ci !== undefined && (input.waited || input.epic)) return yield* end("ci is a standalone override only");
+      if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
       const ciCommand = input.ci
-        ? { outcome: "done", value: { ci: input.ci } }
-        : yield* step.try("ci-command", { returns: Gate, retry: READ_RETRY }, ciOfProject(setup.worktree));
+        ? { outcome: "done", value: input.ci }
+        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY }, ciOfProject(setup.worktree));
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
-      ci.command = ciCommand.value.ci;
+      ci.command = ciCommand.value;
       const budgetRead = yield* step.try("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
       if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
       const budgets = budgetRead.value;
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY },
+        tryPromise(() => checkPresets(setup.worktree, [sessionOf(settings, "coder").preset, sessionOf(settings, "summarizer").preset], parent?.refs)));
+      if (laws.outcome === "failed") return yield* end(laws.reason);
 
       const workspace = workspaceOf(setup);
-      const { recall, recordBrief, learn } = lessons({ input, run, setup, task });
+      const { recall, recordBrief, learn } = hintsOf({ input, run, setup, task });
       let blocking = [];
-      const session = ({ name, role, model, timeout, returns, prompt, context, more, correction, expected }) =>
+      const session = ({ name, role, title: about, timeout, returns, prompt, context, more, correction, expected }) =>
         Effect.gen(function* () {
+          const reviewer = role === "reviewer";
           const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking });
-          const render = (rules, ciResult) => fill(prompt, {
-            ...context, hints, ciResult,
-            epic: epicOf({ prompts, epic: input.epic, shared: setup.shared, rows: context.rows, rules, gaps, reviewer: returns === ReviewResult }),
+          const render = (ciResult) => fill(prompt, {
+            ...context, hints, ciResult, epic: epicOf({ prompts, epic, rows: context.rows, gaps, reviewer }),
           }) + more;
-          const full = correction ? more : render(input.epic?.rules, context.ciResult);
-          const compact = (rules) => render(rules, returns === ReviewResult || !ci.tested ? context.ciResult : ci.feedback);
-          const brief = yield* budget(full, correction ? null : compact, input.epic?.rules);
+          const full = correction ? more : render(context.ciResult);
           const action = attempt(run.id, name, {
-            writes: returns !== ReviewResult,
-            ...(correction ? { thread: correction } : { project: input.project, workspace, model, title: `${headline} · ${role}` }),
+            writes: !reviewer,
+            ...(correction ? { thread: correction } : {
+              project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
+            }),
             timeout,
             quiet: LOOP_QUIET,
             returns,
-            brief,
+            brief: correction || reviewer || !ci.tested ? full : shortened(full, () => render(ci.feedback)),
           });
           // The queue and a retry after an owner answer can outlive the previous tree check.
-          const checkout = onBranch({ ...setup, clean: returns === ReviewResult || !!expected }, expected);
+          const checkout = onBranch({ ...setup, clean: reviewer || !!expected }, expected);
           const result = yield* loopSlot(Effect.andThen(
             step(`${name}/checkout`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(checkout)), action));
-          if (returns === ReviewResult && result.outcome === "failed" && missingResult(result.reason)) {
+          if (reviewer && result.outcome === "failed" && missingResult(result.reason)) {
             yield* checkTurn(name, result);
             return { outcome: "invalid", name };
           }
-          // Quoting a log or the rules is still shared evidence when the session reads them from a file.
+          // Quoting a log or the brief is still shared evidence when the session reads them from a file.
           return { ...result, name, lookup: recordBrief(full) };
         });
       const where = `The work is in ${setup.worktree}, on ${setup.branch}: \`git diff ${setup.base}..HEAD\` there.`;
@@ -213,7 +226,7 @@ export default workflow(
         who,
         cwd: setup.worktree,
         issue: input.issue,
-        thread: input.watcher ?? input.thread,
+        thread: input.thread,
         where,
       });
       const asking = questions(setup.worktree, input.issue, run.id, input);
@@ -229,9 +242,8 @@ export default workflow(
       const exhausted = (limit) => end(`not passed: ${limit} limit reached (${progress()}). ${returned}`, setup);
       const stalled = (why) => end(`not passed: no progress. ${why} (${progress()}). Check the logs and correct the cause before continuing`, setup);
       const first = (inherited?.round ?? 0) + 1;
-      const helper = CODER.instanceId === "claude-coder" ? "coder:helper" : "helper";
       // Stand and E2E loops inherit the history after the build has taken over the work.
-      const recoverWork = begun && (input.epic || MILESTONE_KEY.test(input.waited?.key));
+      const recoverWork = begun && (epic || MILESTONE_KEY.test(parent?.key));
       const told = (round, rows, reviewEvidence) => ({
         rows,
         task,
@@ -278,22 +290,19 @@ export default workflow(
       for (let round = first; ; round++) {
         yield* retitle();
         reached = round;
-        const board = input.epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(input.epic.id, input.epic.repo))).rows : [];
+        const board = epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(epic.id, epic.repo))).rows : [];
 
         // Each coder session after a CI cycle is a new one on purpose. A long CI outlives the prompt cache (Claude's
         // lasts 5 minutes; Codex costs double past 272k of context), so carrying the thread across CI costs more than
         // a new session, which also starts from a compact context.
-        // A confirmed interruption gets another attempt in the same round.
-        // The budget plugin warns early enough to checkpoint before expensive context compaction.
-        // Full CI can take twenty minutes. Even short suites stay outside sessions because coders
-        // repeatedly ran everything when given discretion.
+        // Even short suites stay outside sessions because coders repeatedly ran everything when given discretion.
         const coded = yield* persist(
           `coder-${round}`,
           (name, more, correction) => session({
-            name, more, correction, role: `coder r${round}`, model: CODER, timeout: CODER_TIMEOUT,
-            returns: coderResult(input.epic && { ...input.epic, gaps }, board), prompt: prompts.coder,
-            context: { ...told(round, board), provider: prompts[provider].trim(), helper, returned },
-            expected: round === 1 && !more && !inherited ? input.epic?.head : undefined,
+            name, more, correction, role: "coder", title: `coder r${round}`, timeout: CODER_TIMEOUT,
+            returns: coderResult(epic && { ...epic, gaps }, board), prompt: prompts.coder,
+            context: { ...told(round, board), client: prompts[client].trim(), returned },
+            expected: round === 1 && !more && !inherited ? epic?.head : undefined,
           }),
           stuckOf(`the coder of round ${round}`),
         );
@@ -301,11 +310,11 @@ export default workflow(
         const c = coded.value;
         history.push(coderEntry(round, c));
         // Only this loop can withdraw its outgoing requests with an empty declaration.
-        if (input.epic && (c.requests.length || c.answers?.length || board.some((q) => q.from === input.epic.repo)))
+        if (epic && (c.requests.length || c.answers?.length || board.some((q) => q.from === epic.repo)))
           yield* step(
             `board-save-${round}`,
             { returns: S.String },
-            Effect.as(declare(input.epic.id, input.epic.repo, c.requests, c.answers ?? [], board), declaredText(c.requests, c.answers ?? [])),
+            Effect.as(declare(epic.id, epic.repo, c.requests, c.answers ?? [], board), declaredText(c.requests, c.answers ?? [])),
           );
         gaps = [];
         yield* keep(`coder-${round}`);
@@ -324,8 +333,8 @@ export default workflow(
         const { ciRun } = cycle;
 
         // The board after the coder: the reviewer sees its answers, and a neighbour's request without one stops the pass.
-        const asked = input.epic ? (yield* step(`board-gate-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(input.epic.id, input.epic.repo))).rows : [];
-        const open = input.epic ? unanswered(asked, input.epic.repo) : [];
+        const asked = epic ? (yield* step(`board-gate-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(epic.id, epic.repo))).rows : [];
+        const open = epic ? unanswered(asked, epic.repo) : [];
         if (open.length) {
           returned = `Answer the requests of other repositories before review: ${open.map((q) => q.id).join(", ")}.`;
           if (replyCycle === ci.tested) return yield* exhausted("reply");
@@ -334,7 +343,7 @@ export default workflow(
           continue;
         }
         const comparison = c.comparison && (yield* step.try(`comparison-${round}`, { returns: Comparison, retry: READ_RETRY },
-          inspectPair(folderFor(run.id, round), c.comparison, setup.base, ...testedHeads(ciRun))));
+          inspectPair(folderFor(run.id, round), c.comparison, setup.base, ciRun.head)));
         if (comparison?.outcome === "failed") {
           if (comparisonCycle === ci.tested) return yield* stalled(`Invalid evidence twice. Inspect comparison-${round} in T3`);
           comparisonCycle = ci.tested;
@@ -350,7 +359,7 @@ export default workflow(
         const reviewing = (first) => persist(
           first,
           (name, more, correction) => session({
-            name, more, correction, role: `review ${reviewed}/${reviews}`, model: REVIEWER, timeout: REVIEWER_TIMEOUT,
+            name, more, correction, role: "reviewer", title: `review ${reviewed}/${reviews}`, timeout: SESSION_TIMEOUT,
             returns: ReviewResult, prompt: prompts.reviewer, context, expected: ciRun.head,
           }),
           stuckOf(`the reviewer of round ${round}`),

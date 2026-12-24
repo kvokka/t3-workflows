@@ -1,21 +1,25 @@
-// github-comment: a command of the owner, written as a comment on a GitHub issue. `/t3 program` and `/t3 epic` start
-// the workflow of that name on the issue, `/t3 stop` and `/t3 stop!` end what runs there, `/t3 resume` goes on with it.
-// No model reads a comment.
+// github-comment: a command of a trusted person, written as a comment on a GitHub issue. `/t3 program` and `/t3 epic`
+// start the workflow of that name on the issue, `/t3 stop` and `/t3 stop!` end what runs there, `/t3 resume` goes on with
+// it. No model reads a comment.
 //
-// GitHub calls its hook; the commands and how a repository is connected: README.md, "Commands on an issue".
-import { versions } from "./src/engine/versions.mjs";
-import { Begun } from "./src/epic/schema.mjs";
-import { Comment, commandOf, epicOutcome, readAsked, readComment } from "./src/commands/commands.mjs";
-import { Stuck, begunBy, runTree, stuckOf, wake } from "./src/commands/resume.mjs";
+// GitHub calls its hook. The commands and how a repository is connected: docs/commands.md.
+import { commandOf, Comment, epicOutcome, readAsked, readComment } from "./src/commands/commands.mjs";
+import { begunBy, runTree, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
 import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./src/commands/start.mjs";
+import { READ_RETRY, step } from "./src/engine/step.mjs";
+import { versions } from "./src/engine/versions.mjs";
+import { Begun, EpicInput } from "./src/epic/schema.mjs";
+import { comment, isCommand, markRead } from "./src/github/comments.mjs";
+import { marker } from "./src/github/gh.mjs";
+import { abandon, readRequest, Request, untrusted } from "./src/github/issues.mjs";
+import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
+import { trustedIn } from "./src/github/trust.mjs";
+import { ProgramInput } from "./src/program/keys.mjs";
 import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./src/program/stop.mjs";
 import { release } from "./src/runs/ownership.mjs";
-import { OWNERS, ROOTS } from "./src/settings/connected.mjs";
-import { abandon, comment, isCommand, markRead, marker } from "./src/github/github.mjs";
-import { EPIC, PROGRAM } from "./src/program/keys.mjs";
-import { LOOP, findRun } from "./src/runs/runs.mjs";
-import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
-import { READ_RETRY, step } from "./src/engine/step.mjs";
+import { invalidLimits } from "./src/runs/results.mjs";
+import { EPIC, findRun, LOOP, PROGRAM } from "./src/runs/runs.mjs";
+import { chosenIn, settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, webhook, WebhookRequest, skip, title, subject } = T3;
 const S = Schema;
@@ -33,14 +37,13 @@ const Target = {
 };
 const Asked = S.Struct({
   ...Target,
-  goal: S.String,
   saved: S.NullOr(S.String),
   epics: S.Array(S.String),
   outcome: S.NullOr(S.String),
 });
-const askedOf = (root, url, stop) =>
+const askedOf = (project, url, stop) =>
   Effect.gen(function* () {
-    const { boundary, ...asked } = yield* readAsked(root, url, stop);
+    const { boundary, ...asked } = yield* readAsked(project, url, yield* trustedIn(project), stop);
     const { found } = asked;
     if (!found) return { ...asked, live: [] };
     const run = found.workflow === PROGRAM ? null : yield* findRun({ workflow: found.workflow }, (r) => r.id === found.id);
@@ -51,6 +54,9 @@ const askedOf = (root, url, stop) =>
     if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null && inTime(run, boundary) ? [run.id] : [] };
     return { ...asked, found: of, ...(yield* programRuns(of, boundary)) };
   });
+
+// What of a run's input is the owner's, to save and to change.
+const OWN = { [PROGRAM]: ProgramInput, [EPIC]: EpicInput };
 
 export default workflow(
   "github-comment",
@@ -72,26 +78,27 @@ export default workflow(
   (request, run) =>
     Effect.gen(function* () {
       const sent = JSON.parse(request.body);
-      const root = ROOTS.get(sent.repository?.full_name);
-      const asks = ({ login, body }) => OWNERS.includes(login) && isCommand(body);
       if (
         request.headers["x-github-event"] !== "issue_comment" ||
         sent.action !== "created" ||
-        !root ||
         !Number.isSafeInteger(sent.comment?.id) ||
-        !asks({ login: sent.comment.user?.login, body: String(sent.comment.body) })
+        !isCommand(String(sent.comment.body))
       )
-        return yield* skip("no command of an owner");
+        return yield* skip("no command");
+      const settings = yield* settingsOf({}, run);
+      const project = settings.commands.repositories[String(sent.repository?.full_name).toLowerCase()];
+      if (!project) return yield* skip("commands.repositories of the settings names no checkout for this repository");
       // The request only says where to look: who wrote what is GitHub's word, so a request made up by someone who has
       // the hook's address starts nothing.
-      const said = yield* step("comment", { returns: Comment, retry: READ_RETRY }, readComment(root, sent.repository.full_name, sent.comment.id));
-      if (!asks(said) || !said.issue) return yield* skip("no command of an owner on an issue");
+      const said = yield* step("comment", { returns: Comment, retry: READ_RETRY }, readComment(project, sent.repository.full_name, sent.comment.id));
+      const known = yield* step("trusted", { returns: S.Boolean, retry: READ_RETRY }, Effect.map(trustedIn(project), (trusted) => trusted(said.login)));
+      if (!known || !isCommand(said.body) || !said.issue) return yield* skip("no command of a trusted user on an issue");
 
       const { command, changes } = commandOf(said.body);
       yield* title(`${changes ? "/t3 resume" : said.body.trim().slice(0, 40)} · ${said.issue}`);
       yield* subject(said.issue);
-      yield* step("seen", { returns: S.Number }, markRead(root, [{ id: said.node }]));
-      const reply = (text) => step("reply", { returns: S.String }, comment(root, said.issue, marker("command", run.id), text));
+      yield* step("seen", { returns: S.Number }, markRead(project, [{ id: said.node }]));
+      const reply = (text) => step("reply", { returns: S.String }, comment(project, said.issue, marker("command", run.id), text));
       if (!command) return yield* reply(USAGE);
 
       const key = `github/${said.node}`;
@@ -110,11 +117,11 @@ export default workflow(
       if (busy && !pending) return yield* reply(busy);
       // A reservation survives rejected duplicates. Without one, recheck the
       // order inside the retried read, even when admission is in the journal.
-      const readIssue = askedOf(root, said.issue, stopping ? said : null);
+      const readIssue = askedOf(project, said.issue, stopping ? said : null);
       const asked = pending ?? (yield* step("issue", { returns: S.NullOr(Asked), retry: READ_RETRY },
         stopping ? current(said, readIssue) : unlessStopped(run.id, key, readIssue)));
       if (!asked) return yield* (prevent ? reply("Stopped the pending command on this issue.") : superseded());
-      const { goal, saved, found, live, chains, epics, outcome } = asked;
+      const { saved, found, live, chains, epics, outcome } = asked;
       const ofProgram = found?.workflow === PROGRAM;
       if (stopping) {
         if (live.length === 0) return yield* reply(prevent ? "Stopped the pending command on this issue." : "Nothing runs on this issue.");
@@ -138,7 +145,7 @@ export default workflow(
       }
 
       const elsewhere = `This issue belongs to the ${found?.workflow} \`${found?.id}\`: \`/t3 resume\` on its own issue goes on with it.`;
-      let settings = command === PROGRAM ? { goal } : {};
+      let input = {};
       if (going) {
         if (!found) return yield* reply("Nothing was started on this issue: `/t3 program` or `/t3 epic` starts it.");
         const stuck = yield* step("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
@@ -166,35 +173,41 @@ export default workflow(
         if (outcome === "conflict")
           return yield* reply(`Conflicting final records for epic \`${found.id}\`. Check \`t3 workflow show ${found.id}\` and the final comments on ${said.issue}. No replacement started.`);
         if (outcome === "passed") return yield* reply(`The epic \`${found.id}\` passed: nothing of it is left to build.`);
-        if (!saved) return yield* reply(`No verified settings for the ${found.workflow} \`${found.id}\` on ${said.issue}. Start it from T3 with its original input.`);
-        const read = yield* step.try("settings", { returns: S.Json }, restore(found, said.issue, saved, changes));
-        if (read.outcome === "failed") return yield* reply(`Cannot restore settings for \`${found.id}\`. Check the resume input and the server's fnox identity. See \`t3 workflow show ${run.id}\`.`);
-        settings = read.value;
-        if (tooLarge(found.workflow, settings)) return yield* reply(sizeAdvice(found.workflow));
+        const read = yield* step.try("settings-saved", { returns: S.NullOr(S.Json) },
+          restore(found, said.issue, saved, { schema: OWN[found.workflow], changes, check: (own) => invalidLimits(own) ?? chosenIn(settings, own).invalid }, settings));
+        if (read.outcome === "failed") return yield* reply(`Cannot restore the settings of \`${found.id}\`. See \`t3 workflow show ${run.id}\`.`);
+        if (read.value === null) return yield* reply(`This T3 has no settings of the ${found.workflow} \`${found.id}\`, and ${said.issue} holds no sealed copy it can open. Start it from T3 with its original input.`);
+        input = read.value;
+        if (tooLarge(OWN[found.workflow], input, settings)) return yield* reply(sizeAdvice(found.workflow));
         if (found.workflow === EPIC) {
           yield* step("cancel", { returns: S.Void }, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
           const begun = yield* step("begun", { returns: S.NullOr(Begun) },
-            unlessStopped(run.id, key, begunBy(root, epics, run.id, settings.base)));
-          if (begun) settings = { ...settings, begun };
+            unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)));
+          if (begun) input = { ...input, begun };
         }
       }
       if ((ofProgram || found?.part) && !going) return yield* reply(elsewhere);
       if (live.length > 0 && !going) return yield* reply(`The ${found.workflow} \`${live[0]}\` is still under way on this issue. \`/t3 stop!\` cuts it off.`);
       const name = going ? found.workflow : command;
-      if (!going && tooLarge(name, name === EPIC ? { task: goal } : settings)) return yield* reply(sizeAdvice(name));
-      const input = { ...settings, root, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
+      if (!going) {
+        const text = yield* step("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue));
+        if (text.text === null) return yield* reply(`${untrusted(text)}. Nothing started.`);
+        input = name === PROGRAM ? { goal: text.text } : {};
+        if (tooLarge(OWN[name], { task: text.text, ...input }, settings)) return yield* reply(sizeAdvice(name));
+      }
+      const chosen = { ...input, project, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
       // A program ends first what cannot go on of it.
-      const started = yield* step("start", { returns: S.NullOr(S.String) }, dispatch(run.id, name, key, input));
+      const started = yield* step("start", { returns: S.NullOr(S.String) }, dispatch(run.id, name, key, chosen));
       if (!started) return;
       // The marker is how a later command finds the run.
       const guard = (action) => unlessStopped(run.id, key, action);
-      if (ofProgram) return yield* recordRestart(root, said.issue, found.id, started, guard);
+      if (ofProgram) return yield* recordRestart(project, said.issue, found.id, started, guard);
       const id = name === PROGRAM ? started.slice(0, 8) : started;
       const mark = marker(name, id, "started", started);
       const text = `▶️ The ${name} \`${id}\` started: the run \`${started}\`.`;
       // A stopped command retrying delivery must not make an older start the newest marker.
-      const report = !going ? comment(root, said.issue, mark, text) :
-        abandon(root, said.issue, mark, found.id, `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`);
+      const report = !going ? comment(project, said.issue, mark, text) :
+        abandon(project, said.issue, mark, found.id, `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`);
       return yield* step("reply", { returns: S.NullOr(S.Union([S.String, S.Array(S.String)])) }, guard(report));
     }),
 );

@@ -1,94 +1,125 @@
-// A run started and waited for (`child` of lib/runs.mjs): what its step shows, how it ends, and what becomes of it when
-// the run that waits is cancelled. Without T3: `node lib/child.test.mjs`.
+// A run that starts another and waits for it: the reservation made before the start, what the waiting step shows, how it
+// ends, what becomes of the started run when the one that waits is cancelled, and which result of a child counts.
 import assert from "node:assert/strict";
-import test from "node:test";
-import { fakeStart } from "../support/runtime.mjs";
+import { beforeEach, test } from "node:test";
+import { commands, fakeStart, records } from "../support/runtime.mjs";
+
+const { child, launch, pace, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
+const { childResult } = await import("../../workflows/src/runs/results.mjs");
+const { LoopResult } = await import("../../workflows/src/loop/schemas.mjs");
+const LOOP = "review-loop";
+const waiting = { run: "w1", tag: "m1" };
+const started = { id: "c1", workflow: LOOP, key: "w1/a" };
+const link = `children/${LOOP}/${started.key}`;
+const completed = { title: "r", status: "completed", endedAt: "then" };
 
 const steps = new Map(); // a step -> its result
-const waited = { run: "w1", tag: "m1" };
-const run = { id: "c1", workflow: "review-loop", key: "w1/a" };
-let looks; // the started run at each look
-let stopped; // whether the run that waits is cancelled
-let reason;
-let parentTag;
-let cancels;
-let parents, children;
-Object.assign(T3, {
-  step: (name, _options, body) => Effect.map(body, (value) => (steps.set(name, value), value)),
-  start: fakeStart(({ name }, input, { key }) => {
-    assert.deepEqual([name, input, key], [run.workflow, { project: "/o/app", task: "t", waited: { ...waited, key } }, run.key]);
-    return { runId: run.id };
-  }),
-  runs: ({ status, tag, workflow, keyPrefix, limit, before }) =>
-    Effect.sync(() => {
-      if (status) assert.deepEqual([status, tag], ["cancelled", parentTag ?? waited.tag]);
-      else assert.deepEqual([workflow, keyPrefix], [run.workflow, run.key]);
-      if (before === undefined) return Array.from({ length: limit }, (_, i) => ({ id: `newer-${i}` }));
-      assert.equal(before, "newer-499");
-      if (status) {
-        parents++;
-        return stopped && parents >= stopped ? [{ id: "w1", detail: reason }] : [];
-      }
-      if (!steps.has("a/start")) return [];
-      children++;
-      // `w1/ab` begins as the key of the run does, and is another.
-      return [{ id: "c2", key: "w1/ab", endedAt: null }, { ...run, detail: null, endedAt: null, ...(looks.length > 1 ? looks.shift() : looks[0]) }];
-    }),
-  cancel: (id, reason) => Effect.sync(() => { cancels.push([id, reason]); looks = [{ title: "r1", status: "completed", endedAt: "then" }]; }),
+beforeEach(() => {
+  records.clear();
+  steps.clear();
+  commands.runs = {};
+  T3.step = (name, _options, body) => Effect.map(body, (value) => (steps.set(name, value), value));
 });
-const { child, pace } = await import("../../workflows/src/runs/runs.mjs");
-const wait = (look = 20) => (pace.look = look, child({ ...waited, parentTag }, "a", run.workflow, run.key, { project: "/o/app", task: "t" }).run());
-const begin = (...all) => (steps.clear(), (parentTag = "program-p"), (looks = all), (parents = children = stopped = 0), (reason = "the owner stopped it"), (cancels = []));
 
-test("the step shows each title of the started run and why it is paused", async () => {
-  const held = (look) => Array(10).fill(look);
-  begin(...held({ title: "r1", status: "running" }), ...Array(3).fill({ title: "r2", status: "paused", detail: "it failed" }), { title: "r2", status: "stopped", endedAt: "then" });
-  assert.deepEqual(await wait(), { runId: "c1", outcome: "stopped" });
+// The run `w1` waits for `c1`, which looks like `looks`, one after the other, at each read. T3 lists 500 newer runs
+// before either. `cancelledAt`: the search of the cancelled runs that first finds `w1`. `reads` counts the pages with
+// the waiting run and with the started one.
+const wait = async (looks, { look = 20, cancelledAt, reason = "the owner stopped it", parentTag = "program-p" } = {}) => {
+  const left = [...looks];
+  const cancels = [];
+  const reads = { parent: 0, child: 0 };
+  pace.look = look;
+  T3.start = fakeStart(({ name }, input, { key }) => {
+    assert.deepEqual([name, input, key],
+      [LOOP, { project: "/o/app", task: "t", parent: { ...waiting, key: started.key, branch: "epic/feature" } }, started.key]);
+    return { runId: started.id };
+  });
+  T3.runs = ({ status, tag, workflow, keyPrefix, limit, before }) => Effect.sync(() => {
+    if (status) assert.deepEqual([status, tag], ["cancelled", parentTag ?? waiting.tag]);
+    else assert.deepEqual([workflow, keyPrefix], [LOOP, started.key]);
+    if (before === undefined) return Array.from({ length: limit }, (_, i) => ({ id: `newer-${i}` }));
+    assert.equal(before, "newer-499");
+    if (status) return ++reads.parent >= cancelledAt ? [{ id: waiting.run, detail: reason }] : [];
+    if (!steps.has("a/start")) return [];
+    reads.child++;
+    // `w1/ab` begins as the key of the run does, and is another.
+    return [{ id: "c2", key: "w1/ab", endedAt: null }, { ...started, detail: null, endedAt: null, ...(left.length > 1 ? left.shift() : left[0]) }];
+  });
+  T3.cancel = (id, why) => Effect.sync(() => {
+    cancels.push([id, why]);
+    left.splice(0, left.length, completed);
+  });
+  const ended = await child({ ...waiting, ...(parentTag && { parentTag }) }, "a", LOOP, started.key,
+    { project: "/o/app", task: "t", parent: { branch: "epic/feature" } }).run();
+  return { ended, cancels, reads };
+};
+
+test("a child is reserved before its start, so after a lost request or a lost reply the same key finds one child", async () => {
+  for (const lost of ["request", "reply"]) {
+    records.clear();
+    const runs = [];
+    let calls = 0;
+    T3.runs = () => Effect.sync(() => structuredClone(runs));
+    T3.start = fakeStart(({ name }, _, { key }) => {
+      assert.deepEqual(records.get(link), { parent: "w1", workflow: LOOP, key: started.key, id: null });
+      if (++calls === 1 && lost === "request") throw new Error("lost");
+      // T3 takes the same workflow and key for the same run.
+      if (!runs.length) runs.push({ id: started.id, workflow: name, key, ...completed });
+      if (calls === 1) throw new Error("lost");
+      return { runId: runs.find((r) => r.key === key).id };
+    });
+    const start = () => launch(waiting, "a", LOOP, started.key, { project: "/o/app", parent: { branch: "main" } }).run();
+    await assert.rejects(start(), /lost/);
+    await start();
+    assert.equal(runs.length, 1, lost);
+    assert.equal(records.get(link).id, started.id);
+    await start();
+    assert.equal(calls, 2, "a recorded start is not repeated");
+  }
+});
+
+test("the step shows each title of the started run and why it is paused, and its end frees the reservation", async () => {
+  const { ended, cancels } = await wait([
+    ...Array(10).fill({ title: "r1", status: "running" }),
+    ...Array(3).fill({ title: "r2", status: "paused", detail: "it failed" }),
+    { title: "r2", status: "stopped", endedAt: "then" },
+  ]);
+  assert.deepEqual(ended, { runId: "c1", outcome: "stopped" });
   assert.deepEqual(steps.get("a").split("\n"), ["title: r2", "outcome: stopped"]);
   const shown = [...steps].filter(([name]) => name.startsWith("a/out-")).map(([, text]) => text);
   assert.deepEqual(shown, ["r1", "r2 · paused: it failed"]);
   assert.deepEqual(cancels, []);
+  assert.equal(records.has(link), false);
 });
 
-test("a cancel of the run that waits cancels the started one, with its reason", async () => {
-  begin({ title: "r1", status: "running" });
-  stopped = 1;
-  await wait();
-  assert.deepEqual(cancels, [["c1", "the owner stopped it"]]);
-});
-
-test("a cancel without a reason identifies the run that waited", async () => {
-  begin({ title: "r1", status: "running" });
-  stopped = 1;
-  reason = null;
-  parentTag = undefined;
-  await wait();
-  assert.deepEqual(cancels, [["c1", "the run w1, which waited for it, was cancelled"]]);
+test("a cancel of the run that waits cancels the started one, with its reason or else with the run that waited", async () => {
+  const running = [{ title: "r1", status: "running" }];
+  assert.deepEqual((await wait(running, { cancelledAt: 1 })).cancels, [["c1", "the owner stopped it"]]);
+  steps.clear();
+  assert.deepEqual((await wait(running, { cancelledAt: 1, reason: null, parentTag: undefined })).cancels,
+    [["c1", "the run w1, which waited for it, was cancelled"]]);
 });
 
 test("only unchanged waits and pauses slow child reads, and running restores the normal interval", async () => {
-  const waiting = { title: "r", status: "waiting", detail: "one" };
-  const changed = { ...waiting, detail: "two" };
-  const paused = { ...changed, status: "paused" };
+  const one = { title: "r", status: "waiting", detail: "one" };
+  const two = { ...one, detail: "two" };
+  const paused = { ...two, status: "paused" };
   const running = { title: "r", status: "running" };
-  begin(waiting, waiting, changed, paused, paused, running, running, { title: "r", status: "completed", endedAt: "then" });
-  await wait(2);
-  assert.deepEqual([parents, children], [17, 8]);
+  const { reads } = await wait([one, one, two, paused, paused, running, running, completed], { look: 2 });
+  assert.deepEqual(reads, { parent: 17, child: 8 });
 });
 
 test("a parent cancel between child reads interrupts the pause and checks the child before cancelling", async () => {
   const paused = { title: "r", status: "paused", detail: "held" };
   for (const ended of [false, true]) {
-    begin(paused, paused, ended ? { title: "r", status: "completed", endedAt: "then" } : paused);
-    stopped = 3;
-    await wait(2);
-    assert.equal(parents, 3);
-    assert.deepEqual(cancels, ended ? [] : [["c1", reason]]);
+    steps.clear();
+    const { cancels, reads } = await wait([paused, paused, ended ? completed : paused], { look: 2, cancelledAt: 3 });
+    assert.equal(reads.parent, 3);
+    assert.deepEqual(cancels, ended ? [] : [["c1", "the owner stopped it"]]);
   }
 });
 
 test("a wave slows only once all children wait and reads cancelled children without another wave poll", async () => {
-  const { launch, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
   const prefix = "epic/build/";
   const parent = { run: "epic", tag: "m1" };
   const rows = [];
@@ -99,7 +130,7 @@ test("a wave slows only once all children wait and reads cancelled children with
   pace.look = 5;
   T3.start = fakeStart(({ name }, _, { key }) => {
     const id = key.slice(prefix.length);
-    const status = { root: "running", app: "waiting", api: "paused" }[id];
+    const status = { platform: "running", app: "waiting", api: "paused" }[id];
     rows.push({ workflow: name, id, title: id, key, status, endedAt: null });
     return { runId: id };
   });
@@ -109,7 +140,7 @@ test("a wave slows only once all children wait and reads cancelled children with
       checks++;
       return [{ id: "another" }, ...(checks >= 13 ? [{ id: parent.run, detail: "owner" }] : [])];
     }
-    assert.equal(workflow, "review-loop");
+    assert.equal(workflow, LOOP);
     if (keyPrefix !== prefix) {
       if (stopped.length) rechecked.push(keyPrefix);
       return rows.filter((r) => r.key.startsWith(keyPrefix));
@@ -128,12 +159,33 @@ test("a wave slows only once all children wait and reads cancelled children with
     stopped.push([id, reason]);
     Object.assign(rows.find((r) => r.id === id), { status: "stopped", endedAt: "then" });
   });
-  const waits = await Effect.all(["root", "app", "api"].map((name) =>
-    launch(parent, name, "review-loop", prefix + name, { project: "/o/" + name }))).run();
+  const waits = await Effect.all(["platform", "app", "api"].map((name) =>
+    launch(parent, name, LOOP, prefix + name, { project: "/o/" + name, parent: { branch: "epic/feature" } }))).run();
   const poll = await wavePoll(parent, prefix).run();
-  const outcomes = await Effect.all(waits.map((wait) => wait(poll)), { concurrency: "unbounded" }).run();
+  const outcomes = await Effect.all(waits.map((one) => one(poll)), { concurrency: "unbounded" }).run();
   assert.deepEqual(outcomes.map((r) => r.outcome), ["completed", "stopped", "stopped"]);
   assert.deepEqual(stopped, [["app", "owner"], ["api", "owner"]]);
   assert.deepEqual(scans, [1, 2, 3, 4, 10, 11, 13]);
   assert.deepEqual(rechecked.sort(), [prefix + "api", prefix + "app"]);
+});
+
+test("a result counts only from a run that completed, or that stopped and says so, and only for the branch and folder it was lent", async () => {
+  const passed = { disposition: "passed", outcome: "9/10", worktree: "/o/topic", branch: "topic", head: "h", score: 9, summary: "Done." };
+  const stopped = { ...passed, disposition: "stopped", outcome: "PRIVATE" };
+  const read = (result, outcome, branch = "topic", worktree = "/o/topic") => {
+    if (result) records.set("run-results/c1", result);
+    else records.delete("run-results/c1");
+    return childResult({ runId: "c1", outcome }, LoopResult, branch, worktree).run();
+  };
+  assert.deepEqual(await read(passed, "completed"), passed);
+  for (const [result, outcome] of [[passed, "cancelled"], [passed, "stopped"], [stopped, "cancelled"], [undefined, "completed"]])
+    assert.equal(await read(result, outcome), null, `${result?.disposition} ${outcome}`);
+  const { outcome, ...rest } = await read(stopped, "stopped");
+  assert.match(outcome, /^Child run stopped\. Inspect .*run=c1/);
+  assert.deepEqual({ ...rest, outcome: "PRIVATE" }, stopped);
+  await assert.rejects(read(passed, "completed", "other"), /Expected other from c1, found topic/);
+  await assert.rejects(read(passed, "completed", "topic", "/o/other"), /Expected \/o\/other from c1, found \/o\/topic/);
+  // A loop stopped before it had a place names none.
+  const unplaced = { ...stopped, worktree: null, branch: null, head: null };
+  assert.equal((await read(unplaced, "stopped")).branch, null);
 });

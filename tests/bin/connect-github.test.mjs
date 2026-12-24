@@ -1,63 +1,105 @@
-// The script that connects the repositories (lib/connect-hooks.mjs), whole, with `t3`, `gh` and the relay played by the
-// test: `node lib/connect-hooks.test.mjs`.
+// The tool that connects the repositories of the settings (bin/connect-github.mjs), whole, as its user runs it: with a
+// home of its own, and `t3`, `gh` and the relay played by the test.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { after, test } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { test } from "node:test";
 
-const home = mkdtempSync(join(tmpdir(), "connect-hooks-"));
-const file = (name) => join(home, name);
-const calls = [];
-// The tunnel is not up yet at the first request.
-const relay = createServer((request, response) => {
-  calls.push(request.url);
-  response.writeHead(202).end(calls.length === 1 ? "{}" : '{"runId":"r"}');
-});
-await new Promise((resolve) => relay.listen(0, "127.0.0.1", resolve));
-const origin = `http://127.0.0.1:${relay.address().port}`;
-after(() => {
-  relay.close();
-  rmSync(home, { recursive: true, force: true });
-});
-const script = (name, body) => writeFileSync(file(`bin/${name}`), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-mkdirSync(file("bin"));
-const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
-for (const [dir, key] of [[".t3", "b"], ["server", "a"]]) {
-  mkdirSync(file(`${dir}/userdata/logs`), { recursive: true });
-  writeFileSync(file(`${dir}/userdata/logs/relay-client.ndjson`), tunnel("0".repeat(16)) + tunnel(key.repeat(16)));
-}
-script("t3", `case "$1" in workflow) echo '[{"workflow":"github-comment","path":"/api/hooks/wf-github-comment.github/secret"}]';; *) echo '{"relayUrl":"${origin}/"}';; esac`);
-script("gh", `case "$*" in *--method*) echo "$*" >> ${home}/calls; cat >> ${home}/calls;; *) cat ${home}/hooks;; esac`);
-// The script has a repository of the test in place of those connected.
-writeFileSync(file("roots.mjs"), `import { ROOTS } from ${JSON.stringify(new URL("../../workflows/src/settings/connected.mjs", import.meta.url).href)};\nROOTS.clear();\nROOTS.set("o/shop", "/none");\n`);
-
-const connect = async (hooks) => {
-  writeFileSync(file("calls"), "");
-  writeFileSync(file("hooks"), JSON.stringify(hooks));
-  const env = { ...process.env, HOME: home, T3CODE_HOME: "~/server", PATH: `${file("bin")}:${process.env.PATH}` };
-  const { stdout } = await promisify(execFile)(process.execPath,
-    ["--import", file("roots.mjs"), join(import.meta.dirname, "../../workflows/bin/connect-github.mjs")], { cwd: home, env });
-  assert.doesNotMatch(stdout, /secret/);
-  const [args, hook] = readFileSync(file("calls"), "utf8").trim().split("\n");
-  return { stdout, args, hook: JSON.parse(hook) };
-};
+const TOOL = join(import.meta.dirname, "../../workflows/bin/connect-github.mjs");
+const OLD = "https://relay.t3.codes/v1/hooks/old/wf-github-comment.github/old";
 const other = { id: 1, config: { url: "https://ci.example" } };
-const url = `${origin}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret`;
+const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
 
-test("a repository without the hook gets one at the relay's address, asked for again once the tunnel is up", async () => {
-  const made = await connect([other]);
-  assert.equal(calls.length, 2);
-  assert.match(made.args, /--method POST repos\/o\/shop\/hooks --input -/);
-  assert.deepEqual(made.hook, { active: true, events: ["issue_comment"], config: { url, content_type: "json" } });
+// A home whose settings connect `repositories` (name -> origin of its checkout), whose T3 at `server` has the hook, and
+// whose GitHub has the webhooks `hooks`, a page of them per list. The relay answers the first `down` requests as if the
+// tunnel were not up. `connect()` runs the tool; `sent` are its writes to GitHub.
+const setup = async (t, { repositories = { "o/shop": "https://github.com/o/shop.git" }, hooks = [[other]], down = 0 } = {}) => {
+  const home = mkdtempSync(join(tmpdir(), "connect-github-"));
+  const requests = [];
+  const relay = createServer((request, response) => {
+    requests.push(request.url);
+    response.writeHead(202).end(requests.length <= down ? "{}" : '{"runId":"r"}');
+  });
+  await new Promise((resolve) => relay.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    relay.closeAllConnections();
+    relay.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  const relayUrl = `http://127.0.0.1:${relay.address().port}`;
+  const file = (...parts) => join(home, ...parts);
+  const write = (path, text, mode) => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, text, { mode });
+  };
+  // Another server shares this home. The tunnel of the one in use changed its name since.
+  for (const [dir, key] of [[".t3", "b"], ["server", "a"]])
+    write(file(dir, "userdata/logs/relay-client.ndjson"), tunnel("0".repeat(16)) + tunnel(key.repeat(16)));
+  write(file("bin/t3"), `#!/bin/sh
+case "$*" in
+  'workflow hooks --json') echo '[{"workflow":"github-comment","path":"/api/hooks/wf-github-comment.github/secret"}]';;
+  'connect status --json') echo '{"relayUrl":"${relayUrl}/"}';;
+  *) exit 1;;
+esac\n`, 0o755);
+  // GitHub gives the pages of a list as one array only when it is asked to.
+  write(file("hooks"), JSON.stringify(hooks));
+  write(file("sent"), "");
+  write(file("bin/gh"), `#!/bin/sh
+case "$*" in
+  'api --paginate --slurp repos/'*'/hooks?per_page=100') cat '${home}/hooks';;
+  'api --method '*' --input -') echo "$*" >> '${home}/sent'; cat >> '${home}/sent'; echo >> '${home}/sent';;
+  *) echo "unexpected gh $*" >&2; exit 1;;
+esac\n`, 0o755);
+  for (const [name, origin] of Object.entries(repositories)) {
+    execFileSync("git", ["init", "-q", file("code", name)]);
+    execFileSync("git", ["-C", file("code", name), "remote", "add", "origin", origin]);
+  }
+  write(file(".config/t3-workflows/settings.toml"), "[commands.repositories]\n" +
+    Object.keys(repositories).map((name) => `"${name}" = "~/code/${name}"\n`).join(""));
+  const connect = () => new Promise((resolve) => execFile(process.execPath, [TOOL],
+    { cwd: home, env: { HOME: home, T3CODE_HOME: "~/server", PATH: `${file("bin")}:${process.env.PATH}` } },
+    (error, stdout, stderr) => {
+      assert.doesNotMatch(stdout + stderr, /secret/); // whoever has the address may call it
+      const lines = readFileSync(file("sent"), "utf8").split("\n").filter(Boolean);
+      const sent = lines.flatMap((line, i) => i % 2 ? [] : [{ args: line, hook: JSON.parse(lines[i + 1]) }]);
+      resolve({ code: error?.code ?? 0, stdout, stderr, sent });
+    }));
+  return { connect, requests, url: `${relayUrl}/v1/hooks/${"a".repeat(16)}/wf-github-comment.github/secret` };
+};
+
+test("a repository without the hook gets one at the relay's address, asked for again once the tunnel is up", async (t) => {
+  const { connect, requests, url } = await setup(t, { down: 1 });
+  const { code, stdout, sent } = await connect();
+  assert.equal(code, 0);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(sent, [{ args: "api --method POST repos/o/shop/hooks --input -",
+    hook: { active: true, events: ["issue_comment"], config: { url, content_type: "json" } } }]);
+  assert.equal(stdout, "o/shop: connected\n");
 });
 
-test("the address of a server that is gone is replaced, and no other webhook is touched", async () => {
-  const moved = await connect([other, { id: 2, config: { url: "https://relay.t3.codes/v1/hooks/old/wf-github-comment.github/old" } }]);
-  assert.match(moved.args, /--method PATCH repos\/o\/shop\/hooks\/2 /);
-  assert.equal(moved.hook.config.url, url);
-  assert.match(moved.stdout, /in place of an older address/);
+test("the address of a server that is gone is replaced, on whatever page its webhook is, and no other one is touched", async (t) => {
+  const { connect, url } = await setup(t, { hooks: [[other], [{ id: 2, config: { url: OLD } }]] });
+  const { stdout, sent } = await connect();
+  assert.deepEqual(sent.map(({ args, hook }) => [args, hook.config.url]), [["api --method PATCH repos/o/shop/hooks/2 --input -", url]]);
+  assert.match(stdout, /in place of an older address/);
+});
+
+test("a repository whose checkout is of another one is named and gets no webhook, and the others are connected", async (t) => {
+  const { connect } = await setup(t, { repositories: { "o/fork": "git@github.com:someone/fork.git", "O/Shop": "git@github.com:o/shop" } });
+  const { code, stdout, stderr, sent } = await connect();
+  assert.equal(code, 1);
+  assert.match(stderr, /^o\/fork: not connected: .*is a checkout of someone\/fork/);
+  assert.equal(stdout, "o/shop: connected\n");
+  assert.deepEqual(sent.map(({ args }) => args), ["api --method POST repos/o/shop/hooks --input -"]);
+});
+
+test("without a repository in the settings the tool says where to name one, and asks T3 for nothing", async (t) => {
+  const { connect, requests } = await setup(t, { repositories: {} });
+  const { code, stderr } = await connect();
+  assert.equal(code, 1);
+  assert.match(stderr, /\[commands\.repositories\].*settings\.toml/);
+  assert.deepEqual(requests, []);
 });

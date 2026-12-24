@@ -1,13 +1,14 @@
+// How a command of a project ends: by itself, at its limit with its whole process group, or with more output than is kept.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import "../support/runtime.mjs";
 import { sandbox } from "../support/repos.mjs";
+import "../support/runtime.mjs";
 
-const { execSeconds, runScript } = await import("../../workflows/src/engine/shell.mjs");
+const { execSeconds, runScript } = await import("../../workflows/src/engine/exec.mjs");
 const { dir: tmp, cleanup } = sandbox("script-timeout");
 const cwd = join(tmp, "o", "project");
 mkdirSync(cwd, { recursive: true });

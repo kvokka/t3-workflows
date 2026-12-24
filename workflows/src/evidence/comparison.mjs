@@ -27,11 +27,9 @@ export const keepPair = (previous, current) =>
     ? { ...current, comparison: previous.comparison } : current;
 
 const sides = ["before", "after"];
-// The loop's fix commits follow the commit the coder captured, so each head of the CI cycle is a tested one.
-export const testedHeads = ({ head, previous }) => [head, ...previous.map((fix) => fix.head)];
-export const inspectPair = (folder, pair, base, ...heads) => tryPromise(async () => {
-  if (!validPair(pair) || pair.base !== base || !heads.includes(pair.head))
-    throw new Error(`Use a plain public description and the tested revisions ${base} and ${heads[0]}.`);
+export const inspectPair = (folder, pair, base, head) => tryPromise(async () => {
+  if (!validPair(pair) || pair.base !== base || pair.head !== head)
+    throw new Error(`Use a plain public description and the tested revisions ${base} and ${head}.`);
   if (await realpath(folder) !== folder) throw new Error("Use the assigned comparison directory without symlinks.");
   const checked = { ...pair, folder };
   for (const side of sides) {

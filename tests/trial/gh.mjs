@@ -4,8 +4,8 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { commands } from "../support/runtime.mjs";
 import { fakeGitHub } from "../support/github.mjs";
+import { commands } from "../support/runtime.mjs";
 
 const store = process.env.HOME + "/github.json";
 const args = process.argv.slice(2);

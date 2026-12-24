@@ -1,0 +1,93 @@
+// What a loop settles before its first session: the settings of the person who runs it, and whether Engineering
+// Principles would take its sessions.
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { after, beforeEach, test } from "node:test";
+import { GATE, sandbox } from "../support/repos.mjs";
+import { commands, records, refused, replay } from "../support/runtime.mjs";
+
+const { dir: tmp, repo, cleanup } = sandbox("loop-settings");
+after(cleanup);
+process.env.TMPDIR = tmp;
+const project = repo("shop", { files: { "t3.json": GATE } });
+const file = join(tmp, ".config/t3-workflows/settings.toml");
+mkdirSync(dirname(file), { recursive: true });
+const settings = (text) => writeFileSync(file, text);
+beforeEach(() => {
+  records.clear();
+  settings("");
+  commands.on = null;
+});
+T3.stop = (reason) => Effect.fail(new Error(reason));
+const loop = (await import("../../workflows/review-loop.mjs")).default;
+
+// One run over several passes, as T3 plays it again after a restart. `on` answers a session in place of its result.
+const started = (id, input = {}) => {
+  const sessions = [];
+  const run = replay();
+  let on;
+  T3.agent = run.agent((name, options) => {
+    sessions.push([name, options.model.model]);
+    on?.(name, options);
+    const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [] }
+      : name.startsWith("reviewer") ? { score: 9, findings: [], review: "", observations: [] } : { summary: "done" };
+    return { outcome: "done", value };
+  });
+  const pass = (play) => {
+    on = play;
+    return run.run(loop.body({ project, task: "Sort the shelf", ...input }, { id }));
+  };
+  const end = () => loop.onEnd({ project }, { id, outcome: "completed" }).run();
+  return { sessions, pass, end };
+};
+
+test("a settings file with a key nobody knows ends the run before its first session and names the key", async () => {
+  settings('[roles.coder]\nclient = "codex"\nspeed = "fast"\n\n[owner]\nlangauge = "German"\n');
+  const { sessions, pass } = started("unknown");
+  await assert.rejects(pass(), (error) => {
+    for (const key of ["roles.coder.speed", "owner.langauge"]) assert.ok(error.message.includes(key), error.message);
+    return true;
+  });
+  assert.deepEqual(sessions, []);
+});
+
+test("a run keeps the settings it started with: an edit of the file reaches the next run alone", async () => {
+  settings('[roles]\ncoder = { client = "claude", model = "sonnet" }\n');
+  const first = started("before");
+  await assert.rejects(first.pass((name) => {
+    if (name === "reviewer-1") throw new Error("T3 restarted");
+  }), /T3 restarted/);
+  settings('[owner]\nlanguage = "German"\n\n[roles]\nreviewer = { model = "haiku" }\nsummarizer = { client = "claude", model = "haiku" }\n');
+  await first.pass((name, { brief }) => {
+    if (name === "summary") assert.match(brief, /in English/);
+  });
+  assert.deepEqual(first.sessions, [["coder-1", "sonnet"], ["reviewer-1", "opus"], ["reviewer-1", "opus"], ["summary", "gpt-6.1-terra"]]);
+  await first.end();
+  const next = started("after");
+  await next.pass((name, { brief }) => {
+    if (name === "summary") assert.match(brief, /in German/);
+  });
+  assert.deepEqual(next.sessions, [["coder-1", "gpt-6.3-astra"], ["reviewer-1", "haiku"], ["summary", "haiku"]]);
+  await next.end();
+});
+
+test("a project whose sessions Engineering Principles refuses ends the run before its first session, with what the plugin said", async () => {
+  const asked = [];
+  const answers = (python) => (command, args) => {
+    if (command === "claude") return [{ id: "engineering-principles@engineering-principles", enabled: true, installPath: "/plugin" }];
+    if (command !== "python3") return;
+    asked.push(args.slice(1));
+    return python(args.at(-1));
+  };
+  const check = (preset) => ["/plugin/hooks/session/start.py", "--project", project, "--check-preset", preset];
+  commands.on = answers((preset) => preset === "utility" ? refused("engineering/laws/api.md has no title") : { interfaceVersion: 1, split: [] });
+  const wrong = started("refused");
+  await assert.rejects(wrong.pass(), /refuses a session with the preset utility.*api\.md has no title/s);
+  assert.deepEqual([wrong.sessions, asked], [[], [check("coder"), check("utility")]]);
+  await wrong.end();
+  commands.on = answers(() => ({ interfaceVersion: 1, split: [] }));
+  const right = started("accepted");
+  assert.equal((await right.pass()).disposition, "passed");
+  await right.end();
+});

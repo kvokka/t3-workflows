@@ -1,19 +1,18 @@
 // The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
 // architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
-import { Model } from "../settings/roles.mjs";
-import { Begun, EpicResult, epicOptions } from "../epic/schema.mjs";
+import { bullets } from "../engine/text.mjs";
+import { Begun, buildOptions, EpicResult } from "../epic/schema.mjs";
+import { LoopResult } from "../loop/schemas.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { childResult } from "../runs/results.mjs";
+import { LOOP } from "../runs/runs.mjs";
 import { draftResult } from "../sessions/findings.mjs";
 import { programId } from "./bases.mjs";
-import { LoopResult, childResult } from "../runs/results.mjs";
-import { LOOP } from "../runs/runs.mjs";
-import { bullets } from "../sessions/prompts.mjs";
 
 const S = Schema;
 
-export const EPIC = "epic"; // the workflow that builds a milestone in a root of several repositories
-export const PROGRAM = "program"; // this workflow, as the next run is started
 export const tagOf = (id) => `program-${id}`; // every run of a program carries it
-// The key of the run that builds a milestone (an epic, or a review loop of the root):
+// The key of the run that builds a milestone (an epic, or a review loop of a single repository):
 // <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
 // that builds it again after QA.
 export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?(?:\/qa(\d+))?$/;
@@ -50,7 +49,7 @@ export const Closing = S.Struct({
 });
 export const closingOf = (branch) => T3.store.entry(`${branch}/closing`, Closing);
 
-export const LoopIntent = S.Struct({ parent: S.String, root: S.String });
+export const LoopIntent = S.Struct({ parent: S.String, project: S.String });
 // The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
 // milestone again (`/qa<k>`) goes on with.
@@ -66,30 +65,29 @@ export const completionReview = (diff) => S.Struct({
 }));
 
 export const Payload = S.Struct({
-  root: S.String, // the root checkout of the root repository, a T3 project; its epic.json names its other repositories
-  goal: S.String, // what to build: the text, or the file of the root that holds it (PRD.md)
-  thread: S.optional(S.String), // the starting thread indexes all milestone reports in T3
-  issue: S.optional(S.String), // the address of the program's issue in the root repository: the program reports to it on GitHub
+  project: S.String, // the main checkout of the platform repository, or of the product's only one, a T3 project
+  goal: S.String, // what to build: the text, or the file of the repository that holds it (PRD.md)
+  issue: S.optional(S.String), // the address of the program's issue: the program reports to it on GitHub
+  thread: S.optional(S.String), // the starting thread, under which T3 keeps the milestone reports
+  base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
   autoMerge: S.optional(S.Boolean), // false: the owner looks at each milestone that passed and gives them something to see; default true
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
-  base: S.optional(S.String), // where the program's branches start in every repository; default: each checkout's HEAD
-  architect: S.optional(Model),
-  // A loop building a milestone takes the loop limits, planReviewers and approvePlan here.
-  epic: S.optional(S.Struct(epicOptions)),
-  qa: S.optional(Model), // the session that uses on its stand, as a user would, what the milestone built
-  // What a run gives the run of the next milestone:
-  program: S.optional(S.String), // the program's id: its branches are program/<id>
-  chain: S.optional(S.String), // full id of the first run since the last explicit start
-  milestone: S.optional(S.Number), // the number of this run's milestone
-  report: S.optional(S.String), // how the milestone before ended, with what GitHub does not hold of it
+  ...buildOptions,
+  program: S.optional(S.String), // the id of a program to go on with: its branches are program/<id>
+  // What a run gives the run of the next milestone: the first run since the last explicit start, the milestone's number,
+  // and how the milestone before ended, with what GitHub does not hold of it.
+  chain: S.optional(S.Struct({ first: S.String, milestone: S.Number, report: S.String })),
 }).check(S.makeFilter(({ program }) => program === undefined || programId.test(program) || "Invalid program id."));
+// What of it is the owner's, for the run that goes on with the program.
+export const ProgramInput = S.Struct({
+  goal: S.String, base: S.optional(S.String), autoMerge: S.optional(S.Boolean), milestones: S.optional(S.Number), ...buildOptions,
+});
 
-// `places`: the folder each repository's milestones are built in, by its name of epic.json and `root` for the root.
-// `loop`: a review loop builds each milestone when the root is the only repository.
+// `places`: the folder each repository's milestones are built in, by its name.
+// `loop`: a review loop builds each milestone when there is only one repository.
 export const Setup = S.Struct({
   planning: S.Record(S.String, S.String),
-  worktree: S.String,
-  roadmap: S.String,
+  worktree: S.String, // of the platform
   repos: S.Record(S.String, S.String),
   bases: S.Record(S.String, S.String),
   places: S.Record(S.String, S.String),
@@ -149,8 +147,8 @@ export const Ran = S.Struct({
   said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String, addresses: S.optional(S.String),
 });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
-// when it left none. A loop builds the whole milestone in the root.
-export const builtOf = (run, root) =>
+// when it left none. A loop builds the whole milestone in the only repository.
+export const builtOf = (run, project) =>
   Effect.gen(function* () {
     const branch = branchOf(run);
     const left = yield* childResult({ runId: run.id, outcome: run.status }, run.workflow === LOOP ? LoopResult : EpicResult, branch);
@@ -159,7 +157,7 @@ export const builtOf = (run, root) =>
       disposition: left.disposition,
       outcome: left.outcome,
       branch,
-      repos: left.head === null ? [] : [{ repo: "root", path: root, worktree: left.worktree, head: left.head, issue: null, pull: null,
+      repos: left.head === null ? [] : [{ repo: PLATFORM, path: project, worktree: left.worktree, head: left.head, issue: null, pull: null,
         ...(left.comparison && { comparison: left.comparison }) }],
       summary: left.summary,
     };

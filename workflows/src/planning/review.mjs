@@ -1,11 +1,11 @@
 // What the planning of an epic and of a program's milestone share: the architect's thread, the turns of a plan, the
-// rounds of its review and the questions to the owner.
+// rounds of its review and the questions to the owner. `opening` and `session` are what a new session starts with.
 import { FAN_OUT } from "../engine/slots.mjs";
+import { bullets } from "../engine/text.mjs";
 import { attempt } from "../sessions/brief.mjs";
-import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../settings/roles.mjs";
-import { publicFailure, checkTurn, persist } from "../sessions/persist.mjs";
-import { Findings, validFindings, findingsText, repliesText, weighing } from "../sessions/findings.mjs";
-import { bullets } from "../sessions/prompts.mjs";
+import { Findings, findingsText, repliesText, validFindings, weighing } from "../sessions/findings.mjs";
+import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
+import { checkTurn, persist, publicFailure } from "../sessions/persist.mjs";
 
 const S = Schema;
 
@@ -82,7 +82,7 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, bri
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
       attempt(tell.runId, step, {
-        ...(correction ? { thread: correction } : { ...session, model: reviewers[i], title: `${session.title}.${i + 1}` }),
+        ...(correction ? { thread: correction } : { ...session, ...reviewers[i], title: `${session.title}.${i + 1}` }),
         timeout: REVIEW_TIMEOUT,
         quiet: QUIET,
         returns: PlanReview,

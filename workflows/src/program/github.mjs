@@ -1,13 +1,20 @@
-// What a run of a program tells (program.mjs): the owner notice, the status of an issue, the program's
+// What a run of a program tells: the owner notice, the status of an issue, the program's
 // branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
 // makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
-import { Said, acknowledge, unread, comment, delivery, hasCommits, marker, pullRequest, push, questions, setPulls, sign } from "../github/github.mjs";
-import { milestoneLinks } from "./told.mjs";
-import { Published, pairText } from "../evidence/comparison.mjs";
-import { verifyGoal } from "./completion.mjs";
-import { bullets } from "../sessions/prompts.mjs";
-import { git, notify, publicStep } from "../engine/shell.mjs";
+import { publicStep } from "../engine/links.mjs";
+import { notify } from "../engine/notices.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
+import { bullets } from "../engine/text.mjs";
+import { pairText, Published } from "../evidence/comparison.mjs";
+import { git } from "../git/tree.mjs";
+import { acknowledge, comment, Said, unread } from "../github/comments.mjs";
+import { marker } from "../github/gh.mjs";
+import { sign } from "../github/issues.mjs";
+import { delivery, hasCommits, pullRequest, push, setPulls } from "../github/pulls.mjs";
+import { questions } from "../github/questions.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { verifyGoal } from "./completion.mjs";
+import { milestoneLinks } from "./told.mjs";
 
 const { stop } = T3;
 const S = Schema;
@@ -16,14 +23,13 @@ export const reporting = (c) => {
   const { input, run, id, branch, headline, n, issue, own, named } = c;
   const tell = (name, text) =>
     notify(name, input.thread, run.id, `The program ${id} (${headline}), milestone ${n}: ${text}`);
-  const status = (name, of, to) => step.try(name, { returns: S.String }, sign(input.root, of, { status: to }));
+  const status = (name, of, to) => step.try(name, { returns: S.String }, sign(input.project, of, { status: to }));
   // After a merge the accepted commits are already on origin. Opening drafts must not push
   // a local branch which could have moved since then. Plan previews and final edits still need a push.
   const branches = (tag, published, goal) =>
     Effect.gen(function* () {
       const pushed = [];
-      // epic.json may name the root itself, as `root`: it is pushed once.
-      for (const [name, path] of Object.entries({ root: input.root, ...c.setup.repos })) {
+      for (const [name, path] of Object.entries({ [PLATFORM]: input.project, ...c.setup.repos })) {
         const result = yield* delivery(goal, `gh-branch-${tag}-${name}`, S.NullOr(S.String), Effect.gen(function* () {
           const head = published ? published.find((r) => r.repo === name)?.head :
             goal ? goal.heads[name] : yield* git(path, "rev-parse", `refs/heads/${branch}`);
@@ -47,7 +53,7 @@ export const reporting = (c) => {
       const list = `gh-milestones-${tag}`;
       const listed = goal || live.some((p) => p.outcome === "done") ? yield* delivery(goal, list,
         S.Struct({ urls: S.Array(S.String), done: S.Array(S.String), pairs: S.Record(S.String, Published), proof: S.String }),
-        milestoneLinks(input.root, issue, id, published ? n : n - 1, !!goal), READ_RETRY) : null;
+        milestoneLinks(input.project, issue, id, published ? n : n - 1, !!goal), READ_RETRY) : null;
       if (listed?.outcome === "failed")
         return { pulls: `\n\n🔀 ${publicStep(run.id, list, "Milestones unavailable. Draft pull requests left unchanged")}` };
       const { urls, done, pairs = {} } = listed?.value ?? { urls: [], done: [] };
@@ -87,19 +93,19 @@ export const reporting = (c) => {
         // A failed delivery can resume long after review. A read saved before the
         // pause says nothing about instructions that arrived during it.
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
-          const latest = yield* unread(input.root, issue, run.id, shown);
+          const latest = yield* unread(input.project, issue, run.id, shown);
           if (latest.comments.length) return latest;
-          const current = yield* milestoneLinks(input.root, issue, id, n - 1, true);
+          const current = yield* milestoneLinks(input.project, issue, id, n - 1, true);
           if (current.proof !== listed.value.proof)
             return yield* Effect.fail(new Error(`Milestone history changed on ${issue}. Check the closing records before retrying delivery.`));
           yield* verifyGoal(c, goal);
           yield* setPulls(run.id, branch, ready);
           // Re-read after the reactions too. An edit can race the receipt itself.
-          if (messages.length) yield* acknowledge(input.root, messages);
+          if (messages.length) yield* acknowledge(input.project, messages);
           return latest;
         }));
         const latest = pending.comments.length || (!ready.length && !messages.length) ? pending :
-          yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.root, issue, run.id, shown));
+          yield* step(`heard-${tag}`, { returns: Said, retry: READ_RETRY }, unread(input.project, issue, run.id, shown));
         if (latest.comments.length) {
           if (ready.length) yield* step(`gh-drafts-${tag}`, { returns: S.Void }, setPulls(run.id, branch, ready, issue));
           return { pending: latest };
@@ -124,7 +130,7 @@ export const reporting = (c) => {
       "gh-end",
       S.String,
       comment(
-        input.root,
+        input.project,
         issue,
         marker("program", id, "end", run.id),
         `## The program \`${id}\`: ${goal ? "the goal is reached" : `ended at milestone ${n}`}\n\n${goal ? "🏁" : "⏸️"} ${note}${pulls}`,
@@ -138,6 +144,6 @@ export const reporting = (c) => {
       return yield* stop(reason);
     });
 
-  const asking = questions(input.root, issue, run.id, input);
+  const asking = questions(input.project, issue, run.id, input);
   return { tell, status, publish, land, end, asking };
 };

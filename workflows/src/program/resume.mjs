@@ -1,27 +1,27 @@
-// What a run that goes on with a program reads and ends first (program.mjs): the program's runs and their tag, the
-// runs that cannot go on, and where the program stands.
-import { ownComments } from "../github/github.mjs";
+// What a run that goes on with a program reads and ends first: the program's runs and their tag, the runs that cannot go
+// on, and where the program stands.
+import { tryPromise } from "../engine/step.mjs";
+import { bullets } from "../engine/text.mjs";
+import { ownComments } from "../github/comments.mjs";
 import { milestoneMark } from "../github/markers.mjs";
-import { Closing, EPIC, LoopIntent, MILESTONE_KEY, PROGRAM, attemptOf, builtOf, closingOf, followUp, newestFirst, tagOf } from "./keys.mjs";
+import { checkGates } from "../project/scripts.mjs";
+import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun } from "../runs/runs.mjs";
+import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE_KEY, newestFirst, tagOf } from "./keys.mjs";
 import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
-import { checkProjects } from "../project/system.mjs";
 import { stopStands } from "./stack.mjs";
 import { epicsIn, historyOf, milestonesOf } from "./told.mjs";
-import { bullets } from "../sessions/prompts.mjs";
-import { LOOP, childrenOf, drainChildren, runsOf, settled, showRun } from "../runs/runs.mjs";
-import { tryPromise } from "../engine/step.mjs";
 
 const S = Schema;
 
-// The runs that built the program's milestones: epics, and the review loops of a root that is the only repository. A
-// program may hold both, when its root gained a repository on the way: newest first by their keys.
-const milestoneBuilds = (id, branch, root) =>
+// The runs that built the program's milestones: epics, and the review loops of a single repository. A program may hold
+// both, when the product gained a repository on the way: newest first by their keys.
+const milestoneBuilds = (id, branch, project) =>
   Effect.gen(function* () {
     const runs = [...(yield* runsOf({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* runsOf({ workflow: LOOP, keyPrefix: `${id}/m` }))];
     const prefix = `${branch}/loops/`;
     const reserved = (yield* T3.store.entries(prefix, LoopIntent))
-      .filter(({ value }) => value.root === root)
+      .filter(({ value }) => value.project === project)
       .map(({ key }) => ({ id: "", workflow: LOOP, key: `${id}/${key.slice(prefix.length)}` }));
     return newestFirst([...runs.filter((r) => MILESTONE_KEY.test(r.key)), ...reserved.filter((r) => !runs.some((k) => k.key === r.key))]);
   });
@@ -94,7 +94,7 @@ export const endStuck = (id, self) =>
 // Where a program stands, for a run that goes on with it: by GitHub. A milestone
 // that is settled is followed by the next one. One that is not (its build stopped, failed or was cancelled) is planned
 // again under its number and on its issue, by a build of the key `<id>/m<n>.<attempt>`, which goes on with the work
-// begun (`left`: lib/program-left.mjs); `again` names what the attempt before left on GitHub, for the run to close.
+// begun (`left`: left.mjs); `again` names what the attempt before left on GitHub, for the run to close.
 export const Resume = S.Struct({
   milestone: S.Number,
   attempt: S.Number,
@@ -105,27 +105,25 @@ export const Resume = S.Struct({
   confirmed: S.optional(S.Boolean),
   builds: S.optional(S.Array(S.Struct({ id: S.String, workflow: S.String, key: S.String, inferred: S.optional(S.Boolean) }))),
   repos: S.Record(S.String, S.String),
-  roadmap: S.String,
   heads: S.Record(S.String, S.String),
 });
-export const resumeOf = (id, branch, root, base, issue, ended, self, { initialRoot, goal } = {}) =>
+export const resumeOf = (id, branch, project, base, issue, ended, self, { start, goal, identity } = {}) =>
   Effect.gen(function* () {
-    const { repos, roadmap, projects, bodies } = yield* sourcesOf(root, branch, issue, base, { initialRoot, goal });
-    const heads = Object.fromEntries(Object.entries(projects).map(([name, project]) => [name, project.base]));
-    const writes = Object.values(projects).filter(({ base, local, tip }) => base === tip && local !== tip);
-    if (writes.length)
-      yield* tryPromise(() => checkProjects(projects));
-    const position = yield* positionOf(id, branch, root, issue, ended, projects, bodies);
-    for (const project of writes) yield* syncProgram(branch, self, project);
-    return { ...position, repos, roadmap, heads };
+    const { repos, projects, bodies } = yield* sourcesOf(project, branch, issue, base, { start, goal });
+    const heads = Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head]));
+    const writes = Object.values(projects).filter(({ base: head, local, tip }) => head === tip && local !== tip);
+    if (writes.length) yield* tryPromise(() => checkGates(projects));
+    const position = yield* positionOf(id, branch, project, issue, ended, projects, bodies, identity);
+    for (const source of writes) yield* syncProgram(branch, self, source);
+    return { ...position, repos, heads };
   });
 
-const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
+const positionOf = (id, branch, project, issue, ended, projects, bodies, identity) =>
   Effect.gen(function* () {
-    const milestones = yield* milestonesOf(root, issue, id);
-    const attempts = yield* milestoneBuilds(id, branch, root);
+    const milestones = yield* milestonesOf(project, issue, id);
+    const attempts = yield* milestoneBuilds(id, branch, project);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
-    const previous = yield* historyOf(root, issue, id, milestones, projects, latest, bodies);
+    const previous = yield* historyOf(project, issue, id, milestones, projects, latest, bodies, identity);
     const n = milestones.length;
     const lastIssue = milestones.find((m) => m.n === n);
     const ticket = lastIssue?.url ?? null;
@@ -143,7 +141,7 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
 
     // T3 has no continuation of a workflow run, so the position of the run that was cancelled cannot be taken up:
     // the milestone is planned again, and the work that run began is handed to the new plan.
-    const said = yield* ownComments(root, ticket);
+    const said = yield* ownComments(project, ticket);
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.
     const known = attempts.filter((r) => attemptOf(r.key).n === n);
@@ -158,7 +156,7 @@ const positionOf = (id, branch, root, issue, ended, projects, bodies) =>
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
 
     const last = known[0] ?? told[0];
-    const epic = known[0]?.id ? yield* Effect.orElseSucceed(builtOf(last, root), () => null) : null;
+    const epic = known[0]?.id ? yield* Effect.orElseSucceed(builtOf(last, project), () => null) : null;
     const by = last?.workflow === LOOP ? "loop" : "epic";
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`

@@ -6,13 +6,18 @@ import { git } from "./runtime.mjs";
 
 // A project whose CI passes.
 export const GATE = '{"scripts":[{"name":"ci","command":"true"}]}';
+// The map of a platform whose members lie beside it, `o/<name>` each, by their short names.
+export const mapOf = (...names) => names.length === 0 ? "" :
+  `repositoriesPath = "../.."\n\n[repositories]\n${names.map((name) => `${name} = "o/${name}"`).join("\n")}\n`;
 
 // A temporary folder `dir`, which is HOME with a git identity of its own from here on, and `cleanup()` that removes it.
 // `repo(name, options)` makes the repository `o/<name>` and gives its path: on `branch`, with `files` (path -> text) in
-// its first commit, and with `origin: true` a bare copy at `<path>.git` as its remote `origin`.
+// its first commit, and with `origin: true` a bare copy at `<path>.git` as its remote `origin`, which otherwise names a
+// repository that nothing reaches.
 export const sandbox = (name) => {
   const dir = mkdtempSync(join(tmpdir(), `${name}-`));
   process.env.HOME = dir;
+  process.env.XDG_CONFIG_HOME = join(dir, ".config");
   process.env.GIT_CONFIG_GLOBAL = join(dir, ".gitconfig");
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = t\n\temail = t@example.org\n");
   const repo = (name, { branch = "main", files = {}, origin = false } = {}) => {
@@ -25,9 +30,9 @@ export const sandbox = (name) => {
     }
     git(path, "add", ".");
     git(path, "commit", "--allow-empty", "-qm", "test: start");
+    git(path, "remote", "add", "origin", `${path}.git`);
     if (origin) {
       git(dir, "clone", "-q", "--bare", path, `${path}.git`);
-      git(path, "remote", "add", "origin", `${path}.git`);
       git(path, "fetch", "-q", "origin");
     }
     return path;

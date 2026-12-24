@@ -1,19 +1,24 @@
-// What becomes of a milestone's work (program.mjs) once its stand was checked (lib/program-stand.mjs): the owner's look
+// What becomes of a milestone's work once its stand was checked: the owner's look
 // at it on that stand when they are to see it, then its merge into the program's branches or its drop, and its issues
 // closed with what became of it.
-import { closingOf, ownerPreview } from "./keys.mjs";
-import { publishComparisons } from "./evidence.mjs";
-import { closureMark, settledAt } from "./told.mjs";
-import { sealInput } from "../github/saved-input.mjs";
-import { addresses, printed, quoted, standDown, standHeads, standUp } from "./stack.mjs";
-import { publishHeads, verifyHeads } from "./publish.mjs";
-import { switchTo } from "../runs/worktrees.mjs";
-import { checkMap, home } from "./places.mjs";
-import { onBranch, verifyTree } from "../runs/ownership.mjs";
-import { close, fitsMarker, gh, pushCommit, rootFirst } from "../github/github.mjs";
-import { bullets } from "../sessions/prompts.mjs";
-import { exec, git, publicStep, tree } from "../engine/shell.mjs";
+import { exec } from "../engine/exec.mjs";
+import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
+import { bullets } from "../engine/text.mjs";
+import { publishComparisons } from "../evidence/publish.mjs";
+import { git, tree } from "../git/tree.mjs";
+import { fitsMarker, gh } from "../github/gh.mjs";
+import { close } from "../github/issues.mjs";
+import { platformFirst, pushCommit } from "../github/pulls.mjs";
+import { closureMark } from "../github/record.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { onBranch, verifyTree } from "../runs/ownership.mjs";
+import { switchTo } from "../runs/worktrees.mjs";
+import { closingOf, ownerPreview } from "./keys.mjs";
+import { checkMap, home } from "./places.mjs";
+import { publishHeads, verifyHeads } from "./publish.mjs";
+import { addresses, printed, quoted, standDown, standHeads, standUp } from "./stack.mjs";
+import { keepOwed, settledAt } from "./told.mjs";
 
 const S = Schema;
 
@@ -33,22 +38,22 @@ const changesOf = ({ branch, setup, stored }) => Effect.gen(function* () {
 const comparisons = ({ run: { id: run }, branch, setup, stored }, at, bases) =>
   Effect.gen(function* () {
     const diffs = [];
-    // Even an unchanged root may be a local base that hosted CI needs to fetch.
-    const publish = rootFirst(stored.repos.filter((r) => r.repo === "root" || bases[r.repo]));
+    // Even an unchanged platform may be a local base that hosted CI needs to fetch.
+    const publish = platformFirst(stored.repos.filter((r) => r.repo === PLATFORM || bases[r.repo]));
     for (const { repo, path, head } of publish) {
       const from = bases[repo];
       const name = `gh-diff-${at}-${repo}`;
       const diff = yield* step.try(name, { returns: S.NullOr(S.String) }, Effect.gen(function* () {
         // The stand can change a checkout after the diff. A dirty index still permits this exact commit.
         yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base: from ?? `refs/heads/${branch}` }, head);
-        yield* pushCommit(path, stored.branch, head, repo === "root" ? null : publish[0]);
+        yield* pushCommit(path, stored.branch, head, repo === PLATFORM ? null : publish[0]);
         if (!from) return null;
         return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
       }));
       if (diff.outcome === "failed") {
         diffs.push(`- \`${repo}\`: ${publicStep(run, name, "Diff unavailable")}`);
-        if (repo === "root") {
-          for (const member of publish.slice(1)) diffs.push(`- \`${member.repo}\`: Skipped because root preview failed.`);
+        if (repo === PLATFORM) {
+          for (const member of publish.slice(1)) diffs.push(`- \`${member.repo}\`: Skipped because the platform's preview failed.`);
           break;
         }
       } else if (from) diffs.push(`- \`${repo}\`: ${diff.value}`);
@@ -86,7 +91,7 @@ const candidates = (places, branch, epic, merging) =>
 const mergeOf = (input, setup, branch, epic) =>
   Effect.gen(function* () {
     const pending = yield* candidates(setup.places, branch, epic, true);
-    yield* checkMap(input, epic.repos.find((r) => r.repo === "root").head, setup);
+    yield* checkMap(input, epic.repos.find((r) => r.repo === PLATFORM).head, setup);
     for (const { project, path, head, switched, accepted } of pending) {
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       yield* switchTo(path, branch, switched ? branch : epic.branch);
@@ -100,7 +105,7 @@ const homeAll = ({ input, setup, branch, stored }) =>
   Effect.gen(function* () {
     // Check the entire set before shelving anything. A retry can find some trees already home.
     for (const [repo, worktree] of Object.entries(setup.places)) {
-      const project = repo === "root" ? input.root : setup.repos[repo];
+      const project = repo === PLATFORM ? input.project : setup.repos[repo];
       yield* verifyTree(project, worktree);
       const current = yield* tree(worktree);
       if (current.branch === branch && !current.dirty) continue;
@@ -114,7 +119,7 @@ const homeAll = ({ input, setup, branch, stored }) =>
 const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 
 // A retry or a new run can find a publication long after the push. Check both branches inside the close.
-export const closeAll = (root, branch, { ticket, mark, note, repos, confirmed }, merge, name = "gh-close") =>
+export const closeAll = (project, branch, { ticket, mark, note, repos, confirmed }, merge, name = "gh-close") =>
   Effect.gen(function* () {
     const reason = merge ? "completed" : "not planned";
     const body = (members) => merge
@@ -122,7 +127,7 @@ export const closeAll = (root, branch, { ticket, mark, note, repos, confirmed },
       : note;
     yield* step(name, { returns: S.String }, Effect.gen(function* () {
       if (merge) yield* verifyHeads(branch, repos);
-      const said = confirmed ? ticket : yield* close(root, ticket, mark, body(repos), reason);
+      const said = confirmed ? ticket : yield* close(project, ticket, mark, body(repos), reason);
       if (merge) yield* closingOf(branch).delete;
       return said;
     }));
@@ -151,7 +156,7 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch,
 
 // The decision and handoff for a milestone that ended with a build result, from the run's context `c`: "merge" or
 // "drop", and what the next milestone gets of it; a stop ends the program (`end`). `shown` is the stand
-// the checks left up (lib/program-stand.mjs), `shows` what the stands showed. Exit 75 waits for the owner on the
+// the checks left up, `shows` what the stands showed. Exit 75 waits for the owner on the
 // same commits. Otherwise, work that `fell` (its build passed and its
 // stand did not; `blocked`: what stood in the way of checking it) is merged unasked, for the next milestone to have
 // the code it repairs. When the milestone before it fell too, the agents had their turn and the owner decides, with
@@ -159,12 +164,12 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch,
 // checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
-    const { input, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end } = c;
+    const { input, settings, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end } = c;
     const at = round ? `${n}-again${round}` : `${n}`; // the steps of this round
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed when they asked to see it or the branch changed after review.
-    const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.root, issue, id, n - 1), (last) => last?.fell === true)));
+    const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.project, issue, id, n - 1), (last) => last?.fell === true)));
     const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || ownerPreview(input, milestone)));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";
@@ -266,12 +271,11 @@ export const settle = (c) =>
       // The owner's word to merge holds without a comparison whose commit was refused: the report names its step.
       ({ published: pairs, refused: missed } = yield* publishComparisons(c.run.id, branch, stored.repos));
     }
-    // A dropped branch can neither satisfy nor replace the last merge's checks.
-    const deferred = (choice === "merge" ? c.deferred : c.inherited) ?? null;
-    // Age randomizes ciphertext. Journal it once so a lost close reply reuses the exact marker.
-    const sealed = choice === "merge" && deferred ? yield* step("seal-checks", { returns: S.String },
-      sealInput("checks", id, n, ticket, deferred)) : null;
-    const mark = closureMark(id, m, choice, fell, stored.repos, rest, c.epic, { sealed, pairs });
+    // A dropped branch can neither satisfy nor replace the last merge's checks: the next plan reads them there.
+    // Sealing the same checks twice gives two texts. Journal it once so a lost close reply reuses the exact marker.
+    const owed = choice === "merge" && c.deferred ? yield* step("keep-checks", { returns: S.Struct({ sealed: S.optional(S.String), kept: S.optional(S.Boolean) }) },
+      keepOwed(settings.commands.identity, id, n, ticket, c.deferred)) : null;
+    const mark = closureMark(id, m, choice, fell, stored.repos, rest, c.epic, { owed, pairs });
     if (!fitsMarker(mark))
       return yield* end(`The closing record for ${ticket} exceeds the GitHub comment limit. Shorten the remaining task or checks and replan before merging. ${where}`, "");
     // For the architect of the next milestone: the whole summary of the build.
@@ -291,11 +295,11 @@ export const settle = (c) =>
       yield* step(`publish-${n}`, { returns: S.Void }, Effect.andThen(
         publishHeads(branch, stored.repos, setup.places), closingOf(branch).set({ n, ticket, mark, note, repos }),
       ));
-      yield* closeAll(input.root, branch, { ticket, mark, note, repos: stored.repos }, true);
+      yield* closeAll(input.project, branch, { ticket, mark, note, repos: stored.repos }, true);
     } else {
       yield* step(`home-${n}`, { returns: S.Number }, homeAll(c));
       const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
-      yield* closeAll(input.root, branch, { ticket, mark, note, repos: stored.repos }, false);
+      yield* closeAll(input.project, branch, { ticket, mark, note, repos: stored.repos }, false);
     }
     return { choice, missed, report };
   });

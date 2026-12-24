@@ -1,5 +1,5 @@
-// The text a step's result is stored and shown as, and that it is read back as it was (lib/step.mjs):
-// `node lib/step.test.mjs`.
+// A step's result: the text it is stored and shown as, read back as it was, and what a replay does with it. Also where
+// the played engine of these tests holds to T3's own rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeStart, records, replay } from "../support/runtime.mjs";
@@ -25,7 +25,6 @@ const engine = (run) => (name, options, body) => {
   return run(name, options, options.retry ? attempt(body) : body);
 };
 const offline = Effect.fail(Error("offline"));
-const realEffect = { skip: !process.env.T3_TEST_EFFECT && "set T3_TEST_EFFECT to an installation of Effect" };
 
 test("a result that is no text is stored as indented text", () => {
   assert.equal(
@@ -62,7 +61,7 @@ test("the fake Effect and step keep T3's line between a failure and a defect, an
   const rescued = (effect) => Effect.catch(effect, () => Effect.succeed("caught")).run();
   assert.equal(await rescued(offline), "caught");
   assert.equal(await rescued(Effect.mapError(offline, () => Error("mapped"))), "caught");
-  for (const uncaught of [defect, Effect.promise(() => Promise.reject(Error("defect"))), Effect.orDie(offline), Effect.gen(function* () { throw Error("defect"); })])
+  for (const uncaught of [defect, Effect.promise(() => Promise.reject(Error("defect"))), Effect.orDie(offline), Effect.gen(function* () { yield* Effect.void; throw Error("defect"); })])
     await assert.rejects(rescued(uncaught), /defect|offline/);
   assert.equal(await rescued(native("defect", {}, defect)), "caught");
   assert.deepEqual(await native.try("defect", {}, defect).run(), { outcome: "failed", reason: "defect" });
@@ -95,7 +94,7 @@ test("the fake store hands out copies and rolls a failed transaction back, and t
   await assert.rejects(history.run(Effect.all([T3.step("one", {}, offline), T3.step("one", {}, offline)])), /duplicate step one/);
 });
 
-test("a pause leaves the completed step journalled, and a resume reads the shared store again", realEffect, async () => {
+test("a pause leaves the completed step journalled, and a resume reads the shared store again", async () => {
   const history = replay();
   const entry = T3.store.entry("work/one", returns);
   const resume = () => history.run(Effect.gen(function* () {
@@ -113,7 +112,7 @@ test("a pause leaves the completed step journalled, and a resume reads the share
   assert.deepEqual(await resume(), value);
 });
 
-test("an agent's reply is replayed decoded, or as its rejection, never as the raw submission", realEffect, async () => {
+test("an agent's reply is replayed decoded, or as its rejection, never as the raw submission", async () => {
   const history = replay();
   const { milestoneResult } = await import("../../workflows/src/program/keys.mjs");
   const { UNREVIEWED } = await import("../../workflows/src/planning/review.mjs");
@@ -132,7 +131,7 @@ test("an agent's reply is replayed decoded, or as its rejection, never as the ra
   assert.deepEqual(await reply("complete"), rejected);
 });
 
-test("a started child gets the payload its workflow accepts, and none it refuses", realEffect, async () => {
+test("a started child gets the payload its workflow accepts, and none it refuses", async () => {
   const launched = [];
   const start = fakeStart((_, payload) => launched.push(payload));
   const child = { name: "review-loop" };

@@ -2,7 +2,7 @@ How the milestone before ended decides what this one holds. The report below say
 
 - **Its stand showed the task "not done" or "not checked", and it is merged.** A milestone whose build passed is
   merged also then. Before any new scope this milestone repairs what failed or stood in the way: the start of the
-  stand, a script the root lacks (`stack-up` with `stack-down`, `stack-e2e`), the end-to-end tests, what QA found.
+  stand, a script the project lacks (`stack-up` with `stack-down`, `stack-e2e`), the end-to-end tests, what QA found.
   It has that work checked again: the task names, under a heading of its own, what that milestone was to let a
   user see or do.
 - **The owner dropped it.** `{{branch}}` is without its work. There is nothing of it to repair or to check a second

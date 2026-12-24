@@ -1,174 +1,190 @@
-// What a run reads of an issue's comments (lib/github.mjs), without T3 or GitHub: `node lib/github.test.mjs`.
+// What a run reads of an issue and writes there: comments, markers, tasks under their parent, and texts within the limits.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commands, refused } from "../support/runtime.mjs";
+import { fakeGitHub } from "../support/github.mjs";
+import { refused } from "../support/runtime.mjs";
 
-const { fresh, marker, mergeOrder } = await import("../../workflows/src/github/github.mjs");
-const { BODY_LIMIT, issueComments, unread, comment, abandon, foundIssue, marked, pullRequest, sign, subIssue } = await import("../../workflows/src/github/github.mjs");
 const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
+const { comment, fresh, issueComments, unread } = await import("../../workflows/src/github/comments.mjs");
+const { BODY_LIMIT, marked, marker } = await import("../../workflows/src/github/gh.mjs");
+const { abandon, foundIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { mergeOrder, pullRequest } = await import("../../workflows/src/github/pulls.mjs");
 const { epicsIn } = await import("../../workflows/src/program/told.mjs");
 
-const c = (id, body, authorAssociation = "MEMBER", seen = false) => ({
-  id,
-  url: `https://github.com/o/r/issues/1#issuecomment-${id}`,
-  body,
-  viewerDidAuthor: id === 2,
-  authorAssociation,
-  createdAt: `2026-01-0${id}`,
-  author: { login: "owner" },
-  reactionGroups: [
-    { content: "THUMBS_UP", viewerHasReacted: true },
-    { content: "EYES", viewerHasReacted: seen },
-  ],
-});
+const cwd = "/tmp/o/shop";
+const url = "https://github.com/o/shop/issues/1";
 const task = marker("epic", "abc", "api");
 const quoted = `${task}\n\n${marker("epic", "def", "web")}\r\n`;
-let parent = { url: "other" };
-let changedParent = false;
-const edits = [];
-let posted = 0;
-let closed = [];
-let light; // whether the last read of the comments left out all but the marker's fields
-let held = {}; // the type and the status the issue has
-const signed = [];
-const old = { ...c("old", "<!-- t3 epic abc started abc -->"), viewerDidAuthor: true };
 const end = marker("epic", "abc", "end", "cancelled");
-const forged = { ...c("forged", end), viewerDidAuthor: false };
-const pages = [[old, ...Array.from({ length: 99 }, (_, n) => c(n + 10, `message ${n}`))], [forged, c("last", "last")]];
-commands.gh = (args) => {
-  const line = args.join(" ");
-  if (line.startsWith("issue list")) {
-    assert.ok(!args.includes("--search"), "a recent issue needs no search");
-    return ["quote", "changed", "fake", "real"].map((url) => ({ url, body: url === "quote" ? quoted : task }));
-  }
-  if (line.includes("subIssues(first:")) {
-    const nodes = [task, quoted, `> ${task}`, marker("epic", "abc", "end", "passed"), marker("epic", "abcd", "web"), task]
-      .map((body, i) => ({ url: i ? `other-${i}` : "real", body, state: "OPEN", viewerDidAuthor: i !== 5 }));
-    return { data: { resource: { subIssues: { nodes } } } };
-  }
-  if (line.includes("url title body viewerDidAuthor")) {
-    const url = args.at(-1).slice(4);
-    assert.notEqual(url, "quote");
-    return { data: { resource: { url, body: url === "changed" ? quoted : task, viewerDidAuthor: url !== "fake" } } };
-  }
-  if (line === "issue view real --json parent,id") return { id: "child", parent };
-  if (line === "issue view issue --json id") return '{"id":"owner"}';
-  if (line.includes("addSubIssue(")) {
-    assert.match(line, /replaceParent: false/);
-    assert.deepEqual(args.slice(-4), ["-f", "parent=owner", "-f", "child=child"]);
-    if (changedParent) return refused("already has a parent");
-    parent = { url: "issue" };
-    return '{"data":{"addSubIssue":{"issue":{"id":"owner"}}}}';
-  }
-  if (line.startsWith("issue edit real ")) return edits.push(args.slice(3)), "";
-  if (line.includes("planningStatuses")) {
-    const resource = { id: "i", issueType: held.type ? { name: held.type } : null, status: held.status ? { id: held.status } : null,
-      repository: { planningStatuses: { nodes: [{ id: "doing", name: "In progress" }] } } };
-    return { data: { resource } };
-  }
-  if (line === "issue edit issue --type Task" || line.includes("setIssueStatus")) return signed.push(args[1]), "{}";
-  if (line.includes("comments(first:")) {
-    light = !/reactionGroups|author|createdAt|title/.test(line);
-    const second = line.includes("cursor=next");
-    return { data: { resource: { title: "Goal", body: "Goal body", viewerDidAuthor: false, comments: { nodes: pages[Number(second)], pageInfo: { hasNextPage: !second, endCursor: "next" } } } } };
-  }
-  if (line.startsWith("issue comment")) return `posted-${++posted}`;
-  if (line.startsWith("issue close")) return closed.push(args[2]), "";
-  if (line.includes("pullRequests(")) {
-    const repository = { id: "r", url: "https://github.com/o/r", defaultBranchRef: { name: "main" }, pullRequests: { nodes: [] } };
-    return [{ data: { repository } }];
-  }
-  if (line.startsWith("pr create")) return args.at(-1); // the body in place of the address, to measure it
-  throw new Error(`unexpected gh ${line}`);
+const trusted = (login) => login === "owner";
+const said = { viewerDidAuthor: false, author: { login: "owner" } };
+const seen = [{ content: "THUMBS_UP", viewerHasReacted: true }, { content: "EYES", viewerHasReacted: true }];
+// GitHub with the issue `url`, whose comments come 100 at a time, as the real one gives them.
+const shop = () => {
+  const hub = fakeGitHub("https://github.com/o/shop");
+  hub.issue(url, { title: "Goal", body: "Goal body" });
+  hub.on = (args, go) => {
+    const answer = go();
+    if (!args.join(" ").includes("comments(first:")) return answer;
+    const from = Number(args.find((a) => a.startsWith("cursor="))?.slice(7) ?? 0);
+    const { resource } = answer.data;
+    const { nodes } = resource.comments;
+    const pageInfo = { hasNextPage: nodes.length > from + 100, endCursor: String(from + 100) };
+    return { data: { resource: { ...resource, comments: { nodes: nodes.slice(from, from + 100), pageInfo } } } };
+  };
+  return hub;
 };
+const writes = (hub) => hub.calls.filter((line) => /^issue (?:edit|create|close|comment)|mutation/.test(line)).length;
 
 test("repositories merge with a provider before its consumers, and those of a cycle in the order listed", () => {
-  assert.deepEqual(mergeOrder(["root", "web", "a", "b", "base"], [
+  assert.deepEqual(mergeOrder(["platform", "web", "a", "b", "base"], [
     { provider: "a", consumers: ["b", "web"] },
     { provider: "b", consumers: ["a"] },
     { provider: "base", consumers: ["b"] },
-  ]), ["root", "base", "a", "b", "web"]);
+  ]), ["platform", "base", "a", "b", "web"]);
 });
 
-test("of an issue's comments a run reads the owner's new ones: none it has seen, its own report, a passer-by's or a command", () => {
-  const { comments: read } = fresh(
-    [
-      c(1, "read by an earlier run", "MEMBER", true),
-      c(2, `a run's own report\n\n${marker("program", "abc", "m1", "report")}`),
-      c(3, "a passer-by", "NONE"),
-      c(4, " new, from the owner "),
-      c(5, "x".repeat(9000), "OWNER"),
-      c(6, "/t3 stop"), // a command to the workflows
-    ],
-  );
-  assert.deepEqual(read.map((r) => r.id), [4, 5]);
+test("of an issue's comments a run reads the trusted people's new ones: none it has seen, its own report, a stranger's, one a stranger edited or a command", () => {
+  const c = (id, body, fields) => ({ id, url: `${url}#issuecomment-${id}`, body, viewerDidAuthor: false, createdAt: `2026-01-0${id}`,
+    lastEditedAt: null, editor: null, author: { login: "owner" }, reactionGroups: [{ content: "THUMBS_UP", viewerHasReacted: true }], ...fields });
+  const { comments: read, remaining } = fresh([
+    c(1, "read by an earlier run", { reactionGroups: seen }),
+    c(2, `a run's own report\n\n${marker("program", "abc", "m1", "report")}`, { viewerDidAuthor: true }),
+    c(3, "a passer-by", { author: { login: "stranger" } }),
+    c(4, " new, from the owner "),
+    c(5, "x".repeat(9000)),
+    c(6, "/t3 stop"),
+    c(7, "not what the owner wrote", { lastEditedAt: "now", editor: { login: "stranger" } }),
+    c(8, "in this run's brief already"),
+    c(9, "edited since it was read", { lastEditedAt: "now", editor: { login: "owner" }, reactionGroups: seen }),
+  ], trusted, new Set([8]));
+  assert.deepEqual(read.map((r) => r.id), [4, 5, 9]);
   assert.equal(read[0].body, "new, from the owner");
+  assert.equal(remaining, 0);
 });
 
 test("a marker is the last line of a comment: quoted or inside a sentence it marks nothing", () => {
   assert.deepEqual(epicsIn([quoted, `> ${task}`, marker("epic", "abc-suffix", "api")]), ["def"]);
-  assert.equal(fresh([c(2, `See ${task} for details`)]).comments.length, 1);
+  const hub = shop();
+  const mention = hub.comment(url, `See ${task} for details`, { author: { login: "owner" } });
+  assert.equal(fresh([mention], trusted).comments.length, 1);
 });
 
-test("pages and marker authors are checked as GitHub reports them, and a run gets its unread comments a batch at a time", async () => {
-  assert.equal((await issueComments("/tmp/o/r", "issue").run()).comments.nodes.length, 102);
-  assert.equal((await readAsked("/tmp/o/r", "issue").run()).found.id, "abc");
-  const batch = await unread("/tmp/o/r", "issue", "run").run();
+test("a marker on an old page is found, and a run gets its unread comments a batch at a time, the oldest first", async () => {
+  const hub = shop();
+  hub.comment(url, "<!-- t3 epic abc started abc -->");
+  const messages = Array.from({ length: 101 }, (_, n) => hub.comment(url, `message ${n}`, said));
+  hub.comment(url, end, { viewerDidAuthor: false, author: { login: "stranger" } });
+  assert.equal((await issueComments(cwd, url).run()).comments.nodes.length, 103);
+  assert.equal((await readAsked(cwd, url, trusted).run()).found.id, "abc");
+  const batch = await unread(cwd, url, "run").run();
   assert.equal(batch.remaining, 81);
-  assert.deepEqual(batch.comments.map((x) => x.id), pages[0].slice(1, 21).map((x) => x.id));
-  assert.equal(light, false);
+  assert.deepEqual(batch.comments.map((c) => c.id), messages.slice(0, 20).map((c) => c.id));
 });
 
-test("a marker is posted unless the run's own is on the issue, which a forged one is not, and is looked up by its own fields alone", async () => {
-  assert.equal(await comment("/tmp/o/r", "issue", end, "report").run(), "posted-1");
-  assert.equal(await comment("/tmp/o/r", "issue", old.body, "again").run(), old.url);
-  assert.deepEqual([light, posted], [true, 1]);
+test("a list of comments that stops without its next page is an error, never a short list", async () => {
+  const hub = shop();
+  hub.on = () => ({ data: { resource: { comments: { nodes: [], pageInfo: { hasNextPage: true, endCursor: null } } } } });
+  await assert.rejects(issueComments(cwd, url).run(), /no next cursor/);
+});
+
+test("a marker is posted unless the run's own is on the issue, which a forged or an edited one is not", async () => {
+  const hub = shop();
+  const started = marker("epic", "abc", "started", "abc");
+  const own = hub.comment(url, `Started\n\n${started}`);
+  hub.comment(url, end, { viewerDidAuthor: false });
+  hub.comment(url, end, { lastEditedAt: "later" });
+  assert.equal(await comment(cwd, url, started, "again").run(), own.url);
+  assert.equal(hub.written.length, 3);
+  assert.equal(await comment(cwd, url, end, "report").run(), hub.written[3].url);
+  assert.equal(await comment(cwd, url, end, "report").run(), hub.written[3].url);
+  assert.equal(hub.written.length, 4);
+  // Looking a marker up takes its own fields alone.
+  for (const line of hub.calls.filter((l) => l.includes("comments(first:"))) assert.doesNotMatch(line, /reactionGroups|author \{|createdAt|title/);
 });
 
 test("an issue is given only the type and the status it lacks", async () => {
-  const signs = { type: "Task", status: "In progress" };
-  await sign("/tmp/o/r", "issue", signs).run();
-  held = { type: "Task", status: "doing" };
-  await sign("/tmp/o/r", "issue", signs).run();
-  assert.deepEqual(signed, ["edit", "graphql"]);
+  const hub = shop();
+  hub.statuses = [{ id: "doing", name: "In progress" }];
+  for (const [had, made] of [[{}, 2], [{ type: "Task" }, 1], [{ status: "doing" }, 1], [{ type: "Task", status: "doing" }, 0]]) {
+    const issue = hub.issue(url, had);
+    hub.calls = [];
+    await sign(cwd, url, { type: "Task", status: "In progress" }).run();
+    assert.deepEqual([issue.type, issue.status, writes(hub)], ["Task", "doing", made]);
+  }
 });
 
-test("a task's issue is the one whose own body still ends in its marker, and abandoning an epic closes only such issues", async () => {
-  assert.equal((await foundIssue("/tmp/o/r", task).run()).url, "real");
-  assert.deepEqual(await abandon("/tmp/o/r", "issue", end, "abc", "end").run(), ["real"]);
-  assert.deepEqual(closed, ["real"]);
+test("a task's issue is the run's own whose body still ends in its marker, and one past the newest page is found by search", async () => {
+  const hub = shop();
+  hub.issue("quote", { body: quoted, viewerDidAuthor: true });
+  hub.issue("changed", { body: quoted, viewerDidAuthor: true });
+  hub.issue("fake", { body: task });
+  hub.issue("real", { body: task, viewerDidAuthor: true });
+  // The list lags behind an edit of `changed`.
+  hub.on = (args, go) => args[1] === "list" ? go().map((i) => i.url === "changed" ? { ...i, body: task } : i) : go();
+  assert.equal((await foundIssue(cwd, task).run()).url, "real");
+  assert.ok(!hub.calls.some((line) => line.includes("--search")));
+  hub.on = (args, go) => args[1] === "list" && !args.includes("--search") ? [] : go();
+  assert.equal((await foundIssue(cwd, task).run()).url, "real");
+});
+
+test("abandoning an epic closes only the open issues the run made for that epic", async () => {
+  const hub = shop();
+  const part = (address, body, fields) => hub.issue(address, { parent: url, body, viewerDidAuthor: true, ...fields });
+  part("real", task);
+  part("other epic", quoted);
+  part("a quote", `> ${task}`);
+  part("a record", marker("epic", "abc", "end", "passed"));
+  part("a longer id", marker("epic", "abcd", "web"));
+  part("a stranger's", task, { viewerDidAuthor: false });
+  part("closed", task, { state: "CLOSED", stateReason: "COMPLETED" });
+  assert.deepEqual(await abandon(cwd, url, end, "abc", "Stopped").run(), ["real"]);
+  assert.deepEqual([...hub.issues.values()].filter((i) => i.stateReason === "NOT_PLANNED").map((i) => i.url), ["real"]);
+  for (const address of [url, "real"]) assert.match(hub.issues.get(address).comments.at(-1).body, /^Stopped\n\n<!-- t3 epic abc end cancelled -->$/);
 });
 
 test("a task's issue under another parent is refused, and one a lost reply left unattached is attached before it is edited", async () => {
-  const update = () => subIssue("/tmp/o/r", "issue", task, "Title", "Task").run();
-  await assert.rejects(update(), /sub-issue of issue/);
-  assert.deepEqual(edits, []);
-  parent = null; // A lost reply to creation left the task unattached.
-  changedParent = true;
+  const hub = shop();
+  const real = hub.issue("real", { title: "Old", body: task, viewerDidAuthor: true, parent: "other" });
+  const update = () => subIssue(cwd, url, task, "Title", "Task").run();
+  await assert.rejects(update(), /sub-issue of/);
+  real.parent = null; // the reply to its creation was lost
+  hub.on = (args, go) => {
+    if (!args.join(" ").includes("addSubIssue(")) return go();
+    assert.match(args.join(" "), /replaceParent: false/); // someone may give it a parent since it was read
+    return refused("already has a parent");
+  };
   await assert.rejects(update(), /already has a parent/);
-  assert.deepEqual(edits, []);
-  changedParent = false;
+  assert.equal(real.title, "Old");
+  hub.on = null;
   assert.equal(await update(), "real");
-  assert.equal(parent.url, "issue");
-  assert.deepEqual(edits, [["--title", "Title", "--body", `Task\n\n${task}`]]);
+  assert.deepEqual([real.parent, real.title, real.body], [url, "Title", `Task\n\n${task}`]);
 });
 
 test("a quoted or edited marker neither starts nor ends an epic, so its end is still posted", async () => {
-  pages[1].push(c(2, "> <!-- t3 epic def started def -->"), c(2, "> <!-- t3 epic abc end passed -->"),
-    { ...c(2, marker("epic", "def", "started", "def")), lastEditedAt: "later" });
-  const asked = await readAsked("/tmp/o/r", "issue").run();
+  const hub = shop();
+  const ended = marker("epic", "abc", "end", "passed");
+  hub.comment(url, marker("epic", "abc", "started", "abc"));
+  hub.comment(url, "> <!-- t3 epic def started def -->");
+  hub.comment(url, `> ${ended}`);
+  hub.comment(url, marker("epic", "def", "started", "def"), { lastEditedAt: "later" });
+  const asked = await readAsked(cwd, url, trusted).run();
   assert.deepEqual([asked.found.id, asked.epics, asked.outcome], ["abc", ["abc"], null]);
-  const expected = `posted-${posted + 1}`;
-  assert.equal(await comment("/tmp/o/r", "issue", marker("epic", "abc", "end", "passed"), "report").run(), expected);
+  assert.equal(await comment(cwd, url, ended, "report").run(), hub.written[4].url);
+  assert.equal((await readAsked(cwd, url, trusted).run()).outcome, "passed");
 });
 
 test("a body is cut on a whole character within both gh's limit for one argument and GitHub's count of characters", async () => {
   // One argument of gh holds 131071 bytes and GitHub counts characters. A cut ends on a whole character within both.
-  const sent = (body) => pullRequest("/tmp/o/r", "work", "head", { title: "Work", body: () => body }).run();
-  const wide = await sent("😀漢".repeat(BODY_LIMIT));
+  const hub = shop();
+  const sent = async (branch, body) => {
+    await pullRequest(cwd, branch, "head", { title: "Work", body: () => body }).run();
+    return hub.pulls.at(-1).body;
+  };
+  const wide = await sent("wide", "😀漢".repeat(BODY_LIMIT));
   assert.match(wide, /^(😀漢)+$/u);
   assert.ok(Buffer.byteLength(wide) <= 131_071 && Buffer.byteLength(wide) > 131_071 - 7);
-  const split = await sent("a" + "😀".repeat(BODY_LIMIT));
+  const split = await sent("split", "a" + "😀".repeat(BODY_LIMIT));
   assert.ok(split.isWellFormed() && split.length === BODY_LIMIT - 1);
   const record = marked("漢".repeat(BODY_LIMIT), task);
   assert.match(record, /^漢+… \[text shortened\]\n\n<!--/);

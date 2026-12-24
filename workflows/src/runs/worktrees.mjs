@@ -1,33 +1,15 @@
-// The repositories of an epic or program and their worktrees.
+// The worktrees a run makes for itself or borrows: created under a lock, marked with their creator, set up by the
+// project's scripts, and removed only when they are the run's own.
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { exec, runScript } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
-import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
-import { exec, git, gitFor, hasBranch, runScript, scriptsOf, tree } from "../engine/shell.mjs";
-import { mapAt, selectBases } from "../project/map.mjs";
-import { checkProjects } from "../project/system.mjs";
-import { commitOf } from "../git/revisions.mjs";
 import { tryPromise } from "../engine/step.mjs";
+import { git, gitFor, hasBranch, tree } from "../git/tree.mjs";
+import { scriptsIn } from "../project/scripts.mjs";
+import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 
-export const resolveCommit = (repo, base) =>
-  tryPromise(() => commitOf(repo, base));
-
-// Paths are relative to the main checkout even when a different commit supplies the map.
-export const readConfig = (root, required, base) =>
-  tryPromise(() => mapAt(root, required, base));
-
-// Journal the commits before setup or planning. A later draft can add any project to the scouts.
-export const configOf = (root, base = "HEAD", plannedHeads) => tryPromise(async () => {
-  const { repos, commit } = await mapAt(root, true, base);
-  await selectBases(repos, commit, base);
-  if (plannedHeads) {
-    for (const [repo, project] of Object.entries(repos))
-      if (project.base !== plannedHeads[repo])
-        throw new Error(`Expected ${base} at the planned ${repo} ${plannedHeads[repo]}, found ${project.base}.`);
-  }
-  await checkProjects(repos);
-  return { repos };
-});
+export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
 
 // A claim allows a writer in a borrowed tree too. Keep proof of creation in Git's private
 // directory for this checkout. Removing and recreating the checkout loses that proof.

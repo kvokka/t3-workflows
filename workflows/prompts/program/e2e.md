@@ -2,7 +2,7 @@
 
 A program builds a goal milestone by milestone, and one milestone was just built, each repository its part, held by
 acceptance tests in its own process. The owner asked for end-to-end tests of it: tests that run the whole system as
-it is deployed, on its stand. These tests belong in the root repository alongside the scripts that start the
+it is deployed, on its stand. These tests belong in this repository alongside the scripts that start the
 system. This worktree is on the milestone's branch. The other worktrees are read-only.
 
 {{repos}}
@@ -28,15 +28,15 @@ After your loop the workflow runs on the stand: {{run}}.
   no argument runs all, and it exits non-zero when one fails. Reserve exit 75 for missing access, budget or a
   host tool the repository cannot supply. End stderr with the missing item, the link or command to get it and
   setup steps without secrets. The program asks the owner immediately and offers to retry on the same commits.
-  Where the root lacks that script, the work includes it and any underlying task the project requires.
+  Where this repository lacks that script, the work includes it and any underlying task the project requires.
 - `stack-e2e` runs against a stand that is up: it starts none and stops none. The workflow starts it in this
-  worktree with the environment `stack-up` was given (`EPIC_ID`, the stand's name, with `EPIC_ROOT`,
-  `EPIC_REPO_<NAME>`, the worktree of each repository, and `EPIC_EVIDENCE`) and no other variable of yours. It
-  reads the stand's addresses and logins from the private `EPIC_STATE` directory shared with `stack-up`.
+  worktree with the environment `stack-up` was given (`STAND_ID`, the stand's name, with
+  `STAND_REPO_<NAME>`, the worktree of each repository, and `STAND_EVIDENCE`) and no other variable of yours. It
+  reads the stand's addresses and logins from the private `STAND_STATE` directory shared with `stack-up`.
   One that leaves them nowhere `stack-e2e` can read is a fault of the stand, for your report.
 - The workflow checks before and after `stack-e2e` that every worktree of the stand is on its branch at the built
-  commit with nothing modified, staged or untracked. A test and its runner write only under `EPIC_STATE`,
-  `EPIC_EVIDENCE` or a path Git ignores. One file left in a worktree fails that check, whatever the tests showed.
+  commit with nothing modified, staged or untracked. A test and its runner write only under `STAND_STATE`,
+  `STAND_EVIDENCE` or a path Git ignores. One file left in a worktree fails that check, whatever the tests showed.
 - No end-to-end test is part of the full CI.
 
 ## Scope and evidence

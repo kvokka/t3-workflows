@@ -1,14 +1,15 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
 import { FAN_OUT } from "../engine/slots.mjs";
-import { onBranch } from "../runs/ownership.mjs";
-import { attempt, commitsOf, takeOver } from "../sessions/brief.mjs";
-import { SEAM, SEAM_REVIEWER, QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../settings/roles.mjs";
-import { sideText, taskFor, withProviders } from "./text.mjs";
-import { EPIC } from "../program/keys.mjs";
-import { checkTurn, oneShot, persist } from "../sessions/persist.mjs";
-import { bullets, fill } from "../sessions/prompts.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
+import { bullets, fill } from "../engine/text.mjs";
+import { onBranch } from "../runs/ownership.mjs";
+import { EPIC } from "../runs/runs.mjs";
+import { attempt, commitsOf, takeOver } from "../sessions/brief.mjs";
+import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
+import { checkTurn, oneShot, persist } from "../sessions/persist.mjs";
+import { sessionOf } from "../settings/run.mjs";
 import { hasOpenGaps, seamReview, sideResult } from "./schema.mjs";
+import { sideText, taskFor, withProviders } from "./text.mjs";
 
 const { title } = T3;
 const REVIEW_CONCURRENCY = 2;
@@ -41,11 +42,10 @@ const contract = (s, repo) => {
   ].filter(Boolean).join("\n\n");
 };
 
-// Beside the run's context: the commit each repository stands at, the rules a session is told, and the criteria and
-// neighbours of its brief.
-export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
+// Beside the run's context: the commit each repository stands at, and the criteria and neighbours of a brief.
+export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
   Effect.gen(function* () {
-    const { input, run, headline, branch, issue, plan, repos, places, inRepo, prompts, log, end } = ctx;
+    const { input, run, settings, refs, headline, branch, issue, plan, repos, places, inRepo, prompts, log, end } = ctx;
     yield* title(`seams · ${headline}`);
     const seams = [];
     const side = (phase, repo, group) => {
@@ -68,7 +68,7 @@ export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
           ...(correction ? { thread: correction } : {
             project: repos[repo].path,
             workspace: inRepo(repo),
-            model: repos[repo].coder ?? input.seam ?? SEAM,
+            ...sessionOf(settings, "seam"), refs: refs[repo],
             title: `${headline} · ${label} ${repo}`,
           }),
           timeout: SESSION_TIMEOUT,
@@ -86,7 +86,6 @@ export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
             worktree: places[repo].path,
             own: plan.repos.find((r) => r.repo === repo).task,
             neighbours: neighbours(repo),
-            rules: rulesFor([repo], true),
             quiet: QUIET,
             commits: commitsOf(EPIC, run.id, issue),
           }) + more,
@@ -94,9 +93,9 @@ export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
       const recover = (first) => persist(name, start, {
         runId: run.id,
         who: `the session of \`${repo}\` on ${label}`,
-        cwd: input.root,
+        cwd: input.project,
         issue,
-        thread: input.watcher ?? input.thread,
+        thread: input.thread,
         where: `The repository \`${repo}\` works in ${places[repo].path}, on the branch ${branch}.`,
       }, first);
       return { name, first: start(name, ""), recover };
@@ -139,13 +138,12 @@ export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
         }
       }
     });
-    const seamReviewer = input.seamReviewer === undefined ? SEAM_REVIEWER : input.seamReviewer;
     const review = (s) => {
       const sides = [s.provider, ...s.consumers];
       return oneShot(run.id, `seam-${s.number}-review`, {
         project: repos[s.provider].path,
         workspace: inRepo(s.provider),
-        model: seamReviewer,
+        ...sessionOf(settings, "seam_reviewer"), refs: refs[s.provider],
         title: `${headline} · seam ${s.number} review`,
         timeout: REVIEW_TIMEOUT,
         quiet: QUIET,
@@ -159,7 +157,6 @@ export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
             `### \`${repo}\` ${repo === s.provider ? "serves" : "uses"} it, in \`${places[repo].path}\`\n${sideText(s.sides.get(repo))}`,
           ).join("\n\n"),
           gaps: bullets(s.gaps) || "(none)",
-          rules: rulesFor(sides),
           quiet: QUIET,
         }),
       });
@@ -168,7 +165,7 @@ export const seamsOf = (ctx, { heads, rulesFor, criteria, neighbours }) =>
       yield* turn(batch, "serve", (s) => [s.provider]);
       yield* turn(batch, "use", (s) => s.consumers);
       yield* turn(batch, "gaps", (s) => s.gaps.length ? [s.provider] : []);
-      if (seamReviewer) {
+      if (input.seamReview !== false) {
         const reviews = yield* Effect.all(batch.map(review), { concurrency: REVIEW_CONCURRENCY });
         for (const [i, s] of batch.entries()) {
           const result = reviews[i];

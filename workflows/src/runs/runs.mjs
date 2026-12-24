@@ -1,13 +1,15 @@
 // The runs of another workflow: found, started, waited for, cancelled and cleaned up, and the agents' threads they leave.
 import { setTimeout as delay } from "node:timers/promises";
-import { live } from "../engine/live.mjs";
+import { exec } from "../engine/exec.mjs";
 import { discardCopies } from "../engine/files.mjs";
-import { exec } from "../engine/shell.mjs";
+import { live } from "../engine/live.mjs";
 import { step } from "../engine/step.mjs";
 import { versions } from "../engine/versions.mjs";
 
 const S = Schema;
 export const LOOP = "review-loop";
+export const EPIC = "epic";
+export const PROGRAM = "program";
 
 // T3 lists newest first. A known run can be on any page, even with its key prefix or tag.
 export const runsOf = (filter, until) =>
@@ -33,7 +35,7 @@ export const showRun = (runId) =>
 export const startRun = (workflow, key, input) => Effect.map(T3.start({ name: workflow }, input, { key }), (started) => started.runId);
 // A waited run keeps its own searchable row and id, including when it stops. The caller uses the id
 // to read its result and wait for cancellation cleanup. The child's tag can differ from its parent's.
-export const Waited = S.Struct({ run: S.String, tag: S.String, key: S.String });
+export const Parent = S.Struct({ run: S.String, tag: S.String, key: S.String });
 // T3 deduplicates by workflow and key. Reserve that pair before dispatch so even
 // a restart between dispatch and the reply leaves an exact lookup for onEnd.
 const Child = S.Struct({ parent: S.String, workflow: S.String, key: S.String, id: S.NullOr(S.String) });
@@ -90,12 +92,13 @@ export const wavePoll = ({ run, tag }, keyPrefix) => Effect.gen(function* () {
 });
 
 // Bound dispatch separately. A child waiting for the owner must leave other starts free.
-export const launch = ({ parentTag, ...waited }, name, workflow, key, input) =>
+export const launch = ({ run, tag, parentTag = tag }, name, workflow, key, input) =>
   Effect.gen(function* () {
-    const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(waited.run, workflow, key, { ...input, waited: { ...waited, key } }));
+    const handed = { ...input, parent: { ...input.parent, run, tag, key } };
+    const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(run, workflow, key, handed));
     return (poll) => Effect.gen(function* () {
       const { outcome } = yield* live(name, { returns: Ended }, (_, report) =>
-        endOf(waited.run, parentTag ?? waited.tag, runId, workflow, key, report, poll), pace.look);
+        endOf(run, parentTag, runId, workflow, key, report, poll), pace.look);
       return { runId, outcome };
     });
   });

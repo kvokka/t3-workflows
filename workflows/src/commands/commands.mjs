@@ -1,17 +1,15 @@
-// The commands of the owner on a GitHub issue (github-comment.mjs): what a comment asks for, and what was started on
-// its issue before.
-import { gh, issueComments } from "../github/github.mjs";
-import { EPIC, PROGRAM } from "../program/keys.mjs";
-import { savedInput } from "../github/saved-input.mjs";
+// The commands on a GitHub issue: what a comment asks for, and what was started on its issue before.
 import { EpicResult } from "../epic/schema.mjs";
-import { OWNERS } from "../settings/connected.mjs";
+import { issueComments } from "../github/comments.mjs";
+import { gh } from "../github/gh.mjs";
 import { epicIssue, epicMark, markerParts } from "../github/markers.mjs";
-import { LOOP, findRun, readResult } from "../runs/runs.mjs";
+import { sealedInput } from "../github/saved-input.mjs";
 import { epicsIn } from "../program/told.mjs";
+import { EPIC, findRun, LOOP, PROGRAM, readResult } from "../runs/runs.mjs";
 
 const S = Schema;
 
-// What a comment for the workflows (`isCommand` of github.mjs) asks for. `/t3 STOP` is `/t3 stop!`, with any number of `!`.
+// What a comment for the workflows (`isCommand` of comments.mjs) asks for. `/t3 STOP` is `/t3 stop!`, with any number of `!`.
 export const commandOf = (body) => {
   const patch = /^\/t3\s+resume\s+(\{[^]*\})$/i.exec(body.trim());
   if (patch) {
@@ -58,7 +56,7 @@ const startOf = (body) => {
   return workflow === PROGRAM && started && /^[\w-]+$/.test(started) ? { workflow, id, started } : null;
 };
 
-const foundIn = ({ viewerDidAuthor, body, comments }, stop) => Effect.gen(function* () {
+const foundIn = ({ viewerDidAuthor, body, comments }, trusted, stop) => Effect.gen(function* () {
   const made = viewerDidAuthor ? madeFor(body) : null;
   const starts = new Set(), commands = new Map();
   const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
@@ -71,7 +69,7 @@ const foundIn = ({ viewerDidAuthor, body, comments }, stop) => Effect.gen(functi
       continue;
     }
     if (c.lastEditedAt) continue;
-    if (stop && !late && c.id && OWNERS.includes(c.author?.login))
+    if (stop && !late && c.id && trusted(c.author?.login))
       commands.set(`github/${c.id}`, commandOf(c.body).command);
     if (!c.viewerDidAuthor) continue;
     const start = startOf(c.body);
@@ -107,15 +105,15 @@ export const epicOutcome = (id, run, marked) => Effect.gen(function* () {
 });
 
 // Every epic started on the issue, newest first, and its final disposition if recorded.
-export const readAsked = (cwd, url, stop) =>
+export const readAsked = (cwd, url, trusted, stop) =>
   Effect.gen(function* () {
     const issue = yield* issueComments(cwd, url);
     const ours = issue.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body);
-    const { found, boundary } = yield* foundIn(issue, stop);
+    const { found, boundary } = yield* foundIn(issue, trusted, stop);
     const outcomes = new Set(ours.flatMap((body) => {
       const end = epicMark(body);
       return end?.outcome && found?.workflow === EPIC && end.id === found.id ? [end.outcome] : [];
     }));
     const outcome = outcomes.size > 1 ? "conflict" : [...outcomes][0] ?? null;
-    return { boundary, goal: `${issue.title}\n\n${issue.body}`.trim(), saved: found ? savedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), outcome };
+    return { boundary, saved: found ? sealedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), outcome };
   });

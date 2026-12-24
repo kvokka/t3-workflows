@@ -1,9 +1,12 @@
 // A program can move to another checkout with its neighbours. Record each member's
-// location relative to the root so a shared starting commit cannot stand in for its identity.
+// location relative to the platform so a shared starting commit cannot stand in for its identity.
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
+import { selectSource } from "../git/read.mjs";
 import { markerParts } from "../github/markers.mjs";
+import { checkRoadmap } from "../project/goal.mjs";
+import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 
 // The same identifier appears in Git refs and the program's issue markers.
 export const programId = /^[\w-]+$/;
@@ -29,20 +32,40 @@ export const basesFrom = (branch, bodies) => {
 };
 
 export const requireMembers = (members, repos) => {
-  const missing = Object.keys(members).filter((name) => name !== "root" && !Object.hasOwn(repos, name));
-  if (missing.length) throw new Error(`Restore ${missing.join(", ")} in epic.json. A program cannot remove or rename its repositories.`);
+  const missing = Object.keys(members).filter((name) => name !== PLATFORM && !Object.hasOwn(repos, name));
+  if (missing.length) throw new Error(`Restore ${missing.join(", ")} in ${MAP}. A program cannot remove or rename its repositories.`);
 };
 
-export const checkMembers = async (root, records, repos) => {
+const checkMembers = async (project, records, repos) => {
   requireMembers(records, repos);
-  const from = await realpath(root);
+  const from = await realpath(project);
   const paths = {};
-  for (const [name, repo] of Object.entries({ ...repos, root })) {
-    const path = relative(from, await realpath(repo.path ?? repo)) || ".";
+  for (const [name, path] of Object.entries({ ...repos, [PLATFORM]: project })) {
+    const place = relative(from, await realpath(path)) || ".";
     const known = records[name];
-    if (known && known.digest !== fingerprint(path))
-      throw new Error(`Restore the path for ${name} in epic.json. ${path} differs from the program's starting record.`);
-    paths[name] = path;
+    if (known && known.digest !== fingerprint(place))
+      throw new Error(`Restore the place of ${name} in ${MAP}. ${place} differs from the program's starting record.`);
+    paths[name] = place;
   }
   return paths;
+};
+
+// Every repository with the commit the program goes on from. Recovery reads the map at the platform's own commit. Setup
+// checks every journalled commit again without fetching or switching to a different map after a pause.
+export const selectProjects = async (project, branch, records, base, { goal, start, resume, localOnly } = {}) => {
+  const projects = {};
+  const select = async (name, path) => {
+    const { head, local, tip } = await selectSource(path, branch, records[name], name === PLATFORM ? start ?? base : base, { localOnly });
+    if (resume && head !== resume.heads[name])
+      throw new Error(`${name} changed during recovery. Start a new run to read the program history again.`);
+    projects[name] = { path, base: head, local, tip };
+  };
+  await select(PLATFORM, project);
+  const commit = projects[PLATFORM].base;
+  await checkRoadmap(project, commit, goal);
+  const repos = resume?.repos ??
+    Object.fromEntries(Object.entries((await membersAt(project, commit)).members).map(([name, { path }]) => [name, path]));
+  const paths = await checkMembers(project, records, repos);
+  for (const [name, path] of Object.entries(repos)) await select(name, path);
+  return { repos, projects, paths };
 };

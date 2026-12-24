@@ -1,109 +1,110 @@
-// The actual briefs, with a disposable project, scripted CI and no live sessions.
+// Which hints the sessions of a loop and of the planning get in their briefs: played agents over a temporary project.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { after, test } from "node:test";
-import { fakeAgent, fakeStep, records } from "../support/runtime.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { beforeEach, test } from "node:test";
+import { fakeGitHub } from "../support/github.mjs";
+import { commit, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
+import { fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
-const { repo, cleanup } = sandbox("briefs");
-after(cleanup);
-const project = repo("app", { files: { "t3.json": '{"scripts":[{"name":"ci","command":"check"}]}' } });
-const git = (...args) => execFileSync("git", args, { cwd: project, encoding: "utf8", stdio: "pipe" }).trim();
-const write = (file, data) => writeFileSync(join(project, file), data);
-const commit = () => {
-  git("add", ".");
-  git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-qm", "change");
-  return git("rev-parse", "HEAD");
-};
-const briefs = new Map();
-const saved = new Map();
-const { step } = T3;
-let replay = false;
-const task = "Build the order screen";
-const branch = "main";
-const proof = ["select integration", "select acceptance", "select regression", "select example"];
-const offer = (symptom) => ({
-  kind: "offer", when: "Filtering checks", symptom, action: "Try a targeted filter", files: ["runner.sh"],
-  evidence: proof[0], transient: false,
-});
-const section = (name) => briefs.get(name).split("<hints>\n")[1].split("\n</hints>")[0];
-const { lessons } = await import("../../workflows/src/hints/hints.mjs");
-const { rulesOf, rulesStamp } = await import("../../workflows/src/epic/rules.mjs");
+const { planOf } = await import("../../workflows/src/epic/plan.mjs");
+const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
+const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
 T3.stop = (reason) => Effect.succeed(reason);
 const workflow = (await import("../../workflows/review-loop.mjs")).default;
-const { architect } = await import("../../workflows/src/program/architect.mjs");
-const { planOf } = await import("../../workflows/src/epic/plan.mjs");
-const prompts = await readPrompts("program", ["milestone", "by-loop", "by-epic"]).run();
-const run = { id: "trial" };
-const base = git("rev-parse", "HEAD");
-const loop = (id, epic) => lessons({
-  setup: { project, worktree: project, base, branch }, input: { project, epic }, task: "runner.sh", run: { id },
-});
-const confirm = async (id, index, epic) => {
-  const who = loop(id, epic);
-  const entries = (await who.recall("reviewer-1").run()).split("\n").map((s) => JSON.parse(s));
-  await who.learn("reviewer-1", entries.map((h) => ({ kind: "confirm", id: h.id, evidence: proof[index] }))).run();
-};
-write("runner.sh", proof.join("\n"));
-commit();
-const plan = { title: "Build", criteria: ["Orders listed"], root: "", seams: [],
-  repos: [{ repo: "root", task, done: "Orders listed", rules: [] }] };
-// The planners answer with a plan, and nobody has written on the program's issue.
-const planners = () => {
-  T3.step = fakeStep((name, opts, body) => name === "heard" ? Effect.succeed({ comments: [], remaining: 0 }) : step(name, opts, body));
-  T3.agent = fakeAgent((name, { brief }) => {
-    briefs.set(name, brief);
-    const value = name === "scout-root" ? { involved: true, digest: "orders" }
-      : name === "plan-1" ? plan : { done: false, title: "Orders", task, note: "" };
-    return { outcome: "done", value };
-  });
-};
-const milestone = async (alone) => {
-  const result = await architect({
-    run, input: { root: project, goal: task + " with fixtures", epic: { planReviewers: [] } }, branch, prompts, n: 1, issue: "o/app#1",
-    setup: { places: { root: project }, planning: { root: git("rev-parse", "HEAD") }, repos: {}, loop: alone, worktree: project, roadmap: "plan.md" },
-  }).run();
-  assert.doesNotMatch(JSON.stringify(result), /Lost ledger/);
-  return section("milestone-1");
-};
-let epic; // the rules that the hints of the planners are stamped with
 
-test("each session of a loop gets the hints for what came up since the one before, and nothing of the CI's output is stored", async () => {
-  const origin = loop("origin");
-  await origin.learn("coder-1", ["No fixtures", "Lost ledger", "Currency mismatch"].map(offer)).run();
-  await confirm("origin", 1);
-  const mark = "private-diagnostic";
-  T3.step = fakeStep((name, opts, body) => {
-    if (replay) {
-      assert.ok(saved.has(name), name);
-      return Effect.succeed(saved.get(name));
-    }
-    const effect = name === "budgets" ? Effect.succeed({ outcome: "done", value: { ci: 60, test: 10 } })
-      : /^ci-\d+$/.test(name) ? Effect.succeed({
-        ci: "check", head: git("rev-parse", "HEAD"), branch, phase: "ci", timedOut: false, dirty: 0, stable: true, code: name === "ci-1" ? 1 : 0,
-        log: "ci.log", seconds: 1, previous: [], excerpt: name === "ci-1" ? `currency\nerror: fixtures ${mark}` : "",
-      }) : step(name, opts, body);
-    return Effect.tap(effect, (value) => Effect.sync(() => saved.set(name, structuredClone(value))));
-  });
+fakeGitHub("https://github.com/o/app"); // the program's issue, on which nobody wrote
+const run = { id: "trial" };
+const task = "Build the order screen";
+const branch = "main";
+const settings = await settingsOf({}, run).run();
+const proof = ["select integration", "select acceptance", "select regression", "select example"];
+const offer = (symptom) => ({
+  ...report, when: "Filtering checks", symptom, action: "Try a targeted filter", files: ["runner.sh"], evidence: proof[0],
+});
+const offers = ["No fixtures", "Lost ledger", "Currency mismatch"].map(offer);
+const done = (value) => ({ outcome: "done", value });
+
+const briefs = new Map();
+const section = (name) => briefs.get(name).split("<hints>\n")[1].split("\n</hints>")[0];
+beforeEach(() => {
+  stage();
+  briefs.clear();
+  write("runner.sh", proof.join("\n"));
+  commit("add the runner");
+});
+const runOf = (id) => session(id, { query: "runner.sh" });
+const confirmed = async (id, evidence) => {
+  const who = runOf(id);
+  const rows = rowsOf(await who.recall("reviewer-1").run());
+  await who.learn("reviewer-1", rows.map((hint) => ({ kind: "confirm", id: hint.id, evidence }))).run();
+};
+// The run `origin` offers the hints, and each of `runs` confirms them by a line of its own.
+const shared = async (items, ...runs) => {
+  await runOf("origin").learn("coder-1", items).run();
+  for (const [i, id] of runs.entries()) await confirmed(id, proof[i + 1]);
+};
+
+// The planning of a milestone by a loop or by an epic, and that of an epic, in the only repository: the hints the
+// architect was given, and what the planning gave back.
+const planners = () => {
+  const plan = { title: "Build", criteria: ["Orders listed"], shared: "", seams: [], repos: [{ repo: "platform", task, done: "Orders listed" }] };
+  const results = {
+    "scout-platform": { involved: true, digest: "orders" }, "plan-1": plan,
+    "milestone-1": { done: false, title: "Orders", task, note: "" },
+  };
   T3.agent = fakeAgent((name, { brief }) => {
-    if (replay) assert.equal(brief, briefs.get(name));
     briefs.set(name, brief);
-    if (name === "coder-2" && !replay) {
+    return done(results[name]);
+  });
+};
+const planning = { run, settings, refs: {}, branch, headline: "Orders" };
+const milestone = async (loop) => {
+  planners();
+  const head = git(project, "rev-parse", "HEAD");
+  const result = await architect({
+    ...planning, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: "https://github.com/o/app/issues/1",
+    prompts: await readPrompts("program", ["milestone", "by-loop", "by-epic"], "English").run(),
+    setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project },
+  }).run();
+  return { hints: section("milestone-1"), result };
+};
+const epic = async () => {
+  planners();
+  const platform = { path: project, base: git(project, "rev-parse", "HEAD") };
+  const log = [];
+  const result = await planOf({
+    ...planning, input: { project, planReviewers: [] }, task: `${task} with fixtures`, names: ["platform"], repos: { platform }, places: { platform },
+    prompts: await readPrompts("epic", ["scout", "architect"], "English").run(),
+    about: () => "", inRepo: () => ({}), worktrees: () => Effect.void, log,
+  }).run();
+  return { hints: section("plan-1"), result: [result, log] };
+};
+
+test("each session of a loop gets the hints for what came up since the one before, nothing of the CI's output is stored with them, and a replay repeats the briefs", async () => {
+  const mark = "private-diagnostic";
+  write("check.sh", `test -e ledger.ts || { echo currency; echo "error: fixtures ${mark}"; exit 1; }`);
+  write("t3.json", '{"scripts":[{"name":"ci","command":"sh check.sh"}]}');
+  commit("add the checks");
+  await shared(offers);
+  const saved = replay();
+  let again = false;
+  T3.agent = fakeAgent((name, { brief }) => {
+    if (again) assert.equal(brief, briefs.get(name));
+    briefs.set(name, brief);
+    if (name === "coder-2" && !again) {
       write("ledger.ts", "total");
-      commit();
+      commit("total the ledger");
     }
     const findings = name === "reviewer-2" ? [
       { weight: "blocking", text: "Wrong currency" }, { weight: "desirable", text: "Update fixtures" },
     ] : [];
-    const value = name === "summary" ? "done" : name.startsWith("coder")
+    return done(name === "summary" ? { summary: "done" } : name.startsWith("coder")
       ? { status: "done", report: "done", observations: [] }
-      : { score: 10, findings, review: "", observations: [] };
-    return { outcome: "done", value };
+      : { score: 10, findings, review: "", observations: [] });
   });
-  await workflow.body({ project, task }, run).run();
+  const play = () => saved.run(workflow.body({ project, task }, run));
+  await play();
+  assert.deepEqual([...briefs.keys()], ["coder-1", "coder-2", "reviewer-2", "coder-3", "reviewer-3", "summary"]);
   assert.equal(section("coder-1"), "(none)");
   assert.match(section("coder-2"), /No fixtures/);
   assert.doesNotMatch(section("coder-2"), /Currency|private-diagnostic/);
@@ -114,77 +115,60 @@ test("each session of a loop gets the hints for what came up since the one befor
   for (const name of ["coder-1", "reviewer-2"]) assert.match(briefs.get(name), /only hints applicable.*unverified/s);
   assert.doesNotMatch(briefs.get("summary"), /Try a targeted filter/);
   assert.ok(!JSON.stringify([...records]).includes(mark));
-  assert.ok(!JSON.stringify(saved.get("hints-coder-2")).includes(mark));
-});
+  assert.ok(!JSON.stringify(saved.journal.get("hints-coder-2")).includes(mark));
 
-test("a replay of that loop gives each session the same brief though the cited file has changed", async () => {
   write("runner.sh", "no longer valid");
-  replay = true;
-  await workflow.body({ project, task }, run).run();
-  write("runner.sh", proof.join("\n"));
+  again = true;
+  await play();
 });
 
-test("the architect of a milestone built by a loop gets a hint once enough runs confirmed it, as a row without its action, and so does the one of an epic in that root", async () => {
-  planners();
-  await confirm("second", 2);
-  assert.equal(await milestone(true), "(none)");
-  await confirm("third", 3);
-  const rows = await milestone(true);
-  assert.ok(rows.length <= 1400);
-  assert.equal(rows.split("\n").length, 3);
-  assert.deepEqual(JSON.parse(rows.split("\n")[0]), {
-    repo: "root", symptom: "No fixtures", when: "Filtering checks", files: ["runner.sh"], confirmations: 2,
+test("an architect gets a hint once two runs beside its own confirmed it, as a row without its action, whoever builds the milestone", async () => {
+  await shared(offers, "origin", "second");
+  assert.equal((await milestone(true)).hints, "(none)");
+  await confirmed("third", proof[3]);
+  const { hints, result } = await milestone(true);
+  assert.ok(hints.length <= 1400);
+  assert.equal(rowsOf(hints).length, 3);
+  assert.deepEqual(rowsOf(hints)[0], {
+    repo: "platform", symptom: "No fixtures", when: "Filtering checks", files: ["runner.sh"], confirmations: 2,
   });
-  assert.equal(await milestone(false), rows);
+  assert.doesNotMatch(JSON.stringify(result), /Lost ledger/);
+  assert.equal((await milestone(false)).hints, hints);
 });
 
-test("the architects of an epic and of its milestone get the same lasting hints, and nobody else of the planning does", async () => {
-  planners();
-  records.clear();
-  epic = { repo: "root", rulesRoot: project, rulesStamp: rulesStamp(await rulesOf(project).run()) };
-  const stable = loop("epic", epic);
-  await stable.learn("coder-1", [offer("Repeated omission"), { ...offer("Passing failure"), transient: true }]).run();
-  for (const [i, id] of ["epic", "next", "later"].entries()) await confirm(id, i + 1, epic);
-  const log = [];
-  const planning = await planOf({
-    run, input: { root: project, planReviewers: [] }, branch, task, names: ["root"], places: { root: { path: project, base } },
-    prompts: await readPrompts("epic", ["scout", "architect"]).run(),
-    repos: { root: { path: project, base, about: "the product" } }, about: () => "", inRepo: () => ({}), worktrees: () => Effect.void, log,
-  }).run();
-  assert.match(section("plan-1"), /Repeated omission/);
-  assert.equal(section("plan-1"), await milestone(false));
+test("the architects of an epic and of a milestone get the same lasting hints, and nothing else of the planning has them", async () => {
+  await shared([offer("Repeated omission"), { ...offer("Passing failure"), transient: true }], "origin", "next", "later");
+  const { hints, result } = await epic();
+  assert.match(hints, /Repeated omission/);
+  assert.equal(hints, (await milestone(false)).hints);
   assert.doesNotMatch(briefs.get("plan-1"), /Passing failure|Try a targeted filter|select example|coder-1/);
-  assert.doesNotMatch(JSON.stringify([briefs.get("scout-root"), log, planning]), /Repeated omission/);
+  assert.doesNotMatch(JSON.stringify([briefs.get("scout-platform"), result]), /Repeated omission/);
 });
 
-test("a changed file stops the planning of that milestone without a hint, and a withdrawn hint is gone from it", async () => {
-  planners();
+test("planning goes without a hint whose file changed or that a run withdrew", async () => {
+  await shared([offer("Repeated omission")], "origin", "next", "later");
   write("runner.sh", "changed");
   await assert.rejects(milestone(false), /Expected a clean main/);
   assert.equal(section("milestone-1"), "(none)");
   write("runner.sh", proof.join("\n"));
-  const retract = loop("withdraw", epic);
-  const note = (await retract.recall("coder-1").run()).split("\n").map((s) => JSON.parse(s)).find((h) => h.symptom === "Repeated omission");
+  assert.match((await milestone(false)).hints, /Repeated omission/);
+  const retract = runOf("withdraw");
+  const [note] = rowsOf(await retract.recall("coder-1").run());
   await retract.learn("coder-1", [{ kind: "withdraw", id: note.id, evidence: "not applicable" }]).run();
-  assert.equal(await milestone(false), "(none)");
+  assert.equal((await milestone(false)).hints, "(none)");
 });
 
-test("the successful attempt owns the write, and the original thread the displayed IDs and evidence", async () => {
+test("a corrected result counts for the hints its thread was shown, and evidence from its brief or the owner's words confirms none", async () => {
   T3.ask = (name) => Effect.succeed({ value: name.startsWith("owner-")
     ? { choice: "stop" } : { choice: "again", reason: proof[3] } });
-  T3.step = fakeStep((name, opts, body) => {
-    if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 60, test: 10 } });
-    assert.doesNotMatch(name, /^hints-coder-1-again/);
-    return step(name, opts, body);
-  });
   for (const evidence of proof.slice(1)) {
     records.clear();
     const id = "repair";
-    await loop(id).learn("previous", ["No fixtures", "Lost ledger", "Currency mismatch"].map(offer)).run();
+    await runOf(id).learn("previous", offers).run();
     const notes = () => [...records.values()].find((row) => row.notes).notes;
     const hidden = notes().find((h) => h.symptom === "Currency mismatch").id;
     T3.agent = fakeAgent((name, { brief, thread }) => {
-      if (name === "summary") return { outcome: "done", value: "done" };
+      if (name === "summary") return done({ summary: "done" });
       if (name === "coder-1") {
         briefs.set(name, brief);
         assert.doesNotMatch(section(name), /Currency/);
@@ -192,18 +176,18 @@ test("the successful attempt owns the write, and the original thread the display
       }
       assert.equal(thread.threadId, "original");
       assert.match(brief, /select example/);
-      const [first, second] = section("coder-1").split("\n").map((s) => JSON.parse(s));
+      const [first, second] = rowsOf(section("coder-1"));
       const withdraw = (id) => ({ kind: "withdraw", id, evidence: "The runner changed" });
-      return { outcome: "done", value: {
+      return done({
         status: "blocked", question: "Proceed?", report: "",
         observations: [withdraw(first.id), withdraw(hidden), { kind: "confirm", id: second.id, evidence }],
-      } };
+      });
     });
     await workflow.body({ project, task: `Check fixtures and ledger. ${proof[2]}` }, { id }).run();
-    const receipt = records.get(`review-loop/receipt/${id}`);
-    assert.equal(receipt.name, "lessons-coder-1-again");
-    assert.equal(receipt.counts.withdrawn, 1);
+    const { name, counts } = records.get(`review-loop/receipt/${id}`);
+    assert.equal(name, "lessons-coder-1-again");
+    assert.equal(counts.withdrawn, 1);
     assert.equal(notes().find((h) => h.id === hidden).withdrawn.length, 0);
-    assert.equal(receipt.counts.confirmed, Number(evidence === proof[1]));
+    assert.equal(counts.confirmed, Number(evidence === proof[1]));
   }
 });

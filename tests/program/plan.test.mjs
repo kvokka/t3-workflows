@@ -1,122 +1,133 @@
-// The plan stays in the root, separate from the committed goal the architect receives.
+// The plan of a program: the commit and the goal its architect starts from, the file it keeps the plan in, and what
+// planning may commit before a build is reviewed from there.
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { fakeAgent, git, records } from "../support/runtime.mjs";
 import { fakeGitHub } from "../support/github.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
-import { checkRoadmap, mapAt } from "../../workflows/src/project/map.mjs";
+import { commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
-const { dir: tmp, repo, cleanup } = sandbox("program-plan");
-after(cleanup);
-process.env.TMPDIR = tmp;
-const root = repo("product", { files: { "docs/goal.md": "# Export", "t3.json": GATE }, origin: true });
-// The program's issue: it has no milestone and keeps what the program writes on it.
-const issue = "https://github.com/o/product/issues/1";
-fakeGitHub("https://github.com/o/product").issue(issue, { title: "Export" });
-const goal = join(root, "docs", "goal.md");
-const commit = (roadmap) => {
-  writeFileSync(join(root, "epic.json"), JSON.stringify({ repos: { root: { path: "." } }, roadmap }));
-  git(root, "add", ".");
-  git(root, "commit", "-qm", "docs: plan export");
-  return git(root, "rev-parse", "HEAD");
-};
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: program } = await import("../../workflows/program.mjs");
-const { checkMap } = await import("../../workflows/src/program/places.mjs");
 const { programChanges } = await import("../../workflows/src/planning/changes.mjs");
-const run = (id) => program.body({ root, issue, goal }, { id }).run();
-const plan = { done: false, title: "Export", task: "Export", note: "Planned" };
-const save = (path, file) => {
-  writeFileSync(join(path, file), "changes");
+
+const { repo, cleanup } = sandbox("program-plan");
+after(cleanup);
+T3.runs = () => Effect.succeed([]);
+let scenarios = 0;
+const save = (path, file, text = "changes") => {
+  mkdirSync(dirname(join(path, file)), { recursive: true });
+  writeFileSync(join(path, file), text);
   git(path, "add", file);
   git(path, "commit", "-qm", "work");
+  return git(path, "rev-parse", "HEAD");
 };
-const violation = /Planning changed service\.js.*root review-loop/;
-let path; // the program's worktree, where the planner of `guard` worked
+// A product with its goal in docs/goal.md, and the program's issue, which has no milestone. `run(id, more)` plans the
+// first milestone of the program `id`.
+const product = () => {
+  records.clear();
+  T3.tags = () => Effect.void;
+  const name = `product${++scenarios}`;
+  const project = repo(name, { files: { "docs/goal.md": "# Export", "t3.json": GATE }, origin: true });
+  const issue = `https://github.com/o/${name}/issues/1`;
+  fakeGitHub(`https://github.com/o/${name}`).issue(issue, { title: "Export" });
+  const goal = join(project, "docs", "goal.md");
+  return { project, goal, run: (id, more) => program.body({ project, issue, goal, ...more }, { id }).run() };
+};
+const plan = { done: false, title: "Export", task: "Export", note: "Planned" };
 
-test("a roadmap that is the goal, a project file, outside the root or behind a link is refused", async () => {
-  symlinkSync("../outside", join(root, "outside"));
-  symlinkSync("docs", join(root, "alias"));
-  symlinkSync("docs/goal.md", join(root, "link"));
-  for (const path of ["PRD.md", "t3.json", "./epic.json", ".git/config", "../plan.md", goal, "alias/goal.md", "outside/plan", "link"]) {
-    await assert.rejects(checkRoadmap(root, path), /roadmap/);
-    await assert.rejects(mapAt(root, false, commit(path)), /roadmap/);
-  }
+test("a program whose goal is its own plan, or whose plan is behind a link, stops before it makes a branch", async () => {
+  const p = product();
+  save(p.project, "ROADMAP.md", "# Plan");
+  for (const goal of ["ROADMAP.md", "./docs/../ROADMAP.md", join(p.project, "ROADMAP.md")])
+    await assert.rejects(p.run("overlap", { goal }), /a program keeps its plan in ROADMAP.md/);
+  git(p.project, "rm", "-q", "ROADMAP.md");
+  symlinkSync("docs/goal.md", join(p.project, "ROADMAP.md"));
+  git(p.project, "add", ".");
+  git(p.project, "commit", "-qm", "docs: link the plan");
+  await assert.rejects(p.run("linked"), /The plan needs a regular file inside the repository/);
+  assert.equal(git(p.project, "branch", "--list", "program/*"), "");
 });
 
-test("a program whose roadmap is its goal stops before it makes a branch", async () => {
-  commit("docs/../docs/goal.md");
-  await assert.rejects(run("overlap"), /roadmap/);
-  assert.equal(git(root, "branch", "--list", "program/overlap"), "");
-});
-
-test("the architect plans on the commit selected at the start and is given the goal by its path in the root", async () => {
-  const selected = commit("planning/next.txt");
-  T3.tags = () => Effect.sync(() => {
-    writeFileSync(goal, "# Different goal");
-    commit("docs/goal.md");
-  });
+test("the architect plans on the commit selected at the start, with the goal by its path, and an explicit restart takes the goal it is given", async () => {
+  const p = product();
+  const selected = git(p.project, "rev-parse", "HEAD");
+  T3.tags = () => Effect.sync(() => save(p.project, "docs/goal.md", "# Different goal"));
   T3.agent = fakeAgent((_, { title, brief }) => {
-    assert.notEqual(git(root, "rev-parse", "HEAD"), selected);
-    assert.equal(git(root, "rev-parse", "program/custom"), selected);
+    assert.notEqual(git(p.project, "rev-parse", "HEAD"), selected);
+    assert.equal(git(p.project, "rev-parse", "program/custom"), selected);
     assert.match(title, /^Export · milestone/);
-    assert.match(brief, /planning\/next\.txt/);
-    assert.ok(brief.includes("docs/goal.md") && !brief.includes(goal));
+    assert.ok(brief.includes("docs/goal.md") && !brief.includes(p.goal));
     throw new Error("planner reached");
   });
-  await assert.rejects(run("custom"), /planner reached/);
-});
-
-// The saved title must not override that choice.
-test("an explicit restart of that program takes its new goal: one that is the roadmap is refused, as it is when a milestone brings the overlap", async () => {
-  process.env.PATH = `${tmp}:${process.env.PATH}`;
-  writeFileSync(join(tmp, "t3"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(p.run("custom"), /planner reached/);
+  commands.runs.custom = { run: { status: "failed", endedAt: "now" }, steps: [] };
+  await program.onEnd({ project: p.project }, { id: "custom", outcome: "failed" }).run();
   T3.tags = () => Effect.void;
-  T3.runs = () => Effect.succeed([]);
-  await assert.rejects(program.body({ root, issue, program: "custom", goal: "planning/next.txt" }, { id: "next" }).run(), /roadmap/);
-  // The same collision introduced by a milestone is refused before merge and at completion.
-  await assert.rejects(checkMap({ root, goal }, "HEAD", { places: { root } }).run(), /roadmap/);
+  await assert.rejects(p.run("next", { program: "custom", goal: "ROADMAP.md" }), /a program keeps its plan in ROADMAP.md/);
+  T3.agent = fakeAgent((_, { brief }) => {
+    assert.ok(brief.includes("Sell from a cart") && !brief.includes("docs/goal.md"));
+    throw new Error("planner reached again");
+  });
+  await assert.rejects(p.run("next", { program: "custom", goal: "Sell from a cart" }), /planner reached again/);
 });
 
-test("a planner's code committed before an interruption does not become the next build's review base", async () => {
-  const planning = commit("planning/next.txt");
+test("code a planner committed before an interruption does not become the next build's review base", async () => {
+  const p = product();
+  const start = git(p.project, "rev-parse", "HEAD");
+  const violation = /Planning changed service\.js.*review loop of the platform/;
   const told = [];
+  let path;
   T3.agent = fakeAgent((_, { workspace, brief }) => {
     told.push(brief);
     if (workspace) save(path = workspace.worktreePath, "service.js");
     return { outcome: "done", value: plan };
   });
   // The architect is told on each turn it has left. Its last one ends the program.
-  await assert.rejects(run("guard"), violation);
+  await assert.rejects(p.run("guard"), violation);
   assert.ok(told.length > 1 && told.slice(1).every((brief) => violation.test(brief)));
-  await program.onEnd({}, { id: "guard", outcome: "stopped" }).run();
-  assert.deepEqual(records.get("program/guard/planning"), { root: planning });
-  const resume = () => program.body({ root, issue, program: "guard", goal }, { id: "continuation" }).run();
-  mkdirSync(join(path, "planning"));
-  mkdirSync(join(path, "engineering"));
+  await program.onEnd({ project: p.project }, { id: "guard", outcome: "stopped" }).run();
+  assert.deepEqual(records.get("program/guard/planning"), { platform: start });
   T3.agent = fakeAgent((_, { brief }) => {
     if (!violation.test(brief)) return { outcome: "done", value: plan };
     git(path, "revert", "--no-edit", "HEAD");
-    save(path, "planning/next.txt");
+    save(path, "ROADMAP.md");
     save(path, "engineering/decisions.md");
     return { outcome: "done", value: { done: false, stop: "stop here", note: "" } };
   });
-  await assert.rejects(resume(), /owner directed the program to stop/);
+  await assert.rejects(p.run("continuation", { program: "guard" }), /owner directed the program to stop/);
   assert.ok(!records.has("program/guard/planning"));
 });
 
-test("planning in that worktree may not change a guide, a workflow or a script, nor move a project file away", async () => {
-  const heads = { root: git(path, "rev-parse", "HEAD") };
-  const check = () => programChanges({ planning: heads, places: { root: path }, roadmap: "planning/next.txt" }, "program/guard", false, true).run();
-  mkdirSync(join(path, ".github/workflows"), { recursive: true });
-  for (const file of ["README.md", "docs/usage.md", ".github/workflows/test.yml", "test.sh"]) {
-    save(path, file);
-    assert.ok((await check()).refused.includes(`Planning changed ${file}`));
-    git(path, "revert", "--no-edit", "HEAD");
+test("planning may commit the plan and the shared documents, and no guide, script, workflow, link or change of a member", async () => {
+  const p = product();
+  const branch = "program/p";
+  git(p.project, "switch", "-qc", branch);
+  const member = repo(`member${scenarios}`, { branch });
+  const planning = { platform: git(p.project, "rev-parse", "HEAD"), member: git(member, "rev-parse", "HEAD") };
+  const refused = async () => (await programChanges({ planning, places: { platform: p.project, member } }, branch, false, true).run()).refused;
+  for (const file of ["ROADMAP.md", "GLOSSARY.md", "COMPONENTS.md", "engineering/decisions.md", "engineering/docs/platform/README.md"]) save(p.project, file);
+  assert.equal(await refused(), "");
+  const undo = () => git(p.project, "revert", "--no-edit", "HEAD");
+  for (const file of ["README.md", "docs/usage.md", "PRD.md", ".github/workflows/test.yml", "test.sh", "engineering/check.mjs"]) {
+    save(p.project, file);
+    assert.ok((await refused()).includes(`Planning changed ${file}`), file);
+    undo();
   }
-  git(path, "mv", "t3.json", "engineering/assumptions.md");
-  git(path, "commit", "-qm", "rename");
-  assert.match((await check()).refused, /Planning changed t3.json/);
+  // A document that can run, or that stands for another file, is none.
+  const tool = (path) => writeFileSync(path, "#!/bin/sh\n", { mode: 0o755 });
+  for (const make of [tool, (path) => symlinkSync("../t3.json", path)]) {
+    make(join(p.project, "engineering", "tool.md"));
+    git(p.project, "add", ".");
+    git(p.project, "commit", "-qm", "work");
+    assert.match(await refused(), /Planning changed engineering\/tool\.md/);
+    undo();
+  }
+  git(p.project, "mv", "t3.json", "engineering/assumptions.md");
+  git(p.project, "commit", "-qm", "rename");
+  assert.match(await refused(), /Planning changed t3.json/);
+  undo();
+  save(member, "service.js");
+  assert.match(await refused(), /Planning changed member from \w+ to \w+/);
 });

@@ -11,7 +11,7 @@ why nothing cheaper shows the same behaviour.
 
 Done when: {{done}}
 
-The work includes this repository's instructions. The system map and planning inputs belong to the architects.
+The work includes this repository's instructions. The map of the system and the planning documents belong to the architects.
 
 ## The seams
 

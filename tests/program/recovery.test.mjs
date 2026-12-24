@@ -1,130 +1,217 @@
-// Interrupt before dispatch, or reject a map before the first worktree is switched.
+// What a program goes on from after a run that ended midway: the commits of its repositories by the records on its
+// issue, the map they are read from, and the checkouts and branches the run before left.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { commands, fakeStep, git, records } from "../support/runtime.mjs";
 import { fakeGitHub } from "../support/github.mjs";
-import { GATE, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { commands, fakeStep, git, records } from "../support/runtime.mjs";
 
-// GitHub: the issue of the programs here, the open milestone of the first under it, and what they write on each.
-const issue = "https://github.com/o/store/issues/1", ticket = issue + "2";
-fakeGitHub("https://github.com/o/store").issue(ticket, { title: "Buy", body: "<!-- t3 program local m1 -->", viewerDidAuthor: true, parent: issue });
-const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
-const { buildOf } = await import("../../workflows/src/program/build.mjs");
-const { setupOf } = await import("../../workflows/src/program/places.mjs");
-const { settle } = await import("../../workflows/src/program/merge.mjs");
-const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
-const { dir, repo: plain, cleanup } = sandbox("milestone");
-after(cleanup);
-const repo = (name) => plain(name, { files: { "t3.json": GATE }, origin: true });
+const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
+const { basePair, basesFrom, selectProjects } = await import("../../workflows/src/program/bases.mjs");
+const { buildOf } = await import("../../workflows/src/program/build.mjs");
+const { settle } = await import("../../workflows/src/program/merge.mjs");
+const { setupOf } = await import("../../workflows/src/program/places.mjs");
+const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
+
+const settings = settingsFrom("", "settings.toml");
+const issue = "https://github.com/o/store/issues/1", ticket = "https://github.com/o/store/issues/2";
+const folders = [];
+after(() => folders.forEach((cleanup) => cleanup()));
+const { step } = T3;
 T3.runs = () => Effect.succeed([]);
-const root = repo("store");
-const branch = "program/local";
-const setup = await setupOf(root, branch, "main", "parent", undefined, issue).run();
-const { worktree } = setup;
-const input = { root, program: "local" };
-const run = buildOf({ input, setup, branch, run: { id: "parent" }, id: "local", m: "m1", n: 1, issue, ticket,
-  milestone: { title: "Buy", task: "Buy", heads: setup.planning }, prompts: { task: "{{task}}" } });
-// The build is cancelled as its loop starts.
-T3.step = fakeStep((name, _, body) => name === "loop-1/start" ? Effect.fail(new Error("cancelled")) : body);
-const main = repo("product");
-repo("api");
-repo("web");
-const map = (path, members) => {
-  const repos = { root: { path: "." }, ...members };
-  writeFileSync(join(path, "epic.json"), JSON.stringify({ repos }));
-  git(path, "add", "epic.json");
-  git(path, "commit", "-qm", "map");
+const MAP = "engineering/platform.toml";
+const commit = (path, file, text) => {
+  writeFileSync(join(path, file), text);
+  git(path, "add", file);
+  git(path, "commit", "-qm", "work");
   return git(path, "rev-parse", "HEAD");
 };
-const api = { path: "../api" };
-map(main, { api });
+// The repository `store` with the members `names`, each with an origin, and GitHub with the program's issue on it.
+const store = (...names) => {
+  records.clear();
+  T3.step = step;
+  const { dir, repo, cleanup } = sandbox("recovery");
+  folders.push(cleanup);
+  const files = { "t3.json": GATE };
+  const members = Object.fromEntries(names.map((name) => [name, repo(name, { files, origin: true })]));
+  const project = repo("store", { files: { ...files, [MAP]: mapOf(...names) }, origin: true });
+  const hub = fakeGitHub("https://github.com/o/store");
+  hub.issue(issue);
+  return { dir, repo, project, hub, ...members };
+};
 
-test("a build cancelled as its loop starts stays on its milestone's branch and records no child", async () => {
-  await assert.rejects(run("").run(), /cancelled/);
-  assert.equal(git(worktree, "branch", "--show-current"), "milestone/local-m1");
+// The build of the first milestone is cancelled as its loop starts.
+const interrupted = async () => {
+  const s = store();
+  s.hub.issue(ticket, { title: "Buy", body: "<!-- t3 program local m1 -->", viewerDidAuthor: true, parent: issue });
+  s.branch = "program/local";
+  const setup = await setupOf(s.project, s.branch, "main", "parent", undefined, issue).run();
+  const input = { project: s.project, program: "local", goal: "Buy" };
+  T3.step = fakeStep((name, _, body) => name === "loop-1/start" ? Effect.fail(new Error("cancelled")) : body);
+  const build = buildOf({ input, settings, setup, branch: s.branch, run: { id: "parent" }, id: "local", m: "m1", n: 1, issue, ticket,
+    milestone: { title: "Buy", task: "Buy", heads: setup.planning }, prompts: { task: "{{task}}" } });
+  Object.assign(s, { setup, worktree: setup.worktree, build: () => build("").run() });
+  await assert.rejects(s.build(), /cancelled/);
+  assert.equal(git(s.worktree, "branch", "--show-current"), "milestone/local-m1");
   assert.ok(!records.has("children/review-loop/local/m1"));
-});
+  s.cancel = () => {
+    commands.runs.parent = { run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status: "completed" }] };
+    return program.onEnd(input, { id: "parent", outcome: "cancelled" }).run();
+  };
+  return s;
+};
 
-test("that build, started again, takes in a new plan only at the planned root and never on a branch a hook switched to", async () => {
+test("a build cancelled as its loop starts, started again, takes in a new plan only at the planned commit and never on a branch a hook switched to", async () => {
+  const { dir, setup, worktree, branch, build } = await interrupted();
   const previous = git(worktree, "rev-parse", "HEAD");
   git(worktree, "branch", "personal-work");
   git(worktree, "switch", "-q", branch);
   git(worktree, "commit", "--allow-empty", "-qm", "new plan");
-  await assert.rejects(run("").run(), /Expected program\/local at the planned root/);
-  setup.planning.root = git(worktree, "rev-parse", "HEAD");
+  await assert.rejects(build(), /Expected program\/local at the planned commit/);
+  setup.planning.platform = git(worktree, "rev-parse", "HEAD");
   git(worktree, "config", "core.hooksPath", dir);
   const hook = join(dir, "post-checkout");
   writeFileSync(hook, "#!/bin/sh\ngit symbolic-ref HEAD refs/heads/personal-work\n", { mode: 0o755 });
-  await assert.rejects(run("").run(), /Expected a clean milestone.*personal-work/);
+  await assert.rejects(build(), /Expected a clean milestone.*personal-work/);
   assert.equal(git(worktree, "rev-parse", "personal-work"), previous);
   rmSync(hook);
   git(worktree, "switch", "-q", "milestone/local-m1");
+  await assert.rejects(build(), /cancelled/);
+  assert.equal(git(worktree, "rev-parse", "HEAD"), setup.planning.platform);
 });
 
-test("after the cancel, the next run takes that checkout back from the milestone's branch alone and stashes what was uncommitted", async () => {
-  // Reclaim the checkout with T3's cleanup receipt and the saved branch intent.
-  commands.runs.parent = { run: { status: "cancelled", endedAt: "now" }, steps: [{ name: "onEnd", status: "completed" }] };
-  await program.onEnd(input, { id: "parent", outcome: "cancelled" }).run();
-  const resume = await resumeOf("local", branch, root, "main", issue, [], "next").run();
+test("after a cancel the next run takes the checkout back from the milestone's branch alone, and stashes what was uncommitted", async () => {
+  const { project, worktree, branch, cancel } = await interrupted();
+  await cancel();
+  const resume = await resumeOf("local", branch, project, "main", issue, [], "next").run();
   assert.deepEqual([resume.milestone, resume.attempt], [1, 2]);
-  const recover = () => setupOf(root, branch, "main", "next", resume, issue).run();
+  const recover = () => setupOf(project, branch, "main", "next", resume, issue).run();
   git(worktree, "switch", "-qc", "milestone/local-m1-2");
   writeFileSync(join(worktree, "pending"), "uncommitted");
   await assert.rejects(recover(), /Unexpected branch/);
   assert.ok(existsSync(join(worktree, "pending")));
   git(worktree, "switch", "-q", "milestone/local-m1");
-  assert.match((await recover()).left.repos.root, /stash/);
+  assert.match((await recover()).left.repos.platform, /stash/);
   assert.equal(git(worktree, "branch", "--show-current"), branch);
 });
 
 test("a checkout that is away keeps the only copy of its staged edit through the recovery of a program and of a command", async () => {
+  const { dir, project } = store("api");
   const neighbour = join(dir, "o", "neighbour");
-  git(main, "worktree", "add", "-qb", "personal", neighbour);
+  git(project, "worktree", "add", "-qb", "personal", neighbour);
   const index = join(git(neighbour, "rev-parse", "--absolute-git-dir"), "index");
   writeFileSync(join(neighbour, "draft"), "staged");
   git(neighbour, "add", "draft");
   writeFileSync(join(neighbour, "draft"), "working");
   const staged = readFileSync(index);
   renameSync(neighbour, neighbour + ".away");
-  await resumeOf("multi", "program/multi", main, "main", issue, [], "owner").run();
+  await resumeOf("multi", "program/multi", project, "main", issue, [], "owner").run();
   assert.deepEqual(readFileSync(index), staged);
-  await begunBy(main, ["abc"], "owner").run();
+  await begunBy(project, ["abc"], "owner").run();
   assert.deepEqual(readFileSync(index), staged);
   renameSync(neighbour + ".away", neighbour);
   assert.equal(git(neighbour, "show", ":draft"), "staged");
   assert.equal(readFileSync(join(neighbour, "draft"), "utf8"), "working");
 });
 
-test("a map that drops or moves a member is refused before a worktree is switched, and one that adds a member goes on", async () => {
-  const setup2 = await setupOf(main, "program/multi", "main", "owner", undefined, issue).run();
-  const places = setup2.places;
+test("a milestone that drops, renames or moves a member in the map is refused before a worktree is switched, and one that adds a member goes on", async () => {
+  const { dir, repo, project, api } = store("api");
+  const web = repo("web", { files: { "t3.json": GATE }, origin: true });
+  const branch = "program/multi";
+  const resume = (id = "owner") => resumeOf("multi", branch, project, "main", issue, [], id).run();
+  const setup = await setupOf(project, branch, "main", "owner", undefined, issue).run();
+  const { places } = setup;
   for (const path of Object.values(places)) git(path, "switch", "-qc", "epic/build");
-  const build = (members) => {
-    const head = map(places.root, members);
-    const repos = [{ repo: "api", path: setup2.repos.api, head: git(places.api, "rev-parse", "HEAD") }, { repo: "root", path: main, head }];
-    return settle({ input: { root: main }, setup: setup2, id: "multi", n: 1, m: "m1", branch: "program/multi",
-      run: { id: "owner" }, issue, ticket, milestone: { title: "Ship" }, stored: { branch: "epic/build", repos },
-      passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [] }).run();
+  const map = (text) => commit(places.platform, MAP, text);
+  const build = (text) => {
+    const repos = [{ repo: "api", path: api, head: git(places.api, "rev-parse", "HEAD") }, { repo: "platform", path: project, head: map(text) }];
+    return settle({ input: { project }, settings, setup, id: "multi", n: 1, m: "m1", branch, run: { id: "owner" }, issue, ticket,
+      milestone: { title: "Ship" }, stored: { branch: "epic/build", repos }, passed: true, fell: false, outcome: "passed", round: 0, shows: [], heads: [] }).run();
   };
-  for (const change of [{}, { service: api }]) {
-    await assert.rejects(build(change), /Restore api in epic.json/);
+  const moved = (name) => mapOf("api").replace('"o/api"', `"o/${name}"`);
+  for (const [text, refusal] of [["", /Restore api in engineering\/platform.toml/],
+    [mapOf("api").replace("api =", "service ="), /Restore api in engineering\/platform.toml/], [moved("web"), /Restore the place of api/]]) {
+    await assert.rejects(build(text), refusal);
     for (const path of Object.values(places)) assert.equal(git(path, "branch", "--show-current"), "epic/build");
   }
-  await assert.rejects(build({ api: { path: "../web" } }), /Restore the path for api/);
-  assert.equal((await build({ api, web: { path: "../web" } })).choice, "merge");
+  assert.equal((await build(mapOf("api", "web"))).choice, "merge");
+  // Shared commits are no proof that another checkout is the same member.
   const other = join(dir, "o", "other");
-  git(main, "clone", "-q", "-b", "main", setup2.repos.api, other);
-  map(places.root, { api: { path: "../other" } });
-  await assert.rejects(resumeOf("multi", "program/multi", main, "main", issue, [], "owner").run(), /Restore the path for api/);
-  await assert.rejects(setupOf(main, "program/multi", "main", "owner", undefined, issue).run(), /Restore the path for api/);
-  assert.equal(git(other, "branch", "--list", "program/multi"), "");
-  map(places.root, { api: { path: "../api/." }, web: { path: "../web" } });
-  const expanded = await resumeOf("multi", "program/multi", main, "main", issue, [], "owner").run();
-  const next = await setupOf(main, "program/multi", "main", "owner", expanded, issue).run();
-  assert.equal(next.bases.web, git(next.repos.web, "rev-parse", "main"));
-  map(places.root, { web: { path: "../web" } });
-  await assert.rejects(resumeOf("multi", "program/multi", main, "main", issue, [], "later").run(), /Restore api/);
+  git(dir, "clone", "-q", "-b", "main", api, other);
+  git(other, "remote", "set-url", "origin", `${other}.git`);
+  map(moved("other"));
+  await assert.rejects(resume(), /Restore the place of api/);
+  await assert.rejects(setupOf(project, branch, "main", "owner", undefined, issue).run(), /Restore the place of api/);
+  assert.equal(git(other, "branch", "--list", branch), "");
+  map(mapOf("api", "web").replace('"../.."', '"../../."'));
+  const next = await setupOf(project, branch, "main", "owner", await resume(), issue).run();
+  assert.equal(next.bases.web, git(web, "rev-parse", "main"));
+  map(mapOf("web"));
+  await assert.rejects(resume("later"), /Restore api/);
+});
+
+// A program `p` on a platform whose branch `feature` alone has the map. `select(names, base, options)` is where it goes
+// on from, with the starting records of `names` on its issue.
+const recorded = () => {
+  const s = store("worker");
+  git(s.project, "rm", "-q", MAP);
+  git(s.project, "commit", "-qm", "no map");
+  const branch = "program/p";
+  git(s.project, "branch", "feature", "HEAD~");
+  const starts = { platform: { head: git(s.project, "rev-parse", "feature"), path: "." }, worker: { head: git(s.worker, "rev-parse", "HEAD"), path: "../worker" } };
+  const refs = () => [s.project, s.worker].map((path) => git(path, "show-ref"));
+  const select = async (names, base, options) => {
+    const bodies = names.length ? [`<!-- t3 program p bases ${names.map((name) => basePair(name, starts[name])).join(" ")} -->`] : [];
+    const before = refs();
+    const { projects } = await selectProjects(s.project, branch, basesFrom(branch, bodies), base, options);
+    // Only the workflow advances a branch, once it verified the history of the milestones.
+    assert.deepEqual(refs(), before);
+    return Object.fromEntries(Object.entries(projects).map(([name, project]) => [name, project.base]));
+  };
+  return { ...s, branch, starts, select };
+};
+
+test("a program cut off before its branches were made goes on from the commit pinned with its goal, by the map of that commit", async () => {
+  const { project, worker, starts, select } = recorded();
+  const { platform, worker: member } = Object.fromEntries(Object.entries(starts).map(([name, { head }]) => [name, head]));
+  assert.deepEqual(await select([], undefined, { start: platform }), { platform, worker: member });
+  assert.deepEqual(await select([]), { platform: git(project, "rev-parse", "HEAD") });
+  // A member the map gained after the start has no record: it starts where the owner says, or where it stands.
+  const moved = commit(worker, "other", "unrelated work");
+  git(worker, "branch", "stable", member);
+  git(project, "branch", "stable", "feature");
+  assert.deepEqual(await select(["platform"]), { platform, worker: moved });
+  assert.deepEqual(await select(["platform"], "stable"), { platform, worker: member });
+});
+
+test("a recorded member without a program branch goes on from its own recorded commit, wherever its checkout stands", async () => {
+  const { worker, starts, select } = recorded();
+  commit(worker, "other", "unrelated work");
+  assert.deepEqual(await select(["platform", "worker"]), { platform: starts.platform.head, worker: starts.worker.head });
+  assert.equal(git(worker, "branch", "--list", "program/p"), "");
+});
+
+test("a newer commit of the program's branch on origin is where it goes on, unless only this machine is asked", async () => {
+  const { dir, project, branch, starts, select } = recorded();
+  git(project, "push", "-q", "origin", `feature:refs/heads/${branch}`);
+  git(project, "branch", branch, "feature");
+  const author = join(dir, "o", "author");
+  git(dir, "clone", "-qb", branch, `${project}.git`, author);
+  const next = commit(author, "ROADMAP.md", "# Plan");
+  git(author, "push", "-q", "origin", branch);
+  assert.equal((await select(["platform", "worker"])).platform, next);
+  assert.equal((await select(["platform", "worker"], undefined, { localOnly: true })).platform, starts.platform.head);
+});
+
+test("starting records that are damaged, name another place or are missing for an existing branch stop the recovery", async () => {
+  const { project, branch, starts, select } = recorded();
+  assert.throws(() => basesFrom(branch, [`<!-- t3 program p bases platform=${starts.platform.head} -->`]), /Invalid or conflicting starting records/);
+  git(project, "branch", branch, "feature");
+  await assert.rejects(select([]), /Missing starting commit/);
+  starts.worker.path = "../other";
+  await assert.rejects(select(["platform", "worker"]), /Restore the place of worker/);
 });

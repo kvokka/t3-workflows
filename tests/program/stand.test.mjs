@@ -1,16 +1,19 @@
-// What the check of a stand gives: its verdicts, and what its writers and repairs do to it (lib/test-stand.mjs).
+// What the check of a milestone on its stand gives: its verdicts, and what the loops that write and repair its tests or
+// its start do to it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { records, validate } from "../support/runtime.mjs";
-import { brief, check, cleanup, commit, git, id, play, root, run, scenarios, scripts, started, states, steps, tmp } from "../support/stand.mjs";
+import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
-after(cleanup);
+const { E2ERun } = await import("../../workflows/src/program/keys.mjs");
 const { verdictOf } = await import("../../workflows/src/program/stand.mjs");
 const { addresses, bare } = await import("../../workflows/src/program/stack.mjs");
-let at, end;
+
+const named = { mode: "named", names: ["export"] };
+const writing = { e2e: { write: "Check the CSV", run: { mode: "none" } } };
 
 test("the verdict of QA is its worst check, and no check at all is a blocked one", () => {
   assert.equal(verdictOf(states("pass", "pass")), "pass");
@@ -19,204 +22,243 @@ test("the verdict of QA is its worst check, and no check at all is a blocked one
   assert.equal(verdictOf([]), "blocked");
 });
 
-test("a run of the tests names its tests in the mode `named` and in no other", async () => {
-  const { E2ERun } = await import("../../workflows/src/program/keys.mjs");
-  const validateRun = (run) => validate(E2ERun, run);
+test("a run of the tests names its tests in the mode `named` and in no other", () => {
   for (const names of [undefined, [], ["export", " "]])
-    assert.match(validateRun({ mode: "named", names }), /at least one test name/);
+    assert.match(validate(E2ERun, { mode: "named", names }), /at least one test name/);
   for (const mode of ["none", "all"]) {
-    assert.match(validateRun({ mode, names: ["export"] }), /Omit names/);
-    assert.equal(validateRun({ mode }), true);
+    assert.match(validate(E2ERun, { mode, names: ["export"] }), /Omit names/);
+    assert.equal(validate(E2ERun, { mode }), true);
   }
-  assert.equal(validateRun({ mode: "named", names: ["export"] }), true);
+  assert.equal(validate(E2ERun, named), true);
 });
 
-test("a stand needs both stack-up and stack-down, and starts neither without the other", async () => {
-  for (const [n, name] of [[17, "stack-up"], [18, "stack-down"]]) {
-    await assert.rejects(check(run(n, { qa: scenarios }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
-    assert.ok(!existsSync(join(root, "unexpected")));
+test("a stand needs both stack-up and stack-down, and starts neither without the other", async (t) => {
+  const s = stand(t);
+  for (const [n, name] of [[1, "stack-up"], [2, "stack-down"]]) {
+    await assert.rejects(s.check(s.milestone(n, { qa: scenarios }, { [name]: "touch unexpected" })), /stack-up and stack-down/);
+    assert.ok(!existsSync(join(s.root, "unexpected")));
   }
 });
 
-test("a root without stack-up: the tests to write are written, and QA that was asked for leaves the milestone not checked", async () => {
-  play.loops = { "e2e-write-1": () => true };
-  at = run(1, { qa: scenarios, e2e: { write: "a test", run: { mode: "none" } } }, {});
-  end = await check(at);
-  assert.ok("e2e-write-1" in started);
-  assert.match(end.blocked, /stack-up/);
-  assert.deepEqual(end.deferred, { qa: scenarios });
-  at = run(2, { e2e: { write: "a test", run: { mode: "none" } } }, {});
-  play.loops = { "e2e-write-2": () => true };
-  end = await check(at);
-  assert.deepEqual([end.failed, end.blocked], [false, null]);
+test("without stack-up the tests to write are written, and only QA that was asked for leaves the milestone unchecked", async (t) => {
+  const s = stand(t);
+  s.loops = { "e2e-write-1": () => true, "e2e-write-2": () => true };
+  const asked = await s.check(s.milestone(1, { qa: scenarios, ...writing }));
+  assert.ok("e2e-write-1" in s.started);
+  assert.match(asked.blocked, /stack-up/);
+  assert.deepEqual(asked.deferred, { qa: scenarios });
+  const { failed, blocked, deferred } = await s.check(s.milestone(2, writing));
+  assert.deepEqual([failed, blocked, deferred], [false, null, null]);
 });
 
-test("a repair of the start that leaves the checkout on another branch stops the check", async () => {
-  at = run(40, { qa: scenarios }, { "stack-up": "false", "stack-down": "true" });
-  play.loops = { "stand-fix-40-1": () => (git("switch", "-qc", "personal-work"), commit("private", "personal"), false) };
-  await assert.rejects(check(at), /personal-work/);
-  assert.equal(started["stand-fix-40-1"].branch, at.stored.branch);
-  assert.equal(git("branch", "--show-current"), "personal-work");
+test("a repair of the start that leaves the checkout on another branch stops the check", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { qa: scenarios }, { ...UP, "stack-up": "false" });
+  s.loops = { "stand-fix-1-1": () => (s.git("switch", "-qc", "personal-work"), s.commit("private", "personal"), { branch: at.stored.branch }) };
+  await assert.rejects(s.check(at), /personal-work/);
+  assert.equal(s.started["stand-fix-1-1"].parent.branch, at.stored.branch);
+  assert.equal(s.git("branch", "--show-current"), "personal-work");
 });
 
-test("a full run finds the suite on the built branch, with what changed after the plan", async () => {
-  at = run(28, { e2e: { write: "add import", run: { mode: "all" } } }, {
-    "stack-up": "true", "stack-down": "true",
-    "stack-e2e": `sh -c 'if test "$#" = 0; then cat suite; else echo "$@"; fi' sh`,
-  });
-  at.stored.repos[0].head = commit("suite", "export");
-  play.loops = { "e2e-write-28": () => (commit("suite", "export-csv import"), true) };
-  end = await check(at);
-  assert.deepEqual([end.failed, end.blocked], [false, null]);
+test("a run of all tests finds the suite on the built branch, with what its writer added", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { e2e: { write: "add import", run: { mode: "all" } } },
+    { ...UP, "stack-e2e": `sh -c 'if test "$#" = 0; then cat suite; else echo "$@"; fi' sh` });
+  at.stored.repos[0].head = s.commit("suite", "export");
+  s.loops = { "e2e-write-1": () => (s.commit("suite", "export-csv import"), true) };
+  const { failed, blocked } = await s.check(at);
+  assert.deepEqual([failed, blocked], [false, null]);
   assert.match(at.c.shows.at(-1), /ran all tests and exited 0\.\n\nexport-csv import/);
 });
 
-test("a repair that did not pass its review is neither run nor merged unasked", async () => {
-  play.loops = {
-    "e2e-write-3": () => true,
-    "e2e-fix-3-1": () => (commit("green", "1"), false),
-  };
-  at = run(3, { e2e: { write: "a test", run: { mode: "named", names: ["a"] } } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "test -e green #" });
-  at.c.input.epic = { ciCycles: 6, reviews: 2 };
-  end = await check(at); // without a `build`: a milestone built again would fail here
-  assert.ok(!steps.has("e2e-3-1-again"));
-  for (const { ciCycles, reviews } of Object.values(started))
-    assert.deepEqual({ ciCycles, reviews }, at.c.input.epic);
+test("a repair that did not pass its review is neither run nor merged unasked", async (t) => {
+  const s = stand(t);
+  s.loops = { "e2e-write-1": () => true, "e2e-fix-1-1": () => (s.commit("green", "1"), false) };
+  const at = s.milestone(1, { e2e: { write: "Check the CSV", run: named } }, { ...UP, "stack-e2e": "test -e green #" });
+  Object.assign(at.c.input, { ciCycles: 6, reviews: 2 });
+  const end = await s.check(at); // without a `build`: a milestone built again would fail here
+  assert.ok(!s.journal.has("e2e-1-1-again"));
+  for (const { ciCycles, reviews } of Object.values(s.started)) assert.deepEqual([ciCycles, reviews], [6, 2]);
   assert.equal(end.stored.disposition, "stopped");
-  assert.equal(end.stored.repos[0].head, git("rev-parse", "HEAD"));
+  assert.equal(end.stored.repos[0].head, s.git("rev-parse", "HEAD"));
   assert.deepEqual([end.failed, end.blocked], [false, null]);
-  assert.deepEqual(end.deferred, { e2e: { write: "", run: { mode: "named", names: ["a"] } } });
+  assert.deepEqual(end.deferred, { e2e: { write: "", run: named } });
 });
 
-test("a writer can add the stand, and a repair can replace both its start and its stop", async () => {
-  play.loops = {
-    "e2e-write-11": () => (scripts({ "stack-up": "exit 1", "stack-down": 'touch "$TMPDIR/old-down"' }), true),
-    "stand-fix-11-1": () => (assert.ok(existsSync(join(tmp, "old-down"))), scripts({ "stack-up": 'touch "$TMPDIR/new-up"', "stack-down": "true" }), true),
+test("a writer can add the stand, and a repair can replace both its start and its stop", async (t) => {
+  const s = stand(t);
+  const [oldDown, newUp] = ["old-down", "new-up"].map((name) => join(s.dir, name));
+  s.loops = {
+    "e2e-write-1": () => (s.scripts({ "stack-up": "exit 1", "stack-down": `touch '${oldDown}'` }), true),
+    "stand-fix-1-1": () => (assert.ok(existsSync(oldDown)), s.scripts({ ...UP, "stack-up": `touch '${newUp}'` }), true),
   };
-  at = run(11, { qa: scenarios, e2e: { write: "a test", run: { mode: "none" } } }, {});
-  play.qa = states("pass");
-  end = await check(at);
-  assert.equal(end.failed, false);
-  assert.ok(existsSync(join(tmp, "old-down")));
-  assert.ok(existsSync(join(tmp, "new-up")));
-  assert.ok(!steps.has("e2e-11-1"));
+  const { failed, blocked } = await s.check(s.milestone(1, { qa: scenarios, ...writing }));
+  assert.deepEqual([failed, blocked], [false, null]);
+  assert.ok(existsSync(newUp));
+  assert.match(s.started["stand-fix-1-1"].task, /`exit 1` exited 1\.[^]*First a test[^]*fails on the current commit[^]*Then the fix/);
+  assert.ok(!s.journal.has("e2e-1-1"));
 });
 
-test("a writer whose reviewed head is not the one of its checkout stops the build", async () => {
-  play.loops = { "e2e-write-12": () => true };
-  at = run(12, { e2e: { write: "a test", run: { mode: "none" } } }, {});
-  end = await check(at);
+for (const [what, left, said] of [
+  ["a commit that is not the reviewed one", () => ({ head: "other" }), /reviewed head other differs/],
+  ["uncommitted work", (s) => (writeFileSync(join(s.root, "pending"), "work"), true), /1 uncommitted paths/],
+]) {
+  test(`a loop that passed its review and leaves ${what} in its checkout does not pass`, async (t) => {
+    const s = stand(t);
+    s.loops = { "e2e-write-1": () => left(s) };
+    const at = s.milestone(1, writing);
+    assert.equal((await s.check(at)).stored.disposition, "stopped");
+    assert.match(at.c.shows[0], said);
+  });
+}
+
+test("a loop that changes the laws the members were built under does not pass, and its work reaches no stand", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  const laws = "engineering/laws/api.md";
+  s.commit(laws, "Name each error.");
+  const at = s.milestone(1, { ...writing, qa: scenarios }, UP);
+  s.loops = { "e2e-write-1": () => (s.commit(laws, "Number each error."), true) };
+  const end = await s.check(at);
   assert.equal(end.stored.disposition, "stopped");
-  assert.match(at.c.shows[0], /reviewed head other differs/);
+  assert.match(end.stored.outcome, /changed the shared laws, which only the plan of a milestone may change/);
+  assert.equal(end.stored.repos[0].head, s.git("rev-parse", "HEAD"));
+  assert.ok(!s.journal.has("stand-up-1-1"));
+  assert.deepEqual(end.deferred, { qa: scenarios, ...writing });
 });
 
-test("a teardown that failed keeps the first stop command and its evidence, and never starts the repaired stand", async () => {
-  at = run(15, { qa: scenarios }, { "stack-up": "exit 1", "stack-down": "exit 3" });
-  play.loops = { "stand-fix-15-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
-  await assert.rejects(check(at), /did not stop: .* exited 3/);
-  assert.ok(steps.has("stand-down-15-1-red/retry"));
-  assert.ok(!started["stand-fix-15-1"]);
-  assert.equal(records.get(`stands/run15/${id}-m15`).down, "exit 3");
-  assert.ok(!steps.has("stand-up-15-1-again"));
+test("the laws of a single repository are its own: a loop there may change them", async (t) => {
+  const s = stand(t);
+  s.loops = { "e2e-write-1": () => (s.commit("engineering/laws/tests.md", "Name each scenario."), true) };
+  assert.equal((await s.check(s.milestone(1, writing))).stored.disposition, "passed");
 });
 
-test("a repair can remove the runner itself: tests that are gone leave the stand not checked", async () => {
-  at = run(16, { e2e: { write: "a test", run: { mode: "named", names: ["export"] } } }, { "stack-up": "true", "stack-e2e": "false", "stack-down": "true" });
-  play.loops = { "e2e-write-16": () => true, "e2e-fix-16-1": () => (scripts({ "stack-up": "true", "stack-down": "true" }), true) };
-  end = await check(at);
+test("a loop on the stand of several repositories is given each at the milestone's branch, or at the program's if the build left it out", async (t) => {
+  const s = stand(t, { members: ["api", "web"] });
+  s.loops = { "e2e-write-1": () => true };
+  const at = s.milestone(1, writing);
+  at.stored.repos = at.stored.repos.filter(({ repo }) => repo !== "web");
+  await s.check(at);
+  const { refs } = s.started["e2e-write-1"].parent;
+  assert.equal(readFileSync(refs, "utf8"), `[refs]\napi = "${at.stored.branch}"\nweb = "${PROGRAM}"\n`);
+  assert.match(s.started["e2e-write-1"].task, new RegExp(`\`web\`: \`${s.repos.web}\``));
+});
+
+test("a stand that did not stop keeps its first stop command, and its repair never starts", async (t) => {
+  const s = stand(t);
+  const calls = join(s.dir, "calls");
+  await assert.rejects(s.check(s.milestone(1, { qa: scenarios }, { "stack-up": "exit 1", "stack-down": `echo down >> '${calls}'; exit 3` })),
+    /did not stop: .* exited 3/);
+  assert.equal(readFileSync(calls, "utf8"), "down\ndown\n");
+  assert.deepEqual(s.started, {});
+  assert.match(records.get("stands/run1/p-m1").down, /exit 3$/);
+});
+
+test("a repair that removes the runner of the tests leaves the milestone unchecked", async (t) => {
+  const s = stand(t);
+  s.loops = { "e2e-write-1": () => true, "e2e-fix-1-1": () => (s.scripts(UP), true) };
+  const end = await s.check(s.milestone(1, { e2e: { write: "Check the CSV", run: named } }, { ...UP, "stack-e2e": "false" }));
   assert.match(end.blocked, /no stack-e2e/);
   assert.equal(end.failed, false);
 });
 
-// A check can go on after the stack step is in the journal.
-for (const [n, stage] of [[31, "stand-build"], [32, "stand-up"], [33, "e2e"], [34, "qa-end"]]) {
-  test(`a commit made after the stand was configured stops the check before ${stage}`, async () => {
-    at = run(n, { qa: scenarios, e2e: { write: "", run: { mode: "all" } } },
-      { "stack-up": "true", "stack-build": "true", "stack-e2e": "true", "stack-down": "true" });
-    play.beforeStep = (name) => {
-      if (name === `${stage}-${n}-1`) commit("moved", "changed since stand configuration");
-    };
-    await assert.rejects(check(at), /Expected a clean milestone/);
-    play.beforeStep = undefined;
-    assert.ok(!steps.has(`shots-${n}-1`));
-    const { stopStands } = await import("../../workflows/src/program/stack.mjs");
-    await stopStands(at.c.run.id).run();
+// The step that configures the stand is in the journal of a run that goes on after a pause.
+for (const stage of ["stand-build", "stand-up", "e2e", "qa-end"]) {
+  test(`a commit made while the run was paused before ${stage} stops the check there`, async (t) => {
+    const s = stand(t);
+    const at = s.milestone(1, { qa: scenarios, e2e: { write: "", run: { mode: "all" } } }, { ...UP, "stack-build": "true", "stack-e2e": "true" });
+    const next = `${stage}-1-1`;
+    s.before[next] = () => { throw new Error("paused"); };
+    await assert.rejects(s.check(at), /paused/);
+    assert.ok(s.journal.has("stack-1-1"));
+    s.commit("moved", "unreviewed");
+    s.before = {};
+    s.restart();
+    await assert.rejects(s.check(at), /Expected a clean milestone/);
+    assert.ok(!s.journal.has(next));
   });
 }
 
-test("a checkout that moved cannot stand in for the reviewed build", async () => {
-  at = run(13, { qa: scenarios }, { "stack-up": "true", "stack-down": "true" });
-  commit("after", "unreviewed");
-  await assert.rejects(check(at), /Expected a clean milestone/);
-  assert.ok(!steps.has("stand-up-13-1"));
+test("a checkout that moved cannot stand in for the reviewed build", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { qa: scenarios }, UP);
+  s.commit("after", "unreviewed");
+  await assert.rejects(s.check(at), /Expected a clean milestone/);
+  assert.ok(!s.journal.has("stand-up-1-1"));
 });
 
 test("the line a loop is given runs a command as the stand does, without the variables of its own shell", () => {
-  process.env.ONLY_HERE = "1";
-  const stand = { env: { PATH: process.env.PATH, EPIC_ID: "it's" } };
-  assert.equal(execFileSync("sh", ["-c", `${bare(stand)} 'echo "$EPIC_ID" "\${ONLY_HERE-none}" "$@"' sh 'a b'`], { encoding: "utf8" }), "it's none a b\n");
+  const line = `${bare({ env: { PATH: process.env.PATH, STAND_ID: "it's" } })} 'echo "$STAND_ID" "\${ONLY_HERE-none}" "$@"' sh 'a b'`;
+  assert.equal(execFileSync("sh", ["-c", line], { encoding: "utf8", env: { ...process.env, ONLY_HERE: "1" } }), "it's none a b\n");
 });
 
-// Only the new epic changes branches under the test writer.
-for (const [n, epic] of [[21, true], [22, false]]) {
-  test(`QA sends a build back, ${epic ? "to a new epic" : "on its own branch"}, and the repair of the tests starts from what was built again`, async () => {
-    at = run(n, { task: "Export orders", qa: scenarios, e2e: { write: "Check CSV", run: { mode: "named", names: ["export"] } } }, {
-      "stack-up": "true", "stack-down": "true",
-      "stack-e2e": "test ! -e rebuilt || test -e repaired || { echo 'columns differ'; exit 1; } #",
-    });
-    at.c.prompts["e2e-red"] = readFileSync(new URL("../../workflows/prompts/program/e2e-red.md", import.meta.url), "utf8");
-    if (epic) {
-      at.stored.branch = "epic/A";
-      git("switch", "-qc", at.stored.branch);
-    }
-    play.qa = states("fail");
-    const writer = `e2e-write-${n}`;
-    const fix = `e2e-fix-${n}-2`;
-    const branch = epic ? "epic/B" : at.stored.branch;
+// Only an epic changes branches under the writer of the tests.
+for (const epic of [true, false]) {
+  test(`QA sends a build back, ${epic ? "to a new epic" : "on its own branch"}, and the repair of the tests starts from what was built again`, async (t) => {
+    const s = stand(t);
+    const at = s.milestone(1, { qa: scenarios, e2e: { write: "Check the CSV", run: named } },
+      { ...UP, "stack-e2e": "test ! -e rebuilt || test -e repaired || { echo 'columns differ'; exit 1; } #" });
+    if (epic) s.git("switch", "-qc", at.stored.branch = "epic/a");
+    const branch = epic ? "epic/b" : at.stored.branch;
     let base;
-    play.loops = {
-      [writer]: () => (commit("scenario", "CSV"), true),
-      [fix]: () => {
-        assert.equal(git("branch", "--show-current"), branch);
-        assert.equal(git("show", "HEAD:scenario"), "CSV");
-        commit("repaired", "test repair");
+    s.qa = states("fail");
+    s.loops = {
+      "e2e-write-1": () => (s.commit("scenario", "CSV"), true),
+      "e2e-fix-1-2": () => {
+        assert.equal(s.git("branch", "--show-current"), branch);
+        assert.equal(s.git("show", "HEAD:scenario"), "CSV");
+        s.commit("repaired", "test repair");
         return true;
       },
     };
-    end = await check(at, (suffix, report, { stored }) => Effect.sync(() => {
+    const end = await s.check(at, (suffix, report, { stored }) => Effect.sync(() => {
       assert.equal(suffix, "/qa1");
       assert.match(report, /QA 1: ❌/);
-      if (epic) git("switch", "-qc", branch, stored.branch);
-      base = commit("rebuilt", "QA repair");
-      play.qa = states("pass");
+      if (epic) s.git("switch", "-qc", branch);
+      base = s.commit("rebuilt", "QA repair");
+      s.qa = states("pass");
       return { built: { runId: "rebuilt" }, stored: { ...stored, branch, summary: "CSV updated", repos: [{ ...stored.repos[0], head: base }] } };
     }));
-    assert.deepEqual(Object.keys(started), [writer, fix]);
-    assert.equal(started[fix].base, base);
-    assert.ok(brief.includes(addresses(end.shown.stand)));
-    assert.doesNotMatch(brief, /stack-up\.log|before-after/);
-    assert.match(started[fix].task, /stack-e2e exited 1\.[^]*columns differ/);
-    assert.ok(!started[fix].task.includes(addresses(end.shown.stand)));
-    assert.ok(started[fix].task.includes("'export'"));
+    assert.deepEqual(Object.keys(s.started), ["e2e-write-1", "e2e-fix-1-2"]);
+    const fix = s.started["e2e-fix-1-2"];
+    const doors = addresses(end.shown.stand);
+    assert.equal(fix.base, base);
+    assert.ok(s.briefs["qa-1-2"].includes(doors));
+    assert.doesNotMatch(s.briefs["qa-1-2"], /stack-up\.log/);
+    assert.match(fix.task, /stack-e2e exited 1\.[^]*columns differ/);
+    assert.ok(!fix.task.includes(doors));
+    assert.ok(fix.task.includes("'export'"));
     if (epic) {
-      assert.ok(!("continue" in started[fix]));
-      for (const detail of ["Export orders", "Check CSV", `Report from ${writer}`, "CSV updated", "stand-B/21-2/stack-e2e.log"])
-        assert.ok(started[fix].task.includes(detail), detail);
-    } else assert.equal(started[fix].continue, writer);
-    assert.ok(steps.has(`e2e-${n}-2-again`));
+      assert.ok(!("continue" in fix));
+      for (const detail of ["Export the orders", "Check the CSV", "Report of e2e-write-1", "CSV updated", "stand-b/1-2/stack-e2e.log"])
+        assert.ok(fix.task.includes(detail), detail);
+    } else assert.equal(fix.continue, "e2e-write-1");
+    assert.ok(s.journal.has("e2e-1-2-again"));
     assert.deepEqual([end.stored.branch, end.stored.disposition, end.failed, end.blocked], [branch, "passed", false, null]);
   });
 }
 
-for (const [n, stepName] of [[8, "stand-up-8-1"], [9, "e2e-9-1"]]) {
-  test(`a check that ran out of time at ${stepName} gives no verdict on the work and starts no repair loop`, async () => {
-    play.cut = stepName;
-    at = run(n, { e2e: { write: "a test", run: { mode: "named", names: ["a"] } } }, { "stack-up": "true", "stack-down": "true", "stack-e2e": "true" });
-    play.loops = { [`e2e-write-${n}`]: () => true };
-    end = await check(at);
-    assert.equal(end.failed, false);
-    assert.ok(end.blocked);
+test("a milestone its stand refuses is built again at most twice, also when the owner has it checked once more", async (t) => {
+  const s = stand(t);
+  s.qa = states("fail");
+  let builds = 0;
+  const build = (suffix, _, { built, stored }) => Effect.sync(() => (assert.equal(suffix, `/qa${++builds}`), { built, stored }));
+  const at = s.milestone(1, { qa: scenarios }, UP);
+  const first = await s.check(at, build);
+  assert.deepEqual([first.failed, builds], [true, 2]);
+  const second = await s.check({ ...at, stored: first.stored }, build, first.next);
+  assert.deepEqual([second.failed, builds], [true, 2]);
+});
+
+for (const cut of ["stand-up-1-1", "e2e-1-1"]) {
+  test(`a check that ran out of time at ${cut} gives no verdict on the work and starts no repair`, async (t) => {
+    const s = stand(t);
+    s.loops = { "e2e-write-1": () => true };
+    const at = s.milestone(1, { e2e: { write: "Check the CSV", run: named } }, { ...UP, "stack-e2e": "true" });
+    s.journal.set(cut, { said: "timeout", code: 124, timedOut: true, tail: "time limit" });
+    const { failed, blocked } = await s.check(at);
+    assert.equal(failed, false);
+    assert.ok(blocked);
     assert.match(at.c.shows.at(-1), /time limit/);
-    assert.deepEqual(Object.keys(started), Object.keys(play.loops));
+    assert.deepEqual(Object.keys(s.started), ["e2e-write-1"]);
   });
 }

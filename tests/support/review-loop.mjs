@@ -1,17 +1,24 @@
 // The stage of a whole review loop: scripted agents, CI results and snapshots of the tree in place of T3. `run` plays
 // one loop of the run `loop-test` and leaves what its sessions were told in `briefs`, its sessions and checks in `calls`
-// and what a session had to correct in `corrections`; `steps` holds the results the scenario gave its steps.
+// and what a session had to correct in `corrections`; `steps` holds the results the scenario gave its steps. A run that
+// stops gives its reason. Each test starts with an empty store, no thread at work and no answer of the owner.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after } from "node:test";
-import { commands, threadShow, fakeAgent, assertReviewBrief, fakeStep, git, validate } from "./runtime.mjs";
+import { after, beforeEach } from "node:test";
 import { sandbox } from "./repos.mjs";
+import { assertReviewBrief, commands, fakeAgent, fakeStep, git, records, threadShow, validate } from "./runtime.mjs";
 
 const { dir: root, repo, cleanup } = sandbox("loop");
 after(cleanup);
 process.env.TMPDIR = root;
 const project = repo("paint");
+const owner = { answers: [] }; // what the owner answers, in order
+beforeEach(() => {
+  records.clear();
+  commands.threads = {};
+  owner.answers = [];
+});
 let previous;
 const writeGate = (command) => {
   if (command === previous) return;
@@ -27,11 +34,19 @@ const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
 const clean = { branch: "main", head: "h", dirty: 0 };
-const green = { ...clean, ci: "check", phase: "ci", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "", previous: [] };
+const green = { ...clean, ci: "check", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "" };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
 const moved = { ...clean, head: "new" };
-const epic = { id: "art", repo: "paint", rules: "", gaps: [], rulesRoot: project, rootHead: "root-sha", rulesStamp: "policy", working: ["paint", "client", "palette"] };
+// What an epic hands the loop of one of its repositories.
+const epic = { id: "art", repo: "paint", working: ["paint", "client", "palette"], platform: "/platform", gaps: [] };
+const parent = { run: "parent", key: "child", tag: "art", branch: "main", epic };
+// The models of the settings nobody changed.
+const models = {
+  coder: { instanceId: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] },
+  reviewer: { instanceId: "claudeAgent", model: "opus", options: [{ id: "effort", value: "high" }] },
+  summary: { instanceId: "codex", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "high" }] },
+};
 const { step } = T3;
 let slot;
 T3.within = (pool, { limit }, body) => Effect.gen(function* () {
@@ -40,9 +55,17 @@ T3.within = (pool, { limit }, body) => Effect.gen(function* () {
   slot = pool;
   return yield* Effect.ensuring(body, Effect.sync(() => { slot = undefined; }));
 });
-T3.stop = (reason) => Effect.succeed(reason);
+class Stopped {
+  constructor(reason) { this.reason = reason; }
+}
+T3.stop = (reason) => Effect.sync(() => { throw new Stopped(reason); });
+// A question holds no slot while it waits.
+T3.ask = () => Effect.sync(() => {
+  assert.equal(slot, undefined);
+  return owner.answers.shift();
+});
 
-let briefs, sessions, steps, calls, corrections;
+let briefs, sessions, steps, calls, corrections, override;
 T3.step = fakeStep((name, options, body) => {
   if (/^(ci|checks)-\d+$/.test(name)) {
     assert.equal(slot, "project-ci");
@@ -51,9 +74,10 @@ T3.step = fakeStep((name, options, body) => {
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name in steps) return Effect.succeed(steps[name]);
+  if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name.endsWith("/checkout")) return Effect.succeed(null);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
-  if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: steps.override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
+  if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);
 });
@@ -62,18 +86,22 @@ T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
   calls.push(name);
   assert.ok(brief.length <= 120_000, `${name}: ${brief.length}`);
   briefs[name] = brief;
-  if (name === "summary" && typeof sessions.summary === "function") return sessions.summary();
-  if (name === "summary") return sessions.summary ?? { outcome: "done", value: "the summary" };
+  const role = name.split("-")[0];
   if (thread) {
     assert.equal(thread.threadId, name.split("-again")[0]);
     assert.equal(model, undefined);
-    assert.doesNotMatch(brief, /paint it/);
-  } else assert.deepEqual(model, name.startsWith("coder-") ? CODER : REVIEWER);
-  if (!thread && name.startsWith("reviewer-")) {
-    const saved = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
+    assert.doesNotMatch(brief, /paint it|\[EP/);
+  } else {
+    assert.deepEqual(model, models[role]);
+    assert.ok(brief.startsWith(role === "summary" ? "[EP: utility]\n" : "[EP: coder]\n"), brief.slice(0, 80));
+  }
+  if (name === "summary" && typeof sessions.summary === "function") return sessions.summary();
+  if (name === "summary") return sessions.summary ?? { outcome: "done", value: { summary: "the summary" } };
+  if (!thread && role === "reviewer") {
+    const saved = /^Read the complete instructions and evidence in `([^`]+)`/m.exec(brief);
     assertReviewBrief(saved ? readFileSync(saved[1], "utf8") : brief);
   }
-  assert.equal("checks" in returns.fields, name.startsWith("coder-"));
+  assert.equal("checks" in returns.fields, role === "coder");
   assert.ok(name in sessions, `unexpected session ${name}`);
   const session = sessions[name];
   if (session?.outcome === "failed") return session;
@@ -88,9 +116,10 @@ T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
   }
   return { outcome: "done", value: session.at(-1) };
 });
-// The only command of a run is the read of its tree at the end, which the scenario's `end-tree` answers.
+// Engineering Principles is not installed. The only other command of a run is the read of its tree at the end, which
+// the scenario's `end-tree` answers.
 commands.on = (file, args, opts) => {
-  if (threadShow(file, args)) return;
+  if (file === "claude" || threadShow(file, args)) return;
   assert.equal(file, "git");
   assert.equal(opts.cwd, project);
   assert.ok(args.includes("--porcelain=v2"));
@@ -98,7 +127,6 @@ commands.on = (file, args, opts) => {
   return `# branch.oid ${head}\n# branch.head ${branch}\n${dirty ? "? edit" : ""}`;
 };
 const loop = (await import("../../workflows/review-loop.mjs")).default;
-const { CODER, REVIEWER } = await import("../../workflows/src/settings/roles.mjs");
 const { Kept, keptKey } = await import("../../workflows/src/loop/continue.mjs");
 const saved = T3.store.entry(keptKey("loop-test"), Kept);
 const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git") };
@@ -108,17 +136,22 @@ const run = (agents, results = {}, input = {}) => {
   calls = [];
   corrections = [];
   sessions = agents;
+  override = input.ci;
   steps = {
     setup: { outcome: "done", value: setup },
     budgets: { outcome: "done", value: { ci: 900, test: 20 } },
-    "end-head": clean.head, override: input.ci,
+    "end-head": clean.head,
     "end-tree": clean,
     ...results,
   };
-  return loop.body({ project, task: "paint it", ...input }, { id: "loop-test" }).run();
+  return loop.body({ project, task: "paint it", ...input }, { id: "loop-test" }).run()
+    .catch((cause) => cause instanceof Stopped ? cause.reason : Promise.reject(cause));
 };
+// A run that goes on from an ended one, which left `kept`.
+const goOn = (agents, kept, results = {}, input = {}) =>
+  run(agents, { inherit: { outcome: "done", value: { ended: "stopped", ...kept } }, ...results }, { continue: "previous", ...input });
 
 export {
-  project, setup, saved, run, writeGate, slot, briefs, steps, calls, corrections,
-  blocked, done, feedback, pass, bug, clean, green, red, moved, suggestion, epic,
+  project, setup, saved, run, goOn, writeGate, owner, briefs, steps, calls, corrections,
+  blocked, done, feedback, pass, bug, clean, green, red, moved, suggestion, epic, parent,
 };

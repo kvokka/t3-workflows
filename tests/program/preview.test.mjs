@@ -1,162 +1,152 @@
-// A first milestone with no remote program branch. GitHub only supplies the repository URL.
+// What the owner gets to see of a milestone they decide on: the diff on GitHub, a stand to look at, and only the choices
+// its checkouts allow.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { after, test } from "node:test";
-import "../support/runtime.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { test } from "node:test";
+import { git } from "../support/runtime.mjs";
+import { PROGRAM, stand, UP } from "../support/stand.mjs";
 
-const { dir: tmp, repo, cleanup } = sandbox("preview");
-after(cleanup);
-const root = repo("paint", { origin: true });
-const origin = root + ".git";
-const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
-const { settle } = await import("../../workflows/src/program/merge.mjs");
-process.env.PATH = `${tmp}:${process.env.PATH}`;
-writeFileSync(join(tmp, "gh"), '#!/bin/sh\ntest "$1 $2" = "repo view" && echo https://github.com/o/$(basename "$PWD")', { mode: 0o755 });
-const branch = "program/paint";
-const build = "milestone/paint-m1";
-git("branch", branch);
-git("switch", "-qc", build);
-const base = git("rev-parse", "HEAD");
-const preview = async (repos, decide = () => "stop") => {
-  let question;
-  const result = await settle({
-    input: { root }, id: "paint", run: { id: "run" }, branch, n: 1, m: "m1", round: 0,
-    issue: "issue", ticket: "ticket", milestone: { title: "Paint" }, shows: [], heads: [],
-    stored: { branch: build, disposition: "stopped", repos },
-    setup: { places: Object.fromEntries(repos.map((r) => [r.repo, r.path])) }, passed: false, fell: false,
-    publish: () => Effect.succeed(""), status: () => Effect.void, end: () => Effect.succeed("stop"),
-    asking: (_, spec, privateText) => Effect.sync(() => {
-      question = { choices: spec.choices.map((c) => c.value), facts: spec.facts.join("\n"), privateText };
-      return { value: { choice: decide(question) } };
-    }),
-  }).run();
-  assert.equal(result, "stop");
-  return question;
+// Milestone 1, whose build stopped with the work its checkouts hold. `ask(decide)` settles it: `decide` answers for the
+// owner, and the result is what they were shown.
+const stopped = (t, options, scripts) => {
+  const s = stand(t, options);
+  const base = s.merged();
+  const at = s.milestone(1, {}, scripts);
+  const { branch, repos } = at.stored;
+  const origin = `${s.root}.git`;
+  // The program's branch is only here until its first merge.
+  git(origin, "update-ref", "-d", `refs/heads/${PROGRAM}`);
+  s.hub.on = (args, go, { cwd }) => args[0] === "repo" ? `https://github.com/o/${basename(cwd)}` : go();
+  const ask = async (decide = () => "stop") => {
+    let shown;
+    const end = { stored: { ...at.stored, disposition: "stopped" }, shown: null, failed: false, blocked: null, next: { changes: [] } };
+    const { choice } = await s.settle(at, end, (spec, _, details) => {
+      shown = { choices: spec.choices.map((c) => c.value), facts: spec.facts.join("\n"), details };
+      return decide(shown);
+    });
+    assert.equal(choice, "stop");
+    return shown;
+  };
+  const assertDiff = ({ facts }) => {
+    const [{ head }] = repos;
+    assert.ok(facts.includes(`https://github.com/o/shop/compare/${base}...${head}`));
+    for (const commit of [base, head]) git(origin, "cat-file", "-e", commit);
+    assert.equal(git(origin, "branch", "--list", PROGRAM), "");
+  };
+  return { s, base, branch, repos, origin, ask, assertDiff };
 };
-const ask = async (head, changed, dirty = false) => {
-  const { choices, facts, privateText } = await preview([{ repo: "root", path: root, head }]);
-  assert.deepEqual(choices, changed && !dirty ? ["merge", "drop", "stop"] : ["drop", "stop"]);
-  if (dirty) {
-    assert.match(privateText, /1 uncommitted paths/);
-    assert.match(facts, /Preview and merge require clean worktrees/);
-  }
-  if (changed && !dirty) {
-    const doors = join(tmp, ".t3/workflow-files/run/stand-paint-m1/1/stack-up.out");
-    assert.ok(privateText.includes(doors));
-    assert.equal(readFileSync(doors, "utf8"), "trial-login\n");
-    assert.doesNotMatch(privateText, /trial-login/);
-    assert.doesNotMatch(facts, /trial-login|stack-up.out/);
-  }
-  if (changed) {
-    assert.ok(facts.includes(`https://github.com/o/paint/compare/${base}...${head}`));
-    for (const sha of [base, head]) git("-C", origin, "cat-file", "-e", sha);
-    assert.equal(git("-C", origin, "branch", "--list", branch), "");
-  }
-};
-let repos, member, from;
+const LOGIN = { ...UP, "stack-up": "echo trial-login" };
+const printed = (s) => join(s.dir, ".t3/workflow-files/run1/stand-p-m1/1/stack-up.out");
 
-test("a build without a commit of its own is offered only to drop or stop", async () => {
-  writeFileSync(join(root, "t3.json"), "{");
-  await ask(base, false);
+test("a build without a commit of its own is offered only to drop or stop", async (t) => {
+  const { s, ask, origin, branch } = stopped(t);
+  s.git("branch", "-f", PROGRAM, "HEAD");
+  writeFileSync(join(s.root, "t3.json"), "{");
+  const { choices, facts } = await ask();
+  assert.deepEqual(choices, ["drop", "stop"]);
+  assert.match(facts, /No stand was started/);
+  assert.equal(git(origin, "branch", "--list", branch), "");
 });
 
-test("a changed build is pushed for the link to its diff, and what its stand printed stays in a private file the owner is pointed to", async () => {
-  writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts: [
-    { name: "stack-up", command: "cat login" }, { name: "stack-down", command: "true" },
-  ] }));
-  writeFileSync(join(root, "login"), "trial-login\n");
-  git("add", ".");
-  git("commit", "-qm", "test: add paint");
-  await ask(git("rev-parse", "HEAD"), true);
+test("a changed build is pushed for the link to its diff, and what its stand printed stays in a private file the owner is pointed to", async (t) => {
+  const { s, ask, assertDiff } = stopped(t, {}, LOGIN);
+  const shown = await ask();
+  assert.deepEqual(shown.choices, ["merge", "drop", "stop"]);
+  assertDiff(shown);
+  assert.ok(shown.details.includes(`cat '${printed(s)}'`));
+  assert.equal(readFileSync(printed(s), "utf8"), "trial-login\n");
+  assert.doesNotMatch(shown.details, /trial-login/);
+  assert.doesNotMatch(shown.facts, /trial-login|stack-up\.out/);
 });
 
-test("when that private file cannot be put in its place, the owner is pointed to a copy of what the stand printed", async () => {
-  const login = join(tmp, ".t3/workflow-files/run/stand-paint-m1/1/stack-up.out");
-  rmSync(login);
-  mkdirSync(login);
-  const { privateText } = await preview([{ repo: "root", path: root, head: git("rev-parse", "HEAD") }]);
-  const saved = /cat '([^']+)'/.exec(privateText)[1];
-  assert.equal(readFileSync(saved, "utf8"), "trial-login\n");
-  rmSync(login, { recursive: true });
+test("when that private file cannot be put in its place, the owner is pointed to a copy of what the stand printed", async (t) => {
+  const { s, ask } = stopped(t, {}, LOGIN);
+  mkdirSync(printed(s), { recursive: true });
+  const { details } = await ask();
+  assert.equal(readFileSync(/cat '([^']+)'/.exec(details)[1], "utf8"), "trial-login\n");
 });
 
-test("an uncommitted edit in that build leaves only drop and stop, and stays in the checkout", async () => {
-  writeFileSync(join(root, "unfinished"), "edit");
-  await ask(git("rev-parse", "HEAD"), true, true);
-  assert.match(git("status", "--porcelain"), /unfinished/);
-  rmSync(join(root, "unfinished"));
+test("an uncommitted edit in a build leaves only drop and stop, and stays in the checkout", async (t) => {
+  const { s, ask, assertDiff } = stopped(t, {}, LOGIN);
+  writeFileSync(join(s.root, "unfinished"), "edit");
+  const shown = await ask();
+  assert.deepEqual(shown.choices, ["drop", "stop"]);
+  assert.match(shown.details, /1 uncommitted paths/);
+  assert.match(shown.facts, /Preview and merge require clean worktrees/);
+  assertDiff(shown);
+  assert.match(s.git("status", "--porcelain"), /unfinished/);
 });
 
-test("the tip of a personal branch that holds all of the milestone is never pushed as a comparison, and its staged work stays as it is", async () => {
-  const published = git("-C", origin, "rev-parse", build);
-  git("switch", "-qc", "personal-work");
-  writeFileSync(join(root, "notes"), "private");
-  git("add", "notes");
-  git("commit", "-qm", "private notes");
-  const foreign = git("rev-parse", "HEAD");
-  await assert.rejects(preview([{ repo: "root", path: root, head: foreign }]), /personal-work/);
-  assert.equal(git("-C", origin, "rev-parse", build), published);
-  git("switch", "-q", build);
-  await assert.rejects(preview([{ repo: "root", path: root, head: published }], () => {
-    git("switch", "-q", "personal-work");
-    writeFileSync(join(root, "notes"), "staged");
-    git("add", "notes");
-    writeFileSync(join(root, "notes"), "local");
+test("the tip of a personal branch that holds all of the milestone is never pushed as its diff", async (t) => {
+  const { s, repos, branch, origin, ask } = stopped(t);
+  s.git("switch", "-qc", "personal-work");
+  repos[0].head = s.commit("notes", "private");
+  await assert.rejects(ask(), /personal-work/);
+  assert.equal(git(origin, "branch", "--list", branch), "");
+});
+
+test("a personal branch checked out during the question stops the drop, and its staged work stays as it is", async (t) => {
+  const { s, ask } = stopped(t);
+  await assert.rejects(ask(() => {
+    s.git("switch", "-qc", "personal-work");
+    writeFileSync(join(s.root, "notes"), "staged");
+    s.git("add", "notes");
+    writeFileSync(join(s.root, "notes"), "local");
     return "drop";
   }), /personal-work/);
-  assert.equal(git("show", ":notes"), "staged");
-  assert.equal(readFileSync(join(root, "notes"), "utf8"), "local");
-  assert.equal(git("stash", "list"), "");
-  git("commit", "-qam", "local notes");
-  git("switch", "-q", build);
+  assert.equal(s.git("show", ":notes"), "staged");
+  assert.equal(readFileSync(join(s.root, "notes"), "utf8"), "local");
+  assert.equal(s.git("stash", "list"), "");
 });
 
-test("a milestone that changes only a member publishes the root's base too, and a root that fails to publish leaves the member unpublished", async () => {
-  const api = join(tmp, "o", "api");
-  const remote = api + ".git";
-  git("init", "--bare", "-qb", "main", remote);
-  git("clone", "-q", remote, api);
-  member = (...args) => git("-C", api, "-c", "user.name=t", "-c", "user.email=t@example.org", ...args);
-  member("commit", "-qm", "base", "--allow-empty");
-  from = member("rev-parse", "HEAD");
-  member("branch", branch);
-  member("switch", "-qc", build);
+// A milestone that changes only the member `api`, on a commit of the platform that is not on GitHub yet.
+const member = (t) => {
+  const stage = stopped(t, { members: ["api"] });
+  const { s, repos } = stage;
+  const { api } = s.repos;
+  const from = git(api, "rev-parse", "HEAD");
+  s.git("branch", "-f", PROGRAM, "HEAD");
   writeFileSync(join(api, "work"), "task");
-  member("add", ".");
-  member("commit", "-qm", "work");
-  const head = member("rev-parse", "HEAD");
-  writeFileSync(join(root, "epic.json"), '{"repos":{"root":{"path":"."},"api":{"path":"../api"}}}');
-  git("add", ".");
-  git("commit", "-qm", "private base");
-  const local = git("rev-parse", "HEAD");
-  git("branch", "-f", branch, local);
-  repos = [{ repo: "api", path: api, head }, { repo: "root", path: root, head: local }];
-  const hooks = join(origin, "hooks");
-  git("-C", origin, "config", "core.hooksPath", hooks);
-  for (const [hook, command, error] of [
-    ["pre-receive", "exit 1", /Skipped because root preview failed/],
-    ["post-receive", `git update-ref refs/heads/${build} ${base}`, /api.*Diff unavailable/],
-  ]) {
-    const file = join(hooks, hook);
-    writeFileSync(file, `#!/bin/sh\n${command}\n`, { mode: 0o755 });
-    assert.match((await preview(repos)).facts, error);
-    assert.equal(git("-C", remote, "branch", "--list", build), "");
-    rmSync(file);
-  }
-  assert.ok((await preview(repos)).facts.includes(`https://github.com/o/api/compare/${from}...${head}`));
-  assert.equal(git("-C", origin, "rev-parse", build), local);
-  assert.equal(git("-C", remote, "rev-parse", build), head);
+  git(api, "add", ".");
+  git(api, "commit", "-qm", "work");
+  repos[1].head = git(api, "rev-parse", "HEAD");
+  repos.reverse();
+  return { ...stage, api, from };
+};
+
+test("a milestone that changes only a member publishes the platform's base too", async (t) => {
+  const { ask, api, from, repos, branch, origin } = member(t);
+  const [{ head }, platform] = repos;
+  const { facts } = await ask();
+  assert.ok(facts.includes(`https://github.com/o/api/compare/${from}...${head}`));
+  assert.doesNotMatch(facts, /o\/shop\/compare/);
+  assert.equal(git(origin, "rev-parse", branch), platform.head);
+  assert.equal(git(`${api}.git`, "rev-parse", branch), head);
 });
 
-test("an edit after the question blocks the whole merge of that milestone, its first member included", async () => {
-  await assert.rejects(preview(repos, ({ choices }) => {
+for (const [hook, command, error] of [
+  ["pre-receive", () => "exit 1", /`platform`: Diff unavailable[^]*`api`: Skipped because the platform's preview failed/],
+  ["post-receive", (branch, base) => `git update-ref refs/heads/${branch} ${base}`, /`api`: Diff unavailable/],
+]) {
+  test(`a platform whose push fails at ${hook} leaves the member unpublished`, async (t) => {
+    const { ask, api, base, branch, origin } = member(t);
+    const hooks = join(origin, "hooks");
+    mkdirSync(hooks, { recursive: true });
+    git(origin, "config", "core.hooksPath", hooks);
+    writeFileSync(join(hooks, hook), `#!/bin/sh\n${command(branch, base)}\n`, { mode: 0o755 });
+    assert.match((await ask()).facts, error);
+    assert.equal(git(`${api}.git`, "branch", "--list", branch), "");
+  });
+}
+
+test("an edit after the question blocks the whole merge of the milestone, its first member included", async (t) => {
+  const { s, ask, api, from } = member(t);
+  await assert.rejects(ask(({ choices }) => {
     assert.ok(choices.includes("merge"));
-    writeFileSync(join(root, "unfinished"), "keep me");
+    writeFileSync(join(s.root, "unfinished"), "keep me");
     return "merge";
   }), /1 uncommitted paths/);
-  assert.equal(member("rev-parse", branch), from);
-  assert.match(git("status", "--porcelain"), /unfinished/);
+  assert.equal(git(api, "rev-parse", PROGRAM), from);
+  assert.match(s.git("status", "--porcelain"), /unfinished/);
 });

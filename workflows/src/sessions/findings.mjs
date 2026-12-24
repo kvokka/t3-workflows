@@ -1,6 +1,6 @@
-// What a reviewer finds, each finding with its weight: of a plan (lib/plan-review.mjs), and of a round of a review loop
-// (review-loop.mjs). What counts as `blocking` is said in the reviewers' prompts.
-import { bullets } from "./prompts.mjs";
+// What a reviewer finds, each finding with its weight: of a plan, and of a round of a review loop. What counts as
+// `blocking` is said in the reviewers' prompts.
+import { bullets } from "../engine/text.mjs";
 
 const S = Schema;
 

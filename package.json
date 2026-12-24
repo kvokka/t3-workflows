@@ -1,0 +1,13 @@
+{
+  "name": "t3-workflows-checks",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "dependency-cruiser": "18.9.1",
+    "effect": "4.2.2",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "knip": "6.58.0"
+  }
+}

@@ -1,18 +1,14 @@
-// Exercise the whole loop with scripted agents, CI, worktree snapshots and owner answers.
+// The rounds of a loop: which sessions, CI runs and checks follow each other, what each is told, and what ends the run.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { commands, records } from "../support/runtime.mjs";
 import {
-  project, setup, saved, run, writeGate, slot, briefs, steps, calls, corrections,
-  blocked, done, feedback, pass, bug, clean, green, red, moved, suggestion, epic,
+  blocked, briefs, bug, calls, clean, corrections, done, feedback, goOn, green, moved, owner, pass, project, red, run,
+  saved, setup, steps, suggestion, writeGate,
 } from "../support/review-loop.mjs";
+import { commands, records } from "../support/runtime.mjs";
 
-let owner; // the answers the owner gives, in order
-T3.ask = () => Effect.sync(() => {
-  assert.equal(slot, undefined);
-  return owner.shift();
-});
+const verdict = () => records.get("run-results/loop-test");
 // The coder edits the candidate after setup. Let the loop read the resulting project file.
 const changeGate = (command) => () => {
   writeGate(command);
@@ -28,7 +24,7 @@ test("the loop reads the gate its coder committed, unless the input gives the co
 });
 
 test("the owner's answer and a question left unanswered reach the next coder, and the review limit ends the run with its blocking findings", async () => {
-  owner = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
+  owner.answers = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
   const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
   assert.match(briefs["coder-1"], /create_goal.*targeted tests only/s);
@@ -67,8 +63,7 @@ test("a check the coder asks for runs on the checkpoint, and the confirmation na
   assert.match(briefs["coder-2"], /palette trace/);
 });
 
-let kept; // what the next scenario leaves in the store
-test("only a coder's request starts checks, and older results keep their revision and path without their excerpts", async () => {
+test("only a coder's request starts checks, and older results keep their revision and path without their excerpts, also in a continuation", async () => {
   const incoming = [{ ...bug, checks: [requestCheck] }, bug];
   await run({
     "coder-1": { ...done, checks: [requestCheck] }, "reviewer-1": incoming, "coder-2": done, "reviewer-2": pass,
@@ -77,16 +72,13 @@ test("only a coder's request starts checks, and older results keep their revisio
   assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "reviewer-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
   assert.match(briefs["reviewer-2"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-2"], /palette trace/);
-  kept = (await saved.get.run()).value;
-  await run({ "coder-3": done, "reviewer-3": pass },
-    { inherit: { outcome: "done", value: { ...kept, ended: "passed" } } }, { continue: "previous" });
+  await goOn({ "coder-3": done, "reviewer-3": pass }, (await saved.get.run()).value);
   assert.match(briefs["reviewer-3"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-3"], /palette trace/);
 });
 
 test("a first CI that is cancelled, or a question, leaves the report just finished in the store", async () => {
   for (const waiting of [false, true]) {
-    owner = [];
     const original = T3.ask;
     if (waiting) T3.ask = () => Effect.fail(new Error("cancelled at question"));
     try {
@@ -98,36 +90,32 @@ test("a first CI that is cancelled, or a question, leaves the report just finish
     const checkpoint = (await saved.get.run()).value;
     assert.equal(checkpoint.round, 1);
     assert.match(checkpoint.history[0], waiting ? /progress.*Which colour/s : /check the palette/);
-    await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: { ...checkpoint, ended: "cancelled" } } }, { continue: "previous" });
+    await goOn({ "coder-2": done, "reviewer-2": pass }, checkpoint);
     assert.ok(calls.includes("ci-2"));
     assert.ok(briefs["coder-2"].includes(checkpoint.history[0]));
   }
 });
 
 test("a new run never takes credit for a previous attempt, even if the SHA is unchanged", async () => {
-  const resume = async (ended) => {
-    const snapshot = (await saved.get.run()).value;
-    await run({ "coder-2": done, "reviewer-2": pass }, { inherit: { outcome: "done", value: { ...snapshot, ended } } },
-      { continue: "previous", task: "try another brush" });
+  const resume = async () => {
+    await goOn({ "coder-2": done, "reviewer-2": pass }, (await saved.get.run()).value, {}, { task: "try another brush" });
     assert.deepEqual(calls, ["coder-2", "ci-2", "reviewer-2", "summary"]);
     assert.match(briefs["coder-2"], /Previous attempt only/);
     return briefs["coder-2"];
   };
-  for (const phase of ["ci", "ci-fix"]) {
-    const failed = { ...red, phase, fix: "tidy", stable: false, dirty: 2, log: "failed.log", excerpt: "long".repeat(4000) + "bad brush" };
-    await run({ "coder-1": feedback }, { "gate-1": { outcome: "done", value: { ci: "check", fix: "tidy" } }, "ci-1": failed }, { ciCycles: 1 });
-    const brief = await resume("stopped");
-    assert.match(brief, new RegExp(phase + " .*exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush", "s"));
-    assert.doesNotMatch(brief, /(?:long){1000}/);
-  }
+  const failed = { ...red, stable: false, dirty: 2, log: "failed.log", excerpt: "long".repeat(4000) + "bad brush" };
+  await run({ "coder-1": feedback }, { "ci-1": failed }, { ciCycles: 1 });
+  const brief = await resume();
+  assert.match(brief, /CI `check` exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush/s);
+  assert.doesNotMatch(brief, /(?:long){1000}/);
   await assert.rejects(run({ "coder-1": { ...feedback, checks: [requestCheck] } },
     { "ci-1": red, "checks-1": new Error("cancelled during checks") }), /cancelled during checks/);
-  assert.match(await resume("cancelled"), /exited 1.*ci.log.*bad brush/s);
+  assert.match(await resume(), /exited 1.*ci.log.*bad brush/s);
   await assert.rejects(run({
     "coder-1": { ...done, report: "changed paint" },
     "reviewer-1": () => { throw new Error("cancelled during review"); },
   }), /cancelled during review/);
-  const resumed = await resume("cancelled");
+  const resumed = await resume();
   assert.match(resumed, /changed paint/);
   assert.match(resumed, /exited 0.*at h,.*ci.log/s);
 });
@@ -138,15 +126,13 @@ test("a tree that CI left dirty and a head that moved after the checks are told 
   assert.match(briefs["coder-2"], /1 uncommitted paths.*After checks: moved, 2 uncommitted paths/s);
 });
 
-test("a continuation of the run kept above holds its evidence to a size: the newest, without the stale and the long", async () => {
+const inherited = { task: "paint it", round: 7, ...setup, feedback: "", gaps: [], answers: [], evidence: [], history: ["### Round 7, review: 8/10\nfix x"] };
+test("a continuation holds its evidence to a size: the newest, without the stale and the long", async () => {
   const long = { command: "mix".repeat(3000), why: "blend".repeat(3000) };
-  const stale = "obsolete".repeat(990);
-  await run({ "coder-3": { ...done, checks: [long] }, "reviewer-3": pass }, {
-    inherit: { outcome: "done", value: { ...kept, ended: "passed", evidence: [stale, "latest.log"] } },
-    "checks-3": [{ ...checkedMix, ...long, stable: false, unreadable: true, excerpt: "no such file" }],
-  }, { continue: "previous" });
-  assert.match(briefs["reviewer-3"], /At h \(tree dirty or changed\).*mix\.log.*no such file.*latest\.log/s);
-  assert.doesNotMatch(briefs["reviewer-3"], /obsolete|(?:mix|blend){100}/);
+  await goOn({ "coder-8": { ...done, checks: [long] }, "reviewer-8": pass }, { ...inherited, evidence: ["obsolete".repeat(990), "latest.log"] },
+    { "checks-8": [{ ...checkedMix, ...long, stable: false, unreadable: true, excerpt: "no such file" }] });
+  assert.match(briefs["reviewer-8"], /At h \(tree dirty or changed\).*mix\.log.*no such file.*latest\.log/s);
+  assert.doesNotMatch(briefs["reviewer-8"], /obsolete|(?:mix|blend){100}/);
   assert.ok((await saved.get.run()).value.evidence.join("\n\n").length <= 8000);
 });
 
@@ -190,7 +176,7 @@ test("red cycles never buy a review: they spend the same budget before and after
 });
 
 test("CI retries leave the open review items and the owner's instructions in every handoff", async () => {
-  owner = [{ value: { choice: "answer", reason: "avoid cyan" } }];
+  owner.answers = [{ value: { choice: "answer", reason: "avoid cyan" } }];
   await run({
     "coder-1": blocked, "coder-2": done,
     "reviewer-2": { ...bug, findings: [...bug.findings, { weight: "blocking", text: "missing label" }] },
@@ -213,14 +199,14 @@ test("a desirable finding passes with its score, which the reviewer's brief expl
 });
 
 test("an invalid review gets one new session with the same brief on the same commit, and a score is kept even with blocking findings", async () => {
-  assert.deepEqual([(await checked(null, pass)).ciCycles, records.get("run-results/loop-test").score], [1, 9]);
+  assert.deepEqual([(await checked(null, pass)).ciCycles, verdict().score], [1, 9]);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "reviewer-1-fresh", "summary"]);
   assert.equal(briefs["reviewer-1-fresh"], briefs["reviewer-1"]);
   assert.match(await checked(null), /review 1 gave no valid result.*reviewer-1-fresh/);
-  assert.equal(records.get("run-results/loop-test").disposition, "stopped");
-  assert.equal(records.get("run-results/loop-test").score, null);
+  assert.equal(verdict().disposition, "stopped");
+  assert.equal(verdict().score, null);
   assert.match(await checked({ ...bug, score: 10 }), /blocking findings/);
-  assert.equal(records.get("run-results/loop-test").score, 10);
+  assert.equal(verdict().score, 10);
 });
 
 test("a tree that CI moved, dirtied, left unstable or timed out on spends the cycle, and a head that moves under review ends the run", async () => {
@@ -239,21 +225,21 @@ test("a submission that does not fit is corrected in its turn, and a coder block
   await run({ "coder-1": [{ ...blocked, question: " " }, done], "reviewer-1": pass }, {}, one);
   assert.match(corrections[0], /blocked requires a meaningful question/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
-  owner = [{ value: { choice: "again" } }];
+  owner.answers = [{ value: { choice: "again" } }];
   await run({ "coder-1": { ...blocked, question: " " }, "coder-1-again": done, "reviewer-1": pass }, {}, one);
   assert.match(briefs["coder-1-again"], /blocked requires a meaningful question/);
-  assert.deepEqual(owner, []);
+  assert.deepEqual(owner.answers, []);
 });
 
 test("a tree that changes under the summary ends the run as not passed, at the tree it has", async () => {
   for (const at of [moved, { ...clean, dirty: 1 }, { ...clean, branch: "different" }]) {
     const changed = await run({ "coder-1": done, "reviewer-1": pass, summary: () => {
       steps["end-tree"] = at;
-      return { outcome: "done", value: "summary changed the tree" };
+      return { outcome: "done", value: { summary: "summary changed the tree" } };
     } });
     assert.match(changed, /^not passed: the tree changed/);
     assert.doesNotMatch(briefs.summary, /ended: passed/);
-    const stored = records.get("run-results/loop-test");
+    const stored = verdict();
     assert.equal(stored.disposition, "stopped");
     assert.equal(stored.head, at.head);
     assert.equal(stored.branch, at.branch);
@@ -261,93 +247,72 @@ test("a tree that changes under the summary ends the run as not passed, at the t
   }
 });
 
-const inherited = { task: "paint it", ended: "stopped", round: 7, ...setup, feedback: "", gaps: [], answers: [], evidence: [], history: ["### Round 7, review: 8/10\nfix x"] };
 test("a continuation starts with the history of the stopped run but its own CI and review limits", async () => {
-  const continued = await run({ "coder-8": done, "reviewer-8": pass }, { inherit: { outcome: "done", value: inherited } },
-    { continue: "earlier", task: "add green", ciCycles: 1, reviews: 1 });
+  const continued = await goOn({ "coder-8": done, "reviewer-8": pass }, inherited, {}, { task: "add green", ciCycles: 1, reviews: 1 });
   assert.match(briefs["coder-8"], /paint it.*fix x.*The owner's follow-up.*add green/s);
   assert.match(continued.outcome, /passed.*1\/1.*1\/1.*9\/10/);
 });
 
 test("a continuation that adds no report keeps the summary it inherited and starts no summarizer", async () => {
-  owner = [{ value: { choice: "stop" } }];
-  await run({ "coder-8": null }, { inherit: { outcome: "done", value: { ...inherited, summarized: { through: 1, text: "old summary", run: "earlier" } } } }, { continue: "earlier" });
-  assert.deepEqual([calls, records.get("run-results/loop-test").summary], [["coder-8"], "old summary"]);
+  owner.answers = [{ value: { choice: "stop" } }];
+  await goOn({ "coder-8": null }, { ...inherited, summarized: { through: 1, text: "old summary", run: "earlier" } });
+  assert.deepEqual([calls, verdict().summary], [["coder-8"], "old summary"]);
 });
 
-const task = "Keep the palette accessible.".padEnd(18_912, "a");
-const rules = "Apply the design policy.".padEnd(73_688, "r");
-const ready = { ...done, requests: [] };
-test("a long log yields first: the rules move out of a brief only if it is still too long", async () => {
+const task = "Keep the palette accessible.".padEnd(100_000, "a");
+test("a brief too long for T3 gives up the log first and keeps its task in the message", async () => {
   const longCI = { ...red, excerpt: "trace".repeat(2400) + "bad brush" };
-  const handoff = { ...feedback, requests: [], report: "brush".repeat(600) };
-  await run({ "coder-1": handoff, "coder-2": ready, "reviewer-2": pass },
-    { "ci-1": longCI }, { task, epic: { ...epic, rules } });
-  assert.ok(briefs["coder-2"].includes(rules));
+  await run({ "coder-1": feedback, "coder-2": done, "reviewer-2": pass }, { "ci-1": longCI }, { task });
+  assert.ok(briefs["coder-2"].includes(task));
   assert.ok(!briefs["coder-2"].includes(longCI.excerpt));
   assert.match(briefs["coder-2"], /at h,.*ci.log.*bad brush/s);
 });
 
-test("rules too long for a brief are frozen in one file for every session of the run, which keeps the task, the findings and the answers", async () => {
-  const largeRules = rules.repeat(2);
-  const frozen = (brief) => /wave in full at `([^`]+)`/.exec(brief)[1];
-  owner = [{ value: { choice: "answer", reason: "Use teal" } }];
-  await run({ "coder-1": { ...blocked, requests: [] }, "coder-2": ready, "reviewer-2": bug,
-    "coder-3": ready, "reviewer-3": pass }, {}, { task, epic: { ...epic, rules: largeRules } });
-  const path = frozen(briefs["coder-1"]);
-  assert.equal(readFileSync(path, "utf8"), largeRules);
-  for (const name of ["coder-3", "reviewer-3"]) {
-    assert.equal(frozen(briefs[name]), path);
-    assert.ok(briefs[name].includes(task));
-    assert.match(briefs[name], /wrong colour/);
-    assert.match(briefs[name], /Use teal/);
-  }
-});
-
-test("even a task too long to fit by itself reaches the agent in full, including the last criterion", async () => {
-  const huge = task.repeat(7) + "Final criterion";
-  await run({ "coder-1": done, "reviewer-1": pass }, {}, { task: huge });
-  for (const prompt of Object.values(briefs)) {
-    const file = /evidence in `([^`]+)`/.exec(prompt)[1];
-    assert.ok(readFileSync(file, "utf8").includes(huge));
-  }
+test("a task too long to fit by itself reaches every session in a file, whole and with the findings and the answers", async () => {
+  const huge = task.repeat(2) + "Final criterion";
+  owner.answers = [{ value: { choice: "answer", reason: "Use teal" } }];
+  await run({ "coder-1": blocked, "coder-2": done, "reviewer-2": bug, "coder-3": done, "reviewer-3": pass }, {}, { task: huge });
+  const inFile = (name) => readFileSync(/evidence in `([^`]+)`/.exec(briefs[name])[1], "utf8");
+  for (const name of Object.keys(briefs)) assert.ok(inFile(name).includes(huge), name);
+  for (const name of ["coder-3", "reviewer-3", "summary"]) assert.match(inFile(name), /wrong colour.*Use teal|Use teal.*wrong colour/s);
 });
 
 const thread = { threadId: "painting", status: "running", activeRunId: "brush" };
 const failed = { outcome: "failed", reason: "the agent's turn was cut short: its turn could not be stopped", thread };
-const malformed = { ...failed, reason: "the agent's result did not fit: wrong fields" };
 test("the owner's choice cannot establish that a failed interrupt stopped the writer: only its thread does", async () => {
   commands.threads.painting = thread;
   for (const choice of ["stop", null, "again"]) {
-    owner = [choice && { value: { choice } }];
+    owner.answers = [choice && { value: { choice } }];
     await assert.rejects(run({ "coder-1": failed }), /Agent stop unconfirmed.*painting/);
-    assert.deepEqual(owner, []);
+    assert.deepEqual(owner.answers, []);
     assert.deepEqual(calls, ["coder-1"]);
   }
   await assert.rejects(run({ "coder-1": done, "reviewer-1": pass, summary: failed }), /Agent stop unconfirmed/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
-  Object.assign(thread, { status: "interrupted", activeRunId: null });
-  owner = [{ value: { choice: "stop" } }];
+  commands.threads.painting = { ...thread, status: "interrupted", activeRunId: null };
+  owner.answers = [{ value: { choice: "stop" } }];
   assert.match(await run({ "coder-1": failed }), /owner ended the run/);
-  assert.deepEqual([calls, records.get("run-results/loop-test").summary], [["coder-1"], null]);
+  assert.deepEqual([calls, verdict().summary], [["coder-1"], null]);
 });
 
-test("a submission of that thread, valid or not, admits no CI while its background writer still runs", async () => {
-  Object.assign(thread, { threadId: "coder-1", status: "completed", pendingBackgroundTasks: [{ kind: "subagent", taskId: "writer" }] });
-  commands.threads = { "coder-1": thread };
+// A thread whose turn ended with a subagent still at work, and what the workflow gets when its result does not fit.
+const leaving = (threadId) => ({ threadId, status: "completed", activeRunId: null, pendingBackgroundTasks: [{ kind: "subagent", taskId: "writer" }] });
+const malformed = (threadId) => ({ outcome: "failed", reason: "the agent's result did not fit: wrong fields", thread: { threadId } });
+test("a coder's submission, valid or not, admits no CI while its background writer still runs", async () => {
+  commands.threads["coder-1"] = leaving("coder-1");
   await assert.rejects(run({ "coder-1": done }), /Agent stop unconfirmed.*coder-1/);
   assert.deepEqual(calls, ["coder-1"]);
-  owner = [{ value: { choice: "again" } }];
-  await assert.rejects(run({ "coder-1": malformed }), /Agent stop unconfirmed.*coder-1/);
+  owner.answers = [{ value: { choice: "again" } }];
+  await assert.rejects(run({ "coder-1": malformed("coder-1") }), /Agent stop unconfirmed.*coder-1/);
   assert.deepEqual(calls, ["coder-1"]);
 });
 
-test("a reviewer of that thread that leaves a subagent behind stops the run, and gets its new session once it is gone", async () => {
-  thread.threadId = "reviewer-1";
-  commands.threads = { "reviewer-1": thread };
-  await assert.rejects(checked(malformed), /Agent stop unconfirmed.*reviewer-1/);
+test("a reviewer that leaves a subagent behind stops the run, and gets its new session once it is gone", async () => {
+  const review = malformed("reviewer-1");
+  commands.threads["reviewer-1"] = leaving("reviewer-1");
+  await assert.rejects(checked(review), /Agent stop unconfirmed.*reviewer-1/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1"]);
-  delete thread.pendingBackgroundTasks;
-  assert.match(await checked(malformed), /no valid result/);
+  delete commands.threads["reviewer-1"];
+  assert.match(await checked(review), /no valid result/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "reviewer-1-fresh", "summary"]);
 });

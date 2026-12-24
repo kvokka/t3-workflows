@@ -1,104 +1,91 @@
-// Run the program body through the real worktree, child result, stand and fast-forward steps.
+// A milestone from its plan to its merge, through the real worktree, child result, stand and fast-forward steps, and
+// what the next run takes over from it. Only T3, GitHub and the sessions are played.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { commands, fakeAgent, fakeStart, git, refused, replay, fakeStep, assertReviewBrief, records } from "../support/runtime.mjs";
 import { fakeGitHub } from "../support/github.mjs";
-import { GATE, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
-// GitHub: the program's issue with the milestones under it. While `offline`, no call gets through.
-const url = "https://github.com/o/product";
-const issue = url + "/issues/1";
-let hub, offline;
-commands.on = (file, args) => file === "node" && args[0].endsWith("usage.mjs") ? refused("PRIVATE-usage") : undefined;
-
-const history = replay();
-const { HOME, TMPDIR, PATH } = process.env;
-const limits = { ciCycles: 5, reviews: 2 };
-const deferred = { qa: [{ id: "download", action: "Verify UTF-8 download" }], e2e: { write: "", run: { mode: "named", names: ["legacy_csv"] } } };
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: program } = await import("../../workflows/program.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 const { settledAt } = await import("../../workflows/src/program/told.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
-// The program of the scenario under way: its folder and its root, the runs T3 lists, the commit its build made and the
-// input of its next run. The folder stays until the next scenario starts: the test after a scenario goes on with it.
-let dir, root, runs, checked, successor, remove = () => {};
-const leave = () => {
-  remove();
-  Object.assign(process.env, { HOME, PATH });
-  if (TMPDIR) process.env.TMPDIR = TMPDIR;
-  else delete process.env.TMPDIR;
-};
-after(leave);
-// A program whose first build ends as `status`, in a project with a stand or without one: gives its run.
-const scenario = (status, missingStand = false) => {
-  leave();
+
+const url = "https://github.com/o/product";
+const issue = url + "/issues/1";
+const branch = "program/parent";
+const limits = { ciCycles: 5, reviews: 2 };
+const deferred = { qa: [{ id: "download", action: "Verify UTF-8 download" }], e2e: { write: "", run: { mode: "named", names: ["legacy_csv"] } } };
+const ended = { run: { status: "cancelled", endedAt: "then" }, steps: [{ name: "onEnd", status: "completed" }] };
+const folders = [];
+after(() => folders.forEach((cleanup) => cleanup()));
+commands.on = (file, args) => file === "node" && args[0].endsWith("usage.mjs") ? refused("PRIVATE-usage") : undefined;
+
+// A program whose first build ends as `status`, in a project with a stand or without one (`bare`). `play()` runs its
+// first milestone. It leaves the runs that built, the commit `checked` of the build and the input of the next run
+// (`successor`). While `offline`, no call to GitHub gets through.
+const scenario = (status, bare = false) => {
   records.clear();
-  hub = fakeGitHub(url);
-  hub.issue(issue, { title: "Export" });
-  hub.on = (args, go) => offline ? refused("offline") : go();
-  offline = false;
-  const made = sandbox("program-flow");
-  [dir, remove] = [made.dir, made.cleanup];
-  root = made.repo("product", { files: { "t3.json": GATE }, origin: true });
+  const { dir, repo, cleanup } = sandbox("program-flow");
+  folders.push(cleanup);
   process.env.TMPDIR = dir;
-  process.env.PATH = `${dir}:${process.env.PATH}`;
+  const hub = fakeGitHub(url);
+  hub.issue(issue, { title: "Export" });
+  const project = repo("product", { files: { "t3.json": GATE }, origin: true });
+  const s = { dir, hub, project, origin: project + ".git", history: replay(), runs: [], offline: false };
+  hub.on = (args, go) => s.offline ? refused("offline") : go();
   // Only the requested base has a usable gate. The main checkout has a different, invalid map.
-  git(root, "branch", "feature");
-  writeFileSync(join(root, "epic.json"), "{}");
-  writeFileSync(join(root, "t3.json"), "{}");
-  git(root, "add", "epic.json", "t3.json");
-  git(root, "commit", "-qm", "other project state");
-  history.journal.clear();
-  runs = [];
-  writeFileSync(join(dir, "t3"), `#!/bin/sh
-test "$*" = "workflow show build --json" || exit 1
-cat "$HOME/cleanup"
-`, { mode: 0o755 });
+  git(project, "branch", "feature");
+  mkdirSync(join(project, "engineering"));
+  writeFileSync(join(project, "engineering/platform.toml"), "broken");
+  writeFileSync(join(project, "t3.json"), "{}");
+  git(project, "add", ".");
+  git(project, "commit", "-qm", "other project state");
   Object.assign(T3, {
     ask: (name, { data, choices }) => Effect.sync(() => {
       assert.equal(name, "owner-merge-1");
       assert.deepEqual(choices.map((c) => c.value), ["again", "stop"]);
-      assert.ok(data.body.includes(checked));
+      assert.ok(data.body.includes(s.checked));
       assert.match(data.body, /Enable test access at https:\/\/example.org\/settings/);
-      assert.notEqual(git(root, "rev-parse", "program/parent"), checked);
-      writeFileSync(join(dir, "access"), checked);
+      assert.notEqual(git(project, "rev-parse", branch), s.checked);
+      writeFileSync(join(dir, "access"), s.checked);
       return { value: { choice: "again" } };
     }),
-    agent: history.agent((name, { brief }) => {
+    agent: s.history.agent((name, { brief, model }) => {
+      s.model = model;
       if (name === "milestone-1-review-1") {
         assertReviewBrief(brief);
         assert.match(brief, /Export orders/);
-        if (!missingStand) assert.match(brief, /to run: `export`, `owner's orders`/);
+        if (!bare) assert.match(brief, /to run: `export`, `owner's orders`/);
         return { outcome: "done", value: { findings: [] } };
       }
       assert.equal(name, "milestone-1");
+      s.architect = model;
       return { outcome: "done", value: {
         done: false, title: "Export", task: "Export orders", note: "",
-        ...(missingStand ? deferred : { e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } } }),
+        ...(bare ? deferred : { e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } } }),
       } };
     }),
-    runs: () => Effect.succeed(runs),
+    runs: () => Effect.succeed(s.runs),
     start: fakeStart(({ name }, input, { key }) => {
       if (name === "program") {
-        assert.equal(input.milestone, 2);
-        assert.equal(input.chain, "parent");
         assert.equal(key, "parent/m2/parent");
-        if (missingStand) {
-          assert.match(input.report, /not checked.*stack-up/);
-          successor = input;
-        } else assert.match(input.report, /exited 75[\s\S]*end-to-end tests pass/);
+        const { report, ...chain } = input.chain;
+        assert.deepEqual(chain, { first: "parent", milestone: 2 });
+        assert.match(report, bare ? /not checked.*stack-up/ : /exited 75[\s\S]*end-to-end tests pass/);
+        s.successor = input;
         return { runId: "next" };
       }
       assert.equal(name, "review-loop");
-      const { ciCycles, reviews } = input;
+      const { ciCycles, reviews, worktree, parent } = input;
       assert.deepEqual({ ciCycles, reviews }, limits);
-      assert.deepEqual(input.waited, { run: "parent", tag: "m1", key });
-      const { worktree } = input;
-      assert.equal(input.branch, "milestone/parent-m1");
-      assert.equal(input.base, git(root, "rev-parse", "program/parent"));
+      assert.deepEqual(parent, { run: "parent", tag: "m1", key, branch: "milestone/parent-m1" });
+      assert.equal(input.base, git(project, "rev-parse", branch));
+      s.build = input;
+      s.building?.();
       if (status === "stopped") git(worktree, "switch", "-qc", "personal-work");
       const scripts = [
         { name: "ci", command: "true" },
@@ -107,68 +94,71 @@ cat "$HOME/cleanup"
         { name: "stack-down", command: 'touch "$TMPDIR/stopped"' },
         { name: "stack-e2e", command: `test -f t3.json && sh -c 'test "$#" = 2 && test "$1" = export && test "$2" = "$0"' "owner's orders"` },
       ];
-      writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts: missingStand ? scripts.slice(0, 1) : scripts }) + "\n");
+      writeFileSync(join(worktree, "t3.json"), JSON.stringify({ scripts: bare ? scripts.slice(0, 1) : scripts }) + "\n");
       git(worktree, "add", "t3.json");
       git(worktree, "commit", "-qm", "export");
-      checked = git(worktree, "rev-parse", "HEAD");
+      s.checked = git(worktree, "rev-parse", "HEAD");
       const disposition = status === "stopped" ? status : "passed";
-      records.set("run-results/build", { disposition, outcome: disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: checked, summary: "" });
-      runs.push({ id: "build", title: "Build", key, status, endedAt: "then" });
+      records.set("run-results/build", { disposition, outcome: disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: s.checked, summary: "" });
+      s.runs.push({ id: "build", title: "Build", key, status, endedAt: "then" });
       return { runId: "build" };
     }),
   });
-  return () => history.run(program.body({ root, issue, base: "feature", goal: "Export orders", epic: limits }, { id: "parent" }));
+  s.play = () => s.history.run(program.body({ project, issue, base: "feature", goal: "Export orders", ...limits }, { id: "parent" }));
+  return s;
 };
 // The milestone is built, checked and merged, and the run of the next one is started.
-const merged = async (missingStand) => {
-  const result = await scenario("completed", missingStand)();
-  assert.equal(result.choice, "merge");
-  assert.equal(result.next, "next");
-  assert.equal(git(root, "rev-parse", "program/parent"), checked);
-  assert.equal(git(root + ".git", "rev-parse", "program/parent"), checked);
-  assert.equal((await settledAt(root, issue, "parent", 1).run()).fell, missingStand);
+const merged = async (bare, prepare) => {
+  const s = scenario("completed", bare);
+  prepare?.(s);
+  const result = await s.play();
+  assert.deepEqual([result.choice, result.next], ["merge", "next"]);
+  assert.equal(git(s.project, "rev-parse", branch), s.checked);
+  assert.equal(git(s.origin, "rev-parse", branch), s.checked);
+  assert.equal((await settledAt(s.project, issue, "parent", 1).run()).fell, bare);
   assert.ok(![...records.keys()].some((key) => key.startsWith("stands/")));
   // The usage count failed: the report on the program's issue names its step and keeps its output out.
-  assert.match(hub.issues.get(issue).comments.at(-1).body, /^## Milestone 1 merged[^]*Usage count failed.*\[usage-1\].*run=parent/);
-  assert.ok(!hub.calls.join("\n").includes("PRIVATE-usage"));
+  assert.match(s.hub.issues.get(issue).comments.at(-1).body, /^## Milestone 1 merged[^]*Usage count failed.*\[usage-1\].*run=parent/);
+  assert.ok(!s.hub.calls.join("\n").includes("PRIVATE-usage"));
+  return s;
 };
 
 test("a build cancelled without an accepted result is not merged, and is told only once its cleanup has ended", async () => {
-  const run = scenario("cancelled");
-  const cleanup = (status) => writeFileSync(join(dir, "cleanup"), JSON.stringify({
-    run: { status: "cancelled" }, steps: [{ name: "onEnd", status }],
-  }));
+  const s = scenario("cancelled");
+  const cleanup = (status) => { commands.runs.build = { run: { status: "cancelled" }, steps: [{ name: "onEnd", status }] }; };
   cleanup("failed");
-  await assert.rejects(run(), /Cleanup failed/);
+  await assert.rejects(s.play(), /Cleanup failed/);
   cleanup("completed");
-  await assert.rejects(run(), /build cancelled without an accepted result.*Not merged/);
-  assert.equal(git(root, "rev-parse", "program/parent"), git(root, "rev-parse", "feature"));
-  assert.ok(!history.journal.has("next"));
-  assert.equal(runs.length, 1);
+  await assert.rejects(s.play(), /build cancelled without an accepted result.*Not merged/);
+  assert.equal(git(s.project, "rev-parse", branch), git(s.project, "rev-parse", "feature"));
+  assert.ok(!s.history.journal.has("next"));
+  assert.equal(s.runs.length, 1);
 });
 
 test("a build that ended on another branch than its milestone's is not merged, and the branch it left stays", async () => {
-  const run = scenario("stopped");
-  await assert.rejects(run(), /Expected milestone.*personal-work/);
-  assert.equal(git(root, "rev-parse", "personal-work"), checked);
-  assert.equal(git(root, "rev-parse", "program/parent"), git(root, "rev-parse", "feature"));
-  assert.ok(!history.journal.has("diff-1"));
+  const s = scenario("stopped");
+  await assert.rejects(s.play(), /Expected milestone.*personal-work/);
+  assert.equal(git(s.project, "rev-parse", "personal-work"), s.checked);
+  assert.equal(git(s.project, "rev-parse", branch), git(s.project, "rev-parse", "feature"));
+  assert.ok(!s.history.journal.has("diff-1"));
 });
 
-test("a milestone of a project without a stand is merged with its checks not made, which the next run is told", async () => {
-  await merged(true);
+test("a milestone whose stand comes up only after the owner helped is merged once its tests pass there, and the stand is down", async () => {
+  await merged(false);
 });
 
-test("the run of the next milestone of that program plans with the checks left over, and a repair the owner drops leaves the accepted work", async () => {
-  T3.runs = ({ workflow }) => Effect.succeed(workflow === "review-loop" ? runs.map((r) => ({ ...r, workflow })) : []);
-  const recover = () => resumeOf("parent", "program/parent", root, "feature", issue, [], "recovery").run();
+test("a project without a stand has its milestone merged with the checks not made, which outlive a repair the owner drops", async () => {
+  const s = await merged(true);
+  const { project, history, checked } = s;
+  T3.runs = ({ workflow }) => Effect.succeed(workflow === "review-loop" ? s.runs.map((r) => ({ ...r, workflow })) : []);
+  const recover = () => resumeOf("parent", branch, project, "feature", issue, [], "recovery").run();
   assert.deepEqual((await recover()).deferred, deferred);
   history.journal.clear();
   T3.agent = history.agent((name, { brief }) => {
     if (name === "milestone-2") assert.match(brief, /Missing CSV check/);
     else assert.ok(brief.includes(JSON.stringify(deferred)), name);
     if (name === "milestone-1") return { outcome: "done", value: {
-      done: true, note: "Export", coverage: [{ criterion: "Export", repo: "root", file: "t3.json", line: 1 }],
+      done: true, note: "Export", coverage: [{ criterion: "Export", repo: "platform", file: "t3.json", line: 1 }],
     } };
     if (name === "completion-1") return { outcome: "done", value: { gaps: ["Missing CSV check"] } };
     if (name.startsWith("milestone-2-review-")) return { outcome: "done", value: { findings: [] } };
@@ -181,39 +171,121 @@ test("the run of the next milestone of that program plans with the checks left o
   T3.ask = () => Effect.succeed({ value: { choice: "drop" } });
   T3.start = fakeStart(({ name }, input, { key }) => {
     if (name === "program") {
-      assert.equal(input.milestone, 3);
+      assert.deepEqual([input.chain.first, input.chain.milestone], ["parent", 3]);
       return { runId: "third" };
     }
-    assert.equal(name, "review-loop");
     assert.doesNotMatch(input.task, /legacy_csv|UTF-8 download/);
     writeFileSync(join(input.worktree, "repair"), "attempt");
     git(input.worktree, "add", "repair");
     git(input.worktree, "commit", "-qm", "repair");
-    records.set("run-results/repair", { ...records.get("run-results/build"), branch: input.branch, head: git(input.worktree, "rev-parse", "HEAD") });
-    runs.push({ id: "repair", title: "Repair", key, status: "completed", endedAt: "then" });
+    records.set("run-results/repair", { ...records.get("run-results/build"), branch: input.parent.branch, head: git(input.worktree, "rev-parse", "HEAD") });
+    s.runs.push({ id: "repair", title: "Repair", key, status: "completed", endedAt: "then" });
     return { runId: "repair" };
   });
-  assert.equal((await history.run(program.body(successor, { id: "next" }))).choice, "drop");
-  assert.equal(git(root, "rev-parse", "program/parent"), checked);
+  assert.equal((await history.run(program.body(s.successor, { id: "next" }))).choice, "drop");
+  assert.equal(git(project, "rev-parse", branch), checked);
   const dropped = await recover();
   assert.deepEqual([dropped.milestone, dropped.deferred], [3, deferred]);
 });
 
-test("a milestone whose stand comes up only after the owner helped is merged once its tests pass there, and the stand is down", async () => {
-  await merged(false);
+test("a build gets the settings of the program that waits for it, and the run of the next milestone reads the settings file anew", async () => {
+  const write = (dir, model) => {
+    const folder = join(dir, ".config", "t3-workflows");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "settings.toml"), `[roles.architect]\nmodel = "${model}"\n`);
+  };
+  const s = await merged(true, (s) => {
+    write(s.dir, "planner-one");
+    // The owner edits the file while the milestone is built.
+    s.building = () => write(s.dir, "planner-two");
+  });
+  assert.equal(s.architect.model, "planner-one");
+  assert.equal(s.build.settings.roles.architect.model, "planner-one");
+  assert.ok(!("settings" in s.successor));
+  const next = replay();
+  let planned;
+  T3.agent = next.agent((_, { model }) => {
+    planned = model.model;
+    return { outcome: "done", value: { done: false, stop: "Stop here", note: "" } };
+  });
+  await assert.rejects(next.run(program.body(s.successor, { id: "next" })), /owner directed the program to stop/);
+  assert.equal(planned, "planner-two");
 });
 
-// The next build was interrupted on its own branch. Recovery must shelve its edits before
-// the architect and the replacement loop read the work that remains.
-test("a next build of that program cut off on its own branch is shelved, and a replacement loop takes its work without a private word in public", async () => {
-  const worktree = records.get("run-results/build").worktree;
+test("a product of several repositories has its milestone built by one epic in the program's worktrees, then every repository merged, published and closed", async () => {
+  records.clear();
+  const { dir, repo, cleanup } = sandbox("program-epic");
+  folders.push(cleanup);
+  process.env.TMPDIR = dir;
+  const api = repo("api", { files: { "t3.json": GATE }, origin: true });
+  const project = repo("product", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  // GitHub has both repositories. The task of the member is an issue of its own, under the milestone's.
+  const service = fakeGitHub("https://github.com/o/api"), ofApi = commands.gh;
+  const hub = fakeGitHub(url);
+  hub.on = (args, go, options) => /\/api(?:\/|$)/.test(options.cwd) ? ofApi(args, options) : go();
+  hub.issue(issue, { title: "Export" });
+  const task = service.issue("https://github.com/o/api/issues/1", { body: "<!-- t3 epic e1 api -->", viewerDidAuthor: true });
+  const heads = {}, pushed = [], runs = [];
+  let refs;
+  const { on } = commands;
+  commands.on = (file, args, { cwd }) => {
+    if (file === "git" && args[0] === "push") pushed.push(cwd);
+    return on(file, args);
+  };
+  const history = replay();
+  T3.agent = history.agent((name, { brief }) => {
+    assert.equal(name, "milestone-1"); // the epic has the plan reviewed
+    refs = readFileSync(/^\[EP: coder\]\n\[EP refs: (.+)\]\n/.exec(brief)[1], "utf8");
+    return { outcome: "done", value: { done: false, title: "Export", task: "Export orders", note: "", decisions: ["Pick a currency"] } };
+  });
+  T3.runs = () => Effect.succeed(runs);
+  T3.start = fakeStart(({ name }, input, { key }) => {
+    if (name === "program") return { runId: "next" };
+    assert.equal(name, "epic");
+    const { worktrees, parent } = input;
+    assert.deepEqual([input.project, input.base, input.push, input.ciCycles], [project, branch, false, 5]);
+    assert.equal(input.settings.roles.reviewer.model, "sonnet");
+    assert.deepEqual([parent.run, parent.tag, parent.key, key], ["parent", "m1", key, "parent/m1"]);
+    assert.match(parent.plan, /merge automatically[^]*Pick a currency/);
+    task.parent = input.issue;
+    hub.issues.set(task.url, task);
+    for (const [name, path] of Object.entries(worktrees)) {
+      assert.equal(parent.heads[name], git(path, "rev-parse", "HEAD"));
+      git(path, "switch", "-qc", "epic/e1");
+      git(path, "commit", "-q", "--allow-empty", "-m", "export");
+      heads[name] = git(path, "rev-parse", "HEAD");
+    }
+    const row = (repo, path, issue) => ({ repo, path, worktree: worktrees[repo], head: heads[repo], issue, pull: null });
+    records.set("run-results/e1", { disposition: "passed", outcome: "the loops passed", branch: "epic/e1", summary: "The whole summary",
+      brief: { done: "Orders can be exported", owner: [] }, repos: [row("api", api, task.url), row("platform", project, null)] });
+    runs.push({ id: "e1", title: "Export", workflow: name, key, status: "completed", endedAt: "then" });
+    return { runId: "e1" };
+  });
+  const result = await history.run(program.body({ project, issue, goal: "Export orders", ciCycles: 5, roles: { reviewer: { model: "sonnet" } } }, { id: "parent" }));
+  commands.on = on;
+  assert.deepEqual([result.choice, result.next], ["merge", "next"]);
+  assert.equal(refs, `[refs]\napi = "${branch}"\n`);
+  for (const [name, path] of Object.entries({ platform: project, api })) {
+    assert.equal(git(`${path}.git`, "rev-parse", branch), heads[name]);
+    // The default branch is the owner's to move.
+    for (const at of [path, `${path}.git`]) assert.equal(git(at, "rev-parse", "main"), git(path, "rev-parse", "HEAD"));
+  }
+  assert.deepEqual(pushed, [project, api]);
+  assert.equal(task.stateReason, "COMPLETED");
+  assert.match(hub.issues.get(issue).comments.at(-1).body, /Orders can be exported/);
+  // A draft per repository. Neither closes the program's issue, and the member's closes its own task.
+  assert.deepEqual([...hub.pulls, ...service.pulls].map((p) => [p.isDraft, p.body.includes(`Part of ${issue}.`), p.body.includes(`Closes ${task.url}`)]),
+    [[true, true, false], [true, true, true]]);
+});
+
+// Recovery must shelve the edits of the interrupted build before the architect and the replacement loop read the work
+// that remains.
+test("a next build cut off on its own branch is shelved, and a replacement loop takes its work without a private word in public", async () => {
+  const s = await merged(true);
+  const { project, hub } = s;
+  const { worktree } = records.get("run-results/build");
   git(worktree, "switch", "-qc", "milestone/parent-m2");
-  writeFileSync(join(dir, "t3"), `#!/bin/sh
-case "$*" in
-  "workflow show interrupted --json") echo '{"run":{"status":"cancelled","endedAt":"then"},"steps":[{"name":"onEnd","status":"completed"}]}' ;;
-  "workflow show recovery --json") echo '{"run":{"endedAt":null}}' ;;
-  *) exit 1 ;;
-esac`);
+  Object.assign(commands.runs, { interrupted: ended, recovery: { run: { endedAt: null } } });
   T3.step = fakeStep((name, _, body) => name === "keep-answer-1" ? Effect.andThen(body, Effect.fail(new Error("cancel after answer"))) : body);
   T3.agent = fakeAgent(() => {
     writeFileSync(join(worktree, "unfinished"), "pending");
@@ -222,9 +294,9 @@ esac`);
     } };
   });
   T3.ask = () => Effect.succeed({ value: { choice: "answer", reason: "private-csv" } });
-  offline = true;
-  await assert.rejects(loop.body({ project: root, worktree, task: "Export orders" }, { id: "interrupted" }).run(), /cancel after answer/);
-  offline = false;
+  s.offline = true;
+  await assert.rejects(loop.body({ project, worktree, task: "Export orders" }, { id: "interrupted" }).run(), /cancel after answer/);
+  s.offline = false;
   // The program's run that was cut off had opened the milestone's issue.
   hub.issue(url + "/issues/3", { title: "Milestone 2: Finish", body: "<!-- t3 program parent m2 -->", viewerDidAuthor: true, parent: issue });
   const steps = [];
@@ -247,29 +319,27 @@ esac`);
   let stash, next;
   T3.agent = fakeAgent((name, { brief }) => {
     assert.equal(name, "milestone-1");
-    assert.equal(git(worktree, "branch", "--show-current"), "program/parent");
+    assert.equal(git(worktree, "branch", "--show-current"), branch);
     stash = git(worktree, "rev-parse", "stash");
     assert.match(brief, /Milestone 2 did not end/);
     assert.ok(brief.includes(stash));
-    assert.doesNotMatch(brief, /git stash apply|Who takes it over/);
+    assert.doesNotMatch(brief, /git stash apply/);
     assert.match(brief, /last detail.*Which file\?.*private-csv.*review-loop\/runs\/interrupted/s);
     return { outcome: "done", value: {
       done: false, title: "Finish", task: "Finish the export", note: "",
     } };
   });
   T3.start = fakeStart(({ name }, input, { key }) => {
-    assert.equal(name, "review-loop");
-    assert.equal(key, "parent/m2.2");
-    assert.equal(input.worktree, worktree);
-    assert.ok(input.begun.includes(stash));
-    for (const i of [0, 1, 2]) assert.ok(input.begun.includes("private-stand" + i));
-    assert.doesNotMatch(input.begun, /private-stand[34]/);
+    assert.deepEqual([name, key, input.worktree], ["review-loop", "parent/m2.2", worktree]);
+    const { begun } = input.parent;
+    assert.ok(begun.includes(stash));
+    for (const i of [0, 1, 2]) assert.ok(begun.includes("private-stand" + i));
+    assert.doesNotMatch(begun, /private-stand[34]/);
     assert.doesNotMatch(input.task, /private-/);
     next = input;
     return { runId: "replacement" };
   });
-  await assert.rejects(program.body({ root, goal: "Export orders", program: "parent", epic: { planReviewers: [] } },
-    { id: "recovery" }).run(), /cut at replacement build/);
+  await assert.rejects(program.body({ project, goal: "Export orders", program: "parent", planReviewers: [] }, { id: "recovery" }).run(), /cut at replacement build/);
   assert.deepEqual(steps.filter((n) => ["resume", "setup"].includes(n)), ["resume", "setup"]);
   assert.equal(next.issue, url + "/issues/3");
   hub.calls.length = 0;
@@ -280,7 +350,7 @@ esac`);
   T3.agent = fakeAgent((name, { brief }) => {
     if (name === "summary") {
       assert.doesNotMatch(brief, /private-stand|private-csv|last detail/);
-      return { outcome: "done", value: "Exported" };
+      return { outcome: "done", value: { summary: "Exported" } };
     }
     assert.match(brief, /Finish the export.*last detail.*private-csv/s);
     if (name === "coder-1") assert.match(brief, /git stash apply --index <stash>/);

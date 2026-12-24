@@ -13,11 +13,11 @@ export const t3Path = (...parts) => {
 
 export const runFiles = (id) => t3Path("workflow-files", id);
 export const ciLogs = (id) => join(runFiles(id), "ci");
-const scratch = (id) => join(runFiles(id), "scratch");
+export const scratchFolder = (id) => join(runFiles(id), "scratch");
 
 // The journal may point here until onEnd. Keep original evidence, logs and stand state outside.
 export const workingCopy = async (id, prefix) => {
-  const folder = scratch(id);
+  const folder = scratchFolder(id);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   return mkdtemp(join(folder, prefix));
 };
@@ -28,4 +28,4 @@ export const inputFile = (runId, text) => tryPromise(async () => {
   return path;
 });
 
-export const discardCopies = (id) => tryPromise(() => rm(scratch(id), { recursive: true, force: true }));
+export const discardCopies = (id) => tryPromise(() => rm(scratchFolder(id), { recursive: true, force: true }));

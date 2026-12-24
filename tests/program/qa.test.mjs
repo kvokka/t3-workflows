@@ -1,305 +1,265 @@
-// QA files go through git commit and push. A retry replays T3's journal, including the QA verdict.
+// QA of a milestone: its result, the evidence it leaves and the way of that evidence to GitHub, through `git commit` with
+// the hooks of the machine and `git push`, also when a capture, a push or a comment fails.
 import assert from "node:assert/strict";
-import { copyFileSync, chmodSync, mkdirSync, symlinkSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, test } from "node:test";
-import { fromText } from "../../workflows/src/engine/step.mjs";
-import { commands, git, records, refused, replay, threadShow, validate } from "../support/runtime.mjs";
-import { fakeGitHub } from "../support/github.mjs";
+import { test } from "node:test";
+import { commands, git, records, refused, validate } from "../support/runtime.mjs";
+import { scenarios, stand, states, URL } from "../support/stand.mjs";
 
-const tmp = mkdtempSync(join(tmpdir(), "qa-"));
-after(() => rmSync(tmp, { recursive: true, force: true }));
-const root = join(tmp, "o", "product");
-const origin = join(tmp, "o", "product.git");
-const url = "https://github.com/o/product";
-Object.assign(process.env, {
-  HOME: tmp, TMPDIR: join(tmp, "tmp"), XDG_CONFIG_HOME: join(tmp, ".config"), GIT_CONFIG_GLOBAL: join(tmp, ".gitconfig"), GIT_AUTHOR_NAME: "QA", GIT_AUTHOR_EMAIL: "qa@example.org",
-  GIT_COMMITTER_NAME: "QA", GIT_COMMITTER_EMAIL: "qa@example.org",
-});
-mkdirSync(process.env.TMPDIR);
-let statuses = 0;
-let pushes = 0;
-let attempts = 0;
-let saving = true;
-commands.on = (file, args, options) => {
-  if (file === "git" && options.cwd === root && args.includes("status")) statuses++;
-  if (file === "git" && args[0] === "push") pushes++;
-  if (!threadShow(file, args) || !saving) return;
-  assert.equal(args[2], "qa-1-1");
-  return { thread: { threadId: args[2], status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "saving" }] } };
+const { fromText } = await import("../../workflows/src/engine/step.mjs");
+const { commitEvidence } = await import("../../workflows/src/evidence/publish.mjs");
+const { evidence, qaResult } = await import("../../workflows/src/program/qa.mjs");
+
+const BRANCH = "qa/p/m1-1";
+// A milestone whose plan has one check, on a stand that writes each start and stop to a file and lacks a prerequisite
+// once the file `blocked` is there, and what is published of it.
+const looked = (t) => {
+  const s = stand(t);
+  const [events, blocked] = ["events", "blocked"].map((name) => join(s.dir, name));
+  const at = s.milestone(1, { qa: scenarios }, { "stack-up": `test ! -e '${blocked}' || exit 75; echo up >> '${events}'`, "stack-down": `echo down >> '${events}'` });
+  const origin = `${s.root}.git`;
+  return {
+    s, at, origin, blocked,
+    events: () => readFileSync(events, "utf8").trim().split("\n"),
+    folder: (name) => /file under `([^`]+)`/.exec(s.briefs[name])[1],
+    sent: () => git(origin, "branch", "--list", BRANCH) !== "",
+    report: () => s.hub.issues.get(at.c.ticket).comments.at(-1).body,
+  };
 };
-// GitHub refuses the first delivery of one QA report, then takes it and loses its reply.
-const hub = fakeGitHub(url);
-hub.on = (args, go) => {
-  if (!args.at(-1).endsWith("<!-- t3 program demo m10 qa-1 -->")) return go();
-  return ++attempts === 1 ? refused("rejected") : (go(), refused("reply lost"));
+// The evidence is one commit with that file alone, and the report on the milestone's issue links to it.
+const assertPublished = ({ s, origin, report }, file = "export.txt") => {
+  const head = git(origin, "rev-parse", BRANCH);
+  assert.equal(git(origin, "log", "--format=%s", BRANCH), `test(qa): attach evidence for ${BRANCH}`);
+  assert.equal(git(origin, "ls-tree", "-r", "--name-only", BRANCH), file);
+  assert.equal(git(origin, "cat-file", "-s", `${BRANCH}:${file}`), "4");
+  assert.ok(report().includes(`[${file}](${URL}/blob/${head}/${file})`));
+  assert.ok(report().includes(`[QA evidence](${URL}/tree/${head})`));
+  assert.ok(!report().includes(s.dir));
 };
-const comments = hub.written;
+const unreachable = (s) => s.git("remote", "set-url", "origin", join(s.dir, "o", "missing.git"));
+const reachable = (s) => s.git("remote", "set-url", "origin", `${s.root}.git`);
 
-const history = replay();
-const { step } = T3;
-const sessions = new Map();
-T3.agent = history.agent((name, { brief, returns }) => {
-  const [folder] = brief.split("\n");
-  assert.ok(!sessions.has(name), `QA ran twice: ${name}`);
-  sessions.set(name, folder);
-  writeFileSync(join(folder, "other.txt"), "unrelated\n");
-  if (name === "qa-2-1-recapture") assert.match(brief, /ENOENT.*export\.txt/);
-  if (!/^qa-(2|7|8|9)-1$/.test(name)) {
-    const data = name.startsWith("qa-5-") ? "short" : name === "qa-6-1" ? "export  \n" : "exported\n";
-    writeFileSync(join(folder, "export.txt"), data);
-  }
-  const checks = [{ id: "export", expected: "Export", state: "pass", seen: "Row exported", shot: "export.txt", bytes: 9 }];
-  if (["qa-9-1", "qa-11-1"].includes(name)) checks[0].state = "fail";
-  for (const shot of ["../outside.png", "", ".git/hook", "sub/.pre-commit-config.yaml"])
-    assert.match(validate(returns, { report: "", checks: [{ ...checks[0], shot }] }), /under/);
-  if (name === "qa-8-1-recapture") Object.assign(checks[0], { state: "blocked", shot: "", bytes: 0 });
-  const report = name === "qa-10-1" ? "Checked CSV. ".repeat(5000) : "Checked CSV";
-  return { outcome: "done", value: { report, checks } };
-});
-const { stopStands } = await import("../../workflows/src/program/stack.mjs");
-const { settle } = await import("../../workflows/src/program/merge.mjs");
-const { checkOf } = await import("../../workflows/src/program/stand.mjs");
-const { qaResult, evidence, commitEvidence } = await import("../../workflows/src/program/evidence.mjs");
-
-if (process.env.T3_TEST_HOOKS) {
-  const hooks = join(tmp, ".config/git/hooks");
-  const config = join(tmp, ".config/pre-commit");
-  mkdirSync(hooks, { recursive: true });
-  mkdirSync(config, { recursive: true });
-  const managed = (file) => new URL("../../../dot_config/" + file, import.meta.url);
-  copyFileSync(managed("git/hooks/executable_pre-commit"), join(hooks, "pre-commit"));
-  chmodSync(join(hooks, "pre-commit"), 0o755);
-  symlinkSync("pre-commit", join(hooks, "commit-msg"));
-  copyFileSync(managed("pre-commit/pre-commit-config.yaml"), join(config, "pre-commit-config.yaml"));
-  writeFileSync(join(tmp, ".gitconfig"), `[core]\n\thooksPath = ${hooks}\n`);
-  process.env.GOFLAGS = "-modcacherw"; // prek builds the scanner with Go, whose read-only module cache under this HOME no cleanup removes
-}
-git(tmp, "init", "--bare", "-q", origin);
-const branch = "epic/demo";
-git(tmp, "init", "-qb", branch, root);
-git(root, "remote", "add", "origin", origin);
-git(root, "commit", "-qm", "test: base", "--allow-empty");
-git(root, "branch", "program/demo");
-const scripts = [
-  { name: "ci", command: "true" },
-  { name: "stack-up", command: 'test ! -f "$HOME/blocked" || exit 75; test -d "$EPIC_STATE" && echo up >> "$HOME/events"' },
-  { name: "stack-down", command: 'echo down >> "$HOME/events"' },
-];
-writeFileSync(join(root, "t3.json"), JSON.stringify({ scripts }) + "\n");
-git(root, "add", "t3.json");
-git(root, "commit", "-qm", "test: prepare stand");
-const stored = { branch, disposition: "passed", repos: [{ repo: "root", path: root, head: git(root, "rev-parse", "HEAD") }] };
-const context = (n) => ({
-  input: { root }, branch: "program/demo", id: "demo", run: { id: `run${n}` }, n, m: `m${n}`, prompts: { qa: "{{evidence}}" },
-  issue: `${url}/issues/1`, ticket: `${url}/issues/2`, milestone: { title: "CSV", qa: [{ id: "export", action: "Export" }] },
-  setup: { places: { root }, repos: {} }, heads: [], shows: [],
-});
-const check = (n) => history.run(checkOf(context(n), {}, stored));
-const folder = (n) => join(tmp, ".t3/workflow-files", `run${n}`, "epic-demo", `${n}-1`);
-const verify = (n) => {
-  const ref = `qa/demo/m${n}-1`;
-  const head = git(origin, "rev-parse", ref);
-  assert.equal(git(origin, "log", "-1", "--format=%s", ref), `test(qa): attach evidence for ${ref}`);
-  assert.equal(git(origin, "ls-tree", "--name-only", ref), "export.txt");
-  assert.equal(git(origin, "show", `${ref}:export.txt`), "exported");
-  assert.ok(comments.at(-1).body.includes(`[export.txt](${url}/blob/${head}/export.txt)`));
-  assert.ok(!comments.at(-1).body.includes(tmp));
-  assert.ok(sessions.has(`qa-${n}-1`));
-};
-const pass = { id: "A", expected: "Export", seen: "CSV", state: "pass", shot: "a.txt", bytes: 15 };
-let restored;
-
-test("a result that arrives before the last writer of its evidence has finished waits for that session, and only then is the evidence pushed and linked", async () => {
-  await assert.rejects(check(1), /Agent stop unconfirmed.*qa-1-1/);
-  assert.ok(history.journal.has("qa-1-1"));
-  for (const step of ["qa-end-1-1", "shots-1-1"]) assert.ok(!history.journal.has(step));
-  assert.equal(pushes, 0);
-  assert.equal(readFileSync(join(tmp, "events"), "utf8"), "up\n");
-  saving = false;
-  assert.equal((await check(1)).failed, false);
-  assert.ok(history.journal.has("qa-1-1/idle"));
-  verify(1);
-  // No repair to accept or images to build. Check configuration, startup and both QA boundaries.
+test("a result that arrives before its evidence is saved waits for that session, and only then is the evidence pushed and linked", async (t) => {
+  const qa = looked(t);
+  const { s, at, events, sent } = qa;
+  let statuses = 0;
+  commands.on = (file, args, { cwd }) => { if (file === "git" && cwd === s.root && args.includes("status")) statuses++; };
+  commands.threads["qa-1-1"] = { threadId: "qa-1-1", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "saving" }] };
+  await assert.rejects(s.check(at), /Agent stop unconfirmed.*qa-1-1/);
+  assert.match(s.briefs["qa-1-1"], /^\[EP: utility\]\n/);
+  assert.ok(s.journal.has("qa-1-1"));
+  for (const step of ["qa-end-1-1", "shots-1-1"]) assert.ok(!s.journal.has(step));
+  assert.ok(!sent());
+  delete commands.threads["qa-1-1"];
+  s.restart();
+  assert.equal((await s.check(at)).failed, false);
+  assertPublished(qa);
+  assert.deepEqual(events(), ["up"]);
+  // The checkout is checked at the configuration of the stand, at its start and on both sides of QA.
   assert.equal(statuses, 4);
-  assert.ok(!history.journal.has("heads-1-1") && !history.journal.has("stand-build-1-1"));
-  await stopStands("run1").run();
 });
 
-test("an evidence file that is missing is captured again by a new session in a new folder", async () => {
-  history.journal.clear();
-  assert.equal((await check(2)).failed, false);
-  verify(2);
-  assert.match(history.journal.get("shots-2-1").reason, /ENOENT.*export\.txt/);
-  assert.equal(existsSync(join(folder(2), "export.txt")), false);
-  assert.equal(existsSync(join(folder(2), ".git")), false);
-  const fresh = sessions.get("qa-2-1-recapture");
-  assert.ok(history.journal.has("qa-2-1-recapture/idle"));
-  assert.notEqual(fresh, folder(2));
-  assert.equal(readFileSync(join(fresh, "export.txt"), "utf8"), "exported\n");
-  assert.doesNotMatch(comments.at(-1).body, /ENOENT/);
-  await stopStands("run2").run();
+test("an evidence file that is missing is captured again by a new session in a new folder", async (t) => {
+  const qa = looked(t);
+  const { s, at, folder, report } = qa;
+  s.qa = (at, name) => {
+    writeFileSync(join(at, "other.txt"), "unrelated\n");
+    if (name === "qa-1-1") rmSync(join(at, "export.txt"));
+    return states("pass");
+  };
+  assert.equal((await s.check(at)).failed, false);
+  assertPublished(qa);
+  assert.match(s.journal.get("shots-1-1").reason, /ENOENT.*export\.txt/);
+  assert.match(s.briefs["qa-1-1-recapture"], /ENOENT.*export\.txt/);
+  assert.doesNotMatch(report(), /ENOENT/);
+  const [first, second] = [folder("qa-1-1"), folder("qa-1-1-recapture")];
+  assert.notEqual(first, second);
+  for (const name of ["export.txt", ".git"]) assert.ok(!existsSync(join(first, name)));
+  assert.equal(readFileSync(join(second, "export.txt"), "utf8"), "CSV\n");
 });
 
-test("a push of the evidence that failed is sent again from the saved commit: without its tag, and without what changed after QA", async () => {
-  history.journal.clear();
-  git(root, "remote", "set-url", "origin", join(tmp, "o", "missing.git"));
-  await assert.rejects(check(3), /git push.*missing\.git/);
-  assert.equal(records.has("stands/run3/demo"), false);
-  const { path, head: saved } = fromText(history.journal.get("commit-shots-3-1").value);
-  rmSync(process.env.TMPDIR, { recursive: true });
-  mkdirSync(process.env.TMPDIR);
-  assert.notEqual(path, folder(3));
+test("a push of the evidence that failed is sent again from the saved commit: without its tags, and without what changed after QA", async (t) => {
+  const qa = looked(t);
+  const { s, at, origin, events, folder } = qa;
+  const temporary = join(s.dir, "tmp");
+  const { TMPDIR } = process.env;
+  t.after(() => TMPDIR === undefined ? delete process.env.TMPDIR : process.env.TMPDIR = TMPDIR);
+  mkdirSync(process.env.TMPDIR = temporary);
+  unreachable(s);
+  await assert.rejects(s.check(at), /git push.*missing\.git/);
+  assert.ok(!records.has("stands/run1/p-m1"));
+  // The run goes on in a new container, whose temporary directory is empty.
+  rmSync(temporary, { recursive: true });
+  mkdirSync(temporary);
+  const { path, head } = fromText(s.journal.get("commit-shots-1-1").value);
   git(path, "config", "push.followTags", "true");
   git(path, "tag", "-am", "local", "local");
-  writeFileSync(join(folder(3), "export.txt"), "changed after QA\n");
-  git(root, "remote", "set-url", "origin", origin);
-  restored = await check(3);
-  assert.equal(restored.shown, null);
-  verify(3);
-  assert.equal(git(origin, "rev-parse", "qa/demo/m3-1"), saved);
+  writeFileSync(join(folder("qa-1-1"), "export.txt"), "changed after QA\n");
+  reachable(s);
+  s.restart();
+  assert.equal((await s.check(at)).shown, null);
+  assertPublished(qa);
+  assert.equal(git(origin, "rev-parse", BRANCH), head);
   assert.equal(git(origin, "tag"), "");
-  assert.equal(existsSync(path), false);
-  assert.equal(readFileSync(join(tmp, "events"), "utf8"), "up\ndown\n".repeat(3));
-
-  assert.equal(sessions.size, 4);
+  assert.ok(!existsSync(path));
+  assert.deepEqual(events(), ["up", "down"]);
 });
 
-test("a second bad capture stops automatic acceptance, and a replay cannot extend the budget", async () => {
-  history.journal.clear();
-  for (let i = 0; i < 2; i++) {
-    const rejected = await check(5);
-    assert.equal(rejected.stored.disposition, "stopped");
-    assert.match(rejected.stored.outcome, /QA evidence rejected again/);
-    assert.equal(records.has("stands/run5/demo"), false);
-    assert.equal(git(origin, "branch", "--list", "qa/demo/m5-1"), "");
+test("a second bad capture ends the check, and a replay cannot extend the budget", async (t) => {
+  const { s, at, folder, sent, report } = looked(t);
+  s.qa = (at) => {
+    writeFileSync(join(at, "export.txt"), "short");
+    return states("pass");
+  };
+  for (let pass = 0; pass < 2; pass++) {
+    s.restart();
+    const { stored } = await s.check(at);
+    assert.equal(stored.disposition, "stopped");
+    assert.match(stored.outcome, /QA evidence rejected again/);
+    assert.ok(!records.has("stands/run1/p-m1"));
+    assert.ok(!sent());
   }
-  assert.equal(sessions.size, 6);
-  for (const suffix of ["", "-recapture"]) {
-    assert.match(history.journal.get(`shots-5-1${suffix}`).reason, /size changed/);
-    assert.equal(readFileSync(join(sessions.get(`qa-5-1${suffix}`), "export.txt"), "utf8"), "short");
+  const sessions = ["qa-1-1", "qa-1-1-recapture"];
+  assert.deepEqual(Object.keys(s.briefs), sessions);
+  for (const name of sessions) {
+    assert.match(s.journal.get(name.replace("qa", "shots")).reason, /size changed/);
+    assert.equal(readFileSync(join(folder(name), "export.txt"), "utf8"), "short");
   }
-  assert.doesNotMatch(comments.at(-1).body, /size changed/);
+  assert.doesNotMatch(report(), /size changed/);
 });
 
-test("after a refused comment and a lost reply to the next one, a resume finds the report by its marker, and the evidence is pushed once", async () => {
-  history.journal.clear();
-  const before = pushes;
-  await assert.rejects(check(10), /reply lost/);
-  assert.match(history.journal.get("gh-qa-10-1").reason, /rejected/);
-  assert.ok(!records.has("stands/run10/demo"));
-  const sent = git(origin, "rev-parse", "qa/demo/m10-1");
-  assert.equal((await check(10)).shown, null);
-  assert.equal(pushes, before + 1);
-  assert.equal(attempts, 2);
-  assert.ok(sessions.has("qa-10-1"));
-  assert.match(comments.at(-1).body, /text shortened/);
-  assert.ok(comments.at(-1).body.includes(`[QA evidence](${url}/tree/${sent})`));
+test("after a refused comment and a lost reply to the next one, a resume finds the report by its marker, and the evidence is pushed once", async (t) => {
+  const qa = looked(t);
+  const { s, at, report } = qa;
+  let pushes = 0, attempts = 0;
+  commands.on = (file, args) => { if (file === "git" && args[0] === "push") pushes++; };
+  s.hub.on = (args, go) => {
+    if (!args.at(-1).endsWith("<!-- t3 program p m1 qa-1 -->")) return go();
+    return ++attempts === 1 ? refused("rejected") : (go(), refused("reply lost"));
+  };
+  s.report = "Checked the CSV. ".repeat(5000);
+  await assert.rejects(s.check(at), /reply lost/);
+  assert.match(s.journal.get("gh-qa-1-1").reason, /rejected/);
+  assert.ok(!records.has("stands/run1/p-m1"));
+  s.restart();
+  assert.equal((await s.check(at)).shown, null);
+  assert.deepEqual([pushes, attempts], [1, 2]);
+  assert.equal(s.hub.written.filter((c) => /QA 1 of milestone 1/.test(c.body)).length, 1);
+  // The start of a long report holds the link to every file.
+  assert.match(report(), /text shortened/);
+  assert.ok(report().includes(`[QA evidence](${URL}/tree/${git(`${s.root}.git`, "rev-parse", BRANCH)})`));
 });
 
-test("a delivery that failed stopped the stand: the milestone QA sends back has none left to stop", async () => {
-  history.journal.clear();
-  git(root, "remote", "set-url", "origin", join(tmp, "o", "missing.git"));
+test("a delivery that failed stopped the stand: a milestone QA sends back has none left to stop", async (t) => {
+  const { s, at, events } = looked(t);
+  s.qa = states("fail");
   let builds = 0;
-  const sentBack = () => history.run(checkOf(context(11), {}, stored, () => Effect.sync(() => (builds++, { built: {}, stored: null }))));
-  await assert.rejects(sentBack(), /git push.*missing\.git/);
-  git(root, "remote", "set-url", "origin", origin);
-  assert.equal((await sentBack()).stored, null);
+  const check = () => s.check(at, () => Effect.sync(() => (builds++, { built: { runId: "again" }, stored: null })));
+  unreachable(s);
+  await assert.rejects(check(), /git push.*missing\.git/);
+  reachable(s);
+  s.restart();
+  assert.equal((await check()).stored, null);
   assert.equal(builds, 1);
-  assert.ok(history.journal.has("stand-down-gh-shots-11-1") && !history.journal.has("stand-down-11-1"));
+  assert.deepEqual(events(), ["up", "down"]);
+  assert.ok(s.journal.has("stand-down-gh-shots-1-1") && !s.journal.has("stand-down-1-1"));
 });
 
-test("a capture that is missing cannot turn a check that was made into a skip, or erase a failure", async () => {
-  for (const n of [8, 9]) {
-    history.journal.clear();
-    const rejected = await check(n);
-    assert.equal(rejected.stored.disposition, "stopped");
-    assert.match(rejected.stored.outcome, /could not reproduce/);
-    assert.equal(git(origin, "branch", "--list", `qa/demo/m${n}-1`), "");
-  }
+for (const [first, second] of [["pass", "blocked"], ["fail", "pass"]]) {
+  test(`a check that said ${first} and lost its capture cannot become ${second} in the next one`, async (t) => {
+    const { s, at, sent } = looked(t);
+    s.qa = (folder, name) => {
+      if (name !== "qa-1-1") return states(second);
+      rmSync(join(folder, "export.txt"));
+      return states(first);
+    };
+    const { stored } = await s.check(at);
+    assert.equal(stored.disposition, "stopped");
+    assert.match(stored.outcome, /could not reproduce/);
+    assert.ok(!sent());
+  });
+}
+
+// The person who runs the workflows can have hooks for every repository of the machine.
+for (const [what, file, reason] of [["refuses", "refused.txt", /trailing space in refused\.txt/], ["rewrites", "rewritten.txt", /Git changed evidence/]]) {
+  test(`evidence a Git hook ${what} is captured again, and the first capture stays as it was`, async (t) => {
+    const qa = looked(t);
+    const { s, at, folder } = qa;
+    const hooks = join(s.dir, "hooks");
+    mkdirSync(hooks);
+    writeFileSync(join(hooks, "pre-commit"), `#!/bin/sh
+      if grep -s ' $' refused.txt; then echo 'trailing space in refused.txt' >&2; exit 1; fi
+      if test -f rewritten.txt; then sed -i 's/ *$//' rewritten.txt && git add rewritten.txt; fi
+    `, { mode: 0o755 });
+    git(s.dir, "config", "--global", "core.hooksPath", hooks);
+    s.qa = (folder, name) => {
+      const text = name === "qa-1-1" ? "CSV  \n" : "CSV\n";
+      writeFileSync(join(folder, file), text);
+      return [{ ...states("pass")[0], shot: file, bytes: text.length }];
+    };
+    assert.equal((await s.check(at)).failed, false);
+    assert.match(s.journal.get("commit-shots-1-1").reason, reason);
+    assertPublished(qa, file);
+    assert.equal(readFileSync(join(folder("qa-1-1"), file), "utf8"), "CSV  \n");
+  });
+}
+
+test("a new capture checks every worktree again before its session starts", async (t) => {
+  const { s, at } = looked(t);
+  s.qa = (folder) => (rmSync(join(folder, "export.txt")), states("pass"));
+  s.before["qa-start-1-1-recapture"] = () => writeFileSync(join(s.root, "dirty"), "");
+  await assert.rejects(s.check(at), /Expected a clean milestone/);
+  assert.deepEqual(Object.keys(s.briefs), ["qa-1-1"]);
 });
 
-test("with the managed Git hooks, evidence a hook refuses or rewrites is captured again, and the first capture stays as it was", { skip: !process.env.T3_TEST_HOOKS }, async () => {
-  history.journal.clear();
-  await check(6);
-  verify(6);
-  assert.match(history.journal.get("commit-shots-6-1").reason, /Git changed evidence|trailing whitespace/i);
-  assert.equal(readFileSync(join(folder(6), "export.txt"), "utf8"), "export  \n");
-  assert.ok(sessions.has("qa-6-1-recapture"));
-  await stopStands("run6").run();
+test("a preview that lacks a prerequisite after a failed delivery pins the retry to the commits QA saw", async (t) => {
+  const { s, at, blocked } = looked(t);
+  at.c.input.autoMerge = false;
+  unreachable(s);
+  await assert.rejects(s.check(at), /missing\.git/);
+  reachable(s);
+  s.restart();
+  const end = await s.check(at);
+  assert.equal(end.shown, null);
+  writeFileSync(blocked, "");
+  const { choice, pinned } = await s.settle(at, end, (spec) => {
+    assert.match(spec.why, /stack-up.*75/);
+    return "again";
+  });
+  assert.equal(choice, "again");
+  s.commit("moved", "during the question");
+  await assert.rejects(s.check(at, null, { ...end.next, pinned }), /Expected a clean milestone/);
+  assert.deepEqual(Object.keys(s.briefs), ["qa-1-1"]);
 });
 
-test("a new capture checks every worktree again before its session starts", async () => {
-  history.journal.clear();
-  T3.step = Object.assign((name, options, body) => {
-    if (name === "qa-start-7-1-recapture") writeFileSync(join(root, "dirty"), "");
-    return step(name, options, body);
-  }, { try: step.try });
-  await assert.rejects(check(7), /Expected a clean epic/);
-  assert.ok(!sessions.has("qa-7-1-recapture"));
-  T3.step = step;
-  rmSync(join(root, "dirty"));
-  await stopStands("run7").run();
-});
-
-test("the delivery above stopped QA's stand: a start that exits 75 at the preview pins the retry too, which refuses a branch that moved during the question", async () => {
-  history.journal.clear();
-  const count = sessions.size;
-  writeFileSync(join(tmp, "blocked"), "");
-  const c = context(3);
-  c.input.autoMerge = false;
-  const decision = await settle({
-    ...c, ...restored, passed: true, fell: false, round: 0,
-    publish: () => Effect.succeed(""), status: () => Effect.void,
-    asking: (_, spec) => {
-      assert.match(spec.why, /stack-up.*75/);
-      return Effect.succeed({ value: { choice: "again" } });
-    },
-  }).run();
-  assert.equal(decision.choice, "again");
-  git(root, "commit", "--allow-empty", "-qm", "test: move the branch during the question");
-  await assert.rejects(checkOf(c, {}, stored, null, { ...restored.next, pinned: decision.pinned }).run(), /Expected a clean epic/);
-  assert.equal(sessions.size, count);
-});
-
-test("a check paused after the configuration of its stand does not reach the script once an unreviewed commit is there", async () => {
-  history.journal.clear();
-  T3.step = Object.assign((name, options, body) =>
-    name === "stand-up-4-1" ? Effect.fail(new Error("paused")) : step(name, options, body), { try: step.try });
-  const fourth = { ...stored, repos: [{ repo: "root", head: git(root, "rev-parse", "HEAD") }] };
-  const again = () => history.run(checkOf(context(4), {}, fourth));
-  await assert.rejects(again(), /paused/);
-  assert.ok(history.journal.has("stack-4-1"));
-  T3.step = step;
-  git(root, "commit", "--allow-empty", "-qm", "test: new commit while paused");
-  await assert.rejects(again(), /Expected a clean epic/);
-  assert.ok(!records.has("stands/run4/demo"));
-});
-
-test("the result of QA holds one check per planned id, each with an evidence file of its own under the folder and within 500 KiB", async () => {
-  const result = qaResult([{ id: "A" }, { id: "B" }], tmp);
-  const validateChecks = (checks) => validate(result, { report: "", checks });
+test("the result of QA holds one check per planned id, each with an evidence file of its own under the folder and within 500 KiB", () => {
+  const folder = "/evidence";
+  const result = qaResult([{ id: "A" }, { id: "B" }], folder);
+  const said = (...checks) => validate(result, { report: "", checks });
+  const pass = { id: "A", expected: "Export", seen: "CSV", state: "pass", shot: "a.txt", bytes: 15 };
   const blocked = { id: "B", expected: "Import", seen: "No address", state: "blocked", shot: "", bytes: 0 };
-  for (const checks of [[], [pass], [pass, pass], [pass, { ...blocked, id: "C" }]])
-    assert.match(validateChecks(checks), /per planned id/);
-  assert.equal(validateChecks([pass, blocked]), true);
-  assert.equal(validateChecks([{ ...blocked, id: "A" }, blocked]), true);
-  assert.equal(validateChecks([pass, { ...pass, id: "B", shot: "b.txt" }]), true);
-  for (const shot of ["a.txt", "./a.txt", "sub/../a.txt", join(tmp, "a.txt")])
-    assert.match(validateChecks([pass, { ...pass, id: "B", shot }]), /separate evidence file/);
-  assert.match(validateChecks([pass, { ...blocked, state: "fail" }]), /under/);
-  assert.match(validateChecks([{ ...pass, bytes: 501 * 1024 }, blocked]), /500 KiB/);
-  await assert.rejects(evidence(tmp, [{ ...pass, shot: "missing.txt" }]).run(), /ENOENT/);
-  writeFileSync(join(tmp, "large.png"), Buffer.alloc(501 * 1024));
-  await assert.rejects(evidence(tmp, [{ ...pass, shot: "large.png" }]).run(), /exceeds 500 KiB/);
+  for (const checks of [[], [pass], [pass, pass], [pass, { ...blocked, id: "C" }]]) assert.match(said(...checks), /per planned id/);
+  assert.equal(said(pass, blocked), true);
+  assert.equal(said({ ...blocked, id: "A" }, blocked), true);
+  assert.equal(said(pass, { ...pass, id: "B", shot: "b.txt" }), true);
+  for (const shot of ["a.txt", "./a.txt", "sub/../a.txt", `${folder}/a.txt`])
+    assert.match(said(pass, { ...pass, id: "B", shot }), /separate evidence file/);
+  for (const shot of ["../outside.png", "", ".git/hook", "sub/.pre-commit-config.yaml"])
+    assert.match(said({ ...pass, shot }, blocked), /under/);
+  assert.match(said(pass, { ...blocked, state: "fail" }), /under/);
+  assert.match(said({ ...pass, bytes: 501 * 1024 }, blocked), /500 KiB/);
 });
 
-test("evidence that changed after it was read is not committed", async () => {
-  const output = join(tmp, "a.txt");
+test("evidence that is missing, too large or changed after it was read is not committed", async (t) => {
+  const { dir } = stand(t);
+  const check = (shot, bytes = 15) => [{ id: "A", state: "pass", shot, bytes }];
+  await assert.rejects(evidence(dir, check("missing.txt")).run(), /ENOENT/);
+  writeFileSync(join(dir, "large.png"), Buffer.alloc(501 * 1024));
+  await assert.rejects(evidence(dir, check("large.png")).run(), /exceeds 500 KiB/);
   const text = "output   \nwas  ";
-  writeFileSync(output, text);
-  const hashes = await evidence(tmp, [{ ...pass, bytes: text.length }]).run();
-  writeFileSync(output, "different");
-  await assert.rejects(commitEvidence("test", tmp, hashes, "qa/demo/m4").run(), /original changed/);
+  writeFileSync(join(dir, "a.txt"), text);
+  const hashes = await evidence(dir, check("a.txt", text.length)).run();
+  writeFileSync(join(dir, "a.txt"), "different");
+  await assert.rejects(commitEvidence("test", dir, hashes, "qa/p/m4").run(), /original changed/);
 });

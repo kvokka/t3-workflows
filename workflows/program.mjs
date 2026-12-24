@@ -3,36 +3,46 @@
 // run, and it is merged into the program's branches `program/<id>` or dropped on the owner's word. Then the run of the
 // next one starts, unless the program ends there.
 //
-//   t3 workflow start program --key <unique> --input '{"root":"/abs/root","thread":"<id>","goal":"PRD.md"}'
+//   t3 workflow start program --key <unique> --input '{"project":"/abs/project","thread":"<id>","goal":"PRD.md"}'
 //
-// Its design and its input: program/README.md. What the workflows share: README.md.
-import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
+// How it works and its input: docs/program.md.
+import { exec } from "./src/engine/exec.mjs";
+import { cancellation, forgetAddress, publicStep } from "./src/engine/links.mjs";
+import { notify, pendingNotice } from "./src/engine/notices.mjs";
+import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
+import { bullets } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
-import { isAbsolute } from "node:path";
-import { goalPath } from "./src/project/map.mjs";
-import { fileURLToPath } from "node:url";
+import { comment } from "./src/github/comments.mjs";
+import { marker } from "./src/github/gh.mjs";
+import { abandon, sign } from "./src/github/issues.mjs";
 import { markerLine } from "./src/github/markers.mjs";
-import { ASKS, cancelledPulls, forgetPulls, abandon, comment, marker, push, sign } from "./src/github/github.mjs";
-import { architect } from "./src/program/architect.mjs";
+import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
+import { ASKS } from "./src/github/questions.mjs";
+import { recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
-import { verifyGoal } from "./src/program/completion.mjs";
+import { architect } from "./src/program/architect.mjs";
 import { buildOf } from "./src/program/build.mjs";
+import { verifyGoal } from "./src/program/completion.mjs";
 import { reporting } from "./src/program/github.mjs";
 import { cancelIssue, milestoneIssue, programIssue, programName } from "./src/program/issue.mjs";
-import { PROGRAM, Payload, Setup, tagOf } from "./src/program/keys.mjs";
-import { cancelHandoff, stopUrl, successorKey } from "./src/program/stop.mjs";
+import { Payload, ProgramInput, Setup, tagOf } from "./src/program/keys.mjs";
 import { closeAll, settle } from "./src/program/merge.mjs";
-import { checkOf } from "./src/program/stand.mjs";
-import { release } from "./src/runs/ownership.mjs";
-import { setupOf } from "./src/program/places.mjs";
+import { refsOf, setupOf } from "./src/program/places.mjs";
+import { endStuck, Resume, resumeOf } from "./src/program/resume.mjs";
 import { stopOnCancel } from "./src/program/stack.mjs";
-import { Resume, endStuck, resumeOf } from "./src/program/resume.mjs";
+import { checkOf } from "./src/program/stand.mjs";
+import { cancelHandoff, stopUrl, successorKey } from "./src/program/stop.mjs";
+import { goalPath, ROADMAP } from "./src/project/goal.mjs";
+import { PLATFORM } from "./src/project/platform.mjs";
+import { checkPresets } from "./src/project/principles.mjs";
+import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
-import { bullets, readPrompts } from "./src/sessions/prompts.mjs";
-import { finishWork, startRun } from "./src/runs/runs.mjs";
-import { cancellation, exec, notify, publicStep, pendingNotice } from "./src/engine/shell.mjs";
-import { recordRestart, remember } from "./src/github/saved-input.mjs";
-import { READ_RETRY, step } from "./src/engine/step.mjs";
+import { finishWork, PROGRAM, startRun } from "./src/runs/runs.mjs";
+import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
+import { readPrompts } from "./src/sessions/prompts.mjs";
+import { settingsOf } from "./src/settings/run.mjs";
+import { isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const { workflow, stop, title, subject } = T3;
 const S = Schema;
@@ -47,13 +57,16 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         const id = input.program ?? end.id.slice(0, 8);
-        if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain ?? end.id, end.id);
+        if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain?.first ?? end.id, end.id);
         yield* finishWork(end, { children: true });
-        if (end.outcome !== "cancelled") return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
+        if (end.outcome !== "cancelled") {
+          forgetAddress(end.id);
+          return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
+        }
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopOnCancel(end.id);
         const issue = yield* cancelIssue(input, id);
-        const pulls = yield* cancelledPulls(input.root, end.id);
+        const pulls = yield* cancelledPulls(input.project, end.id);
         const text = (private_) =>
           `## The program's run \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\n` +
           "The run it waited for, if any, is cancelled with it. " +
@@ -61,50 +74,53 @@ export default workflow(
           `Cancellation leaves earlier merges in place. A new run given \`"program": "${id}"\` ` +
           (issue ? "finishes any pending close and " : "") + "plans the next unsettled milestone with the work begun." + pulls;
         if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-        if (issue) yield* comment(input.root, issue, marker("program", id, "cancelled", end.id), text(false));
+        if (issue) yield* comment(input.project, issue, marker("program", id, "cancelled", end.id), text(false));
         yield* forgetPulls(end.id);
+        forgetAddress(end.id); // last: the texts above link to it
       }),
   },
   (request, run) =>
     Effect.gen(function* () {
       const input = { ...request };
-      const invalid = invalidLimits({ ...input.epic, milestones: input.milestones });
+      const settings = yield* settingsOf(input, run);
+      const { identity } = settings.commands;
+      const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
       const id = input.program ?? run.id.slice(0, 8);
-      const chain = input.chain ?? run.id;
+      const chain = input.chain?.first ?? run.id;
       if (input.chain) {
         const asked = yield* step("handoff", { returns: S.NullOr(S.String) }, stopUrl(chain));
-        if (asked) return yield* stop(`The owner stopped the program before milestone ${input.milestone}. ${asked}`);
+        if (asked) return yield* stop(`The owner stopped the program before milestone ${input.chain.milestone}. ${asked}`);
       }
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;
       const name = yield* programName(input, id);
       if (!input.program && name?.file) input.goal = name.file;
-      else if (isAbsolute(input.goal.trim())) input.goal = goalPath(input.root, input.goal) ?? input.goal;
-      const source = { initialRoot: name?.initialRoot, goal: input.goal };
+      else if (isAbsolute(input.goal.trim())) input.goal = goalPath(input.project, input.goal) ?? input.goal;
+      const source = { start: name?.start, goal: input.goal, identity };
       if (input.thread) yield* subject({ threadId: input.thread });
       yield* T3.tags([tagOf(id)]);
-      const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id);
+      const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id, settings);
       const issue = read.url;
-      const going = input.program && input.milestone === undefined;
+      const going = input.program && !input.chain;
       // Recovery can stop before the owner's new settings reach the issue.
-      if (going) yield* recordRestart(input.root, issue, id, run.id);
+      if (going) yield* recordRestart(input.project, issue, id, run.id);
       const headline = name?.headline ?? read.title;
       const named = read.title;
       const own = read.viewerDidAuthor && markerLine(read.body) === marker("program", id);
-      if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.root, issue, { type: "Epic" }));
+      if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.project, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
       const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       let recovery = stuck?.outcome === "failed" ? "resume-ended" : "resume";
       const resume = () => step.try(recovery, { returns: Resume },
-        resumeOf(id, branch, input.root, input.base, issue, ended, run.id, source));
+        resumeOf(id, branch, input.project, input.base, issue, ended, run.id, source));
       // Every run of a program that is under way reads from GitHub where it stands, the run of the next milestone too.
       let resumed = stuck?.outcome === "failed" ? stuck : input.program ? yield* resume() : null;
       if (resumed?.value?.closing) {
         const { closing, confirmed, repos } = resumed.value;
-        const paths = { root: input.root, ...repos };
-        yield* closeAll(input.root, branch, {
+        const paths = { [PLATFORM]: input.project, ...repos };
+        yield* closeAll(input.project, branch, {
           ...closing, confirmed, repos: closing.repos.map((r) => ({ ...r, path: paths[r.repo] })),
         }, true, "gh-resume-close");
         // GitHub, including its closing record, decides what the next run takes over.
@@ -112,20 +128,20 @@ export default workflow(
         resumed = yield* resume();
       }
       // A read of GitHub that lags behind the close would have the milestone just settled planned again.
-      if (resumed?.outcome === "done" && input.milestone !== undefined && resumed.value.milestone !== input.milestone)
-        resumed = { outcome: "failed", reason: `GitHub shows the program at milestone ${resumed.value.milestone}, and this run was started for milestone ${input.milestone}. Check the milestone's issue, then go on with \`/t3 resume\`.` };
+      if (resumed?.outcome === "done" && input.chain && resumed.value.milestone !== input.chain.milestone)
+        resumed = { outcome: "failed", reason: `GitHub shows the program at milestone ${resumed.value.milestone}, and this run was started for milestone ${input.chain.milestone}. Check the milestone's issue, then go on with \`/t3 resume\`.` };
       if (resumed?.outcome === "failed") {
         // What it ended before it failed is told with the failure: no later run finds it.
         const reason = resumed.reason + (ended.length ? `\n\nThe run ended first:\n${bullets(ended)}` : "");
         yield* step.try(
           "gh-refused",
           { returns: S.String },
-          comment(input.root, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${publicStep(run.id, recovery, "Recovery failed")}`),
+          comment(input.project, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${publicStep(run.id, recovery, "Recovery failed")}`),
         );
         yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
       }
-      if (input.milestone === undefined) yield* remember(PROGRAM, id, run.id, issue, input);
+      if (!input.chain) yield* remember({ workflow: PROGRAM, id, run: run.id, issue }, ProgramInput, input, settings);
       const n = resumed?.value.milestone ?? 1;
       const before = resumed?.value.before ?? null;
       const attempt = resumed?.value.attempt ?? 1;
@@ -137,7 +153,7 @@ export default workflow(
           "gh-resumed",
           { returns: S.String },
           comment(
-            input.root,
+            input.project,
             issue,
             marker("program", id, m, "resumed"),
             `## The program goes on at milestone ${n}\n\nThe run ${run.id} ended what could not go on:\n\n${bullets(ended)}`,
@@ -147,15 +163,18 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"]),
+        readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"], settings.language),
       );
-      const ctx = { input, run, id, branch, headline, n, issue, own, named, setup: null };
+      const ctx = { input, run, settings, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
-      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.root, branch, input.base, run.id, resumed?.value, issue, source));
+      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
+      const refs = setup.loop ? null : (yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx, "plan")))[PLATFORM];
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(() => checkPresets(setup.worktree, ["coder", "utility"], refs)));
+      if (laws.outcome === "failed") return yield* end(laws.reason, undefined, publicStep(run.id, "laws", "Engineering Principles refuses a session"));
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
       const again = resumed?.value.again ?? null;
       if (again)
@@ -163,7 +182,7 @@ export default workflow(
           "gh-again",
           { returns: S.Array(S.String) },
           abandon(
-            input.root,
+            input.project,
             again.ticket,
             marker("program", id, m, "again"),
             again.epic,
@@ -175,17 +194,17 @@ export default workflow(
       const inherited = resumed?.value.deferred;
       // The run before tells of its milestone what GitHub does not hold: the whole summary and what its stand showed.
       const report = [
-        input.report ?? resumed?.value.report,
+        input.chain?.report ?? resumed?.value.report,
         inherited && `## Outstanding stand checks from the last merged milestone\n\n${JSON.stringify(inherited)}`,
       ].filter(Boolean).join("\n\n") || null;
       const previous = !resumed?.value.builds ? report : report + (setup.left
         ? `\n\n${privateHandoff(begunFor(setup.left))}`
         : "\nNo work was found outside the program branches.");
       const where =
-        `The program's work is on the branch ${branch} of the root and of every repository; the roadmap is ` +
-        `${setup.roadmap} in ${setup.worktree}. The program on GitHub: ${issue}`;
+        `The program's work is on the branch ${branch} of every repository; the roadmap is ` +
+        `${ROADMAP} in ${setup.worktree}. The program on GitHub: ${issue}`;
 
-      const milestone = yield* architect({ input, run, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking });
+      const milestone = yield* architect({ input, run, settings, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking });
       if (milestone.done) {
         yield* tell("notify", `the goal is reached, no further milestone. ${where}\n\n${milestone.note}${milestone.pulls}`);
         return { program: id, milestones: n - 1, branch, note: milestone.note };
@@ -196,7 +215,7 @@ export default workflow(
         `gh-milestone-${n}`,
         { returns: S.NullOr(S.String) },
         milestoneIssue(
-          input.root,
+          input.project,
           issue,
           marker("program", id, `m${n}`),
           `Milestone ${n}: ${milestone.title}`,
@@ -209,17 +228,17 @@ export default workflow(
           `milestone ${n}, "${milestone.title}", is planned and not built: each milestone is a sub-issue of the program's ` +
             `issue, which holds 100 already, and GitHub takes no more. A new program goes on from here, with \`"base": "${branch}"\` and the same goal. ${where}`,
         );
-      yield* step.try(`gh-sign-${n}`, { returns: S.String }, sign(input.root, ticket, { type: "Feature", status: "In progress" }));
+      yield* step.try(`gh-sign-${n}`, { returns: S.String }, sign(input.project, ticket, { type: "Feature", status: "In progress" }));
       // Whoever reads the milestone that was cut finds where the program went on.
       if (before)
         yield* step.try(
           `gh-after-${n}`,
           { returns: S.String },
-          comment(input.root, before.issue, marker("program", id, m, "after"), `🧩 The milestone after this one: ${ticket}`),
+          comment(input.project, before.issue, marker("program", id, m, "after"), `🧩 The milestone after this one: ${ticket}`),
         );
       // The architect's word to the owner (its answer to what they said, what the milestone is) and what it left out
       // for them to take on: put before them, and the program goes on without waiting. The roadmap holds where the
-      // program stands and what is ahead: the root's branch is pushed for the link to it.
+      // program stands and what is ahead: its branch is pushed for the link to it.
       const owed = milestone.decisions?.length
         ? `🙋 **Needs you**: left out of the plan, since the goal does not state them. Each is yours to take on; until ` +
           `then the program builds on what it assumes.\n\n${bullets(milestone.decisions)}`
@@ -227,16 +246,16 @@ export default workflow(
       // An empty note with nothing left to the owner is no word: nothing is posted.
       const plan = [milestone.note.trim() && `💬 ${milestone.note.trim()}`, owed].filter(Boolean).join("\n\n");
       if (plan) {
-        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.root, branch, setup.bases.root, milestone.heads.root));
+        yield* step.try(`gh-push-plan-${n}`, { returns: S.Boolean }, push(input.project, branch, setup.bases[PLATFORM], milestone.heads[PLATFORM]));
         yield* step.try(
           `gh-plan-${n}`,
           { returns: S.String },
           comment(
-            input.root,
+            input.project,
             issue,
             marker("program", id, m, "plan"),
             `## Milestone ${n} planned: ${milestone.title}\n\n${plan}\n\n` +
-              `📎 The milestone: ${ticket} · the roadmap: ${issue.split("/issues/")[0]}/blob/${branch}/${setup.roadmap}\n\n` +
+              `📎 The milestone: ${ticket} · the roadmap: ${issue.split("/issues/")[0]}/blob/${branch}/${ROADMAP}\n\n` +
               `An answer is a comment here: the architect of the next milestone reads it and marks it with 👀.`,
           ),
         );
@@ -283,7 +302,6 @@ export default workflow(
           round,
           shown: checked.shown,
           deferred: checked.deferred,
-          inherited,
           outcome,
           publish,
           status,
@@ -318,14 +336,14 @@ export default workflow(
         usage,
         { returns: S.String },
         Effect.flatMap(exec("node", [fileURLToPath(new URL("./bin/usage.mjs", import.meta.url)), run.id]), (r) =>
-          r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`lib/usage.mjs: ${r.out.trim()}`)),
+          r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`bin/usage.mjs: ${r.out.trim()}`)),
         ),
       );
       const spent = `\n\n${tokens.outcome === "done" ? tokens.value : `⚠️ ${publicStep(run.id, usage, "Usage count failed")}`}`;
       yield* step.try(
         `gh-report-${n}`,
         { returns: S.String },
-        comment(input.root, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
+        comment(input.project, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
       );
       const finish = (reason) => end(
         `"${milestone.title}"\n\n${short}${more}\n\n${reason} ${where}`,
@@ -341,11 +359,9 @@ export default workflow(
             ? Effect.succeed(null)
             : Effect.andThen(release(run.id), startRun(PROGRAM, successorKey(id, n + 1, chain), {
                 ...input,
-                chain,
                 program: id,
-                milestone: n + 1,
                 milestones: left - 1,
-                report: settled.report,
+                chain: { first: chain, milestone: n + 1, report: settled.report },
               })),
         ),
       );

@@ -1,7 +1,7 @@
 // One atomic snapshot per epic. A revision identifies the request and answer a coder actually saw,
 // even if a neighbour withdrew and reopened an identical request while the coder worked.
 import { randomUUID } from "node:crypto";
-import { bullets } from "../sessions/prompts.mjs";
+import { bullets } from "../engine/text.mjs";
 
 const S = Schema;
 

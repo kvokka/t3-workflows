@@ -1,129 +1,115 @@
-// The hints in a wave of an epic and in a round of the review loop, on the stage of lib/test-lessons.mjs.
+// The hints of whole review loops, alone and in a wave of an epic: played agents, and the project's CI run for real.
 import assert from "node:assert/strict";
-import { symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { test } from "node:test";
-import { fakeAgent, fakeStart, fakeStep, records } from "../support/runtime.mjs";
+import { symlinkSync } from "node:fs";
+import { beforeEach, test } from "node:test";
 import {
-  root, project, other, git, commit, write, task, more, last, report, confirm,
-  step, journal, record, session, recall, learn, book, firstId,
-} from "../support/lessons.mjs";
+  book, commit, confirm, firstId, journal, last, learn, more, project, recall, repo, report, session, stage, task, write,
+} from "../support/hints.mjs";
+import { commands, fakeAgent, fakeStart, git, records } from "../support/runtime.mjs";
 
 const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
-const { REVIEWER } = await import("../../workflows/src/settings/roles.mjs");
-const { snapshotOf } = await import("../../workflows/src/epic/rules.mjs");
+const { claim } = await import("../../workflows/src/runs/ownership.mjs");
+const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
 const loop = (await import("../../workflows/review-loop.mjs")).default;
-const rule = "engineering/system/rules/lint.md";
-const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
-const summarizer = { instanceId: "local", model: "summary" };
-// The loop is given another spelling of the project's path than the sessions that read its hints.
-symlinkSync(project, join(root, "alias"));
-const input = { project: join(root, "alias"), task, ci: "check", reviews: 1, summarizer };
-let head; // the commit of the project that the round below works on
 
-test("a hint of a loop in an epic holds while the rules its wave gave it stand: the overview may change, a topic of the rules may not", async () => {
-  // Take a real wave payload. The plan leaves the lint topic for the session to read itself.
-  records.clear();
-  write(rule, "When: linting\nLocal Clippy is allowed.", other);
-  commit("rules", other);
-  const branch = git(other, "branch", "--show-current").toString().trim();
-  T3.step = step;
-  let epic;
-  T3.runs = () => Effect.succeed([]);
-  T3.start = fakeStart((_, input) => {
-    epic = input.epic;
-    return { runId: "child" };
+const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
+const pass = { score: 10, review: "", findings: [], observations: [] };
+const done = (value) => ({ outcome: "done", value });
+let briefs; // name of a session -> what it was told, in the order of the sessions
+// The sessions of a run by their names, each with its result or a function of its brief that gives it.
+const play = (sessions) => {
+  briefs = {};
+  T3.agent = fakeAgent((name, { brief }) => {
+    assert.ok(name in sessions, `unexpected session ${name}`);
+    briefs[name] = brief;
+    const session = sessions[name];
+    return typeof session === "function" ? session(brief) : session;
   });
-  T3.step = fakeStep((name, options, body) => /^loop\/[^/]+\/app$/.test(name) ? Effect.succeed({ title: "Build", outcome: "completed" }) : step(name, options, body));
-  const lintLoop = async (tag) => {
-    const { wave } = await loopsOf({
-      branch, snapshot: await snapshotOf(other, branch).run(),
-      input: {}, run: { id: tag }, id: tag, working: ["app", "root"], plan: { repos: [{ repo: "app", rules: [] }] },
-      repos: { app: { path: project } }, places: { root: { path: other }, app: { path: project } },
-      last: {}, tickets: {}, log: [],
-    }).run();
-    await wave(tag, { app: "Lint the module" }).run();
-    assert.doesNotMatch(epic.rules, /Clippy/);
-    return session(tag, { epic, query: "Lint the module" });
-  };
-  const originalLoop = await lintLoop("before");
-  await originalLoop.learn("coder-1", [lint]).run();
-  const lintId = firstId(await recall(originalLoop));
-  await originalLoop.learn("reviewer-1", [confirm(lintId)]).run();
-  write("engineering/system/overview.md", "new map", other);
-  commit("overview", other);
-  assert.match(await recall(await lintLoop("overview")), /cargo clippy/);
-  write(rule, "When: linting\nOnly CI may run Clippy.", other);
-  await originalLoop.learn("coder-2", [report]).run();
-  assert.equal(book().notes.length, 1);
-  commit("changed", other);
-  assert.equal(await recall(await lintLoop("changed")), "(none)");
-  assert.equal(await recall(originalLoop), "(none)");
+};
+beforeEach(() => {
+  stage();
+  commands.threads = {};
+  commands.runs = {};
 });
 
-test("a member alone pins a root commit: a later root commit with the same rules keeps its hint, one with other rules does not", async () => {
-  const pin = () => ({ shared: { root: other, head: git(other, "rev-parse", "HEAD").toString().trim() } });
-  const pinned = session("pinned", pin());
-  await pinned.learn("coder-1", [{ ...report, symptom: "Pinned filter" }]).run();
-  await pinned.learn("reviewer-1", [confirm(firstId(await recall(pinned)))]).run();
-  write("notes.txt", "no rule", other);
-  commit("unrelated", other);
-  assert.match(await recall(session("moved", pin())), /Pinned filter/);
-  write(rule, "When: linting\nClippy is optional.", other);
-  commit("another rule", other);
-  assert.equal(await recall(session("ruled", pin())), "(none)");
+test("a hint that a loop of an epic offers is in the brief of the next loop that runs alone in the repository, unconfirmed", async () => {
+  const platform = repo("platform", { files: { "engineering/laws/tests.md": "Test each filter." } });
+  write(".engineering-principles.toml", 'platform = "o/platform"\nplatformPath = "../platform"\n');
+  const base = commit("connect the platform");
+  const branch = "epic/filters";
+  git(platform, "switch", "-qc", branch);
+  const place = `${project}-epic`;
+  git(project, "worktree", "add", "-qb", branch, place);
+  play({
+    "coder-1": () => {
+      write("feature", "a filter", place);
+      commit("feature", place);
+      return done({ status: "done", report: "built", observations: [report], requests: [] });
+    },
+    "reviewer-1": done(pass),
+  });
+  commands.runs.epic = { run: { endedAt: null }, steps: [] };
+  await claim(place, { id: "epic" }).run();
+  // The loop that the wave starts runs when the wave first looks at it.
+  let child;
+  T3.start = fakeStart(({ name: workflow }, input, { key }) => {
+    child = { input, row: { id: "child", workflow, key, title: "", status: "completed", endedAt: 1 } };
+    return { runId: "child" };
+  });
+  T3.runs = () => Effect.gen(function* () {
+    if (!child) return [];
+    if (child.input) yield* loop.body(child.input, { id: "child" });
+    child.input = null;
+    return [child.row];
+  });
+  const { wave } = loopsOf({
+    input: {}, run: { id: "epic" }, settings: await settingsOf({}, { id: "epic" }).run(), refs: {}, id: "epic", branch, headline: "Filters",
+    plan: { seams: [] }, planned: git(platform, "rev-parse", "HEAD"), repos: { app: { path: project } },
+    places: { platform: { path: platform }, app: { path: place, base } },
+    last: {}, tickets: {}, working: ["app"], log: [], end: (reason) => Effect.fail(new Error(reason)),
+  });
+  assert.deepEqual(await wave("loops", { app: "Build the filter" }).run(), []);
+  git(project, "merge", "-q", "--ff-only", branch);
+
+  play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }) });
+  await loop.body({ project, task }, { id: "alone" }).run();
+  for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /child\/coder-1\/1@/);
+  assert.equal(book().notes[0].confirmations.length, 0);
 });
 
 test("every session of a round, its retries included, looks hints up and has its observations recorded, and the end of the run leaves its offers and drops its receipt", async () => {
-  records.clear();
-  head = git(project, "rev-parse", "HEAD").toString().trim();
-  const lookups = [];
-  T3.step = fakeStep((name, options, body) => {
-    if (name.startsWith("hints-")) lookups.push(name);
-    if (name.endsWith("/diagnosis-1")) return Effect.succeed({ dead: true, details: "the previous attempt failed" });
-    if (name === "budgets") return Effect.succeed({ outcome: "done", value: { ci: 300, test: 20 } });
-    if (name === "ci-1") return Effect.succeed({
-      ci: "check", code: 0, seconds: 1, head, branch: "main", phase: "ci", timedOut: false,
-      stable: true, dirty: 0, log: "ci.log", excerpt: more, previous: [],
-    });
-    if (name === "lessons-reviewer-1-again") return record(name, options, body);
-    return step(name, options, body);
-  });
-  const calls = [];
-  T3.agent = fakeAgent((name, { brief, model }) => {
-    calls.push(name);
-    if (name.startsWith("reviewer-")) assert.deepEqual(model, REVIEWER);
-    if (name === "coder-1" || name === "reviewer-1") return { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
-    if (name === "summary") {
-      assert.deepEqual(model, summarizer);
-      return { outcome: "done", value: "done" };
-    }
-    if (name === "coder-1-again") return { outcome: "done", value: { status: "done", report: "", observations: [report] } };
-    assert.match(brief, /retry\/coder-1-again\/1@/);
-    const hint = firstId(brief.split("<hints>\n")[1]);
-    return { outcome: "done", value: { score: 10, review: "", findings: [], observations: [confirm(hint, more), lint, confirm(hint)] } };
+  // The loop is given another spelling of the project's path than the sessions that read its hints.
+  symlinkSync(project, `${project}-alias`);
+  const input = { project: `${project}-alias`, task: `${task}. Its CI printed ${more}`, reviews: 1 };
+  commands.threads.lost = { threadId: "lost", status: "failed", activeRunId: null };
+  const cut = { outcome: "failed", reason: "the agent's turn was cut short: failed", thread: { threadId: "lost" } };
+  play({
+    "coder-1": cut,
+    "coder-1-again": done({ status: "done", report: "", observations: [report] }),
+    "reviewer-1": cut,
+    "reviewer-1-again": (brief) => {
+      assert.match(brief, /retry\/coder-1-again\/1@/);
+      const hint = firstId(brief.split("<hints>\n")[1].split("\n</hints>")[0]);
+      return done({ ...pass, observations: [confirm(hint, more), lint, confirm(hint)] });
+    },
+    summary: done({ summary: "done" }),
   });
   await loop.body(input, { id: "retry" }).run();
-  assert.deepEqual(calls, ["coder-1", "coder-1-again", "reviewer-1", "reviewer-1-again", "summary"]);
-  assert.deepEqual(lookups, ["hints-coder-1", "hints-coder-1-again", "hints-reviewer-1", "hints-reviewer-1-again"]);
-  assert.equal(journal.get("lessons-reviewer-1-again").rejected, 1);
-  assert.match(await recall(session("reader")), /retry\/coder-1-again\/1@/);
-  assert.ok(book().notes.some((n) => n.source.includes("retry/reviewer-1-again/2@")));
+  assert.deepEqual(Object.keys(briefs), ["coder-1", "coder-1-again", "reviewer-1", "reviewer-1-again", "summary"]);
+  assert.deepEqual([...journal.keys()].filter((name) => name.startsWith("hints-")),
+    ["hints-coder-1", "hints-coder-1-again", "hints-reviewer-1", "hints-reviewer-1-again"]);
+  assert.deepEqual(journal.get("lessons-reviewer-1-again"), { proposed: 3, accepted: 2, rejected: 1, confirmed: 1, reused: 0, withdrawn: 0 });
   assert.ok(records.has("review-loop/receipt/retry"));
   await loop.onEnd(input, { id: "retry", outcome: "completed" }).run();
   assert.ok(!records.has("review-loop/receipt/retry"));
-  assert.equal(book().notes.length, 2);
+  const read = await recall(session("reader"));
+  for (const source of [/retry\/coder-1-again\/1@/, /retry\/reviewer-1-again\/2@/]) assert.match(read, source);
 });
 
-test("a later run reads the offer nobody confirmed that the ended run left, and a cancelled run leaves its own too", async () => {
-  T3.step = fakeStep(record);
-  const nextLoop = session("next", { base: head, query: "Lint the acceptance module" });
-  assert.match(await recall(nextLoop, "coder-1"), /retry\/reviewer-1-again\/2@/);
-  assert.equal((await learn(nextLoop, [{ ...lint, symptom: "Clippy misses the module", evidence: last }])).accepted, 1);
-  process.env.PATH = `${root}:${process.env.PATH}`;
-  writeFileSync(join(root, "t3"), `#!/bin/sh
-echo '{"steps":[]}'
-`, { mode: 0o755 });
-  await loop.onEnd(input, { id: "next", outcome: "cancelled" }).run();
-  assert.equal(book().notes.length, 3);
+test("a cancelled run leaves the offer nobody confirmed to a later run", async () => {
+  assert.equal((await learn(session("ended"), [{ ...lint, evidence: last }])).accepted, 1);
+  commands.runs.ended = { steps: [] };
+  await loop.onEnd({ project, task }, { id: "ended", outcome: "cancelled" }).run();
+  assert.ok(!records.has("review-loop/receipt/ended"));
+  assert.match(await recall(session("later", { query: "Lint the acceptance module" })), /ended\/coder-1\/1@/);
 });

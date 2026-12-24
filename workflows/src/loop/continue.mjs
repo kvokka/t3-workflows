@@ -1,9 +1,8 @@
 // How a run of review-loop.mjs continues an ended one: what a run keeps in the store for it, and what the new run takes
 // over.
-import { locationFields } from "./schemas.mjs";
-import { Gaps } from "./board.mjs";
-import { LoopResult } from "../runs/results.mjs";
 import { LOOP, readResult, settled, showRun } from "../runs/runs.mjs";
+import { Gaps } from "./board.mjs";
+import { locationFields, LoopResult } from "./schemas.mjs";
 
 const S = Schema;
 

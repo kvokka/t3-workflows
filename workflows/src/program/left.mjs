@@ -1,14 +1,16 @@
-// The work of a milestone that was stopped before it was merged or dropped (program.mjs), or of an epic of its own that
-// `/t3 resume` goes on with (lib/commands-resume.mjs): what its builds left in each repository, told to the architect of
-// the run that goes on and to the build that takes it over.
-import { PROGRAM, branchOf, tagOf } from "./keys.mjs";
+// The work of a milestone that was stopped before it was merged or dropped, or of an epic of its own that `/t3 resume`
+// goes on with: what its builds left in each repository, told to the architect of the run that goes on and to the build
+// that takes it over.
+import { runLink } from "../engine/links.mjs";
 import { planAnswersOf } from "../epic/schema.mjs";
+import { git, hasBranch } from "../git/tree.mjs";
 import { Kept, keptKey } from "../loop/continue.mjs";
 import { handoff } from "../loop/history.mjs";
+import { PLATFORM } from "../project/platform.mjs";
 import { ancestor } from "../runs/ownership.mjs";
+import { LOOP, PROGRAM, runsOf } from "../runs/runs.mjs";
+import { branchOf, tagOf } from "./keys.mjs";
 import { recover } from "./publish.mjs";
-import { LOOP, runsOf } from "../runs/runs.mjs";
-import { git, hasBranch, runLink } from "../engine/shell.mjs";
 
 // The stand's loops work on the build's branch. Their keys belong to the program run,
 // while their tags identify the milestone attempt and are shared across programs.
@@ -24,14 +26,14 @@ const standLoops = (builds) => Effect.gen(function* () {
     const match = new RegExp(`^([^/]+)/(e2e-write-${n}|(?:e2e|stand)-fix-${n}-\\d+)$`);
     for (const { id, key } of yield* runsOf({ workflow: LOOP, tag })) {
       const [, parent, role] = match.exec(key) ?? [];
-      if (role && parents.has(parent)) found.push({ id, repo: "root", label: role.startsWith("stand") ? "stand repair in root" : "E2E in root" });
+      if (role && parents.has(parent)) found.push({ id, repo: PLATFORM, label: role.startsWith("stand") ? "stand repair" : "end-to-end tests" });
     }
   }
   return found;
 });
 
-// What `epics`, the runs that built it (epics, or review loops of the root), newest first, left in the
-// repositories of `places` over `branch`, which the run that goes on starts from: the branches with commits it lacks, the stashes of what was uncommitted (`home` of lib/program-places.mjs
+// What `epics`, the runs that built it (epics, or review loops of the only repository), newest first, left in the
+// repositories of `places` over `branch`, which the run that goes on starts from: the branches with commits it lacks, the stashes of what was uncommitted (`home` of places.mjs
 // names them after the branch), and where the last loop of each repository stood. As a private handoff, null when
 // they left no work, review or owner answer. A branch that a newer one of them holds is not named again. A stash always is: no commit says
 // whether it was taken over.
@@ -43,7 +45,7 @@ export const leftOf = (places, branch, epics, run, step) =>
       const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n");
       const lines = [];
       const held = [];
-      const names = [...new Set(epics.filter((r) => repo === "root" || r.workflow !== LOOP).map(branchOf))];
+      const names = [...new Set(epics.filter((r) => repo === PLATFORM || r.workflow !== LOOP).map(branchOf))];
       const tips = yield* recover(path, names);
       for (const name of names) {
         const local = (yield* hasBranch(path, name)) && (yield* git(path, "rev-parse", `refs/heads/${name}`));
@@ -74,7 +76,7 @@ export const leftOf = (places, branch, epics, run, step) =>
         if (answers) planning.unshift(answers);
       }
       for (const loop of epic.workflow === LOOP ? [epic] : yield* runsOf({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
-        const repo = epic.workflow === LOOP ? "root" : loop.key.split("/").at(-1);
+        const repo = epic.workflow === LOOP ? PLATFORM : loop.key.split("/").at(-1);
         loops.push({ id: loop.id, repo });
       }
     }

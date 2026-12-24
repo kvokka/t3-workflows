@@ -1,20 +1,22 @@
 // Each repository gets one scout. A later draft can expand the selection without repeating earlier sessions.
 import { FAN_OUT } from "../engine/slots.mjs";
+import { fill } from "../engine/text.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { QUIET, SCOUT_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
-import { SCOUT, QUIET } from "../settings/roles.mjs";
-import { Digest, PLANS, SCOUT_TIMEOUT } from "./schema.mjs";
-import { fill } from "../sessions/prompts.mjs";
+import { sessionOf } from "../settings/run.mjs";
+import { Digest, PLANS } from "./schema.mjs";
 import { taskFor } from "./text.mjs";
 
 const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
 
 export const scoutsOf = (ctx, turn) =>
   Effect.gen(function* () {
-    const { input, run, branch, places, worktrees, repos, names, about, inRepo, prompts, headline } = ctx;
-    const root = places.root.path;
+    const { run, settings, refs, branch, places, worktrees, repos, names, about, inRepo, prompts, headline } = ctx;
+    const platform = places[PLATFORM].path;
     let candidates = names;
     if (names.length > 5) {
-      let brief = fill(prompts.select, { task: taskFor(ctx), repos: about(names), root, branch, quiet: QUIET });
+      let brief = fill(prompts.select, { task: taskFor(ctx), repos: about(names), platform, branch, quiet: QUIET });
       for (let n = 1; ; n++) {
         const selection = yield* turn(`select-${n}`, Selection, brief);
         if (!selection) return { stop: "the owner ended the run or withdrew the question when the architect gave no result" };
@@ -33,12 +35,12 @@ export const scoutsOf = (ctx, turn) =>
           oneShot(run.id, `scout-${name}`, {
             project: repos[name].path,
             workspace: inRepo(name),
-            model: input.scout ?? SCOUT,
+            ...sessionOf(settings, "scout"), refs: refs[name],
             title: `${headline} · scout ${name}`,
             timeout: SCOUT_TIMEOUT,
             quiet: QUIET,
             returns: Digest,
-            brief: fill(prompts.scout, { task: taskFor(ctx, [name]), repo: name, about: repos[name].about, others: about(names.filter((n) => n !== name)), root, head, quiet: QUIET }),
+            brief: fill(prompts.scout, { task: taskFor(ctx, [name]), repo: name, others: about(names.filter((n) => n !== name)), platform, head, quiet: QUIET }),
           }),
         ),
         { concurrency: FAN_OUT },
@@ -52,6 +54,6 @@ export const scoutsOf = (ctx, turn) =>
       });
       return fresh.map((name) => found.get(name)).join("\n\n");
     });
-    yield* scout(candidates, repos.root.base);
+    yield* scout(candidates, repos[PLATFORM].base);
     return { selected: candidates, scout, digests: () => [...found.values()].join("\n\n") };
   });

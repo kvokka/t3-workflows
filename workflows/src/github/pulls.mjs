@@ -1,0 +1,150 @@
+// Branches and pull requests: pushed only at accepted commits, made as drafts, and checked around each change.
+import { step } from "../engine/step.mjs";
+import { bullets } from "../engine/text.mjs";
+import { git } from "../git/tree.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
+
+const S = Schema;
+
+// `branch` on GitHub, when it has commits beyond `base`; whether it has.
+// shortcut: the remote is `origin`; take the address from gh once a checkout names its GitHub remote otherwise.
+export const hasCommits = (cwd, head, base) =>
+  Effect.map(git(cwd, "rev-list", "--count", `${base}..${head}`), (count) => count !== "0");
+// A member push can trigger hosted CI that pins the platform's commit. Check origin inside the member's step, even
+// when the platform's push was recorded before a pause.
+export const platformFirst = (repos) => repos.toSorted((a, b) => Number(b.repo === PLATFORM) - Number(a.repo === PLATFORM));
+export const pushCommit = (cwd, branch, head, platform) => Effect.gen(function* () {
+  const ref = `refs/heads/${branch}`;
+  if (platform && (platform.repo !== PLATFORM || (yield* git(platform.path, "ls-remote", "--exit-code", "origin", ref)) !== `${platform.head}\t${ref}`))
+    return yield* Effect.fail(new Error(`The platform's commit is unavailable on origin/${branch}`));
+  yield* git(cwd, "push", "--no-follow-tags", "origin", `${head}:${ref}`);
+});
+export const push = (cwd, branch, base, head = `refs/heads/${branch}`) =>
+  Effect.gen(function* () {
+    if (!(yield* hasCommits(cwd, head, base))) return false;
+    yield* pushCommit(cwd, branch, head);
+    return true;
+  });
+
+// Preview failures are shown alongside links. Once the work passed, T3 must retry any missing delivery
+// without repeating the review, pushes or pull requests it already journalled.
+export const delivery = (required, name, returns, body, retry) =>
+  required ? Effect.map(step(name, { returns, retry }, body), (value) => ({ outcome: "done", value })) : step.try(name, { returns, retry }, body);
+
+const fields = "url state isDraft headRefName headRefOid headRepository { id } baseRefName body";
+const targetFields = "id url defaultBranchRef { name }";
+const LIST = `query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    ${targetFields}
+    pullRequests(first: 100, after: $endCursor, headRefName: $branch, states: [OPEN]) {
+      nodes { ${fields} title } pageInfo { hasNextPage endCursor }
+    }
+  }
+}`;
+const VIEW = `query($owner: String!, $name: String!, $url: URI!) {
+  repository(owner: $owner, name: $name) { ${targetFields} }
+  resource(url: $url) { ... on PullRequest { ${fields} } }
+}`;
+// gh resolves the target from the checkout independently of the supplied PR URL.
+const queryPulls = (cwd, query, variable, ...flags) =>
+  json(cwd, "api", "graphql", "-f", `query=${query}`, "-F", "owner={owner}", "-F", "name={repo}", "-f", variable, ...flags);
+const matches = (p, target, branch) =>
+  p.state === "OPEN" && p.url.startsWith(`${target.url}/pull/`) && p.baseRefName === target.defaultBranchRef.name &&
+  target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
+const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be open from this repository's ${branch} at ${head} into its default branch`));
+
+// Create as draft. The ready step reads GitHub again after the last edit, including on replay.
+export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
+  Effect.gen(function* () {
+    const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
+    const target = pages[0].data.repository;
+    const base = target.defaultBranchRef.name;
+    const text = ["--title", title.slice(0, 200), "--body", fit(body(target.url), BODY_LIMIT)];
+    const list = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
+    const open = list.find((p) => matches(p, target, branch));
+    if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
+    if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
+    if (draft && !open.isDraft) return yield* Effect.fail(new Error(`${open.url} is already ready for review`));
+    if (open.title !== text[1] || open.body !== text[3]) yield* gh(cwd, "pr", "edit", open.url, ...text);
+    return open.url;
+  });
+
+const publication = (run) => T3.store.entry(`pulls/${run}`, S.Array(S.Struct({
+  url: S.String, head: S.String, changed: S.Boolean,
+})));
+export const forgetPulls = (run) => publication(run).delete;
+const viewPull = (path, url) => json(path, "pr", "view", url, "--json", "state,isDraft,headRefOid");
+export const cancelledPulls = (project, run) => Effect.gen(function* () {
+  const lines = [];
+  for (const { url, head } of Option.getOrNull(yield* publication(run).get) ?? []) {
+    const p = yield* Effect.orElseSucceed(viewPull(project, url), () => null);
+    const state = !p ? "state unavailable" : `${p.state === "OPEN" ? (p.isDraft ? "draft" : "ready") : p.state} at ${p.headRefOid}`;
+    lines.push(`${url} — ${state}${p?.headRefOid === head ? "" : ` (expected ${head})`}`);
+  }
+  return lines.length ? `\n\n## Pull requests at cancellation\n\n${bullets(lines)}` : "";
+});
+
+// GitHub has no transaction across repositories. Revalidate the whole set on both
+// sides of the writes, and each head immediately before its own transition.
+export const setPulls = (run, branch, pulls, backToDraft) =>
+  Effect.gen(function* () {
+    if (!pulls.length) return;
+    const entry = publication(run);
+    const prior = Option.getOrNull(yield* entry.get) ?? [];
+    const tracked = pulls.map(({ head, url }) => ({
+      head, url, changed: prior.some((p) => p.url === url && p.head === head && p.changed),
+    }));
+    yield* entry.set(tracked);
+    const read = ({ path, head, url }) => Effect.gen(function* () {
+      const { data: { repository: target, resource: open } } = yield* queryPulls(path, VIEW, `url=${url}`);
+      if (!target || open?.url !== url || !matches(open, target, branch) || open.headRefOid !== head)
+        return yield* mismatch(url, branch, head);
+      return open;
+    });
+    const draft = Boolean(backToDraft);
+    const closes = `Closes ${backToDraft}.`;
+    for (const pull of pulls) yield* read(pull);
+    for (const [i, pull] of pulls.entries()) {
+      const { path, url } = pull;
+      let open = yield* read(pull);
+      if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
+        yield* gh(path, "pr", "ready", url, ...(draft ? ["--undo"] : []));
+        tracked[i].changed = !draft;
+        yield* entry.set(tracked);
+        if (draft && open.body.includes(closes)) open = yield* read(pull);
+      }
+      if (draft && open.body.includes(closes))
+        yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));
+    }
+    for (const pull of pulls) {
+      const after = yield* read(pull);
+      if (draft && !after.isDraft)
+        return yield* Effect.fail(new Error(`${pull.url} is still ready. Check its head and return it to draft before resuming.`));
+      if (after.isDraft !== draft || (draft && after.body.includes(closes))) return yield* mismatch(pull.url, branch, pull.head);
+    }
+  });
+
+// A repository without a pull request cannot tie two others into a cycle.
+export const mergeOrder = (names, seams) => {
+  // Mutual reachability partitions the plan into groups. Keep plan order inside
+  // each group, and wait for every provider outside it before landing any member.
+  const providers = new Map(names.map((name) => [name, new Set()]));
+  for (const { provider, consumers } of seams)
+    if (providers.has(provider)) for (const consumer of consumers) providers.get(consumer)?.add(provider);
+  for (const via of names)
+    for (const deps of providers.values())
+      if (deps.has(via)) for (const dep of providers.get(via)) deps.add(dep);
+  const order = [];
+  const waiting = new Set(names);
+  while (waiting.size) {
+    const free = [...waiting].filter((name) =>
+      [...providers.get(name)].every((dep) => !waiting.has(dep) || providers.get(dep).has(name)));
+    for (const name of free) {
+      if (!waiting.has(name)) continue;
+      for (const peer of free)
+        if ((name === peer || providers.get(name).has(peer)) && waiting.delete(peer)) order.push(peer);
+    }
+  }
+  return order;
+};

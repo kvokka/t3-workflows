@@ -1,25 +1,31 @@
-// A milestone's stand (program.mjs): the system brought up from the program's worktrees, on the milestone's branch, by
-// the root's `stack-up`, once its build passed and the architect asked for QA or an end-to-end run. Before
-// it comes up, its builds are asked for (`stack-build`) and a loop of the root writes the end-to-end tests it names;
-// on it those tests run (`stack-e2e`) and QA uses what the milestone built, the way a user does, and says whether
-// it is what the task asks. A start of the stand that fails goes first to a loop of the root that repairs its cause.
-// Where the stand shows the task not done, the milestone is built again from where its build
-// ended (`build` of lib/program-build.mjs), unless an epic built only part of it (`rest`): then the milestone did not
-// fit one epic. Where the stand could not be checked (the root has no script for it, a stack script lacked what no code
-// gives, QA could not look), nothing is built again. What becomes of either is lib/program-merge.mjs's.
-import { capture, checkLine, discard, publish } from "./evidence.mjs";
-import { begunFor } from "../sessions/brief.mjs";
+// A milestone's stand: the system brought up from the program's worktrees, on the milestone's branch, by the project's
+// `stack-up`, once its build passed and the architect asked for QA or an end-to-end run. Before it comes up, its builds
+// are asked for (`stack-build`) and a loop writes the end-to-end tests the plan names; on it those tests run
+// (`stack-e2e`) and QA uses what the milestone built, the way a user does, and says whether it is what the task asks. A
+// start of the stand that fails goes first to a loop that repairs its cause.
+// Where the stand shows the task not done, the milestone is built again from where its build ended (`build`), unless an
+// epic built only part of it (`rest`): then the milestone did not fit one epic. Where the stand could not be checked (the
+// project has no script for it, a stack script lacked what no code gives, QA could not look), nothing is built again.
+// What becomes of either is merge.mjs's.
+import { runLink } from "../engine/links.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { bullets, fill } from "../engine/text.mjs";
 import { keepPair } from "../evidence/comparison.mjs";
-import { abandon, comment, marker } from "../github/github.mjs";
-import { outdated, recheck } from "../ci/final.mjs";
+import { discard, publish } from "../evidence/publish.mjs";
+import { Tree } from "../git/tree.mjs";
+import { comment } from "../github/comments.mjs";
+import { marker } from "../github/gh.mjs";
+import { abandon } from "../github/issues.mjs";
+import { LoopResult } from "../loop/schemas.mjs";
+import { lawsChanged, PLATFORM } from "../project/platform.mjs";
 import { onBranch } from "../runs/ownership.mjs";
+import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
+import { child, LOOP } from "../runs/runs.mjs";
+import { begunFor } from "../sessions/brief.mjs";
 import { tagOf, testsToRun } from "./keys.mjs";
+import { refsOf } from "./places.mjs";
+import { capture, checkLine } from "./qa.mjs";
 import { bare, prepareStand, prerequisite, printed, quoted, runE2E, standDown, standHeads, upOf } from "./stack.mjs";
-import { LoopResult, loopLimits, loopPassed, childResult } from "../runs/results.mjs";
-import { bullets, fill } from "../sessions/prompts.mjs";
-import { LOOP, child } from "../runs/runs.mjs";
-import { Tree, runLink } from "../engine/shell.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -31,60 +37,64 @@ const unchecked = (script, r) => r.timedOut || prerequisite(script, r);
 export const verdictOf = (checks) =>
   checks.some((x) => x.state === "fail") ? "fail" : checks.length > 0 && checks.every((x) => x.state === "pass") ? "pass" : "blocked";
 
-const rootHead = (stored) => stored.repos.find((r) => r.repo === "root")?.head;
+const platformHead = (stored) => stored.repos.find((r) => r.repo === PLATFORM)?.head;
 
-// A run of a loop of the root, in its worktree on the milestone's branch, reviewed from where that branch stands: the
+// A run of a loop of the platform, in its worktree on the milestone's branch, reviewed from where that branch stands: the
 // loop that writes or repairs the milestone's end-to-end tests, or the one that repairs the start of its stand: `about`,
 // for the title of the program's run.
-// `{ runId, passed, said }`, and the build's result with the root at the commit the loop left.
-const loopOf = (c, stored, name, input, about) =>
+// `{ runId, passed, said }`, and the build's result with the platform at the commit the loop left.
+const loopOf = (c, stored, name, work, about) =>
   Effect.gen(function* () {
-    const { run, m, ticket, setup } = c;
-    const root = setup.places.root;
-    const base = rootHead(stored);
+    const { input: { project, thread }, run, settings, m, ticket, setup } = c;
+    const worktree = setup.places[PLATFORM];
+    const base = platformHead(stored);
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
+    const refs = setup.loop ? null : (yield* step(`${name}/refs`, { returns: S.Record(S.String, S.String) },
+      refsOf(c, name, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])))))[PLATFORM];
     const loop = yield* child(
       { run: run.id, tag: m, parentTag: tagOf(c.id) },
       name,
       LOOP,
       `${run.id}/${name}`,
       {
-        project: c.input.root, worktree: root, branch: stored.branch, base, ...loopLimits(c.input.epic), ...input,
-        ...(!c.milestone.fresh && setup.left && { begun: begunFor(setup.left, ["root"]) }),
-        issue: ticket, ...(c.input.thread ? { watcher: c.input.thread } : {}),
+        project, worktree, base, ...loopLimits(c.input), ...work, issue: ticket, settings, ...(thread && { thread }),
+        parent: { branch: stored.branch, ...(refs && { refs }), ...(!c.milestone.fresh && setup.left && { begun: begunFor(setup.left, [PLATFORM]) }) },
       },
     );
     const result = yield* step(
       `${name}/result`,
       { returns: S.NullOr(LoopResult), retry: READ_RETRY },
-      childResult(loop, LoopResult, stored.branch, root),
+      childResult(loop, LoopResult, stored.branch, worktree),
     );
     const { head, dirty } = yield* step(`${name}/head`, { returns: Tree },
-      onBranch({ project: c.input.root, worktree: root, branch: stored.branch, base }));
-    const passed = loopPassed(result) && result.head === head && dirty === 0;
+      onBranch({ project, worktree, branch: stored.branch, base }));
+    // The members were built under the laws of their plan.
+    const laws = !setup.loop && (yield* step(`${name}/laws`, { returns: S.Boolean, retry: READ_RETRY }, tryPromise(() => lawsChanged(worktree, base, head))));
+    const passed = loopPassed(result) && result.head === head && dirty === 0 && !laws;
     const said = [
       result ? result.outcome : `its run ${loop.runId} ${loop.outcome} without an accepted result`,
       result?.summary,
       loopPassed(result) && result.head !== head && `The reviewed head ${result.head} differs from the worktree HEAD ${head}.`,
       dirty && `The worktree has ${dirty} uncommitted paths.`,
+      laws && "It changed the shared laws, which only the plan of a milestone may change.",
     ].filter(Boolean).join("\n\n");
     return {
       runId: loop.runId, passed, said,
       stored: {
         ...stored,
         ...(!passed && { disposition: "stopped", outcome: `${name} did not pass. ${said}` }),
-        repos: stored.repos.map((r) => (r.repo === "root"
+        repos: stored.repos.map((r) => (r.repo === PLATFORM
           ? { ...r, head, ...(passed && result.comparison && { comparison: result.comparison }) } : r)),
       },
     };
   });
 
-// No stand, and none for the owner's preview to bring up: the root has no `stack-up`, or a loop or QA stopped work
-// that no review let onto a stand. Where a check leaves `shown` null instead, `settle` of lib/program-merge.mjs brings
-// one up for the owner, and gets this same shape from a root without a stand.
+// No stand, and none for the owner's preview to bring up: the project has no `stack-up`, or a loop or QA stopped work
+// that no review let onto a stand. Where a check leaves `shown` null instead, `settle` of merge.mjs brings
+// one up for the owner, and gets this same shape from a project without a stand.
 const NONE = { stand: null, up: null };
 // A stand of a milestone, as each phase of its check hands it to the next: the build's result as the loops left it
-// (`stored`), the loop that wrote the tests (`writer`), the stand (`stand`: null when the root has none) and what of
+// (`stored`), the loop that wrote the tests (`writer`), the stand (`stand`: null when the project has none) and what of
 // it the owner gets (`shown`), whether it showed the task not done (`failed`), and the checks it still owes
 // (`pendingWrite`, `pendingRun`, `qa`). A phase that ends the check sets `over`, and `blocked` when what stood in the
 // way was no fault of the work.
@@ -100,7 +110,7 @@ const told = (c, { k, tag, found }, what, verdict, text, { suffix = "", post = s
     yield* post(
       `gh-${what.toLowerCase()}-${tag}${suffix}`,
       { returns: S.String },
-      comment(c.input.root, c.ticket, marker("program", c.id, c.m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${c.n}: ${verdict}\n\n${what === "QA" ? text : runLink(c.run.id, "Stand details in T3")}`),
+      comment(c.input.project, c.ticket, marker("program", c.id, c.m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${c.n}: ${verdict}\n\n${what === "QA" ? text : runLink(c.run.id, "Stand details in T3")}`),
     );
   });
 
@@ -116,13 +126,13 @@ const accepted = (c, r) =>
       changes: [...r.changes, ...moved.map((x) => `${x.repo}: ${x.head} → ${now[x.repo]}`)],
       stored: { ...stored, repos: stored.repos.map((x) => {
         if (x.head === now[x.repo]) return x;
-        const { rootHead, comparison, ...changed } = x;
+        const { comparison: _, ...changed } = x;
         return { ...changed, head: now[x.repo] };
       }) },
     };
   });
 
-// The stand of the root's commit, its builds asked for: ahead while tests are written, then again (`suffix`) at each
+// The stand of the platform's commit, its builds asked for: ahead while tests are written, then again (`suffix`) at each
 // commit a loop left, for any image still missing.
 const ordered = (c, r, suffix = "") =>
   Effect.gen(function* () {
@@ -134,7 +144,7 @@ const ordered = (c, r, suffix = "") =>
     return blocker ? over(r, { stand, up: null, blocker }, "the stand's builds are blocked") : r;
   });
 
-// The end-to-end tests the plan names, written by a loop of the root. Tests a writer passed are kept across stands.
+// The end-to-end tests the plan names, written by a loop of the platform. Tests a writer passed are kept across stands.
 const written = (c, r) =>
   Effect.gen(function* () {
     const { n, milestone, prompts } = c;
@@ -143,7 +153,7 @@ const written = (c, r) =>
       task: fill(prompts.e2e, {
         write: r.write,
         run: testsToRun(r.run),
-        repos: bullets(Object.keys(c.setup.repos).filter((name) => name !== "root").map((name) => `\`${name}\`: \`${c.setup.places[name]}\``)) || "(none: the root is the only repository)",
+        repos: bullets(Object.keys(c.setup.repos).map((name) => `\`${name}\`: \`${c.setup.places[name]}\``)) || "(none: this is the only repository)",
         task: milestone.task,
         summary: r.stored.summary ?? "(none)",
       }),
@@ -154,10 +164,10 @@ const written = (c, r) =>
       return over(r, NONE);
     }
     r = { ...r, pendingWrite: "" };
-    return r.stand?.head !== rootHead(r.stored) ? yield* ordered(c, r, "-written") : r;
+    return r.stand?.head !== platformHead(r.stored) ? yield* ordered(c, r, "-written") : r;
   });
 
-// The stand brought up. A start that failed is a defect of the root's code: a new loop repairs its cause, and the
+// The stand brought up. A start that failed is a defect of the project's code: a new loop repairs its cause, and the
 // stand starts again from its commit.
 const started = (c, r) =>
   Effect.gen(function* () {
@@ -166,8 +176,8 @@ const started = (c, r) =>
     // Writing tests alone needs no stand.
     if (!r.looked) return over(r, null);
     if (r.stand === null) {
-      yield* told(c, r, "Stand", "⛔ there is none", "The root's t3.json has no script named stack-up. The requested stand checks could not run.");
-      return over(r, NONE, "the root has no script `stack-up` to bring its stand up");
+      yield* told(c, r, "Stand", "⛔ there is none", "The project's t3.json has no script named stack-up. The requested stand checks could not run.");
+      return over(r, NONE, "the project has no script `stack-up` to bring its stand up");
     }
     let { stand } = r;
     const start = (up) => `\`${stand.up}\` exited ${up.code}` + (up.code === 0 ? "." : `:\n\n${up.tail}`);
@@ -176,7 +186,7 @@ const started = (c, r) =>
     let text = start(up);
     if (up.code !== 0 && !unchecked("stack-up", up)) {
       yield* standDown(c, `${tag}-red`);
-      const head = rootHead(r.stored);
+      const head = platformHead(r.stored);
       const fixed = yield* loopOf(
         c,
         r.stored,
@@ -199,14 +209,14 @@ const started = (c, r) =>
         yield* told(c, r, "Stand", "❌ its repair did not pass", text);
         return over(r, { stand, up });
       }
-      if (rootHead(r.stored) === head) {
+      if (platformHead(r.stored) === head) {
         // A loop that passed changing nothing found no cause in the code: no build repairs what is not there.
         yield* told(c, r, "Stand", "⛔ it could not start", `${text}\n\n${printed(stand, "stack-up")}`);
         return over(r, { stand, up }, "its stand did not start, and the loop that repairs it found no cause in the code");
       }
       r = yield* ordered(c, r, "-fixed");
       if (r.over) return r;
-      if (r.stand === null) return over(r, NONE, "the root has no script `stack-up` to bring its stand up");
+      if (r.stand === null) return over(r, NONE, "the project has no script `stack-up` to bring its stand up");
       ({ stand } = r);
       up = yield* upOf(c, stand, `${tag}-again`, verify(c, r));
       text += `\n\nStarted again from its commit: ${start(up)}`;
@@ -234,8 +244,8 @@ const tested = (c, r) =>
     let output = "stack-e2e";
     let tests = yield* runE2E(c.run.id, stand, `e2e-${tag}`, names, output, verify(c, r));
     if (tests === null) {
-      yield* told(c, r, "E2E", "⛔ nothing runs them", "The root's t3.json has no script named stack-e2e: the end-to-end tests the owner asked for did not run.");
-      return over(r, shown, "the root has no script `stack-e2e` to run its end-to-end tests");
+      yield* told(c, r, "E2E", "⛔ nothing runs them", "The project's t3.json has no script named stack-e2e: the end-to-end tests the owner asked for did not run.");
+      return over(r, shown, "the project has no script `stack-e2e` to run its end-to-end tests");
     }
     let fix = "";
     if (tests.code !== 0 && !unchecked("stack-e2e", tests)) {
@@ -257,7 +267,7 @@ const tested = (c, r) =>
       }, "the end-to-end tests are repaired");
       r = { ...r, stored: fixed.stored, writer: fixed };
       fix = `\n\n${same ? "The loop that wrote the tests" : `The repair loop on ${fixed.stored.branch}`}, given the failure: ${fixed.said}`;
-      const moved = rootHead(fixed.stored) !== rootHead(stored);
+      const moved = platformHead(fixed.stored) !== platformHead(stored);
       if (!fixed.passed || moved) fix += `\n\nFirst run (exit ${tests.code}). ${printed(stand, output)}`;
       if (!fixed.passed) {
         yield* told(c, r, "E2E", "❌ its repair did not pass", `${tests.tail}${fix}`);
@@ -316,7 +326,7 @@ const seen = (c, r) =>
     let at = null;
     let link = "";
     if (copy) {
-      yield* deliver(`gh-shots-${tag}`, { returns: S.Void }, publish(input.root, copy, branch));
+      yield* deliver(`gh-shots-${tag}`, { returns: S.Void }, publish(input.project, copy, branch));
       yield* step(`discard-shots-${tag}`, { returns: S.Void }, discard(copy.path));
       const repo = c.issue.split("/issues/")[0];
       at = `${repo}/blob/${copy.head}/`;
@@ -346,7 +356,7 @@ const rebuilt = (c, r, built, build) =>
       `gh-rework-${tag}`,
       { returns: S.Array(S.String) },
       abandon(
-        input.root,
+        input.project,
         ticket,
         marker("program", id, m, `rework-${k + 1}`),
         built.runId,
@@ -365,10 +375,10 @@ const rebuilt = (c, r, built, build) =>
   });
 
 // What becomes of a milestone whose build passed and whose plan has `qa` or `e2e`, from the run's context `c`. The
-// builds of its stand are asked for (`ordered`), the root's loop writes the end-to-end tests the plan names
+// builds of its stand are asked for (`ordered`), a loop writes the end-to-end tests the plan names
 // (`written`), the stand comes up (`started`), the requested tests run on it (`tested`) and QA looks at it (`seen`).
-// A start that fails goes to a new loop of the root, which repairs its
-// cause with a test that fails first; when it passed and moved the root, the stand comes up once more from its
+// A start that fails goes to a new loop, which repairs its
+// cause with a test that fails first; when it passed and moved the platform, the stand comes up once more from its
 // commit. A test that fails goes to a loop on the current branch, with the stand up: a fault of the test is repaired
 // there and the tests run again. A run of that loop that did not pass left tests no review let through: they are not
 // run before another one, reviewed from where it began, has passed. While the stand shows the task not done, the
@@ -381,7 +391,7 @@ const rebuilt = (c, r, built, build) =>
 // the owner; null when none came up and the owner's preview may bring one, NONE when there is none to bring), and
 // whether the last one showed the task not done. What every stand showed, and each of its results in a line, joins
 // `shows` and `heads` of `c`.
-const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
+export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
   Effect.gen(function* () {
     const { n, milestone } = c;
     const write = milestone.e2e?.write.trim() ?? ""; // the end-to-end tests to write
@@ -390,12 +400,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
     let writer = from.writer; // the last run of the loop that writes the end-to-end tests (`loopOf`)
     let reworks = from.reworks; // the times the milestone was built again
     let changes = from.changes ?? [];
-    // An epic rebuilding the milestone can omit an earlier task. That member still needs a checked pair.
-    const members = new Map(from.members);
     for (let k = from.k; ; k++) {
-      // A rebuild has its own plan. Retries of its stand still use that plan's root.
-      const approved = k === from.k && from.approved ? from.approved : stored && rootHead(stored);
-      for (const x of stored?.repos ?? []) if (x.rootHead && x.repo !== "root") members.set(x.repo, x.rootHead);
       // Each new stand starts with all checks pending. Keep tests that already passed writing review.
       let r = {
         k, tag: `${n}-${k + 1}`, write, run, looked, stored, writer, changes, found: [], // `found`: what this stand showed
@@ -410,7 +415,7 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
         return {
           built, stored: r.stored, shown: r.shown, failed: r.failed, blocked: r.blocked,
           deferred: Object.keys(deferred).length ? deferred : null,
-          next: { k: k + 1, writer: r.writer, reworks, changes: r.changes, approved, members: [...members] },
+          next: { k: k + 1, writer: r.writer, reworks, changes: r.changes },
         };
       };
       if ((!looked && (!write || writer)) || stored?.disposition !== "passed") return done();
@@ -425,38 +430,4 @@ const inspect = (c, built, stored, build, from = { k: 0, writer: null, reworks: 
       ({ writer, changes } = r);
       ({ built, stored } = yield* rebuilt(c, r, built, build));
     }
-  });
-
-// A writer or repair loop can replace the root after the epic certified its members.
-// Wait for the last such change, even when the milestone only writes tests.
-export const checkOf = (c, built, stored, build, from) =>
-  Effect.gen(function* () {
-    const checked = yield* inspect(c, built, stored, build, from);
-    const result = checked.stored;
-    if (result?.disposition !== "passed") return checked;
-    checked.next.base = from?.base ?? rootHead(stored);
-    if (checked.shown?.blocker) return checked;
-    const repos = result.repos.map((r) => ({ ...r }));
-    const root = repos.find((r) => r.repo === "root");
-    const members = new Map(checked.next.members);
-    const base = checked.next.base;
-    // The root commit each member's gate last saw: the one its CI passed with, or the build's for one no epic gave a
-    // task. One whose commit moved, or that a later build left out, has no such pair: its gate runs whatever moved.
-    const since = Object.fromEntries(repos.filter((r) => r !== root && (r.rootHead || !members.has(r.repo)))
-      .map((r) => [r.repo, r.rootHead ?? base]));
-    const affected = yield* outdated(`build-shared-${c.n}-${checked.next.k}`, root, since);
-    for (const repo of affected) if (!members.has(repo)) members.set(repo, base);
-    const moved = repos.filter((r) => members.has(r.repo) && r.rootHead !== root.head);
-    const previous = new Set(moved.map((r) => members.get(r.repo)));
-    if (!c.setup.loop && checked.next.approved !== root.head) previous.add(checked.next.approved);
-    if (!previous.size) return checked;
-    const pending = moved.filter((r) => !r.rootHead || affected.includes(r.repo));
-    const failures = yield* recheck({
-      run: c.run, branch: result.branch, root, pending, tag: `${c.n}-${checked.next.k}`,
-      approved: [...previous].map((head) => ({ head })),
-    });
-    if (!failures.length) return { ...checked, stored: { ...result, repos } };
-    // A failed build always needs a decision, even on the first stand failure.
-    return { ...checked, failed: false, blocked: null,
-      stored: { ...result, repos, disposition: "failed", outcome: failures.join("; ") } };
   });

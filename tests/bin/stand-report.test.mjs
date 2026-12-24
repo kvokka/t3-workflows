@@ -1,3 +1,4 @@
+// The report of the stands T3 still records (bin/stand-report.mjs), whole, with `t3` and `docker` played by the test.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../../workflows/bin/stand-report.mjs", import.meta.url));
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), "stand-diagnostics-"));
+  const dir = mkdtempSync(join(tmpdir(), "stand-report-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const write = (name, data) => writeFileSync(join(dir, name), data, { mode: 0o755 });
   write("t3", `#!/bin/sh
@@ -24,7 +25,7 @@ esac
 echo trial-container
 `);
   const tag = "program-demo";
-  const stand = { key: "stands/owner/demo-m1", value: { env: { EPIC_EVIDENCE: join(dir, "epic-demo-m1", "1-2"), TOKEN: "secret environment" } } };
+  const stand = { key: "stands/owner/demo-m1", value: { env: { STAND_EVIDENCE: join(dir, "evidence-demo-m1", "1-2"), TOKEN: "secret environment" } } };
   const program = { workflow: "program", tags: [tag], result: null };
   write("stands", JSON.stringify([stand]));
   write("runs", JSON.stringify([
@@ -61,7 +62,7 @@ test("all check and owner preview tags identify only the saved attempt", (t) => 
     const folder = join(dir, ".t3/workflow-files/owner/stand-demo-m1", tag);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "stack-down.log"), "secret log");
-    stand.value.env.EPIC_EVIDENCE = join(dir, "epic-demo-m1", tag);
+    stand.value.env.STAND_EVIDENCE = join(dir, "evidence-demo-m1", tag);
     write("stands", JSON.stringify([stand]));
     const { status, stdout, stderr } = run();
     assert.equal(status, 0, stderr);

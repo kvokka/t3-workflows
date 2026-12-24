@@ -3,7 +3,7 @@
 // `<name>/out-<n>`, which takes no time: T3 folds those that follow each other into one row.
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
-import { fileEnd } from "./shell.mjs";
+import { fileEnd } from "./exec.mjs";
 import { step } from "./step.mjs";
 
 const S = Schema;

@@ -1,14 +1,17 @@
-// What `/t3 resume` finds on an issue (github-comment.mjs): the runs there that cannot go on by themselves, and the
+// What `/t3 resume` finds on an issue: the runs there that cannot go on by themselves, and the
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
-import { madeFor, readConfig } from "../runs/worktrees.mjs";
-import { STATUS } from "../project/map.mjs";
-import { EPIC, branchOf } from "../program/keys.mjs";
+import { exec } from "../engine/exec.mjs";
+import { tryPromise } from "../engine/step.mjs";
+import { STATUS } from "../git/read.mjs";
+import { git, tree } from "../git/tree.mjs";
+import { branchOf } from "../program/keys.mjs";
 import { leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
+import { membersAt, PLATFORM } from "../project/platform.mjs";
 import { claim, verifyTree, worktrees } from "../runs/ownership.mjs";
-import { LOOP, childrenOf, drainChildren, findRun, settled, showRun } from "../runs/runs.mjs";
-import { exec, git, tree } from "../engine/shell.mjs";
+import { childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
+import { madeFor } from "../runs/worktrees.mjs";
 
 const S = Schema;
 
@@ -61,10 +64,10 @@ export const wake = (pause) => Effect.gen(function* () {
   return true;
 });
 
-// The work the epics `ids` of one issue, newest first, left in the repositories of `root`, by repository; null
+// The work the epics `ids` of one issue, newest first, left in the repositories of `project`, by repository; null
 // when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
 // own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
-export const begunBy = (root, ids, self, base = "HEAD") =>
+export const begunBy = (project, ids, self, base = "HEAD") =>
   Effect.gen(function* () {
     for (const id of ids) {
       const previous = yield* findRun({ workflow: EPIC }, (r) => r.id === id);
@@ -72,8 +75,8 @@ export const begunBy = (root, ids, self, base = "HEAD") =>
       yield* drainChildren(id);
     }
     const epics = ids.map((id) => ({ id, workflow: EPIC }));
-    const { repos } = yield* readConfig(root, true, base);
-    const places = { ...Object.fromEntries(Object.entries(repos).map(([name, repo]) => [name, repo.path])), root };
+    const { members } = yield* tryPromise(() => membersAt(project, base, { required: true }));
+    const places = { [PLATFORM]: project, ...Object.fromEntries(Object.entries(members).map(([name, { path }]) => [name, path])) };
     const branches = epics.map(branchOf);
     for (const path of new Set(Object.values(places))) {
       for (const { path: cwd, branch } of yield* worktrees(path)) {

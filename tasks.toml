@@ -1,0 +1,39 @@
+[setup]
+description = "Install the packages of the checks and of the workflows, and the Git hooks"
+run = ["npm ci --ignore-scripts", "npm ci --ignore-scripts --prefix workflows"]
+
+[check]
+description = "Run every check of the project within its time budget and report all failures"
+run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS:-300}s" lint ::: structure ::: unused ::: actions ::: audit ::: docs ::: test ::: trial'
+
+[lint]
+description = "Check the JavaScript for mistakes and files over 500 lines"
+run = "eslint ."
+
+[structure]
+description = "Check the directions of dependency between the modules"
+run = "depcruise --config .dependency-cruiser.mjs workflows tests"
+
+[unused]
+description = "Find unused files, exports and packages"
+run = "knip"
+
+[actions]
+description = "Check the GitHub workflows"
+run = "actionlint"
+
+[audit]
+description = "Look up the tools and packages in the databases of known vulnerabilities"
+run = ["mise audit", "npm audit", "npm audit --prefix workflows"]
+
+[docs]
+description = "Check the prose with Vale and the links with Lychee"
+run = "node tests/docs.mjs"
+
+[test]
+description = "Run the tests in a random order. Arguments select files, --seed repeats an order"
+run = "node tests/run.mjs"
+
+[trial]
+description = "Run the workflows on T3's own scheduler with played agents and GitHub"
+run = "python3 -I tests/trial/scheduler.py"

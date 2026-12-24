@@ -1,4 +1,4 @@
-// What the workflows share to reach outside the engine: a command in a folder, git and a project's t3.json scripts.
+// A command run outside the engine: in a folder, under a limit, and with the locks that outlive this process.
 import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
@@ -6,12 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
-import { TREE_STATUS, scriptsIn, stateOf } from "../project/map.mjs";
-import { CI_LIMIT } from "./slots.mjs";
 import { runFiles } from "./files.mjs";
-import { step, tryPromise } from "./step.mjs";
+import { CI_LIMIT } from "./slots.mjs";
 
-const S = Schema;
 const MAX_OUTPUT = 64 << 20;
 
 const execute = (file, args, options) => new Promise((resolve) => {
@@ -141,54 +138,3 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
     if (folder && !retained) await rm(folder, { recursive: true, force: true });
   }
 });
-
-// Failure details belong to the journal. Public reports name the failing step and how to inspect it.
-// The address the owner opens T3 at: the daemon's line can name another one.
-export const runLink = (runId, label) =>
-  `[${label}](${process.env.T3_WORKFLOWS_URL ?? "http://localhost:3773"}/workflows?run=${encodeURIComponent(runId)})`;
-export const publicStep = (runId, name, kind) => `${kind}. Inspect ${runLink(runId, name)} in T3.`;
-
-export const cancellation = (end, private_) => private_
-  ? end.reason ?? "No reason was given."
-  : publicStep(end.id, "onEnd", "Cancellation recorded");
-
-// A chat message can answer an unrelated question, even after an idle check.
-// Keep the notice in T3 under a stable key so retries leave one copy.
-export const pendingNotice = (name, thread, runId, text) => Effect.gen(function* () {
-  const key = ["notifications", thread, runId, name].map(encodeURIComponent).join("/");
-  yield* T3.store.entry(key, S.String).set(text);
-  return `Pending for the owner in T3 at ${key}`;
-});
-export const notify = (name, thread, runId, text) =>
-  thread ? step(name, { returns: S.String }, pendingNotice(name, thread, runId, text)) : Effect.void;
-
-// Git can create or remove a different checkout than the one it runs in.
-export const gitFor = (worktree, cwd, ...args) =>
-  Effect.flatMap(exec("git", args, cwd, undefined, worktree), (r) =>
-    r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`git ${args.join(" ")}: ${r.out.trim()}`)),
-  );
-export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
-export const hasBranch = (cwd, branch) =>
-  Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
-export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number });
-export const tree = (cwd) => Effect.map(git(cwd, ...TREE_STATUS), (out) => stateOf(out, cwd));
-
-// Give a command its own checkout of a pinned commit. No branch or worktree registration
-// survives the command and a parallel writer cannot change the files it reads.
-export const withSnapshot = (repo, head, use) => Effect.gen(function* () {
-  const path = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "t3-snapshot-")));
-  return yield* Effect.ensuring(Effect.gen(function* () {
-    yield* git(repo, "clone", "--quiet", "--shared", "--no-checkout", "--", repo, path);
-    yield* git(path, "checkout", "--quiet", "--detach", head);
-    const at = yield* tree(path);
-    if (at.head !== head || at.dirty) return yield* Effect.fail(new Error(`Cannot check out ${repo} at ${head}`));
-    return yield* use(path);
-  }), Effect.promise(() => rm(path, { recursive: true, force: true })));
-});
-
-export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
-
-// The stand of a program's milestone (the root's stack scripts, the folder and the bare environment they run in), kept
-// while it may be up: a run that ends cancelled stops it in its `onEnd`, where the body's values are gone.
-export const Stand = S.Struct({ head: S.String, cwd: S.String, env: S.Record(S.String, S.String), up: S.String, down: S.String });
-export const onStand = (stand, command, prints, keep) => runScript(command, stand.cwd, { env: stand.env, prints, keep, lock: stand.lock });

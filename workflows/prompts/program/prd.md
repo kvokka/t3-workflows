@@ -1,4 +1,4 @@
-## Retiring the root `PRD.md`
+## Retiring `PRD.md`
 
 Read the original goal at `{{base}}:PRD.md`. Compare it with the current goal or the parent of retirement.
 Keep every removed or weakened criterion open unless the owner explicitly changed it. Record the source
