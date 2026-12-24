@@ -1,4 +1,4 @@
-# Bring the T3 workflows here and rebuild them to the engineering principles
+# Build the T3 workflows anew from what the old ones taught
 
 Agents carry out this document in turns without the owner. If you were started with a link to it, read all of it,
 then `engineering/move/status.toml`, which says whose turn it is and does not exist before the first turn. Follow [How the work runs](#how-the-work-runs).
@@ -13,9 +13,14 @@ The T3 Code workflows `program`, `epic`, `review-loop` and `github-comment` live
    [Engineering Principles](https://github.com/kvokka-agent/engineering-principles), and
 3. started from this repository on a real T3 server, they carry real tasks in test repositories to the end.
 
-**This is a refactoring, not a copy.** The code was written before those principles existed and departs from them in
-structure, settings, prompts, project setup and documentation. A tidy copy with green tests fails the goal. So does a
-clean rewrite that loses behaviour.
+**This is a greenfield built on experience.** The old workflows proved two things: the approach works, and it cannot be
+moved to another machine or project. They grew as a mixture of the workflows themselves, the setup of new projects,
+general rules of development and details of the one project they served. Take what is valuable, leave the rest, and
+shape the result so that it is portable and pleasant to use. Structure, file formats, inputs, names and the contract
+with projects may all change. No run is in progress and no project depends on the old workflows, so keep no
+compatibility.
+
+A tidy copy with green tests fails the goal. So does a clean rewrite that loses the lessons the old code holds.
 
 ## Decided by the owner
 
@@ -28,24 +33,27 @@ clean rewrite that loses behaviour.
    list. A project without its own list uses the owner's personal one. This is an approved exception to the rule that
    nobody is trusted without a project list. With neither list, trust nobody.
 6. **The `/t3` commands on GitHub issues stay**, with a fixed link from each repository to its local checkout.
-7. **Nothing is removed from the dotfiles or moved out of them.** Copy. An addition they need goes into a worktree
+7. **Nothing is removed from the dotfiles or moved out of them in this work.** Copy. An addition they need goes into a worktree
    and a pull request of its own, which the owner merges. Improving the dotfiles is not a goal.
 8. **Work goes straight to `main` of this repository**, without worktrees or pull requests.
-9. **Projects that already use the workflows stay untouched.** Test in repositories made for it in the GitHub
-   organization `umum-ai`.
+9. **Compatibility with the old workflows is not needed.** What a project must provide may change freely.
+   Change no existing project all the same: test in repositories made for it in the GitHub organization `umum-ai`.
 10. **The owner invokes the skill `engineering-principles:project-bootstrap`** for the initial setup of this
     repository. Read its `SKILL.md` and recipes in the installed plugin and follow them.
+11. **Each subject has one home.** Engineering Principles owns the rules of development and the setup of projects.
+    This repository owns what concerns T3 workflows alone. The workflows and the `project-bootstrap` skill in the
+    dotfiles will be deleted later, replaced by these two.
 
 The [review record](https://github.com/kvokka/dotfiles/blob/master/homedir/dot_t3/workflows/reviews.md) of the
 workflows holds earlier decisions of the owner, such as a new coder session after each CI cycle, the review score and
-the temporary hints. They stand. A principle that seems to contradict one is a question for the owner, not a licence
-to drop it.
+the temporary hints. Keep each decision and its reason. How it is built may change. Where a principle seems to
+contradict the decision itself, keep the decision and put the question into the final report.
 
 ## Out of scope
 
 - Switching the owner's machine to the new version. [What follows](#after-this-work) describes it.
 - A release or a tag. Each needs the owner's request.
-- New features, a port to TypeScript and support for formats of older workflow versions.
+- New abilities the old workflows did not have, and a port to TypeScript.
 
 ## What to bring
 
@@ -55,24 +63,49 @@ Import from the dotfiles with Git history, from one commit of `master`. Record i
 | --- | --- |
 | `homedir/dot_t3/workflows/` | The workflows, prompts, tests, scheduler trial and review record |
 | `homedir/dot_claude/skills/epic/`, `review-loop/` | The skills that start runs from a chat |
-| `homedir/dot_claude/skills/project-bootstrap/` | Only the contract below |
-| `tools/t3-context.py`, `tools/t3_context_index.py`, `tests/test_t3_context.py` | The code navigation, if it still earns its upkeep after the refactoring |
+| `homedir/dot_claude/skills/project-bootstrap/` | Only what concerns T3 workflows alone, see below |
+| `tools/t3-context.py`, `tools/t3_context_index.py`, `tests/test_t3_context.py` | The code navigation, if it still earns its upkeep in the new structure |
 | `.github/workflows/t3-workflows.yaml` | The basis of the CI |
 | `AGENTS.md`, `homedir/dot_t3/README.md` | The rules and explanations about the workflows, such as the owner's language |
 
-The dotfiles' own `project-bootstrap` overlaps with the skill of that name in Engineering Principles. Bring what the
-workflows read in a project (its section "What the workflows read" and the parts it needs) as a skill with another
-name. Leave its general templates for code, tests and documents behind: Engineering Principles owns those subjects.
+### Project setup
 
-**Keep the contract with projects.** `t3.json`, `epic.json`, the stand scripts and the files under `engineering/` that
-the workflows read keep their names and meaning, so that existing projects go on working. Where Engineering Principles
-delivers the same rules to a session by itself, do not send them a second time.
+Create no `project-bootstrap` here. The skill of that name in Engineering Principles grew out of the one in the
+dotfiles and already holds most of it. Go through the old skill part by part:
 
-Before the first change of behaviour, write down in `engineering/move/behaviour.md` what the workflows promise now,
-one line each with the test that proves it. Use the READMEs, the review record and the tests. The reviewer checks the
-result against that list. A promise may go only with a reason recorded there, and never against a decision of the owner.
+| A part that | Goes |
+| --- | --- |
+| Engineering Principles covers | Nowhere. Follow the plugin and link to it where a reader needs it |
+| Concerns T3 workflows alone, such as what a run needs from a project and how to check it | Here, as a guide, a check or a small skill for connecting a project to the workflows |
+| Is a general rule the plugin lacks | Into the final report as a proposal. You have no permission to edit the plugin's repository |
+| Describes the project the old workflows served | Nowhere |
 
-Baseline on 2026-12-25 at dotfiles commit `8b19e6a4`: `node --test` over `lib/*.test.mjs` ran 554 tests in 13 seconds
+### The contract with projects
+
+Design anew what a project must provide, and ask for as little as possible. Start from what Engineering Principles
+already gives every project and add only what the workflows cannot do without.
+
+| Old | Check first whether this replaces it |
+| --- | --- |
+| `epic.json`, the map of repositories | `engineering/platform.toml` with local copies (`docs/platform-laws.md` and `docs/platform-revisions.md` of the plugin) |
+| `engineering/system/` with rules, topics and an overview | Platform laws, which the plugin delivers to each session, and the platform overview in `engineering/docs/platform/` |
+| Branches of other repositories explained in a brief | The task's revision file, `[EP refs: <path>]` |
+| `engineering/decisions.md`, `assumptions.md`, `rules-*.md`, `development.md` | The paths and markers of the plugin for laws, decisions and guides |
+| The script `ci-fix` | Git hooks. The plugin's recipe for T3 has no such script |
+| `ci` and the `stack-` scripts in `t3.json` | They stay as that recipe defines them |
+
+Never send a session a rule that the plugin already gives it. A repository without the plugin must still work with
+`review-loop`. Say in the documents what `epic` and `program` need beyond that.
+
+### What to keep
+
+Before you redesign, write down in `engineering/move/behaviour.md` the abilities and lessons worth keeping, one line
+each, and the test that proves each one in the new code once it exists. Sources are the READMEs, the review record, the
+tests and the fixes in the Git history. Think of recovery after a crash, no second start after a lost reply, one
+command per comment, ownership of worktrees, cancellation, and limits. List what you drop and why. Dropping something
+is fine when it served only the old structure, one project or an older way of working. The reviewer judges the list first.
+
+For comparison, on 2026-12-25 at dotfiles commit `8b19e6a4`, `node --test` over `lib/*.test.mjs` ran 554 tests in 13 seconds
 on 9 cores, 550 passed and 4 were skipped for missing options.
 
 ## What the principles change
@@ -97,8 +130,8 @@ not the full list: go through every law and every module.
 | Tests | Some skip without options, the order is fixed | No silent skips, random order with a printed seed, the time budgets of the principles |
 | Documents | READMEs beside the code, with paths of the owner's home | Guides for users in `docs/`, for developers in `engineering/docs/`, decisions where the principles allow them |
 
-Work in small commits that each keep the full check green. Separate a move from a change of behaviour, so that
-a reviewer can read both.
+Decide the target structure first and record it in `engineering/docs/`. Then work in small commits that each keep
+the checks green, so that a reviewer can follow them.
 
 ### Settings
 
@@ -169,6 +202,7 @@ settings while you debug, and the defaults for the runs that count.
 
 | Scenario | It passes when |
 | --- | --- |
+| **Fresh start.** Someone follows `docs/` in an empty home directory without the dotfiles and connects a new project | The first `review-loop` runs with nothing beyond the documented steps |
 | **Loop.** `review-loop` on one repository with a task that needs code and a test | The run ends as passed, CI is green on the resulting commit, and the feature works when you use it |
 | **Epic.** `epic` on two repositories where one uses an interface of the other | Both loops pass and the two results work together |
 | **Program.** `program` with two milestones, a stand, QA and an issue | Both milestones are built, QA leaves evidence, and the issue and pull requests show the state |
@@ -184,7 +218,7 @@ code or prompts it exercises.
 
 ## Acceptance
 
-- [ ] Every line of `engineering/move/behaviour.md` holds, with its test, or has a recorded reason.
+- [ ] Every ability kept in `engineering/move/behaviour.md` works and has its test, and every dropped one has a reason.
 - [ ] Every scenario above has valid evidence.
 - [ ] One command runs all checks and passes locally from a fresh clone and in CI on `main`.
 - [ ] An unknown key in the settings ends a run before its first session, and the error names the key.
@@ -192,7 +226,9 @@ code or prompts it exercises.
 - [ ] A comment by someone outside the trusted list reaches no agent and starts no command.
 - [ ] No file here holds personal data of the owner or depends on the dotfiles.
 - [ ] Every applicable law of Engineering Principles is met, or its exception is a decision of the owner.
-- [ ] A reader with T3 and no knowledge of the dotfiles can install and start the workflows from `docs/`.
+- [ ] A reader with T3 and no knowledge of the dotfiles can install the workflows, connect a project and start a run
+      from `docs/`.
+- [ ] Nothing here repeats what Engineering Principles owns, and no format of the old workflows is still supported.
 - [ ] The dotfiles lost nothing.
 
 ## How the work runs
@@ -247,8 +283,9 @@ the status file.
 
 1. Read this file, the status, `behaviour.md`, `evidence.md`, earlier reviews and the laws. Review the whole
    repository in cycle 1. Later, review the changes since the last review, their effects and every open finding.
-2. Compare with the source at `source_commit`: look for lost behaviour, tests that were weakened or removed, and
-   decisions of the owner that no longer hold.
+2. Compare with the source at `source_commit`: look for valuable abilities missing from `behaviour.md`, abilities
+   kept there that do not work, and decisions of the owner that no longer hold. A different structure, format or name
+   is no finding by itself. A leftover of the old mixture is one.
 3. Go through each law and each acceptance criterion yourself. Run the full check from a fresh clone. Do not take the
    implementer's word for a result.
 4. Before a pass, run the **Loop** scenario yourself on that commit and check the evidence of the others.
@@ -258,7 +295,7 @@ the status file.
 
 | Severity | Meaning |
 | --- | --- |
-| Significant | A criterion is not met, behaviour is lost or wrong, a law is broken, a decision of the owner is ignored, or evidence is missing |
+| Significant | A criterion is not met, an ability to keep is lost or wrong, a law is broken, a decision of the owner is ignored, or evidence is missing |
 | Minor | Anything else. It is worth fixing and does not extend the loop |
 
 The verdict is **passed** only when no significant finding is open. Set no quota of findings and do not raise a
@@ -322,5 +359,6 @@ of lasting value has moved to the project's documents.
 
 The dotfiles will name a released version, and a script that chezmoi runs on each apply will install it into the
 folder T3 reads. It replaces that folder as a whole, and only while no run is `running`, `waiting` or `paused`.
-Otherwise it keeps the old version and names the runs. The old copy then leaves the dotfiles. Design the layout here
+Otherwise it keeps the old version and names the runs. The old workflows and the old `project-bootstrap` then leave the
+dotfiles. Design the layout here
 so that such an installation needs a copy of one folder and its production dependencies.
