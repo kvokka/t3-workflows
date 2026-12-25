@@ -170,7 +170,7 @@ test("a run whose own clean-up failed for good is reported at once", async () =>
   const { out, code } = await run(`
 def cancelled():
     import play
-    play.journal = lambda: []
+    play.everything, play.at_work = list, lambda ending: False
     end = {"name": "onEnd", "kind": "step", "status": "failed", "attempts": 4, "detail": "Agents still running"}
     row = {"runId": "r1", "workflow": "epic", "status": "cancelled", "detail": None, "endedAt": "now"}
     play.ask = lambda *questions: [{"run": row, "steps": [end]}]
@@ -187,13 +187,13 @@ import play
 class _T3:
     """Its run ends between the first two questions, or changes all the time."""
     def __init__(self, restless=False): self.at_work, self.asked, self.restless = True, 0, restless
-    def journal(self): return self.at_work, self.asked if self.restless else None
+    def everything(self): return self.at_work, self.asked if self.restless else None
     def ask(self, *questions):
         self.asked += 1
         answers = [self.at_work]
         self.at_work = False
         return [*answers, "held"][:len(questions)] if self.asked == 1 else [self.at_work, "free"][:len(questions)]
-def _on(t3): play.journal, play.ask = t3.journal, t3.ask
+def _on(t3): play.everything, play.at_work, play.ask = t3.everything, lambda ending: False, t3.ask
 def several():
     _on(t3 := _T3())
     assert play.settled(lambda at_work, entry: True, "show", "store") == [False, "free"] and t3.asked == 2
@@ -202,6 +202,55 @@ def single():
     assert play.settled(lambda at_work: True, "show") == [True] and t3.asked == 1
 `);
   assert.equal(code, 0, out);
+});
+
+// T3's journal with one run and the given steps of it: name, kind and whether it has ended.
+const JOURNAL = `
+import contextlib, sqlite3, play
+def _write(*steps):
+    (play.base / "userdata").mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(play.base / "userdata/statev2.sqlite")) as db, db:
+        db.executescript("""DROP TABLE IF EXISTS workflow_runs; DROP TABLE IF EXISTS workflow_steps; DROP TABLE IF EXISTS workflow_store;
+            CREATE TABLE workflow_runs (run_id, workflow, status, detail, started_at); CREATE TABLE workflow_store (key);
+            CREATE TABLE workflow_steps (run_id, name, kind, status, attempts, detail, started_at, ended_at)""")
+        db.execute("INSERT INTO workflow_runs VALUES ('r1', 'epic', 'running', NULL, '2026-12-25T10:00:00.000Z')")
+        db.executemany("INSERT INTO workflow_steps VALUES ('r1', ?, ?, ?, 1, NULL, '2026-12-25T10:00:01.000Z', ?)",
+                       [(name, kind, "completed" if ended else "running", "2026-12-25T10:00:02.000Z" if ended else None) for name, kind, ended in steps])
+`;
+
+test("T3 gets no question while a step is at work, and one that waits for another run is none", async () => {
+  const { out, code } = await run(`${JOURNAL}
+import threading
+def _busy(*steps, ending=None):
+    _write(*steps)
+    return play.at_work(ending)
+def work():
+    assert _busy(("setup", "step", False)) and not _busy(("setup", "step", True))
+    assert not _busy(("loop-1/start", "step", True), ("loop-1", "step", False))
+    assert not _busy(("handoff/wait/0", "step", False)) and not _busy(("owner-1", "ask", False))
+    assert _busy(ending="r1") and _busy(("onEnd", "step", False), ending="r1") and not _busy(("onEnd", "step", True), ending="r1")
+def asks():
+    _write(("setup", "step", False))
+    ended = threading.Event()
+    def finish():
+        ended.set()
+        _write(("setup", "step", True))
+    play.ask = lambda *_: [ended.is_set()]
+    threading.Timer(1.2, finish).start()
+    assert play.settled(lambda _: True, "show") == [True]
+`);
+  assert.equal(code, 0, out);
+});
+
+test("the account of a failure has the steps from the journal, also when no server answers", async () => {
+  const { out, code } = await run(`${JOURNAL}
+_last_state = play.last_state
+def fails():
+    _write(("settings", "step", True), ("setup", "step", False))
+    raise ValueError("wrong")
+`);
+  assert.equal(code, 1, out);
+  assert.match(out, /ValueError: wrong[^]*\nepic r1 running: None\n {2}settings \[step\] completed, attempt 1, 10:00:01\.000 to 10:00:02\.000\n {2}setup \[step\] running, attempt 1, 10:00:01\.000 to ?\n/);
 });
 
 test("no process survives its scenario, whether that passes, fails or stalls", async () => {

@@ -7,8 +7,8 @@ import subprocess
 
 from play import (
     DEFAULT_CODER, OTHER_CODER, STRANGER, TRUSTED, answer, assert_chain, assert_sealed, at_rest, check_all as _after,
-    checkpoint, coders, command, last_state as _last_state, launch, open_issue, prepare as _before, reach, released,
-    reported, resume, runs, sessions, settled, show, store,
+    checkpoint, coders, command, entered, last_state as _last_state, launch, open_issue, prepare as _before, reach,
+    released, reported, resume, runs, sessions, settled, show, store,
 )
 from server import api, base, configure, crash, home, run, shop, start
 
@@ -70,7 +70,7 @@ def after_restart():
     crash()
     start()
 
-    (data,), rows = released([parent], "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
+    data, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
     assert "limit of milestones" in data["run"]["detail"], data["run"]
     assert sorted(r["workflow"] for r in rows) == ["program", "review-loop"], rows
     steps = {s["name"]: s for s in data["steps"]}
@@ -91,7 +91,7 @@ def merged_milestone():
     (home / "access").touch()
     issue = open_issue()
     parent = launch("program", "merge", project=str(shop), issue=issue, goal="List orders", milestones=1, planReviewers=[])
-    (data,), rows = released([parent], "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
+    data, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
     assert "limit of milestones" in data["run"]["detail"], data["run"]
     assert_chain(rows)
     assert all(r["status"] == "completed" and r["result"]["disposition"] == "passed" for r in rows if r["runId"] != parent), rows
@@ -145,7 +145,8 @@ def cancel_waiting():
     assert {c["value"][-1] for c in claims} == loops
     assert all(c["value"][:-1] == [parent, epic] for c in claims)
     run("t3", "workflow", "cancel", parent, "--reason", "Trial cancellation")
-    released([r["runId"] for r in rows], "cancelled", "children/", "run-settings/", "scratch/")
+    _, rows = released(parent, "cancelled", "children/", "run-settings/", "scratch/")
+    assert len(rows) == 4 and {r["status"] for r in rows} == {"cancelled"}, rows
     for repo in (shop, api):
         assert not run("git", "diff", "--name-only", "main", f"program/{parent[:8]}", cwd=repo)
     said, pulls = reported(f"program/{parent[:8]}")
@@ -199,7 +200,7 @@ def orphaned_ci():
     state, = store("cancellation/" + rid)
     assert state["value"] == "idle"
     new = launch("review-loop", "after-crash", project=str(api), task="Follow up")
-    settled(lambda data: any(s["name"] == "setup" for s in data["steps"]), ("show", new))
+    reach(new, lambda: entered(new, "setup"))  # where it waits for the checkout
     held = f"worktrees{api}"
     assert store(held) == [{"key": held, "value": [rid]}]
     (home / "finish-ci").touch()

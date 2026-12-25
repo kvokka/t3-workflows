@@ -152,8 +152,8 @@ Add one when a guarantee depends on T3's journal, pools, or restarts.
 
 1. Write a function in `tests/trial/scenarios.py`. Its first sentence says what it proves.
 2. Do everything it depends on inside it. It must pass alone and in any order.
-3. Wait with `checkpoint`, `released`, `settled`, or `reach` of `play.py`. They ask T3 after a pause in its journal,
-   since each call of `t3` costs half a second of processor time.
+3. Wait with `checkpoint`, `released`, `settled`, or `reach` of `play.py`. They ask T3 once its journal shows a pause
+   and no step at work, since each call of `t3` costs half a second of processor time.
 4. Play new sessions in `fakes.mjs`.
 5. Run it alone. Then run the whole trial ten times beside other work.
 
