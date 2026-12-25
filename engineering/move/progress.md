@@ -44,7 +44,7 @@ CI on slow runners failed twice for the tests themselves:
 | Fault | What holds now |
 | --- | --- |
 | Trials that a test started together wrote one file in place, and one of them read it empty | Each writes the file beside it and then renames it |
-| The scenario `cancel_waiting` reached its limit of 20 seconds, as it had in cycle 3 | The trial waits for the end of each step at work before it asks T3. On one processor, the scenario takes three to four seconds less. The report of a failure now has the steps from T3's journal |
+| The scenario of a cancellation reached its limit of 20 seconds, as it had in cycle 3 | Two scenarios, `cancelled_epic` and `cancelled_program`, take about six seconds each in place of one with ten. The trial also waits for the end of each step at work before it asks T3. The report of a failure now has the steps from T3's journal |
 
 After the last change of code, every scenario of `PRD.md` passed with real agents. See the [evidence](evidence.md).
 
@@ -67,6 +67,7 @@ After the last change of code, every scenario of `PRD.md` passed with real agent
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
 10. On a runner of GitHub, `mise run check` took 174 to 291 of its 300 seconds in cycle 4. A slower runner could reach the
-    limit.
+    limit. A scenario of the trial takes up to 10 of its 20 seconds here. Beside other heavy work on the machine, three of
+    them once reached the limit.
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.

@@ -58,8 +58,14 @@ def last_state():
     told = [line for line in lines if line.strip() and not re.search("[█▀▄]|token|pair", line, re.IGNORECASE)]
     print("\nThe end of the server's log:", *told[-30:], sep="\n")
     print("\nThe runs:")
-    found, steps = journal("SELECT run_id, workflow, status, detail FROM workflow_runs ORDER BY started_at",
-                           "SELECT run_id, name, kind, status, attempts, detail, started_at, ended_at FROM workflow_steps ORDER BY started_at")
+    try:
+        found, steps = journal(
+            "SELECT run_id, workflow, status, detail FROM workflow_runs ORDER BY started_at",
+            "SELECT run_id, name, kind, status, attempts, detail, started_at, ended_at FROM workflow_steps ORDER BY started_at",
+        )
+    except sqlite3.OperationalError as error:  # the server never came that far
+        print(f"(T3 has no journal of them: {error})")
+        return
     for rid, name, status, detail in found:
         print(f"{name} {rid} {status}: {str(detail)[:500]}")
         for _, step, kind, state, attempts, why, *times in (row for row in steps if row[0] == rid):
@@ -246,10 +252,6 @@ def reported(branch):
     issues, pulls = github()
     said = [re.sub("^<!-- proof .* -->\n", "", c["body"]).split("\n")[0] for comments in issues.values() for c in comments]
     return said, ["/".join(p["url"].split("/")[3:5]) for p in pulls if p["headRefName"] == branch]
-
-
-def assert_chain(rows):
-    assert sorted(r["workflow"] for r in rows) == ["epic", "program", "review-loop", "review-loop"], rows
 
 
 def assert_sealed(parent, issue):

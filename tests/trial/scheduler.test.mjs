@@ -248,9 +248,11 @@ _last_state = play.last_state
 def fails():
     _write(("settings", "step", True), ("setup", "step", False))
     raise ValueError("wrong")
+def early(): raise ValueError("too early")
 `);
   assert.equal(code, 1, out);
   assert.match(out, /ValueError: wrong[^]*\nepic r1 running: None\n {2}settings \[step\] completed, attempt 1, 10:00:01\.000 to 10:00:02\.000\n {2}setup \[step\] running, attempt 1, 10:00:01\.000 to ?\n/);
+  assert.match(out, /ValueError: too early[^]*\nThe runs:\n\(T3 has no journal of them: .*\)\n/);
 });
 
 test("no process survives its scenario, whether that passes, fails or stalls", async () => {

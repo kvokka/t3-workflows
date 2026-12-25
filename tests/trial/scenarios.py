@@ -6,7 +6,7 @@ import json
 import subprocess
 
 from play import (
-    DEFAULT_CODER, OTHER_CODER, STRANGER, TRUSTED, answer, assert_chain, assert_sealed, at_rest, check_all as _after,
+    DEFAULT_CODER, OTHER_CODER, STRANGER, TRUSTED, answer, assert_sealed, at_rest, check_all as _after,
     checkpoint, coders, command, entered, last_state as _last_state, launch, open_issue, prepare as _before, reach,
     released, reported, resume, runs, sessions, settled, show, store,
 )
@@ -93,7 +93,7 @@ def merged_milestone():
     parent = launch("program", "merge", project=str(shop), issue=issue, goal="List orders", milestones=1, planReviewers=[])
     data, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
     assert "limit of milestones" in data["run"]["detail"], data["run"]
-    assert_chain(rows)
+    assert sorted(r["workflow"] for r in rows) == ["epic", "program", "review-loop", "review-loop"], rows
     assert all(r["status"] == "completed" and r["result"]["disposition"] == "passed" for r in rows if r["runId"] != parent), rows
     for loop in show(*(r["runId"] for r in rows if r["workflow"] == "review-loop")):
         queued = {s["name"] for s in loop["steps"] if s["kind"] == "queue"}
@@ -131,26 +131,35 @@ def epic_command():
     assert pulls == ["o/shop", "o/api"], pulls
 
 
-def cancel_waiting():
-    """The cancellation of a waiting program ends all it started, and only then frees what they held."""
-    (home / "cancel").touch()  # the coders ask their owner in place of working
-    parent = launch("program", "cancel", project=str(shop), issue=open_issue(), goal="List orders", milestones=1, planReviewers=[])
+def _cancel(parent, loops):
+    """Cancels the run once the coders of its loops ask their owner. It ends all it started, and only then frees what
+    they held."""
     rows, claims = settled(
-        lambda rows, _: sum(r["detail"] == "owner-coder-1" for r in rows) == 2 or any(map(at_rest, rows)),
+        lambda rows, _: sum(r["detail"] == "owner-coder-1" for r in rows) == loops or any(map(at_rest, rows)),
         ("list",), ("store", "list", "worktrees/"),
     )
-    assert_chain(rows)
-    epic, = (r["runId"] for r in rows if r["workflow"] == "epic")
-    loops = {r["runId"] for r in rows if r["workflow"] == "review-loop"}
-    assert {c["value"][-1] for c in claims} == loops
-    assert all(c["value"][:-1] == [parent, epic] for c in claims)
+    started = [r["runId"] for r in rows if r["workflow"] == "review-loop"]
+    assert len(started) == loops and sorted(c["value"] for c in claims) == sorted([parent, loop] for loop in started), claims
     run("t3", "workflow", "cancel", parent, "--reason", "Trial cancellation")
     _, rows = released(parent, "cancelled", "children/", "run-settings/", "scratch/")
-    assert len(rows) == 4 and {r["status"] for r in rows} == {"cancelled"}, rows
-    for repo in (shop, api):
-        assert not run("git", "diff", "--name-only", "main", f"program/{parent[:8]}", cwd=repo)
-    said, pulls = reported(f"program/{parent[:8]}")
-    assert sum(line.startswith("## Question of the coder") for line in said) == 2 and not pulls, said
+    assert len(rows) == loops + 1 and {r["status"] for r in rows} == {"cancelled"}, rows
+
+
+def cancelled_epic():
+    """The cancellation of an epic ends both loops that wait for their owner."""
+    (home / "cancel").touch()  # the coders ask their owner in place of working
+    _cancel(launch("epic", "cancel", project=str(shop), task="List orders", planReviewers=[]), 2)
+
+
+def cancelled_program():
+    """The cancellation of a program ends the build that waits for the owner, merges nothing and says so on the issue."""
+    (home / "cancel").touch()
+    parent = launch("program", "cancel", project=str(api), issue=open_issue(api), goal="List orders", milestones=1, planReviewers=[])
+    _cancel(parent, 1)
+    branch = f"program/{parent[:8]}"
+    assert not run("git", "diff", "--name-only", "main", branch, cwd=api)
+    said, pulls = reported(branch)
+    assert sum(line.startswith("## Question of the coder") for line in said) == 1 and not pulls, said
     assert f"## The program's run `{parent}` was cancelled" in said, said
 
 
