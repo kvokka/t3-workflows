@@ -6,7 +6,7 @@ import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
 import { step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
-import { git } from "../git/tree.mjs";
+import { git, Tree } from "../git/tree.mjs";
 import { retirement } from "../planning/changes.mjs";
 import { goalPath, PRD, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
@@ -95,7 +95,9 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
 export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
   Effect.gen(function* () {
     const stepName = (repo) => repo === PLATFORM ? name : `${name}/${repo}`;
-    const check = (repo) => step.try(stepName(repo), { returns: Schema.String }, Effect.gen(function* () {
+    // The log, or why CI failed with the worktree as it left that.
+    const Checked = Schema.Struct({ red: Schema.optional(Schema.Struct({ reason: Schema.String, left: Tree })), log: Schema.String });
+    const check = (repo) => Effect.map(step.try(stepName(repo), { returns: Checked }, Effect.gen(function* () {
       const head = heads[repo];
       const worktree = setup.places[repo];
       if (repo === PLATFORM) yield* checkMap(input, head, setup);
@@ -103,13 +105,13 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
       const ci = yield* ciOfProject(worktree, head);
       const proof = checkedGate(worktree, branch);
       const checked = Option.getOrNull(yield* proof.get);
-      if (checked?.head === head && checked.ci === ci) return checked.log;
+      if (checked?.head === head && checked.ci === ci) return { log: checked.log };
       yield* proof.delete;
       const result = yield* finalCI({ repo, worktree, creator: branch }, branch, ci, run);
-      if (!passedCI(result, head)) return yield* refuse(`${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
+      if (!passedCI(result, head)) return { red: { reason: `${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`, left: result.left }, log: result.log };
       yield* proof.set({ ci, head, log: result.log });
-      return result.log;
-    }));
+      return { log: result.log };
+    })), ({ outcome, reason, value }) => value?.red ? { outcome: "failed", ...value.red } : { outcome, reason, value: value?.log });
     const first = yield* check(PLATFORM);
     if (first.outcome === "failed") return { ...first, step: name };
     const members = Object.keys(heads).filter((repo) => repo !== PLATFORM && heads[repo] !== setup.bases[repo]);

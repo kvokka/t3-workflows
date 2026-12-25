@@ -46,6 +46,7 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
 });
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
+const DETACHED = "(detached)"; // the branch in the status of Git
 // Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
 const rebasing = (worktree, branch) => Effect.gen(function* () {
   for (const state of ["rebase-merge", "rebase-apply"]) {
@@ -65,7 +66,7 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   }
   if (creator) yield* verifyMade(worktree, creator);
   const current = yield* tree(worktree);
-  const elsewhere = branch && current.branch !== branch && !(rebase && (yield* rebasing(worktree, branch)));
+  const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
   const changed = left && (current.dirty !== left.dirty || current.work !== left.work);
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +

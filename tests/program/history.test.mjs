@@ -69,7 +69,7 @@ test("after an outage and a lost reply to its creation, only the issue step runs
   const { step: journalled } = T3;
   T3.step = fakeStep((name, options, body) => {
     if (name === "gh-type") return Effect.fail(new Error("issue ready"));
-    assert.ok(["settings", "settings-kept", "host", "headline", "home", "history", "issue", "records"].includes(name), name);
+    assert.ok(name.startsWith("started/") || ["settings", "settings-kept", "host", "headline", "home", "history", "issue", "records"].includes(name), name);
     return journalled(name, options, body);
   });
   const run = () => history.run(program.body(s.input, { id: "aa001122dead" }));

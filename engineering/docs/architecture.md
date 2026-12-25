@@ -118,14 +118,20 @@ checks its repository and branch.
 
 A session commits what it finds in its worktree, and days can pass before it starts. For this reason, `attempt` in
 `sessions/brief.mjs` records the commit and the uncommitted paths after each session that writes. The next session
-needs the same state. CI of a loop checks it too, since the next coder gets what CI found. A loop takes the state from its
-parent, or from the loop before it. `tree` in `git/tree.mjs` tells one state of a path from another by the size and the last
-change of its file. After a failed attempt, `persist` accepts more:
+needs the same state, whichever run starts it. `tree` in `git/tree.mjs` tells one state from another by the content of the
+files. After a failed attempt, `persist` accepts more:
 
 | The attempt before | The next one accepts |
 | --- | --- |
 | Never started | New commits on the branch, by the person who mended the cause |
-| Worked and gave no result | Unfinished work on the branch, also in the middle of a rebase of this branch |
+| Worked and gave no result | The state it left, also in the middle of a rebase of this branch. Any unfinished work on the branch if its thread could still work at that time |
+
+T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
+can lie between a look at the worktree and the next step. `engine/executions.mjs` gives each execution of a body a name, and the look stores it.
+With another name and a session that T3 hasn't started yet, `attempt` looks again. CI and the checks of a coder look in the
+step that runs them. Once such a script has begun, `beforeScript` accepts its files. The states from before a pause go to the
+next loop with the result, or with the words that a cancelled loop kept. A changed worktree pauses the run until a person has
+moved the work away.
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
@@ -228,6 +234,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
+| `scripts/<run>/<step>` | `runs` | CI or the checks of this step have begun | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
@@ -266,9 +273,9 @@ for a continuation. [Follow a run](../../docs/follow.md) lists these places for 
 `scratch/` holds long briefs, revision files, and copies of a commit. `engine/scratch.mjs` records each of them in the
 store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
 Whatever others put there stays, also in the place of something the run made. For this purpose, the record has the identity
-of the file or folder: its inode number and the time of its creation. For a file, the record also gets the digest of the text,
-before the text goes into the file. The clean-up removes a file with this same text. An edit by a person stays, and so does
-an empty or half text of a write that the server cut short. The clean-up also leaves a file whose record it can't read, such
+of the file or folder: its inode number and the time of its creation. For a file, the record also gets the digest of the text.
+The clean-up removes a file with this same text. An edit by a person stays, and so does
+a file whose creation the server cut short. The clean-up also leaves a file whose record it can't read, such
 as one of an earlier version. The server's log lists what the clean-up left.
 
 The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and

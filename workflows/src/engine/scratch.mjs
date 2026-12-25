@@ -28,19 +28,25 @@ const digestOf = (text) => createHash("sha256").update(text).digest("hex");
 const statsOf = (path) => lstat(path, { bigint: true }).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
 
 // A new file of the run with this text, that nobody else can read. `name` stands at its beginning and `type` at its end.
-// No text goes into it before the run can know both again, so no stop on the way makes the text of a person look like it.
+// The text goes in at once, before anybody can have written there. A stop before the run has recorded both leaves the file.
 export const privateFile = (run, name, type, text) => Effect.gen(function* () {
   const path = join(scratchFolder(run), `${name}-${randomUUID()}.${type}`);
   const record = recordOf(run, path);
   yield* record.set({ file: {} });
   const file = yield* tryPromise(async () => {
     await room(run);
-    return open(path, "wx", 0o400);
+    const file = await open(path, "wx", 0o400);
+    try {
+      await file.writeFile(text);
+      return file;
+    } catch (cause) {
+      await file.close();
+      throw cause;
+    }
   });
   yield* Effect.ensuring(Effect.gen(function* () {
     const id = yield* tryPromise(async () => identityOf(await file.stat({ bigint: true })));
     yield* record.set({ file: { id, digest: digestOf(text) } });
-    yield* tryPromise(() => file.writeFile(text));
   }), Effect.promise(() => file.close()));
   return path;
 });

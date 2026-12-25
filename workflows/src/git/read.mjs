@@ -41,8 +41,8 @@ export const stateOf = (stdout, cwd) => {
   return { head, branch, dirty: stdout.split("\n").filter((row) => row && !row.startsWith("#")).length };
 };
 
-// The uncommitted paths in that status with `-z`, which leaves their names as they are. The old name of a renamed file stands
-// in a row of its own.
+// The uncommitted paths in that status with `-z`, which leaves their names as they are, each with what Git says of it. The
+// old name of a renamed file stands in a row of its own.
 const FIELDS = { 1: 8, 2: 9, u: 10, "?": 1 }; // those before the path, by the kind of the row
 export const changedIn = (stdout) => {
   const paths = [];
@@ -50,7 +50,7 @@ export const changedIn = (stdout) => {
   for (let i = 0; i < rows.length; i++) {
     const [kind] = rows[i];
     if (!Object.hasOwn(FIELDS, kind)) continue;
-    paths.push(rows[i].split(" ").slice(FIELDS[kind]).join(" "));
+    paths.push({ row: rows[i], path: rows[i].split(" ").slice(FIELDS[kind]).join(" ") });
     if (kind === "2") i++;
   }
   return paths;

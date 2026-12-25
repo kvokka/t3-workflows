@@ -71,7 +71,11 @@ const answer = (file, args, options) => {
   const [what, verb, id] = args;
   if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
     return { thread: given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null } };
-  if (what === "workflow" && verb === "show" && Object.hasOwn(commands.runs, id)) return given(commands.runs, id, args);
+  if (what !== "workflow" || verb !== "show") return;
+  // A run whose body goes on over its journal (`replay`) looks at its own steps.
+  const shown = Object.hasOwn(commands.runs, id) && given(commands.runs, id, args);
+  if (!shown && !journalled) return;
+  return shown?.run || !journalled ? shown : { run: { runId: id, status: "running", endedAt: null }, ...shown, steps: journalled() };
 };
 // T3 repeats a step with `retry` by itself, so such a step only reads. The name of the one whose body runs, if any.
 const repeated = new AsyncLocalStorage();
@@ -314,10 +318,13 @@ export const fakeStep = (run) => Object.assign((name, options, body) => run(name
     (error) => succeed({ outcome: "failed", reason: error.message }),
   )),
 });
-// Start each pass with a fresh name set. Only settled steps survive a restart.
+// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started.
+let journalled;
 export const replay = () => {
   const journal = new Map();
   const seen = new Set();
+  const sessions = new Set();
+  journalled = () => [...new Set([...journal.keys(), ...sessions])].map((name) => ({ name, status: journal.has(name) ? "completed" : "running" }));
   const once = (name, _, body) => effect(async () => {
     assert.ok(!seen.has(name), `duplicate step ${name}`);
     seen.add(name);
@@ -325,8 +332,8 @@ export const replay = () => {
     return structuredClone(journal.get(name));
   });
   T3.step = fakeStep(once);
-  const agent = (reply) => fakeAgent(reply, once);
-  return { agent, journal, run: (body) => { seen.clear(); return body.run(); } };
+  const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(() => (sessions.add(name), once(name, options, body).exit())));
+  return { agent, journal, sessions, run: (body) => { seen.clear(); return body.run(); } };
 };
 
 export const records = new Map();

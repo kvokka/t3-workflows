@@ -380,6 +380,19 @@ test("the text of a person stays in a file whose creation was cut short at any m
     assert.equal(readFileSync(path, "utf8"), "personal", id);
     assert.ok(said.mock.calls[0].arguments[0].includes(path), id);
   }
+  // Somebody writes while the last record is on its way.
+  records.set = (key, value) => {
+    if (value.file?.digest) {
+      const path = files("written", "scratch", basename(key));
+      chmodSync(path, 0o600);
+      writeFileSync(path, "personal");
+    }
+    return set.call(records, key, value);
+  };
+  const path = await inputFile("written", "original").run();
+  records.set = set;
+  await finishWork({ id: "written", outcome: "completed" }).run();
+  assert.equal(readFileSync(path, "utf8"), "personal");
 });
 
 test("the end of a run of an earlier version removes its copy and leaves the files whose records it cannot read", async (t) => {

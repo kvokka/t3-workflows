@@ -172,7 +172,7 @@ test("the last failed gate is told to the architect and named on the issue, and 
   });
   await assert.rejects(p.play(), /PRIVATE-diagnostic/);
   assert.match(briefs[1], /PRIVATE-diagnostic/);
-  assert.match(p.history.journal.get("goal-ci-3").reason, /PRIVATE-diagnostic/);
+  assert.match(p.history.journal.get("goal-ci-3").value, /PRIVATE-diagnostic/);
   assert.match(p.said().at(-1), /Final CI failed.*goal-ci-3.*run=abcd1234/);
   assert.ok(!p.hub.calls.some((call) => call.includes(dir) || call.includes("PRIVATE-diagnostic")));
 });

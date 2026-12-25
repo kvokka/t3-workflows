@@ -105,6 +105,7 @@ export default workflow(
       let program = "";
       let begun = parent?.begun;
       let headline = "(no task)";
+      let at; // the worktree as the run left it
 
       if (parent) yield* tags([parent.tag]);
       else if (input.thread) yield* subject({ threadId: input.thread });
@@ -123,7 +124,7 @@ export default workflow(
           { returns: S.Number },
           Effect.map(
             T3.store.entry(keptKey(run.id), Kept).set({
-              task, ...place, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
+              task, ...place, at, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
               ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
             }),
             () => reached,
@@ -140,7 +141,7 @@ export default workflow(
         workspaceOf,
         history,
         answers,
-        state: () => ({ task, program, headline, lastCi: ci.lastCi, feedback: ci.tested ? ci.feedback : ci.lastCi, score, summarized }),
+        state: () => ({ at, task, program, headline, lastCi: ci.lastCi, feedback: ci.tested ? ci.feedback : ci.lastCi, score, summarized }),
       });
 
       const invalid = host?.outcome === "failed" ? host.reason : invalidLimits(input);
@@ -177,7 +178,8 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
-      const { project: _, creator: __, at: ___, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
+      const { project: _, creator: __, at: taken, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
+      at = taken;
       yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
@@ -202,7 +204,6 @@ export default workflow(
       const workspace = workspaceOf(setup);
       const { recall, recordBrief, learn } = hintsOf({ input, run, setup, task });
       let blocking = [];
-      let { at } = setup; // the worktree as the run left it
       const session = ({ name, role, title: about, timeout, returns, prompt, context, more, correction, since, commit }) =>
         Effect.gen(function* () {
           const reviewer = role === "reviewer";
@@ -318,6 +319,8 @@ export default workflow(
           }),
           stuckOf(`the coder of round ${round}`),
         );
+        // What that coder left behind is for a loop that goes on with this one.
+        if (coded === null) at = undefined;
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
         const c = coded.value;
         at = coded.left;
@@ -337,7 +340,7 @@ export default workflow(
           return yield* end("the owner ended the run", setup);
         }
 
-        const cycle = yield* ciPhase(ci, round, c, { input, setup, at, budgets, fixed: ciCommand, ciCycles, logs, evidence, keep, retitle });
+        const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, budgets, fixed: ciCommand, ciCycles, logs, evidence, keep, retitle });
         if (cycle.returned) returned = cycle.returned;
         at = cycle.at ?? at;
         if (cycle.outcome === "stopped") return yield* end(cycle.reason, setup);

@@ -183,6 +183,21 @@ test("a red CI goes to the architect before any review, a repair runs it again, 
   assert.equal(p.checks("service"), before);
 });
 
+test("the architect gets no turn with what somebody left in the worktree before the final CI, which refused it", async () => {
+  const p = product();
+  const { step } = T3;
+  T3.step = Object.assign((name, options, body) => step(name, options, body), { try: (name, options, body) => {
+    if (name === "goal-ci-1") write(p.platform, "notes.md", "personal");
+    return step.try(name, options, body);
+  } });
+  try {
+    await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in .*with 1 uncommitted paths.*Move that away/);
+  } finally {
+    T3.step = step;
+  }
+  assert.equal(p.briefs.length, 1);
+});
+
 test("files that the final CI leaves in the worktree go to the architect with its reason, and do not count as somebody else's", async () => {
   const p = product();
   commit(p.platform, { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: "touch leftover" }] }) });

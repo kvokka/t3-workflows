@@ -29,6 +29,8 @@ stored results. The code between the steps runs once more after each pause and r
 - Derive each value between steps from the input and from stored results.
 - Put the field a reader needs first. T3 shows the start of a result in the row of its step.
 - Keep credentials and the output of `stack-up` out of results.
+- T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
+  again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
 - Run a script that takes minutes through `live`. It adds what the script prints to the run's page once a minute.
 
 | You need | Use | On failure |

@@ -35,7 +35,7 @@ const done = { done: true, note: "Export complete", coverage: [{ criterion: "Rep
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 const { step: plain } = T3;
 const checking = (step) => fakeStep((name, options, body) => {
-  if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: "checked" }));
+  if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: { log: "checked" } }));
   // No checkout holds the played commits.
   if (name.endsWith("/copy")) return step(name, options, Effect.succeed("/copy"));
   if (name.endsWith("/copy-gone")) return step(name, options, Effect.succeed(null));

@@ -87,7 +87,8 @@ export const persist = (name, start, tell, first) =>
     let result = first ?? (yield* start(name, ""));
     let since;
     for (let n = 1; result.outcome === "failed"; n++) {
-      since = since === "work" || result.thread ? "work" : "commits";
+      const unstarted = !result.thread || result.reason?.startsWith("the agent could not be started: ");
+      since = { ...(result.thread ? { ran: true, left: result.left } : since), ...(unstarted && { commits: true }) };
       const { details, dead } = yield* step(`${name}/diagnosis-${n}`, { returns: Diagnosis, retry: READ_RETRY }, diagnosis(result));
       const kind = failureOf(result);
       const correct = kind === "Result missing or invalid" && result.thread?.threadId;

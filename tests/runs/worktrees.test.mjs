@@ -52,9 +52,9 @@ for (const workflow of ["epic", "program"]) {
     const { project, head, kept, [workflow]: make } = scene(`setup-${workflow}`);
     const path = kept(`${workflow}/test`);
     await assert.rejects(make(), /setup in .* exited 1/);
-    // A local edit left while setup was paused cannot replace the committed commands.
+    // A local edit left while setup was paused cannot replace the committed commands, and no script overwrites it.
     writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"setup","command":"echo wrong >> attempts","runOnWorktreeCreate":true}]}');
-    await assert.rejects(make(), /Working files differ .*t3.json/);
+    await assert.rejects(make(), /changed after its setup had failed, and the scripts could overwrite that\. Move your work away/);
     git(path, "restore", "t3.json");
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"

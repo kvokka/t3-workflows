@@ -1,12 +1,14 @@
 // The worktrees a run makes for itself or borrows: created under a lock, marked with their creator, set up by the
 // project's scripts, and removed only when they are the run's own.
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { exec, runScript } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
+import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
-import { git, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
+import { git, gitFor, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { canonical, claim, madeFor, MARK, markOf, onBranch, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 
@@ -97,10 +99,20 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
       return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
     if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
     if (!place && pending) {
+      // The scripts can write anywhere. After one that failed, nothing but its own files may lie there for the next attempt.
+      const failed = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-setup");
+      const before = yield* tryPromise(() => readFile(failed, "utf8").catch(optional));
+      if (before && !isDeepStrictEqual(JSON.parse(before), yield* tree(path)))
+        return yield* Effect.fail(new Error(`${path} changed after its setup had failed, and the scripts could overwrite that. Move your work away, then retry.`));
+      yield* tryPromise(() => rm(failed, { force: true }));
       // Both callers check the tree again once the lock is gone, so none follows the last script here.
       for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
         yield* onBranch({ project: repo, worktree: path, branch }, base);
         const ran = yield* runScript(script.command, path);
+        if (ran.code !== 0) {
+          const left = yield* tree(path);
+          yield* tryPromise(() => writeFile(failed, JSON.stringify(left)));
+        }
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
       }

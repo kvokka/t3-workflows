@@ -50,7 +50,7 @@ test("a fresh gate takes precedence over green feedback, and a command the input
 });
 
 const requestCheck = { command: "mix", why: "blend" };
-const checkedMix = { ...requestCheck, ...clean, code: 0, stable: true, timedOut: false, seconds: 2, log: "mix.log", excerpt: "palette trace" };
+const checkedMix = { ...requestCheck, ...clean, left: clean, code: 0, stable: true, timedOut: false, seconds: 2, log: "mix.log", excerpt: "palette trace" };
 test("a check the coder asks for runs on the checkpoint, and the confirmation names each log once", async () => {
   await run({ ...confirm, "coder-1": { ...feedback, checks: [requestCheck] } }, { "checks-1": [checkedMix] });
   assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "coder-2", "reviewer-2", "summary"]);

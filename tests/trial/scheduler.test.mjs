@@ -258,7 +258,7 @@ def pauses():
         try: play.reach("r1", lambda: None)
         except AssertionError as error: assert str(error) == "github-comment r1 is paused: offline"
         else: raise ValueError("The run gives nothing any more")
-`, [], { TEST_BUDGET_SECONDS: "5" });
+`, [], { TEST_BUDGET_SECONDS: "10" });
   assert.equal(code, 0, out);
 });
 

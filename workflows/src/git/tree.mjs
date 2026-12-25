@@ -1,8 +1,10 @@
 // Git for the steps of a workflow: a command in a checkout, its state, and a copy of a pinned commit.
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { lstat, mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { changedIn, optional, stateOf, TREE_STATUS } from "./read.mjs";
@@ -24,15 +26,21 @@ export const gitRegistering = (options, worktree, cwd, ...args) =>
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
-// `work` tells one state of the uncommitted paths from another, and a clean tree has none: what Git says of each, with the
-// size and the last change of its file.
+// `work` tells one state of the uncommitted paths from another, and a clean tree has none: what Git says of each path, with
+// the content of its file. Commits of other paths and the times of the files change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.String) });
+const contentOf = async (path) => {
+  const file = await lstat(path).catch(optional);
+  if (!file) return "gone";
+  if (file.isSymbolicLink()) return `link ${await readlink(path)}`;
+  if (!file.isFile()) return "no file";
+  const content = createHash("sha256");
+  await pipeline(createReadStream(path), content);
+  return `${file.mode & 0o111 ? "executable" : "file"} ${content.digest("hex")}`;
+};
 const workOf = (cwd) => Effect.flatMap(git(cwd, ...TREE_STATUS, "-z"), (out) => tryPromise(async () => {
-  const state = createHash("sha256").update(out);
-  for (const path of changedIn(out)) {
-    const file = await lstat(join(cwd, path), { bigint: true }).catch(optional);
-    state.update(`\0${file ? `${file.size}:${file.mtimeNs}` : "gone"}`);
-  }
+  const state = createHash("sha256");
+  for (const { row, path } of changedIn(out)) state.update(`${row}\0${await contentOf(join(cwd, path))}\0`);
   return state.digest("hex");
 }));
 export const tree = (cwd) => Effect.gen(function* () {

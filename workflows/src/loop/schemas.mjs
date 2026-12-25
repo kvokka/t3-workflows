@@ -101,7 +101,7 @@ export const LoopResult = S.Struct({
   worktree: S.NullOr(S.String),
   branch: S.NullOr(S.String),
   head: S.NullOr(S.String),
-  left: S.optional(Tree), // the worktree at the end
+  left: S.optional(Tree), // the worktree as the run left it, which a person can have changed by the end
   comparison: S.optional(Comparison),
   score: S.NullOr(S.Number),
   summary: S.NullOr(S.String),

@@ -3,7 +3,6 @@
 import { publicStep, runLink } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
-import { Tree, tree } from "../git/tree.mjs";
 import { acknowledge, COMMENT_BATCH, ownRecords, revision, Said, unread } from "../github/comments.mjs";
 import { planningHints } from "../hints/hints.mjs";
 import { planningOf, programChanges } from "../planning/changes.mjs";
@@ -122,8 +121,8 @@ export const architect = (c) =>
         if (!draft.done) return {};
         const { prdDiff, ...reached } = goal.value;
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
-        // CI can have changed the worktree. The architect gets it as CI left it, with the reason.
-        if (gate.outcome === "failed") turn.found(yield* step(`goal-tree-${k}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree)));
+        // The architect gets the worktree as CI left it, with the reason.
+        if (gate.left) turn.found(gate.left);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
         const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
           Effect.flatMap(milestonesOf(input.project, issue, id, settings.commands.identity), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));

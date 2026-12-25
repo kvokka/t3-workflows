@@ -46,7 +46,7 @@ export const ciState = () => ({
 // One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
 // why). After CI both have the worktree as the phase left it (`at`). Else `exhausted` at the CI limit, `stalled` with
 // `why`, and `stopped` with a `reason` that ends the run as it is. `at`: the worktree as the coder left it.
-export const ciPhase = (ci, round, c, { input, setup, at, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
+export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
   Effect.gen(function* () {
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
     const gate = input.ci ? fixed
@@ -74,15 +74,12 @@ export const ciPhase = (ci, round, c, { input, setup, at, budgets, fixed, ciCycl
         ci.failure = next;
         return { outcome: "again", returned: gate.reason };
       }
-      // The coder gets what CI finds in the tree as its own work. A step of its own, since CI that was cut short leaves files.
-      ciRun = yield* ciSlot(Effect.andThen(
-        step(`ci-${round}/checkout`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(onBranch({ ...setup, left: at }, at.head))),
-        live(
-          `ci-${round}`,
-          { returns: Ci },
-          (prints) => ciOf(round, { ci: gate.value, project: !input.ci, logs, setup, budgets, prints }),
-        ),
+      ciRun = yield* ciSlot(live(
+        `ci-${round}`,
+        { returns: Ci },
+        (prints) => ciOf(round, { ci: gate.value, project: !input.ci, logs, setup, run: run.id, at, budgets, prints }),
       ));
+      at = ciRun.left;
       ci.command = ciRun.ci;
       ci.lastCi = ciText(ciRun, budgets, true);
       evidence.push(`Round ${round}. ${ciText(ciRun, budgets, false)}`);
@@ -106,14 +103,16 @@ export const ciPhase = (ci, round, c, { input, setup, at, budgets, fixed, ciCycl
       const checked = yield* ciSlot(live(
         `checks-${round}`,
         { returns: S.Array(Checked) },
-        (prints) => checksOf(round, runs, { logs, setup, prints }),
+        (prints) => checksOf(round, runs, { logs, setup, run: run.id, at, prints }),
       ));
+      at = checked.findLast((check) => check.left)?.left ?? at;
       ci.lastCi += checksText(round, checked, true);
       const links = checksText(round, checked, false);
       evidence[evidence.length - 1] += links;
       ci.feedback += links;
     }
-    const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
+    // The next coder gets what the scripts left as its own work, and nothing that came later.
+    const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch({ ...setup, left: at }, at.head));
     const changed = ready.head !== ciRun.head || ready.dirty;
     if (changed) {
       const state = `\nAfter checks: ${ready.head}, ${ready.dirty} uncommitted paths.`;

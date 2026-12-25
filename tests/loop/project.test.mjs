@@ -151,7 +151,7 @@ test("a gate or a requested check that switches the branch stops the run before 
         ...(where === "check" ? [{ command: switchBranch, why: "change branch" }] : []),
         { command: 'touch "$HOME/unexpected"', why: "must not run" },
       ],
-    })), /Expected main.*moved-/);
+    })), /Expected a clean main.*found moved-/);
     assert.throws(() => readFileSync(join(tmp, "unexpected")), { code: "ENOENT" });
     git(project, "switch", "-q", "main");
   }

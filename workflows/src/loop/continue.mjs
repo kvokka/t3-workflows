@@ -20,15 +20,21 @@ const keptFields = {
   feedback: S.String, // last attempt with a bounded diagnostic for the next coder
   answers: S.Array(S.String),
   round: S.Number, // the last round it reached
+  at: S.optional(Tree), // the worktree as the run left it by then
 };
 export const Kept = S.Struct(keptFields);
 export const keptKey = (runId) => `review-loop/runs/${runId}`;
 // What a run takes over from the run it continues.
+const { at: _, ...inherited } = keptFields;
 export const Inherited = S.Struct({
-  ...keptFields,
+  ...inherited,
   ended: S.String, // how that run ended
-  left: S.optional(Tree), // the worktree at its end
+  left: S.optional(Tree), // the worktree as that run left it, where nothing of it was at work any more
 });
+
+// Whether a session or a script that changes the worktree began after the last word that the run kept.
+const cutShort = (steps) => steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1)
+  .some(({ name, kind }) => kind === "agent" ? name.startsWith("coder-") : /^(?:ci|checks)-\d+$/.test(name));
 
 // What a run that continues the ended run `runId` takes over.
 export const inherit = (runId) =>
@@ -41,5 +47,7 @@ export const inherit = (runId) =>
     const ended = result?.outcome ?? run.detail ?? run.status;
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
     if (Option.isNone(kept)) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));
-    return { ...kept.value, ended, ...(result?.left && { left: result.left }) };
+    const { at, ...word } = kept.value;
+    const left = result ? result.left : cutShort(shown.steps) ? undefined : at;
+    return { ...word, ended, ...(left && { left }) };
   });

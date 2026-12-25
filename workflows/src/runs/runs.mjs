@@ -196,6 +196,16 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   return true;
 });
 
+// A script of the run `id` looks at its worktree before it begins, by `look(begun)`. A step can run again, and a script that
+// was cut short leaves files behind. So once one has begun, nobody can tell its files from those of a person.
+const scripts = (id) => `scripts/${id}/`;
+export const beforeScript = (id, name, look) => Effect.gen(function* () {
+  const begun = T3.store.entry(scripts(id) + name, S.Boolean);
+  const seen = yield* look(Option.isSome(yield* begun.get));
+  yield* begun.set(true);
+  return seen;
+});
+
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the
 // runs it started may read them until each has stopped with its helpers. What others put among them stays, and the log of
 // the server names it.
@@ -204,6 +214,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
+  for (const { key } of yield* T3.store.entries(scripts(id), S.Boolean)) yield* T3.store.entry(key, S.Boolean).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);
 });

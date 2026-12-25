@@ -1,6 +1,6 @@
 // The state of a checkout: its branch, its commit, and what tells one state of its uncommitted paths from another.
 import assert from "node:assert/strict";
-import { renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -27,6 +27,9 @@ test("each change of the uncommitted paths gives another state, whatever their n
     [() => writeFileSync(at("with space.txt"), "x"), 3],
     [() => rmSync(at("c.txt")), 4],
     [() => { rmSync(at("a.txt")); symlinkSync("elsewhere", at("a.txt")); }, 4],
+    [() => { rmSync(at("a.txt")); symlinkSync("other", at("a.txt")); }, 4],
+    [() => { const { atime, mtime } = statSync(at("with space.txt")); writeFileSync(at("with space.txt"), "z"); utimesSync(at("with space.txt"), atime, mtime); }, 4],
+    [() => chmodSync(at("with space.txt"), 0o755), 4],
     [() => renameSync(at("with space.txt"), at("moved")), 5],
   ]) {
     change();
@@ -36,4 +39,18 @@ test("each change of the uncommitted paths gives another state, whatever their n
     seen.add(state.work);
     assert.deepEqual(await tree(path).run(), state);
   }
+});
+
+test("a commit of other files and a new time leave the state of the uncommitted paths as it is, and so does the same text again", async () => {
+  const path = repo("same", { files: { "a.txt": "a", "guide.md": "broken" } });
+  const file = join(path, "a.txt");
+  writeFileSync(file, "x");
+  const { work } = await tree(path).run();
+  writeFileSync(join(path, "guide.md"), "mended");
+  git(path, "commit", "-qm", "docs: mend", "guide.md");
+  utimesSync(file, 0, 0);
+  assert.equal((await tree(path).run()).work, work);
+  git(path, "stash", "-q");
+  git(path, "stash", "pop", "-q");
+  assert.equal((await tree(path).run()).work, work);
 });

@@ -45,7 +45,7 @@ const directReport = ({ parent, continue: continued }, id, history, { coded, rev
 export const ending = ({ input, run, settings, prompts, workspaceOf, history, answers, state }) =>
   (reason, setup, approved, counts) =>
     Effect.gen(function* () {
-      const { task, program, headline, lastCi, feedback, score, summarized } = state();
+      const { at: left, task, program, headline, lastCi, feedback, score, summarized } = state();
       const reviewedHead = approved?.ciRun.head;
       const direct = approved && directReport(input, run.id, history, approved);
       let summary = null;
@@ -83,7 +83,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           disposition: passed ? "passed" : "stopped",
           outcome: passed ? `passed: ${reason}` : !reviewedHead ? reason :
             `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
-          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null, ...(at && { left: at }),
+          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null, ...(left && { left }),
           ...(pair && { comparison: pair }),
           // A stopped loop can appear verbatim in a public question. Keep raw reports out.
           score, summary: passed && direct ? direct : summary,

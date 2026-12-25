@@ -35,7 +35,7 @@ const pass = { score: 9, findings: [], review: "", observations: [] };
 const low = { ...pass, score: 8 };
 const bug = { ...pass, findings: [{ weight: "blocking", text: "wrong colour" }] };
 const clean = { branch: "main", head: "h", dirty: 0 };
-const green = { ...clean, ci: "check", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "" };
+const green = { ...clean, left: clean, ci: "check", stable: true, code: 0, timedOut: false, seconds: 1, log: "ci.log", excerpt: "" };
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
 const moved = { ...clean, head: "new" };
@@ -77,8 +77,11 @@ T3.step = fakeStep((name, options, body) => {
   if (name in steps) return Effect.succeed(steps[name]);
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
-  if (/\/(?:checkout|copy-gone)$/.test(name)) return Effect.succeed(null);
+  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed("");
+  if (name.endsWith("/copy-gone")) return Effect.succeed(null);
+  if (name.endsWith("/done")) return Effect.succeed({ tree: clean, execution: "" });
   if (name.endsWith("/left")) return Effect.succeed(clean);
+  if (name.endsWith("/unfinished")) return Effect.succeed({ outcome: "done", value: clean });
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });

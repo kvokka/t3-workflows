@@ -127,6 +127,29 @@ test("a continuation takes over the place of the run it goes on from, and no oth
   await assert.rejects(place("wrong", { base: "HEAD" }, previous), /does not descend/);
 });
 
+test("a loop that goes on gets the worktree as the run before it left it, and none where a writer or a script was cut short", async () => {
+  const at = { head: "a".repeat(40), branch: "topic", dirty: 1, work: "w" };
+  const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1, at };
+  const step = (name, kind = "step", status = "completed") => ({ name, kind, status, startedAt: now, ...(kind === "agent" && { threadId: "writer" }) });
+  const before = [step("setup"), step("keep-setup")];
+  const coded = [...before, step("coder-1/checkout"), step("coder-1", "agent"), step("coder-1/left"), step("keep-coder-1")];
+  for (const [steps, known] of [
+    [before, true], [[...before, step("coder-1/laws"), step("coder-1/checkout")], true], [[...before, step("coder-1", "agent", "failed")], false],
+    [coded, true], [[...coded, step("ci-1", "step", "failed")], false], [[...coded, step("ci-1"), step("keep-ci-1"), step("reviewer-1", "agent")], true],
+    [[...coded, step("ci-1"), step("keep-ci-1"), step("checks-1", "step", "failed")], false], [[...coded, step("coder-2", "agent"), step("keep-coder-2", "step", "failed")], false],
+  ]) {
+    records.set(keptKey("cut"), kept);
+    runs.cut = { ...cancelled([]), steps: [...steps, cleanup("completed")] };
+    writer = { threadId: "writer", status: "interrupted", activeRunId: null };
+    assert.deepEqual((await inherit("cut").run()).left, known ? at : undefined, steps.map(({ name }) => name).join());
+  }
+  // An ended loop says it in its result, also that it doesn't know.
+  for (const left of [at, undefined]) {
+    records.set("run-results/cut", { disposition: "stopped", outcome: "limit", worktree: "/w", branch: "topic", head: "c", score: null, summary: null, ...(left && { left }) });
+    assert.deepEqual((await inherit("cut").run()).left, left);
+  }
+});
+
 test("an uncommitted edit of the owner stops a loop and an epic before they touch the checkout", async () => {
   const { project, worktree, alias, file, base, place } = scene("edited");
   writeFileSync(file, "owner edit");

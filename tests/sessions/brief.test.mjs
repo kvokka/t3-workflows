@@ -11,6 +11,7 @@ const { dir: home, repo, cleanup } = sandbox("brief");
 after(cleanup);
 const tmp = process.env.TMPDIR = join(home, "tmp");
 mkdirSync(tmp);
+const { beginExecution, endExecution, startedSessions } = await import("../../workflows/src/engine/executions.mjs");
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { handoff } = await import("../../workflows/src/loop/history.mjs");
@@ -204,34 +205,34 @@ test("a session goes on with what the run left in the checkout, and with nothing
     if (branch) git(project, "switch", "-qC", branch);
     git(project, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-qi", "HEAD~1");
   };
-  const unstarted = { outcome: "failed", reason: "the agent could not be started: no sign-in" };
-  const cut = { outcome: "failed", reason: "the agent timed out", thread: { threadId: "writer" } };
-  // A first session goes on with nothing at all.
-  for (const change of [file, commit, () => rebase(), () => git(project, "switch", "-q", "--detach"), () => git(project, "switch", "-qC", "topic")]) {
-    clean();
-    change();
-    const before = [git(project, "status", "--porcelain"), git(project, "rev-parse", "HEAD")];
-    const history = replay();
-    T3.agent = history.agent(() => assert.fail(`a session started after ${change}`));
-    await assert.rejects(history.run(attempt(`handed-${++runs}`, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout: { ...place, at: { head: start, dirty: 0 } } })),
-      /^Error: Expected a clean main in .*found .*Move that away, then run t3 workflow resume handed-\d+$/);
-    assert.deepEqual([git(project, "status", "--porcelain"), git(project, "rev-parse", "HEAD")], before);
-  }
-  for (const [change, after, goesOn] of [
-    [() => {}, unstarted, true], [commit, unstarted, true], [file, unstarted, false], [() => rebase(), unstarted, false],
-    [file, cut, true], [commit, cut, true], [() => rebase(), cut, true],
+  const nothing = () => {};
+  const refused = "the agent could not be started: no sign-in", cut = "the agent timed out";
+  for (const [reason, during, asked, goesOn] of [
+    [refused, null, nothing, true], [refused, null, commit, true], [refused, null, file, false], [refused, null, () => rebase(), false],
+    // What the session itself left goes on, and what somebody adds while the owner thinks does not.
+    [cut, file, nothing, true], [cut, commit, nothing, true], [cut, () => rebase(), nothing, true],
+    [cut, nothing, file, false], [cut, nothing, commit, false], [cut, file, () => writeFileSync(join(project, "personal"), "other"), false],
+    [cut, () => rebase(), () => git(project, "checkout", "-qb", "mine"), false],
+    // The plugin refused the commit of the session, and the owner mends the page.
+    [refused, commit, () => git(project, "commit", "-q", "--allow-empty", "-m", "docs: mend"), true], [refused, commit, () => writeFileSync(join(project, "other"), "notes"), false],
     // No session leaves these behind that a next one could tell from the work of others.
-    [() => rebase("topic"), cut, false], [() => git(project, "switch", "-q", "--detach"), cut, false], [() => git(project, "switch", "-qC", "topic"), cut, false],
+    [cut, () => rebase("topic"), nothing, false], [cut, () => git(project, "switch", "-q", "--detach"), nothing, false], [cut, () => git(project, "switch", "-qC", "topic"), nothing, false],
   ]) {
     clean();
+    if (git(project, "branch", "--list", "mine")) git(project, "branch", "-qD", "mine");
     const history = replay();
     const ran = [];
-    T3.ask = () => Effect.sync(() => { change(); return { value: { choice: "again" } }; });
-    T3.agent = history.agent((name) => (ran.push(name), ran.length === 1 ? after : { outcome: "done", value: "done", thread: { threadId: "writer" } }));
+    T3.ask = () => Effect.sync(() => { asked(); return { value: { choice: "again" } }; });
+    T3.agent = history.agent((name) => {
+      ran.push(name);
+      if (ran.length > 1) return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+      during?.();
+      return { outcome: "failed", reason, ...(during && { thread: { threadId: "writer" } }) };
+    });
     const going = history.run(persist("coder-1", (name, more, thread, since) =>
       attempt(`handed-${++runs}`, name, { client: "codex", preset: "coder", brief: `Paint it.${more}`, checkout: { ...place, at: { head: start, dirty: 0 }, since } }),
     { runId: "handed", cwd: project, where: "", who: "" }));
-    const what = `${change} after ${after.reason}`;
+    const what = `${reason}: ${during}, then ${asked}`;
     if (goesOn) {
       const { left } = await going;
       assert.deepEqual([ran, left.head === git(project, "rev-parse", "HEAD"), left.dirty], [["coder-1", "coder-1-again"], true, git(project, "status", "--porcelain").split("\n").filter(Boolean).length], what);
@@ -241,6 +242,60 @@ test("a session goes on with what the run left in the checkout, and with nothing
     }
   }
   clean();
+});
+
+// A run whose body begins again over its journal, as after a pause. `restart`: in a new process of the server.
+const paused = (name) => {
+  const project = repo(name);
+  const id = `${name}-run`;
+  const history = replay();
+  const checkout = { project, worktree: project, branch: "main", at: { head: git(project, "rev-parse", "HEAD"), dirty: 0 } };
+  const pass = ({ restart } = {}) => {
+    if (restart) endExecution(id);
+    return history.run(Effect.gen(function* () {
+      const execution = beginExecution(id);
+      if (!execution.again && history.journal.size) for (const started of yield* startedSessions(id)) execution.begun.add(started);
+      return yield* attempt(id, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout });
+    }));
+  };
+  return { project, history, pass, file: join(project, "personal") };
+};
+
+test("a pause or a restart between the look at a checkout and the start of its session leads to another look, and one after the start to none", async () => {
+  for (const restart of [false, true]) {
+    const { history, pass, file } = paused(`stopped-${restart}`);
+    // T3 stops before it has started the session.
+    T3.agent = { try: () => Effect.fail(new Error("the server stopped")) };
+    await assert.rejects(pass(), /the server stopped/);
+    writeFileSync(file, "notes");
+    let started = 0;
+    const work = (then) => { T3.agent = history.agent(() => { started++; return then(); }); };
+    work(() => assert.fail("a session started"));
+    await assert.rejects(pass({ restart }), /Expected a clean main in .*with 1 uncommitted paths.*Move that away/);
+    rmSync(file);
+    // Now it starts, and T3 stops while it works.
+    work(() => { writeFileSync(file, "of the session"); throw new Error("the server stopped"); });
+    await assert.rejects(pass({ restart }), /the server stopped/);
+    work(() => ({ outcome: "done", value: "done", thread: { threadId: "writer" } }));
+    assert.equal((await pass({ restart })).left.dirty, 1);
+    assert.equal(started, 2);
+  }
+});
+
+test("a change while the run waits for the background work of a session belongs to nobody, and a session without such a wait leaves what it made last", async (t) => {
+  t.after(() => { delete commands.threads.writer; });
+  const { history, pass, file } = paused("waited");
+  T3.agent = history.agent(() => {
+    writeFileSync(join(file, "../work"), "unfinished");
+    return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+  });
+  commands.threads.writer = { threadId: "writer", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "saving" }] };
+  await assert.rejects(pass(), /Agent stop unconfirmed/);
+  delete commands.threads.writer;
+  writeFileSync(file, "notes");
+  await assert.rejects(pass(), /Expected main in .*with 1 uncommitted paths as they were, found main at \S+ with 2 uncommitted paths/);
+  rmSync(file);
+  assert.equal((await pass()).left.dirty, 1);
 });
 
 test("a writer is not asked to mend what a person has to: hooks that lost their trust while it worked stay for the next session", async (t) => {

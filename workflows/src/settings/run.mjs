@@ -1,5 +1,6 @@
 // The settings of a run: read once and kept in its journal, so that a later edit reaches new runs only. The runs it waits
 // for take the same ones.
+import { beginExecution, endExecution, startedSessions } from "../engine/executions.mjs";
 import { openAt } from "../engine/links.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { chooseRoles, loadSettings } from "./file.mjs";
@@ -46,7 +47,7 @@ const KEPT = "run-settings/";
 const Kept = S.Struct({ settings: Settings, since: S.Number, issue: S.optional(S.String) });
 const keptOf = (run) => T3.store.entry(KEPT + run, Kept);
 // The last thing a run does, after its children have ended and its last word is on GitHub.
-export const forgetSettings = (run) => keptOf(run).delete;
+export const forgetSettings = (run) => Effect.andThen(Effect.sync(() => endExecution(run)), keptOf(run).delete);
 // Null without a key, and for a run that was cancelled before it had its settings.
 export const identityOf = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.settings.commands.identity ?? null);
 // The issue that a run was started with, undefined without one.
@@ -67,9 +68,14 @@ export const settingsOf = (input, run, uses = Object.keys(ROLES)) => Effect.gen(
     : tryPromise(async () => chosenIn(await loadSettings(), input, uses)));
   if (settled.outcome === "failed") return yield* T3.stop(settled.reason);
   openAt(run.id, settled.value.url);
-  yield* step("settings-kept", { returns: S.Void }, Effect.gen(function* () {
+  const execution = beginExecution(run.id);
+  const first = yield* step("settings-kept", { returns: S.String }, Effect.gen(function* () {
     yield* keptOf(run.id).set({ settings: settled.value, since: Date.now(), ...(input.issue && { issue: input.issue }) });
+    return execution.id;
   }));
+  // After a restart of the server only T3 knows which sessions it has started.
+  if (first !== execution.id && !execution.again && uses.length)
+    for (const name of yield* step(`started/${execution.id}`, { returns: S.Array(S.String), retry: READ_RETRY }, startedSessions(run.id))) execution.begun.add(name);
   return settled.value;
 });
 

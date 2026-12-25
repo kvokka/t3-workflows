@@ -9,6 +9,7 @@ import { tree, Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { onBranch } from "../runs/ownership.mjs";
+import { beforeScript } from "../runs/runs.mjs";
 
 const S = Schema;
 
@@ -54,9 +55,9 @@ const output = { excerpt: S.String, unreadable: S.optional(S.Boolean) };
 const attempt = { code: S.Number, timedOut: S.Boolean, seconds: S.Number, log: S.String };
 export const Checked = S.Union([
   S.Struct({ ...check, skipped: S.String }),
-  S.Struct({ ...check, ...attempt, ...output, head: S.String, stable: S.Boolean }),
+  S.Struct({ ...check, ...attempt, ...output, head: S.String, stable: S.Boolean, left: Tree }),
 ]);
-export const Ci = S.Struct({ ...attempt, ci: S.String, ...output, stable: S.Boolean, ...Tree.fields });
+export const Ci = S.Struct({ ...attempt, ci: S.String, ...output, stable: S.Boolean, ...Tree.fields, left: Tree });
 
 // A line of a log that names a fault.
 export const FAULT_LINE = /error|fail|panic|exception|fatal|assert/i;
@@ -84,13 +85,16 @@ export const ciOfProject = (project, head) => tryPromise(async () => {
 
 const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
 
+// The worktree before the script `name` of the run `run`: as the run left it, `at`, unless the script has begun already.
+const startOf = (run, name, setup, at) => beforeScript(run, name, (begun) => begun ? onBranch(setup) : onBranch({ ...setup, left: at }, at.head));
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
-// left as it was can pass, and nothing CI wrote is ever committed.
-export const ciOf = (round, { ci, project, logs, setup, budgets, prints }) =>
+// left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
+// loop. The result has the one that CI left (`left`).
+export const ciOf = (round, { ci, project, logs, setup, run: id, at, budgets, prints }) =>
   Effect.gen(function* () {
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const start = yield* onBranch(setup);
+    const start = yield* (at ? startOf(id, `ci-${round}`, setup, at) : onBranch(setup));
     if (project) ci = yield* ciOfProject(worktree, start.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
@@ -103,11 +107,12 @@ export const ciOf = (round, { ci, project, logs, setup, budgets, prints }) =>
       const changes = (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
       feedback.excerpt += `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`;
     }
-    return { ...run, ...start, ci, stable, ...feedback };
+    return { ...run, ...start, ci, stable, left: end, ...feedback };
   });
 
-// A check can run after a failed gate or another check that changed the tree. Record its own revision.
-export const checksOf = (round, runs, { logs, setup, prints }) =>
+// A check can run after a failed gate or another check that changed the tree. Record its own revision. `at`: the worktree
+// as CI left it.
+export const checksOf = (round, runs, { logs, setup, run: id, at, prints }) =>
   Effect.gen(function* () {
     const { worktree } = setup;
     const ran = [];
@@ -117,11 +122,11 @@ export const checksOf = (round, runs, { logs, setup, prints }) =>
         ran.push({ ...k, skipped: `the limit is ${CHECKS} runs per session` });
         continue;
       }
-      const start = yield* onBranch(setup);
+      const start = yield* (i ? onBranch({ ...setup, left: at }, at.head) : startOf(id, `checks-${round}`, setup, at));
       const log = join(folder, `check-${i + 1}.log`);
       const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints);
-      const stable = unchanged(start, yield* tree(worktree));
-      ran.push({ ...k, ...r, head: start.head, stable, ...(yield* shown(log, worktree, r.code === 0 ? 1500 : 3000)) });
+      at = yield* tree(worktree);
+      ran.push({ ...k, ...r, head: start.head, stable: unchanged(start, at), left: at, ...(yield* shown(log, worktree, r.code === 0 ? 1500 : 3000)) });
     }
     return ran;
   });

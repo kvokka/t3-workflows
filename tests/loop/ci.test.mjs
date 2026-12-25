@@ -8,6 +8,7 @@ import { after, beforeEach, test } from "node:test";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { records } from "../support/runtime.mjs";
 
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
 const { finalGate } = await import("../../workflows/src/program/completion.mjs");
 const { dir: root, repo, cleanup } = sandbox("review-loop-ci");
@@ -21,7 +22,7 @@ let worktree, options, made = 0; // the repository of the test, on the branch `m
 beforeEach(() => {
   records.clear();
   worktree = repo(`paint-${++made}`, { files: { fixture: "baseline" } });
-  options = { logs: join(root, "logs"), setup: { worktree }, budgets: { ci: 30 } };
+  options = { logs: join(root, "logs"), setup: { worktree }, budgets: { ci: 30 }, run: "paint" };
 });
 const git = (...args) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", stdio: "pipe" }).trim();
 const head = () => git("rev-parse", "HEAD");
@@ -108,9 +109,27 @@ test("an untracked file the project hides, a dirty tree, a commit by CI and a sw
   }
 });
 
+test("a script of a loop begins only in the worktree as the run left it, and once it has begun a repeated one takes the files it finds", async () => {
+  const at = await tree(worktree).run();
+  const scripts = [
+    ["ci", () => ciOf(1, { ...options, at, ci: "echo generated > output" }).run()],
+    ["checks", async () => (await checksOf(1, [{ command: "echo generated > output", why: "try" }], { ...options, at }).run())[0]],
+  ];
+  for (const [name, script] of scripts) {
+    write("output", "personal");
+    await assert.rejects(script(), /Expected a clean \S* ?in .*with 1 uncommitted paths/);
+    assert.equal(readFileSync(join(worktree, "output"), "utf8"), "personal", name);
+    rmSync(join(worktree, "output"));
+    assert.equal((await script()).left.dirty, 1);
+    // T3 lost the result of the script, whose file is there now.
+    assert.equal((await script()).left.dirty, 1);
+    rmSync(join(worktree, "output"));
+  }
+});
+
 test("a requested check keeps its exit code, log and head, the fourth of a session is skipped, and one that commits is unstable", async () => {
   const requests = ["exit 124", "exit 137", 'rm "$0"', "touch unexpected"].map((command) => ({ command, why: command }));
-  const [first, second, missing, skipped] = await checksOf(1, requests, options).run();
+  const [first, second, missing, skipped] = await checksOf(1, requests, { ...options, at: await tree(worktree).run() }).run();
   assert.deepEqual([first.code, second.code], [124, 137]);
   assert.equal(first.timedOut, false);
   assert.equal(second.timedOut, false);
@@ -126,7 +145,7 @@ test("a requested check keeps its exit code, log and head, the fourth of a sessi
   const [changed, next] = await checksOf(2, [
     { command: "git commit --allow-empty -qm changed", why: "checkout moved" },
     { command: "true", why: "another revision" },
-  ], options).run();
+  ], { ...options, at: await tree(worktree).run() }).run();
   assert.equal(changed.head, first.head);
   assert.equal(changed.stable, false);
   assert.notEqual(next.head, changed.head);
