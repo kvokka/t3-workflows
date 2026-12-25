@@ -34,7 +34,7 @@ Each folder in `src/` has one responsibility. It can import from itself and from
 | `engine` | Steps with readable results, commands with limits and locks, a run's files, links, notices, pools, and versions |
 | `git` | Git commands, the state of a checkout, files at a commit, and passing copies of one |
 | `settings` | The settings file, the roles, what each provider instance offers, and the model of each new session |
-| `project` | Input from a project: scripts, budgets, the map of repositories, the goal, and its use of Engineering Principles. Also what the machine gives a run: programs, the profile of each client, and the hook for reviews on Codex |
+| `project` | Input from a project: scripts, budgets, the map of repositories, the goal, and its use of Engineering Principles. Also what the machine gives a run: programs, the profile of each client, the hooks that Codex runs, and the hook for reviews on Codex |
 | `github` | Every `gh` call: issues, comments, markers, the proof of a run's own comments, trust, questions, saved inputs, and pull requests |
 | `runs` | Child runs, reservations of checkouts, worktrees, and results |
 | `sessions` | Prompts, briefs, time limits, recovery of a failed session, and [sessions without write access](#sessions-without-write-access) |
