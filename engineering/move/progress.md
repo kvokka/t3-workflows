@@ -10,7 +10,7 @@ The [latest review](reviews/5.md) left seven findings open. Each one holds, so t
 
 | Finding | What holds now |
 | --- | --- |
-| 2 | Commands follow the parents that GitHub gives an issue at that moment, up to the epic or the program. A run that goes on with a program leaves runs alone that report elsewhere |
+| 2 | Commands follow the parents that GitHub gives an issue at that moment. This covers epics too. A run that goes on with a program leaves runs alone that report elsewhere |
 | 20 | `src/program/home.mjs` decides about the issue of a program for the run and for `check-project` |
 | 30 | The run takes a pending issue when GitHub accounts for each number before it |
 | 32 | The address of a closing comment stays in the store after the close |
