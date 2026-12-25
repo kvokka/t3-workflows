@@ -16,8 +16,10 @@ prove the criteria. The architect has one session of at most {{timeout}} for the
 
 ## What you check
 
-Use the commits listed below. Read the architect's commit on `{{branch}}` in the platform. Where a digest leaves a
-doubt, read the member's code at its commit with `git -C <path> show <commit>:<file>`. A checkout may have moved.
+The plan below has every part, and the workflow builds from this text. The architect commits changes of the shared
+documents on `{{branch}}` in the platform. Read them. A plan that changes none has no commit. Use the commits listed
+below. Where a digest leaves a doubt, read the member's code at its commit with
+`git -C <path> show <commit>:<file>`. A checkout may have moved.
 
 - **Size**. Check this limit. {{taskSize}} The architect lists the parts of a task in the order to build them. A plan
   with everything at once costs more than any other defect. Say what to cut, and which first part works end to end. Also

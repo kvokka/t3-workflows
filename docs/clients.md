@@ -28,7 +28,7 @@ reviews. By default it does in `epic` and `program`, and in a `review-loop` once
      "$hooks" > "$hooks.new" && mv "$hooks.new" "$hooks"
    ```
 
-2. Start `codex`, open `/hooks`, and trust the new hook.
+2. Start `codex`. It asks you to review the new hook. Read its command and trust it. The command `/hooks` shows it later.
 3. [Check a project](connect.md#check-the-project) for an `epic`. The line `reviewers` says that reviews `can only read`.
 
 A provider instance of T3 with a home of its own needs the same steps there, with `CODEX_HOME` set to that directory.
@@ -74,7 +74,7 @@ in every repository it can work in, and stops if the plugin refuses one.
    claude plugin install engineering-principles@engineering-principles
    ```
 
-3. Install it in Codex. Then start `codex` and trust the hooks of the plugin in `/hooks`.
+3. Install it in Codex. Then start `codex` and trust the hooks of the plugin, as you did with the hook for reviews.
 
    ```sh
    codex plugin marketplace add kvokka-agent/engineering-principles
