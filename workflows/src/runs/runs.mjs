@@ -205,7 +205,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* record.delete;
   }
   const others = yield* closeScratch(id);
-  if (others.length) console.warn(`The end of the workflow run ${id} left what it did not make: ${others.join(", ")}`);
+  if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);
 });
 
 // A program enters cleanup only after closing its successor handoff. The stand

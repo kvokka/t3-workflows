@@ -207,7 +207,10 @@ const dueSince = (cwd, issue, said) =>
   });
 // The comment is known before the close is sent. People can edit or delete it, and then it no longer counts as a run's.
 const closing = (issue, mark) => T3.store.entry(`issue-closes/${digestOf(`${issue}\n${mark}`)}`, S.String);
-export const close = (run, cwd, issue, mark, body, reason) =>
+export const close = (...args) => Effect.tap(closeOnce(...args), () => closing(args[2], args[3]).delete);
+// The same for one of several issues that a step closes. The record stays until all of them are closed, since the step begins
+// with the first one again.
+const closeOnce = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
     const pending = closing(issue, mark);
     let said = Option.getOrNull(yield* pending.get) ?? (yield* commented(run, cwd, issue, mark));
@@ -216,7 +219,6 @@ export const close = (run, cwd, issue, mark, body, reason) =>
       yield* pending.set(said);
       yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     }
-    yield* pending.delete;
     return said;
   });
 
@@ -227,10 +229,12 @@ export const closeTasks = (run, cwd, issue, mark, epic, text) =>
   Effect.gen(function* () {
     const identity = yield* identityOf(run);
     const closed = [];
-    for (const part of yield* partsOf(cwd, issue)) {
+    const parts = yield* partsOf(cwd, issue);
+    for (const part of parts) {
       if (part.state !== "OPEN" || !epic || epicIssue(yield* madeAs(part.url, part, identity))?.id !== epic) continue;
-      yield* close(run, cwd, part.url, mark, text, "not planned");
+      yield* closeOnce(run, cwd, part.url, mark, text, "not planned");
       closed.push(part.url);
     }
+    for (const part of parts) yield* closing(part.url, mark).delete;
     return closed;
   });

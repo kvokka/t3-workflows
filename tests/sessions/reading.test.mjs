@@ -294,7 +294,7 @@ test("the end of a run leaves what others put among its files, under any name, a
   const said = t.mock.method(console, "warn", () => {});
   await finishWork({ id: "shared", outcome: "completed" }).run();
   assert.deepEqual([theirs.map((path) => readFileSync(join(path, "notes"), "utf8")), existsSync(brief), trees(shop.path).length], [["editing", "editing", "editing"], false, 4]);
-  assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it did not make: /);
+  assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it cannot prove to be its own: /);
   for (const path of theirs) assert.ok(said.mock.calls[0].arguments[0].includes(path));
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/shared/")), []);
   // The same where somebody moved what the run made away and put something of theirs in its place.

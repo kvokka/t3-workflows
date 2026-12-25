@@ -117,8 +117,8 @@ the name of the creator as `lender` and checks the same proof. A worktree that a
 checks its branch alone.
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
-a command, its parent, and the parent of that one with the issue each run reports to. A run
-reports to the issue in its input, or else to the one the store has for the program. The tag comes before the
+a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
+the run, or else in the store. An issue that this server made for the program counts as well. The tag comes before the
 first call of GitHub, since commands must find the run also when GitHub fails. If the store has another issue for the
 program, the run stops without the tag.
 
@@ -159,8 +159,9 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
    random word. The file `t3-workflow` in Git's registration has the same word and the identity of the folder. The store has
    the path, the word, and the repository from before the copy exists. By these, `git/snapshot.mjs` removes this copy alone,
    also after an interruption. A worktree or folder of others at that place stays, and so does a copy that somebody moved.
-   Git writes the new place into the registration, where the run finds it also without the drive. A copy that this user can't
-   read stays as well, and other reviews go on.
+   Git writes the new place into the registration, where the run finds it also without the drive. It doesn't notice a move
+   with `mv`, so such a copy keeps its files and loses its registration. A copy that this user can't read stays as well, and
+   other reviews go on.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.

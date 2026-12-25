@@ -40,6 +40,8 @@ const movedFrom = async (at, path) => {
   const link = await line(join(at, "gitdir"));
   return !!link && await placeOf(dirname(resolve(at, link))) !== await placeOf(path);
 };
+// The reason of a lock. What nobody can read here is of another user, whose worktrees can share the repository.
+const lockOf = (at) => line(join(at, "locked")).catch(() => undefined);
 // The registration made here for a copy. `at`: its folder. `sealed` and `folder`: what the seal says. `moved`: Git has its
 // checkout elsewhere by now. A copy that somebody moved has none. But the copy itself can still stand at its place. Then
 // T3's data directory has another path, or a person registered a copy of theirs under it. Git can't always name a
@@ -50,7 +52,7 @@ const registrationOf = async (copy) => {
   let own, left;
   for (const name of await readdir(folder).catch(optional) ?? []) {
     const at = join(folder, name);
-    if (await line(join(at, "locked")) !== reason(copy)) continue;
+    if (await lockOf(at) !== reason(copy)) continue;
     const seal = await sealOf(at);
     const found = { at, sealed: seal.mark === copy.mark, folder: seal.folder, moved: await movedFrom(at, copy.path) };
     if (found.sealed && !found.moved) return found;
@@ -94,7 +96,7 @@ const forget = (copy, own) => whileLocked(copy.common, async () => {
   const folder = join(copy.common, "worktrees");
   for (const name of await readdir(folder).catch(optional) ?? []) {
     const at = join(folder, name);
-    const said = await line(join(at, "locked"));
+    const said = await lockOf(at);
     const [, mark, path] = COPY.exec(said ?? "") ?? [];
     if (!mark) continue;
     const mine = at === own?.at && said === reason(copy);

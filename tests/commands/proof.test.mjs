@@ -80,15 +80,15 @@ test("a command reaches the program that reports to its issue or to one above it
       assert.deepEqual(acts(), reached ? done : [], `${command} at ${what}`);
       if (reached) assert.deepEqual(stops(), ["program-stops/r2"], what);
       else assert.deepEqual([stops(), records.get("program-stops/r2")], [["program-stops/r2"], kept], what);
-      if (!reached) assert.match(replies()[0], command !== "/t3 resume" ? /Nothing runs on this issue/ : home?.url ? /another program with the id `a1b2c3d4`.*Nothing started/ : /has no settings of the program|belongs to the program/);
+      if (!reached) assert.match(replies()[0], command !== "/t3 resume" ? /Nothing runs on this issue/ : home?.url ? /^(?:<!-- proof \S+ -->\n)?The program `a1b2c3d4` of this T3 reports to an issue that is neither this one nor a parent of it\. Nothing started/ : /has no settings of the program|belongs to the program/);
       assert.doesNotMatch(replies().join(), /o\/api|issues\/9/);
     }
   }
   // On a new server nothing is kept of a program yet. A run that a person started for this issue counts, and one for another
   // issue doesn't, also once the program is known.
   const given = (issue) => ({ settings: settingsFrom("", "settings.toml"), since: 0, issue });
-  for (const home of [null, { url: URL }]) {
-    const seed = { "run-settings/r2": given(URL.replace("shop", "Shop")), "run-settings/r3": given(other) };
+  for (const [home, address] of [[null, URL.replace("shop", "Shop")], [{ url: URL }, `${URL}#issue-2345678`], [{ url: URL }, URL.replace("https://", "http://www.")]]) {
+    const seed = { "run-settings/r2": given(address), "run-settings/r3": given(other) };
     const runs = [run("program", "r3", { tags, status: "paused" }), ...live()];
     for (const [command, done] of [["/t3 stop!", [["cancel", "r2"], ["cancel", "e1"]]], ["/t3 resume", [["wake", "e1"]]]]) {
       scene(issueOf(), runs, { ...sealed, homes: { [id]: home } });
@@ -96,6 +96,12 @@ test("a command reaches the program that reports to its issue or to one above it
       await on(command, { seed });
       assert.deepEqual([acts(), stops()], [done, ["program-stops/r2"]], `${command} with ${JSON.stringify(home)}`);
     }
+  }
+  // This T3 made the milestone's issue and could not attach it yet, or the program's own and could not record it.
+  for (const [body, home] of [[milestone, { url: program }], [own, {}]]) {
+    scene(at(made(`Sell things.\n\n${body}`)), live(), { homes: { [id]: home } });
+    await on("/t3 resume");
+    assert.deepEqual(acts(), [["wake", "e1"]], body);
   }
   // The run that a command started here is known by its whole id before it has found its issue, with the runs after it.
   for (const home of [null, { url: other }]) {
@@ -204,7 +210,7 @@ test("a command acts only while the project still trusts who wrote it, and not w
         await assert.rejects(on(body, { step: pausedAt(paused, () => { change(); kept = stops().map((key) => [key, records.get(key)]); }) }), reason, `${body} at ${paused}`);
         // What took effect before is told, once the list says no.
         const [said] = replies();
-        const told = change === unread ? undefined : { cancel: /^The program `a1b2c3d4` starts no other milestone\. What runs now goes on until somebody writes `\/t3 stop!` again\./, "wake-e1": /^The program `a1b2c3d4` goes on after its milestone\. The command no longer stands/ }[paused];
+        const told = change === unread ? undefined : { cancel: /^The program `a1b2c3d4` starts no other milestone\. Write `\/t3 stop!` again to cut off what still runs\./, "wake-e1": /^The program `a1b2c3d4` goes on after its milestone\. The command no longer stands/ }[paused];
         assert.deepEqual([acts(), replies().length], [[], told ? 1 : 0], `${body} at ${paused}`);
         if (told) assert.match(said, told);
         assert.deepEqual(stops().map((key) => [key, records.get(key)]), kept, `${body} at ${paused}`);
@@ -332,7 +338,7 @@ test("a new run starts only while the project trusts everyone who wrote its requ
   for (const body of ["/t3 program", "/t3 epic"])
     for (const [change, reason] of [
       [() => { stage.trusted = ["owner"]; }, /holds text of friend, who is not on the list of trusted users.*Nothing started/],
-      [() => { stage.issue.body = "Sell other things."; }, /was edited after the command was read\. Nothing started/],
+      [() => { stage.issue.body = "Sell other things."; }, /was edited after the command was read, so write the command again\. Nothing started\./],
     ]) {
       scene(at({ ...made("Sell things.", false), author: { login: "friend" } }));
       stage.trusted = ["owner", "friend"];

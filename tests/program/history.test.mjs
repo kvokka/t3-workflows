@@ -159,6 +159,27 @@ test("a program given an issue pins the address GitHub has for it, whatever its 
   assert.equal(await cancelIssue({ ...s.input, issue: url.replace("shop", "Shop") }, "b").run(), url);
 });
 
+test("each run of a program takes any address that GitHub knows for its issue, and the issue that a run before was about to look for", async () => {
+  const s = shop();
+  const { on } = s.hub;
+  s.hub.issue(url, { title: "Export" });
+  for (const [i, given] of [`${url}#issue-2345678`, url.replace("https://", "http://www.")].entries()) {
+    const id = `g${i}`;
+    s.hub.on = (args, go) => args.at(-1) === `url=${given}` ? { data: { resource: s.hub.issues.get(url) } } : on(args, go);
+    for (const chain of [undefined, { first: id, milestone: 2, report: "" }]) assert.equal((await s.program(id, { issue: given, ...(chain && { program: id, chain }) })).url, url);
+    assert.equal(await cancelIssue({ ...s.input, issue: given }, id).run(), url);
+  }
+  s.hub.on = on;
+  // The run before stopped with nothing but its place in the store. The issue it would find counts, and no other.
+  s.hub.issue(url, { title: "Export", body: "<!-- t3 program h -->", viewerDidAuthor: true });
+  for (const [issue, taken] of [[`${url}2`, false], [url, true]]) {
+    s.hub.issues.get(issue) ?? s.hub.issue(issue, { title: "Other" });
+    records.set("program/h/issue", {});
+    if (taken) assert.equal((await s.program("h", { program: "h", issue })).url, url);
+    else await assert.rejects(s.program("h", { program: "h", issue }), /cannot switch its history/);
+  }
+});
+
 test("a project without a GitHub origin stops the program, which pins nothing and asks GitHub nothing, and so does an issue of another repository", async () => {
   const s = shop();
   git(s.project, "remote", "set-url", "origin", join(s.dir, "o", "mirror"));

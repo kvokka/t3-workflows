@@ -4,7 +4,7 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, pendingIssue, RECORDS, recordsKey,
+  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, pendingIssue, RECORDS, recordsKey, sameIssue,
 } from "../github/proven.mjs";
 import { ghRepoOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
@@ -37,7 +37,7 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const repository = env.GH_REPO.split("/").slice(-2).join("/");
   const [, own] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/.exec(given ?? "") ?? [];
   if (given && own?.toLowerCase() !== repository.toLowerCase()) throw new Error(`${given} is no issue of ${repository}, the origin of ${project}`);
-  if (given && kept && given.toLowerCase() !== kept.toLowerCase()) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
+  if (given && kept && !sameIssue(given, kept)) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
   if (kept) return kept;
   if (given) {
     // GitHub takes an address in any case. The records are under its own.

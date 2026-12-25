@@ -158,10 +158,11 @@ test("a link that somebody left where they moved a copy away from leads nobody t
 });
 
 test("a copy that nobody can read here is in no other review's way", async () => {
-  // It moved into a closed folder, its own folder is another user's, or a file lies where its folder was.
+  // It moved into a closed folder, its folder or its registration is another user's, or a file lies where its folder was.
   for (const close of [
     ({ copy, path }, away) => { mkdirSync(join(away, "in"), { recursive: true }); git(path, "worktree", "move", "--force", "--force", copy, join(away, "in/review")); chmodSync(away, 0); return away; },
     ({ folder }) => { chmodSync(folder, 0); return folder; },
+    ({ registry }) => { const at = join(registry, readdirSync(registry)[0]); chmodSync(at, 0); return at; },
     ({ folder }) => { rmSync(folder, { recursive: true }); writeFileSync(folder, "mine"); },
   ]) {
     const scene = project();

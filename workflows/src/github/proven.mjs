@@ -11,6 +11,11 @@ import { markerLine, markerLines, PROOF_LINE, proofsIn } from "./markers.mjs";
 const lines = (text) => text.replaceAll("\r\n", "\n");
 export const digestOf = (text) => createHash("sha256").update(lines(text)).digest("hex");
 
+// GitHub knows the address of an issue also with `www.`, with the place of a comment, or in another case. It answers with its
+// own form.
+const placeOf = (issue) => issue.toLowerCase().replace(/^https?:\/\/(?:www\.)?/, "").replace(/#.*$/, "");
+export const sameIssue = (one, other) => placeOf(one) === placeOf(other);
+
 // Where the store keeps what runs wrote on `issue`: the digest of each comment, and for an issue that a run made the
 // marker it was made under.
 export const RECORDS = "records/";

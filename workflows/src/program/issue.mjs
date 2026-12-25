@@ -4,7 +4,9 @@ import { commitOf } from "../git/read.mjs";
 import { git } from "../git/tree.mjs";
 import { marker, ownUrl } from "../github/gh.mjs";
 import { foundIssue, Issue, lookForIssue, ownIssue, readIssue, subIssue, subIssues, upFrom } from "../github/issues.mjs";
+import { milestoneMark } from "../github/markers.mjs";
 import { madeHere } from "../github/proof.mjs";
+import { sameIssue } from "../github/proven.mjs";
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
 import { hostIn } from "../project/platform.mjs";
@@ -38,8 +40,6 @@ const programBody = (branch) =>
 const History = Schema.Struct({ url: Schema.optional(Schema.String) });
 const history = (id) => T3.store.entry(`program/${id}/issue`, History);
 
-// GitHub takes an address in any case and gives it in its own.
-const same = (one, other) => one.toLowerCase() === other.toLowerCase();
 // Which runs of the program `id` report to `url` or to an issue above it, as a milestone and a member's issue have it:
 // `here(run)` for one by its id. `own`: the same for the issue this T3 keeps for the program, null where it keeps none. An id
 // proves nothing: another T3 can have given it as well, and a person can start a program under any. `proven`: a run that the
@@ -47,10 +47,13 @@ const same = (one, other) => one.toLowerCase() === other.toLowerCase();
 export const reporters = (cwd, id, url, proven) => Effect.gen(function* () {
   const saved = Option.getOrNull(yield* history(id).get)?.url;
   const issues = proven && saved ? [saved] : yield* upFrom(cwd, url);
-  const among = (address) => issues.some((issue) => same(issue, address));
+  const among = (address) => issues.some((issue) => sameIssue(issue, address));
   let own = saved ? among(saved) : null;
-  // The run stopped between the creation of its issue and the record of it.
-  if (!saved) for (const issue of issues) if (yield* madeHere(issue, marker("program", id))) own = true;
+  // The program of this T3 made one of them. The run can have stopped before it attached or recorded that issue.
+  for (const issue of own ? [] : issues) {
+    const mark = yield* madeHere(issue);
+    if (mark === marker("program", id) || milestoneMark(mark, id)) own = true;
+  }
   return { own, here: (run) => Effect.map(issueGiven(run), (given) => given ? among(given) : own === true) };
 });
 
@@ -63,7 +66,7 @@ const onGitHub = (cwd) => Effect.gen(function* () {
 // Why the program `id` cannot report where its input says, by what this T3 knows without GitHub; null for nothing.
 const astray = ({ project, issue }, id) => Effect.gen(function* () {
   const saved = Option.getOrNull(yield* history(id).get)?.url;
-  if (issue && saved && !same(issue, saved)) return `Program ${id} cannot switch its history to ${issue}`;
+  if (issue && saved && !sameIssue(issue, saved)) return `Program ${id} cannot switch its history to ${issue}`;
   const address = issue ?? saved;
   return address ? yield* Effect.catch(Effect.as(ownUrl(project, address), null), ({ message }) => Effect.succeed(message)) : null;
 });
@@ -83,6 +86,9 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
       if (!supplied && !(yield* onGitHub(project))) return null;
       saved = yield* entry.update((current) => Option.getOrNull(current) ?? (supplied ? { url: supplied.url } : {}));
     }
+    // An earlier run was about to look for the issue of the program, and this one was given it.
+    if (!saved.value.url && supplied?.mark === marker("program", id))
+      saved = yield* entry.update((current) => Option.getOrNull(current)?.url ? current.value : { url: supplied.url });
     return saved.value;
   }));
   if (pinned === null)

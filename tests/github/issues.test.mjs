@@ -7,7 +7,7 @@ import { keepSettings, loseRecords, signedIssue } from "../support/records.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, close, foundIssue, ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { abandon, close, closeTasks, foundIssue, ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { issueMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { madeAs } = await import("../../workflows/src/github/proof.mjs");
 
@@ -215,6 +215,26 @@ test("a close repeated after a lost reply leaves an issue alone that a person ha
   hub.on = null;
   await later();
   assert.deepEqual([closes(), issue.state, issue.comments.length], [3, "CLOSED", 2]);
+});
+
+test("a step that closes several tasks leaves one alone that somebody reopened before the step came to its end", async () => {
+  for (const change of ["none", "edited", "deleted"]) {
+    records.clear();
+    const hub = shop();
+    const { on } = hub;
+    const [one, two] = ["api", "web"].map((name, i) => hub.issue(`${hub.url}/issues/${i + 2}`, { parent: url, body: marker("epic", "abc", name), viewerDidAuthor: true }));
+    const finish = () => closeTasks("run", cwd, url, end, "abc", "A new epic goes on").run();
+    hub.on = (args, go) => args[1] === "close" && args[2] === two.url ? refused("offline") : on(args, go);
+    await assert.rejects(finish(), /offline/);
+    hub.on = on;
+    hub.reopen(one.url);
+    const [said] = one.comments;
+    if (change === "edited") Object.assign(said, { body: "I go on with this one", lastEditedAt: "now" });
+    if (change === "deleted") Object.assign(one, { comments: [], events: one.events.filter((event) => event.url !== said.url) });
+    await finish();
+    assert.deepEqual([one.state, two.state], ["OPEN", "CLOSED"], change);
+    assert.deepEqual([...records.keys()].filter((key) => key.startsWith("issue-closes/")), []);
+  }
 });
 
 test("a close repeated after a lost reply leaves the reopened issue alone also when somebody edited or deleted its comment", async () => {

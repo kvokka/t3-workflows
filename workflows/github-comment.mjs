@@ -149,8 +149,9 @@ export default workflow(
       // The end after a no. Whoever reads the issue learns of what the command has done before, also when its writer lost the
       // trust (`took`, a sentence that no reply has told yet).
       let took = "";
+      let began = false; // the new run, which its own reply tells
       const refused = ({ ended, told }, advice, name) => Effect.gen(function* () {
-        if (told) yield* (took ? report : answer)([told, took, advice].filter(Boolean).join(" "), name);
+        if (told) yield* (took ? report : answer)([told, !began && "Nothing started.", took, advice].filter(Boolean).join(" "), name);
         else if (took) yield* report(`${took} The command no longer stands, and nothing else of it happened.`, name);
         return yield* stop(ended ?? told);
       });
@@ -192,7 +193,7 @@ export default workflow(
           // if a duplicate start arrives during cancellation.
           if (ofProgram) {
             yield* act("stop", S.Void, hardStop(chains, said.url));
-            took = `The program \`${found.id}\` starts no other milestone. What runs now goes on until somebody writes \`/t3 stop!\` again.`;
+            took = `The program \`${found.id}\` starts no other milestone. Write \`/t3 stop!\` again to cut off what still runs.`;
           }
           // The cancelled run tells its issue itself (`onEnd`).
           return yield* act("cancel", S.Void, Effect.gen(function* () {
@@ -211,14 +212,15 @@ export default workflow(
       let advice = "";
       if (going) {
         if (!found) return yield* answer("Nothing this T3 can vouch for was started on this issue: `/t3 program` or `/t3 epic` starts it. What another T3 started counts once the settings name the SSH key it signed with.");
-        if (taken && !live.length) return yield* answer(`This T3 has another program with the id \`${found.id}\`, which reports to an issue of its own. Nothing started. See \`t3 workflow store list program/${found.id}/issue\`.`);
+        if (taken && !live.length) return yield* answer(`The program \`${found.id}\` of this T3 reports to an issue that is neither this one nor a parent of it. Nothing started. See \`t3 workflow store list program/${found.id}/issue\`.`);
         const stuck = yield* at("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
+          let goesOn = "";
           if (changes) return yield* answer("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
           if (ofProgram) {
             if (!(yield* apply("no-stop", setStop(chains, said, false)))) return yield* superseded();
-            took = `The program \`${found.id}\` goes on after its milestone.`;
+            took = goesOn = `The program \`${found.id}\` goes on after its milestone.`;
           }
           if (stuck.paused.length === 0)
             return yield* (ofProgram ? report : answer)(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
@@ -227,7 +229,7 @@ export default workflow(
             const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause));
             if (woke === null) return yield* superseded();
             (woke ? resumed : changed).push(`\`t3 workflow show ${pause.id}\``);
-            if (woke) took = `▶️ The step that failed runs again: ${resumed.join(", ")} says which.`;
+            if (woke) took = `${goesOn} ▶️ The step that failed runs again: ${resumed.join(", ")} says which.`.trim();
           }
           return yield* (ofProgram || resumed.length ? report : answer)([
             resumed.length && `▶️ The step that failed runs again: ${resumed.join(", ")} says which.`,
@@ -253,12 +255,12 @@ export default workflow(
         advice = `To go on with a task of your own, write \`/t3 resume {"${found.workflow === EPIC ? "task" : "goal"}": "…"}\`.`;
         // Before anything of the old run ends: the new one could not start.
         const unfit = wish && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue)));
-        if (unfit) return yield* answer(`${unfit} ${advice}`);
+        if (unfit) return yield* answer(`${unfit} Nothing started. ${advice}`);
         if (found.workflow === EPIC) {
           const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(tryPromise(() => membersAt(project, input.base ?? "HEAD", { required: true }))));
           if (from.outcome === "failed") return yield* answer(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
           // Each of these acts for the new epic already. The wait for the old one can take long, so it is a step of its own.
-          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice });
+          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice: stuck.tree.length ? `See \`t3 workflow show ${found.id}\` for the state of the old epic. ${advice}` : advice });
           if (stuck.tree.length) took = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work.`;
           yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice });
           const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice });
@@ -282,6 +284,7 @@ export default workflow(
       if (!start.run) return yield* refused(start, advice);
       const started = start.run;
       took = "";
+      began = true;
       // The marker is how a later command finds the run.
       const guard = (action) => bound(unlessStopped(run.id, key, action));
       if (ofProgram) return yield* recordRestart(run.id, project, said.issue, found.id, started, guard);

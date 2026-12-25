@@ -61,8 +61,8 @@ export const refusalOf = (cwd, repo, said) => Effect.gen(function* () {
 // The same for the request of its issue that gives a run its task. `text`: as it was read for this command. A run that goes
 // on keeps its task whatever became of the issue, and only who wrote there counts.
 export const requestRefusal = (cwd, issue, text) => Effect.map(readRequest(cwd, issue), (now) =>
-  now.text === null ? `${untrusted(now)}. Nothing started.`
-    : text !== undefined && now.text !== text ? "The issue was edited after the command was read. Nothing started: write the command again." : null);
+  now.text === null ? `${untrusted(now)}.`
+    : text !== undefined && now.text !== text ? "The issue was edited after the command was read, so write the command again." : null);
 
 // What was started on an issue, by the markers the runs leave: the one a run made the issue under says it for good, else
 // the newest start or saved input. A late terminal marker belongs only to its own attempt.
