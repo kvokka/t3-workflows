@@ -1,0 +1,126 @@
+// The title and the text of an issue and of a pull request go out once. A step can run again at any time after that, and what
+// people have made of them since stays until the run has other words.
+import assert from "node:assert/strict";
+import { beforeEach, test } from "node:test";
+import { fakeGitHub } from "../support/github.mjs";
+import { records, refused } from "../support/runtime.mjs";
+
+const { marker } = await import("../../workflows/src/github/gh.mjs");
+const { subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { pullRequest } = await import("../../workflows/src/github/pulls.mjs");
+
+beforeEach(() => records.clear());
+const cwd = "/o/shop";
+const url = "https://github.com/o/shop/issues/1";
+const task = marker("epic", "abc", "api");
+const shop = () => {
+  const hub = fakeGitHub("https://github.com/o/shop");
+  hub.issue(url, { title: "Goal", body: "Goal body" });
+  return hub;
+};
+// The same for a task and for a pull request: `put(words)` gives it the title and the text, `all()` has the one it made.
+const kinds = {
+  task: (hub) => ({
+    put: ({ title = "Work", body = "Build it" } = {}) => subIssue("run", cwd, url, task, title, body).run(),
+    all: () => [...hub.issues.values()].slice(1),
+    foot: `\n\n${task}`,
+    edits: "issue edit", creates: "issue create",
+  }),
+  pull: (hub) => ({
+    put: ({ title = "Work", body = "Build it" } = {}) => pullRequest(cwd, "epic/abc", null, { title, body: () => body, draft: true }).run(),
+    all: () => hub.pulls,
+    foot: "",
+    edits: "pr edit", creates: "pr create",
+  }),
+};
+const started = (kind) => {
+  records.clear();
+  const hub = shop();
+  const { put, all, foot, edits, creates } = kinds[kind](hub);
+  const count = (what) => hub.calls.filter((line) => line.startsWith(what)).length;
+  const cut = async (what, lost, words) => {
+    hub.on = (args, go) => args.slice(0, 2).join(" ") === what ? (lost === "reply" && go(), refused("offline")) : go();
+    await assert.rejects(put(words), /offline/);
+    hub.on = null;
+  };
+  return { hub, put, cut, foot, edits, creates, made: () => { assert.equal(all().length, 1); return all()[0]; }, sent: () => count(edits) };
+};
+// A person writes above the text, and gives it another title.
+const touch = (hub, place) => hub.rewrite(place.url, `My edit\n${place.body}`, "My title");
+
+for (const kind of Object.keys(kinds)) {
+  test(`${kind}: what a person writes stays when the step runs again after its end, for the first words and for later ones`, async () => {
+    const { hub, put, foot, made } = started(kind);
+    for (const words of [{}, { body: "Build another one" }, { title: "Other work", body: "Build another one" }, {}]) {
+      const { title = "Work", body = "Build it" } = words;
+      const address = await put(words);
+      assert.deepEqual([made().title, made().body], [title, `${body}${foot}`]);
+      touch(hub, made());
+      for (let again = 0; again < 2; again++) assert.equal(await put(words), address);
+      assert.deepEqual([made().title, made().body], ["My title", `My edit\n${body}${foot}`]);
+    }
+  });
+
+  test(`${kind}: a request without an answer goes out again only where GitHub never got it, whatever people did since`, async () => {
+    for (const lost of ["request", "reply"])
+      for (const touched of [false, true])
+        for (const words of [{ body: "Build another one" }, { title: "Other work" }]) {
+          const { hub, put, cut, foot, edits, made, sent } = started(kind);
+          const { title = "Work", body = "Build it" } = words;
+          // GitHub has had these words before, and others since. That says nothing about the request.
+          await put(words);
+          await put({ title: "Between", body: "Between" });
+          const before = sent();
+          await cut(edits, lost, words);
+          if (touched) touch(hub, made());
+          await put(words);
+          const kept = touched && lost === "reply";
+          assert.deepEqual([made().title, made().body, sent() - before],
+            [kept ? "My title" : title, `${kept ? "My edit\n" : ""}${body}${foot}`, lost === "reply" ? 1 : 2], `${lost}, ${touched}, ${title}`);
+        }
+  });
+
+  test(`${kind}: what a person writes into a new one stays also after a lost reply to its creation`, async () => {
+    const { hub, put, cut, foot, creates, made } = started(kind);
+    await cut(creates, "reply");
+    touch(hub, made());
+    for (let again = 0; again < 2; again++) assert.equal(await put(), made().url);
+    assert.deepEqual([made().title, made().body], ["My title", `My edit\nBuild it${foot}`]);
+    await put({ body: "Build another one" });
+    assert.deepEqual([made().title, made().body], ["Work", `Build another one${foot}`]);
+  });
+
+  test(`${kind}: where somebody deleted a text from the history, or wrote more than GitHub shows, the words of people stay`, async () => {
+    for (const change of [
+      (place) => { place.texts.at(-1).deletedAt = "now"; place.texts.at(-1).diff = null; },
+      (place, hub) => { for (let n = 0; n < 100; n++) hub.rewrite(place.url, `Mine ${n}`); },
+    ]) {
+      const { hub, put, cut, edits, made } = started(kind);
+      await put();
+      await cut(edits, "reply", { body: "Build another one" });
+      change(made(), hub);
+      hub.rewrite(made().url, "Mine");
+      await put({ body: "Build another one" });
+      assert.match(made().body, /^Mine/);
+    }
+  });
+}
+
+test("what a person writes into a new task stays also when the run knows the task already and still has to edit it", async () => {
+  for (const cut of ["parent,id", "addSubIssue(", "issue edit"])
+    for (const lost of ["request", "reply"]) {
+      records.clear();
+      const hub = shop();
+          const start = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run();
+      hub.on = (args, go) => args.join(" ").includes(cut) ? (lost === "reply" && go(), refused("offline")) : go();
+      await assert.rejects(start(), /offline/);
+      hub.on = null;
+      const made = [...hub.issues.values()].at(-1);
+      hub.rewrite(made.url, `In blue, please.\n${made.body}`);
+      assert.equal(await start(), made.url);
+      assert.equal(made.body, `In blue, please.\nBuild it\n\n${task}`, `${lost} at ${cut}`);
+      // From then on a new plan brings the text up to date.
+      await start("Build another one");
+      assert.equal(made.body, `Build another one\n\n${task}`);
+    }
+});

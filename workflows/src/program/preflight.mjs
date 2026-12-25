@@ -4,11 +4,12 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, pendingIssue, RECORDS, recordsKey, sameIssue,
+  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, othersIn, pendingIssue, RECORDS, recordsKey, unseenBefore,
 } from "../github/proven.mjs";
-import { ghRepoOf } from "../project/platform.mjs";
+import { ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
+import { astray, ownMark, switched } from "./home.mjs";
 
 export { programId } from "./bases.mjs";
 
@@ -24,43 +25,45 @@ const nodesOf = async (env, cwd, query, variables, of) => (await read("gh", ["ap
 const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
-const ADDRESS = "query($url: URI!) { resource(url: $url) { ... on Issue { url } } }";
+const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url body viewerDidAuthor } } }";
 const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { ... on Issue {
   comments(first: 100, after: $endCursor) { nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } } }`;
 
 // What the store of T3 has under the keys that begin with `prefix`, by key.
 const storeOf = async (cwd, prefix) => new Map((await read("t3", ["workflow", "store", "list", prefix, "--json"], { cwd })).map(({ key, value }) => [key, value]));
 
-// The issue of the program: the one given, the one this T3 keeps for it, or the one a run made for it, by the rule of the
-// run (`lookForIssue` in src/github/issues.mjs). A program that was given an issue left no marker in its text.
+// The issue of the program: the one given, the one this T3 keeps for it (`kept`), or the one a run made for it. A run decides
+// by the same rules (`programIssue` in issue.mjs, `lookForIssue` in src/github/issues.mjs). A program that was given an
+// issue left no marker in its text. Null where a run would open one.
 const issueOf = async (project, id, env, given, kept, verify) => {
-  const repository = env.GH_REPO.split("/").slice(-2).join("/");
-  const [, own] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/.exec(given ?? "") ?? [];
-  if (given && own?.toLowerCase() !== repository.toLowerCase()) throw new Error(`${given} is no issue of ${repository}, the origin of ${project}`);
-  if (given && kept && !sameIssue(given, kept)) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
-  if (kept) return kept;
-  if (given) {
-    // GitHub takes an address in any case. The records are under its own.
-    const { data } = await read("gh", ["api", "graphql", "-f", `query=${ADDRESS}`, "-f", `url=${given}`], { cwd: project, env });
-    if (!data.resource?.url) throw new Error(`no issue at ${given}`);
-    return data.resource.url;
-  }
-  const mark = `<!-- t3 program ${id} -->`;
   const stored = await storeOf(project, RECORDS);
-  const known = issueMade(stored, env.GH_REPO, mark);
-  if (known) return known;
-  const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
   const markIn = (issue) => markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify);
+  const ask = async (query, variables) => (await read("gh", ["api", "graphql", "-f", `query=${query}`, ...variables], { cwd: project, env })).data;
+  const why = astray({ id, given, kept, origin: await originOf(project), cwd: project });
+  if (why) throw new Error(why);
+  if (given || kept?.url) {
+    // GitHub takes an address in any case and form. The records are under its own.
+    const { resource: issue } = await ask(ISSUE, ["-f", `url=${given ?? kept.url}`]);
+    if (!issue?.url) throw new Error(`No issue at ${given ?? kept.url}`);
+    const other = switched({ id, issue: { url: issue.url, mark: await markIn(issue) }, kept });
+    if (other) throw new Error(other);
+    return issue.url;
+  }
+  const mark = ownMark(id);
+  const REPOSITORY = ["-F", "owner={owner}", "-F", "name={repo}"];
+  const known = issueMade(stored, env.GH_REPO, mark);
+  if (known && (await ask(ISSUE, ["-f", `url=${known}`])).resource?.url) return known;
+  const issues = await nodesOf(env, project, ISSUES, REPOSITORY, (data) => data.repository?.issues);
   for (const issue of claiming(issues, mark)) if (await markIn(issue) === mark) return issue.url;
   const at = beginningAt(env.GH_REPO, mark);
   const begun = (await storeOf(project, at)).get(at);
   const first = new Map();
-  for (const issue of editedSince(issues, begun)) first.set(issue.url, await markIn(issue) ? ""
-    : createdText((await read("gh", ["api", "graphql", "-f", `query=${CREATION}`, "-f", `url=${issue.url}`], { cwd: project, env })).data.resource));
-  const { issue, unsure } = pendingIssue(issues, mark, begun, first);
+  for (const issue of editedSince(issues, begun)) first.set(issue.url, await markIn(issue) ? "" : createdText((await ask(CREATION, ["-f", `url=${issue.url}`])).resource));
+  const others = [];
+  for (const query of unseenBefore(issues, begun, first)) others.push(...othersIn(await ask(query, REPOSITORY)));
+  const { issue, unsure } = pendingIssue(issues, mark, begun, first, others);
   if (unsure) throw new Error(unsure);
-  if (!issue) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
-  return issue.url;
+  return issue?.url ?? null;
 };
 
 // The issue, the repositories with the commit each goes on from (`selectProjects`), and their starting records. `identity`:
@@ -72,12 +75,12 @@ export const goesOnFrom = async (project, id, { base, goal, issue, identity } = 
   // A run can stop after it pinned its name and starting commit, before it wrote the first record.
   const store = await storeOf(project, `${branch}/`);
   const kept = (key) => store.get(`${branch}/${key}`);
-  const url = await issueOf(project, id, env, issue, kept("issue")?.url, verify);
-  const comments = await nodesOf(env, project, COMMENTS, ["-f", `url=${url}`], (data) => {
-    if (!data.resource?.comments) throw new Error(`no issue at ${url}`);
+  const url = await issueOf(project, id, env, issue, kept("issue"), verify);
+  // An issue that a run would open has no records yet.
+  const { own, claimed } = url === null ? { own: [], claimed: [] } : await accountOf(url, await nodesOf(env, project, COMMENTS, ["-f", `url=${url}`], (data) => {
+    if (!data.resource?.comments) throw new Error(`No issue at ${url}`);
     return data.resource.comments;
-  });
-  const { own, claimed } = await accountOf(url, comments, (await storeOf(project, recordsKey(url))).get(recordsKey(url)), verify);
+  }), (await storeOf(project, recordsKey(url))).get(recordsKey(url)), verify);
   const records = startsOf(branch, url, own, claimed);
   const { projects } = await selectProjects(project, branch, records, base, { goal: goal ?? kept("name")?.file, start: kept("name")?.start });
   return { issue: url, projects, records };

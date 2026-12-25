@@ -5,8 +5,8 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issueMade, markOf, pendingIssue, proofLine,
-  provenAmong, RECORDS, recordsKey, signatureOf,
+  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issueMade, markOf, othersIn, pendingIssue,
+  proofLine, provenAmong, RECORDS, recordsKey, signatureOf, unseenBefore,
 } from "./proven.mjs";
 
 const S = Schema;
@@ -60,10 +60,13 @@ export const madeAs = known(markOf);
 export const madeAmong = (issues, mark, identity) => Effect.gen(function* () {
   for (const issue of claiming(issues, mark)) if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;
 });
-// `pendingIssue` by what this T3 knows. `read` gives the text that the issue at an address was created with.
-export const begunAmong = (issues, target, mark, identity, read) => Effect.gen(function* () {
+// `pendingIssue` by what this T3 knows. `read` gives the text that the issue at an address was created with, and `ask` the
+// answer of GitHub to a query about the repository.
+export const begunAmong = (issues, target, mark, identity, { read, ask }) => Effect.gen(function* () {
   const begun = yield* begunIssue(target, mark);
   const first = new Map();
   for (const issue of editedSince(issues, begun)) first.set(issue.url, (yield* madeAs(issue.url, issue, identity)) ? "" : yield* read(issue.url));
-  return pendingIssue(issues, mark, begun, first);
+  const others = [];
+  for (const query of unseenBefore(issues, begun, first)) others.push(...othersIn(yield* ask(query)));
+  return pendingIssue(issues, mark, begun, first, others);
 });

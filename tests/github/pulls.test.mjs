@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
+import { edit, HISTORY, textsOf } from "../support/github.mjs";
 import { vouch, vouchIssue } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
@@ -81,6 +82,7 @@ const gitHub = (branch, origins) => {
       assert.ok(args.includes("url=" + current.url));
       return { data: { repository: target, resource: current } };
     }
+    if (line.includes(HISTORY)) return { data: { resource: textsOf(current) } };
     if (line.includes("subIssues(first:")) return milestones();
     if (line.includes(`url=${part(2).url}`)) {
       vouch(part(2).url, hub.proof);
@@ -113,15 +115,14 @@ const gitHub = (branch, origins) => {
     if (op === "pr create") {
       assert.ok(args.includes("--draft"));
       assert.equal(value("--base"), "main");
-      hub.pulls[repo] = { ...hub.request(repo, git(origins[repo], "rev-parse", branch)), title: value("--title"), body: args.at(-1) };
+      hub.pulls[repo] = { ...hub.request(repo, git(origins[repo], "rev-parse", branch)), title: value("--title"), body: args.at(-1), created: args.at(-1) };
     } else {
       const current = hub.pulls[repo];
       assert.equal(args[2], current.url);
       if (op === "pr ready") current.isDraft = args.includes("--undo");
       else {
         assert.equal(op, "pr edit");
-        if (args.includes("--title")) current.title = value("--title");
-        current.body = args.at(-1);
+        edit(current, "t3", { ...(args.includes("--title") && { title: value("--title") }), body: args.at(-1) });
       }
     }
     hub.writes.push(`${op} ${repo}`);

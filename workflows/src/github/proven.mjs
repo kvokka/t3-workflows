@@ -15,6 +15,11 @@ export const digestOf = (text) => createHash("sha256").update(lines(text)).diges
 // own form.
 const placeOf = (issue) => issue.toLowerCase().replace(/^https?:\/\/(?:www\.)?/, "").replace(/#.*$/, "");
 export const sameIssue = (one, other) => placeOf(one) === placeOf(other);
+// Why the issue or the comment at `url` is none of the repository `name`, the origin of the checkout `cwd`; null where it is.
+export const foreignIssue = (url, name, cwd) => {
+  const [, repository] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+(?:#.*)?$/.exec(url) ?? [];
+  return repository?.toLowerCase() === name.toLowerCase() ? null : `${url} is no issue of ${name}, the origin of ${cwd}`;
+};
 
 // Where the store keeps what runs wrote on `issue`: the digest of each comment, and for an issue that a run made the
 // marker it was made under.
@@ -102,24 +107,60 @@ export const createdText = ({ body, lastEditedAt, includesCreatedEdit, userConte
 // The issues among `issues` whose first text `pendingIssue` needs beside the present one.
 export const editedSince = (issues, begun) =>
   begun ? issues.filter((issue) => issue.viewerDidAuthor && issue.lastEditedAt && numberOf(issue) > begun.after) : [];
+// The oldest issue that was created with the word of `begun` (`found`), with that text, and those before it whose first text
+// GitHub no longer shows (`hidden`). `first`: as for `pendingIssue`.
+const begunAt = (issues, begun, first) => {
+  const textOf = (issue) => issue.lastEditedAt ? first.get(issue.url) ?? null : issue.body;
+  const later = issues.filter((issue) => issue.viewerDidAuthor && numberOf(issue) > begun.after).sort((a, b) => numberOf(a) - numberOf(b));
+  const at = later.findIndex((issue) => textOf(issue)?.split(/\r?\n/).includes(beginningLine(begun.word)));
+  const found = later[at];
+  return { found, created: found && textOf(found), hidden: later.slice(0, at < 0 ? later.length : at).filter((issue) => textOf(issue) === null) };
+};
+// The numbers that GitHub gave out between the start of the creation and the issue `found`, and that none of `issues` has.
+const unseen = (issues, begun, found) => {
+  const seen = new Set(issues.map(numberOf));
+  const numbers = [];
+  for (let n = begun.after + 1; n < numberOf(found); n++) if (!seen.has(n)) numbers.push(n);
+  return numbers;
+};
+// The queries that tell which of these numbers belong to something else than an issue. `othersIn` reads each answer. GitHub
+// finds a pull request also by the address of an issue. A discussion has no such address, so the newest ones are listed.
+const AT_ONCE = 100;
+export const unseenBefore = (issues, begun, first) => {
+  const { found } = begun ? begunAt(issues, begun, first) : {};
+  const numbers = found ? unseen(issues, begun, found) : [];
+  const site = found?.url.slice(0, found.url.lastIndexOf("/") + 1);
+  return Array.from({ length: Math.ceil(numbers.length / AT_ONCE) }, (_, i) =>
+    `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+      discussions(first: ${AT_ONCE}, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number } } }
+      ${numbers.slice(i * AT_ONCE, (i + 1) * AT_ONCE).map((n) => `n${n}: resource(url: ${JSON.stringify(site + n)}) { __typename }`).join(" ")} }`);
+};
+export const othersIn = ({ repository, ...numbered }) => [
+  ...repository.discussions.nodes.map(({ number }) => number),
+  ...Object.entries(numbered).flatMap(([name, at]) => at?.__typename === "PullRequest" ? [Number(name.slice(1))] : []),
+];
 // The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue, created }`
 // with the text it was created with, or nothing where no run made it. `begun`: what the store has of that creation. `first`:
-// the first text of each issue of `editedSince` by its address, "" for one that a run made under another marker.
+// the first text of each issue of `editedSince` by its address, "" for one that a run made under another marker. `others`:
+// the numbers of what is no issue (`unseenBefore`).
 //
 // Nobody knows the word before the issue is there, so the oldest issue created with it is the run's, whatever people made of
-// its text since. A copy follows it. An issue that only carries the marker can be a copy as well, or of a T3 whose store is
+// its text since. A copy follows it, and can be all that is left once somebody deleted the issue. So GitHub has to show
+// something at each number before it. An issue that only carries the marker can be a copy as well, or of a T3 whose store is
 // lost. Then nobody may open another or touch that one before a person has looked, and `unsure` says so.
-export const pendingIssue = (issues, mark, begun, first = new Map()) => {
+export const pendingIssue = (issues, mark, begun, first = new Map(), others = []) => {
   const ours = issues.filter(({ viewerDidAuthor }) => viewerDidAuthor);
   if (begun) {
-    const textOf = (issue) => issue.lastEditedAt ? first.get(issue.url) ?? null : issue.body;
-    const later = ours.filter((issue) => numberOf(issue) > begun.after).sort((a, b) => numberOf(a) - numberOf(b));
-    const at = later.findIndex((issue) => textOf(issue)?.split(/\r?\n/).includes(beginningLine(begun.word)));
-    const hidden = later.slice(0, at < 0 ? later.length : at).filter((issue) => textOf(issue) === null);
+    const { found, created, hidden } = begunAt(issues, begun, first);
+    const forget = (issue) => `t3 workflow store delete '${beginningOf(issue.url, mark)}'`;
     if (hidden.length) return { unsure: `This T3 server cannot tell whether a run made ${addresses(hidden)} under the hidden line ${mark}, since GitHub no longer shows the first text. ` +
-      "Nothing was opened or changed. If no run made it, or you delete it, let the run open an issue: " +
-      `t3 workflow store delete '${beginningOf(hidden[0].url, mark)}'` };
-    if (at >= 0) return { issue: later[at], created: textOf(later[at]) };
+      `Nothing was opened or changed. If no run made it, or you delete it, let the run open an issue: ${forget(hidden[0])}` };
+    const gone = found ? unseen(issues, begun, found).filter((n) => !others.includes(n)) : [];
+    if (gone.length) return { unsure: `This T3 server cannot tell whether a run made ${found.url} under the hidden line ${mark} or somebody copied it, since GitHub shows nothing at the earlier ` +
+      `${gone.length > FEW ? `numbers from ${gone[0]} to ${gone.at(-1)}` : `number ${gone.join(" and ")}`}, where the run's own can have been. Nothing was opened or changed. ` +
+      `If the run made it, keep it: t3 workflow store set '${recordsKey(found.url)}' '${JSON.stringify({ digests: [], mark })}'. ` +
+      `If not, take that line and the one that starts with <!-- begun out of it, or delete it, and let the run open an issue: ${forget(found)}` };
+    if (found) return { issue: found, created };
   }
   const claims = claiming(ours, mark);
   return claims.length ? { unsure: `This T3 server cannot prove which issue a run made under the hidden line ${mark}. It stands in ${addresses(claims)}. ` +

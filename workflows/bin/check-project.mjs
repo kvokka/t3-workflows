@@ -120,7 +120,8 @@ if (program !== undefined)
       return `${branch} in this clone${tip === local ? "" : tip ? ", ahead of origin" : ", not on origin"}`;
     };
     projects = Object.fromEntries(Object.entries(found.projects).map(([name, source]) => [name, { ...source, why: whyOf(name, source) }]));
-    return `${found.issue} goes on, and ${route()}`;
+    return found.issue ? `${found.issue} goes on, and ${route()}`
+      : [`${branch} goes on, and ${route()}`, "note program: no issue names it as its own, so a run opens one. If it has an issue, give the address with --issue"];
   });
 else if (!alone)
   known = await check("repositories", async () => {

@@ -23,6 +23,7 @@ import { architect } from "./src/program/architect.mjs";
 import { buildOf } from "./src/program/build.mjs";
 import { verifyGoal } from "./src/program/completion.mjs";
 import { reporting } from "./src/program/github.mjs";
+import { ownMark } from "./src/program/home.mjs";
 import { cancelIssue, milestoneIssue, programIssue, programName } from "./src/program/issue.mjs";
 import { Payload, ProgramInput, Setup } from "./src/program/keys.mjs";
 import { closeAll, settle } from "./src/program/merge.mjs";
@@ -124,10 +125,10 @@ export default workflow(
       if (going) yield* recordRestart(run.id, input.project, issue, id, run.id);
       const headline = name?.headline ?? read.title;
       const named = read.title;
-      const own = read.mark === marker("program", id);
+      const own = read.mark === ownMark(id);
       if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.project, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
-      const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;
+      const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id, issue)) : null;
       const ended = stuck?.outcome === "done" ? stuck.value : [];
       let recovery = stuck?.outcome === "failed" ? "resume-ended" : "resume";
       const resume = () => step.try(recovery, { returns: Resume },

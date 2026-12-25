@@ -29,7 +29,7 @@ const ready = (t) => {
   write(at("bin/t3"), `#!/bin/sh
 test "$*" = "thread show --help" && echo --messages --json && exit
 test "$*" = "workflow store list program/p/ --json" && exec cat '${at("store")}'
-test "$1 $2 $3 $5" = "workflow store list --json" && case "$4" in records/*) exec cat '${at("records")}';; esac
+test "$1 $2 $3 $5" = "workflow store list --json" && case "$4" in records/*) exec cat '${at("records")}';; program/q/|issue-beginnings/*) echo '[]'; exit;; esac
 test "$1 $2 $3 $5" = "thread list --project --json" && grep -qxF "$4" '${at("registered")}' && echo '[]' && exit
 echo "No project at $4" >&2; exit 1\n`, 0o755);
   // \`gh\` works with the repository of the origin, whichever it would choose itself.
@@ -41,6 +41,7 @@ test "$GH_REPO" = o/shop || { echo "gh was left to choose a repository" >&2; exi
 case "$*" in
   "repo view o/shop --json nameWithOwner,viewerPermission") cat '${at("repository")}';;
   "api graphql --paginate --slurp "*"url=https://github.com/o/shop/issues/1") cat '${at("comments")}';;
+  "api graphql --paginate --slurp "*"issues(first: 100, "*"-F owner={owner} -F name={repo}") cat '${at("issues")}';;
   "api graphql -f query="*"url=https://github.com/o/shop/issues/1" | "api graphql -f query="*"url=https://github.com/o/Shop/issues/1")
     echo '{"data":{"resource":{"url":"https://github.com/o/shop/issues/1"}}}';;
   "api -H "*" repos/{owner}/{repo}/contents/engineering/trusted-users.toml")
@@ -248,6 +249,11 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.deepEqual(Object.keys(unknown.ok).filter((line) => /commit|CI|plan/.test(line)), []);
   write(at("store"), JSON.stringify([{ key: "program/p/issue", value: { url: issue } }]));
   assert.equal(check(args).ok["platform commit"], ok["platform commit"]);
+  // Without a branch and an issue of its own a run would begin the program there and open one.
+  write(at("issues"), JSON.stringify([{ data: { repository: { issues: { nodes: [] } } } }]));
+  const fresh = check(["--workflow", "program", "--program", "q"]);
+  assert.equal(fresh.ok.program, "program/q goes on, and an epic builds each milestone");
+  assert.match(fresh.note.program, /^no issue names it as its own, so a run opens one\. If it has an issue, give the address with --issue$/);
 });
 
 test("a member without a local copy, a base a repository lacks and a tool that is not installed are named", (t) => {

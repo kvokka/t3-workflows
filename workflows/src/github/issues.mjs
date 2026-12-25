@@ -6,6 +6,7 @@ import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
 import { begunAmong, begunIssue, beginIssue, endBeginning, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
 import { beginningLine, createdText, CREATION, digestOf, newestOf, withoutBeginning } from "./proven.mjs";
+import { isDue, noteText, sending } from "./texts.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -61,13 +62,17 @@ export const lookForIssue = (cwd, mark, identity) =>
       const issue = yield* madeAmong(nodes, mark, identity);
       if (issue) return { issue };
       after = Math.max(after, newestOf(nodes));
-      issues.push(...nodes.filter(({ viewerDidAuthor }) => viewerDidAuthor));
+      // Of an issue by somebody else its number alone counts.
+      issues.push(...nodes.map((node) => node.viewerDidAuthor ? node : { url: node.url, viewerDidAuthor: false }));
       if (!pageInfo.hasNextPage) break;
       cursor = pageInfo.endCursor;
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
       seen.add(cursor);
     }
-    return { after, ...(yield* begunAmong(issues, target, mark, identity, (url) => firstText(cwd, url))) };
+    return { after, ...(yield* begunAmong(issues, target, mark, identity, {
+      read: (url) => firstText(cwd, url),
+      ask: (query) => Effect.map(json(cwd, "api", "graphql", "-f", `query=${query}`, "-F", "owner={owner}", "-F", "name={repo}"), ({ data }) => data),
+    })) };
   });
 const firstText = (cwd, url) => Effect.map(resource(cwd, CREATION, url), createdText);
 const surely = (...args) => Effect.flatMap(lookForIssue(...args), (found) => found.unsure ? Effect.fail(new Error(found.unsure)) : Effect.succeed(found));
@@ -88,12 +93,15 @@ const issueUnder = (run, cwd, mark, title, body) =>
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), fresh: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
-// issue gets it with an edit, which also takes out the word it was created with.
-const written = (run, cwd, held, mark, title, text) =>
+// issue gets it with an edit, which also takes out the word it was created with. `before(body)` comes before the edit.
+const written = (run, cwd, held, mark, { title, body: text }, before = () => Effect.void) =>
   Effect.gen(function* () {
     yield* noteIssue(held.url, mark);
     const body = yield* signedIssue(run, held.url, held.body, text, mark);
-    if (held.title !== title || held.body.trim() !== body.trim()) yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
+    if (held.title !== title || held.body.trim() !== body.trim()) {
+      yield* before(body);
+      yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
+    }
     yield* endBeginning(held.url, mark);
     return { ...held, title, body, mark };
   });
@@ -103,7 +111,7 @@ const kept = (run, cwd, url, mark) =>
     const begun = yield* begunIssue((yield* originOf(cwd)).target, mark);
     const now = yield* resource(cwd, ISSUE, url);
     const text = begun ? withoutBeginning(now.body, begun.word) : now.body;
-    return yield* written(run, cwd, now, mark, now.title, markerLines(text).includes(mark) ? text : marked(text.trimEnd(), mark));
+    return yield* written(run, cwd, now, mark, { title: now.title, body: markerLines(text).includes(mark) ? text : marked(text.trimEnd(), mark) });
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
 // and text stays.
@@ -155,11 +163,12 @@ const ATTACH = `mutation($parent: ID!, $child: ID!) {
   addSubIssue(input: {issueId: $parent, subIssueId: $child, replaceParent: false}) { issue { id } }
 }`;
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization. There is one per
-// marker, its title and body brought up to date (a milestone planned again keeps its issue). What people changed in a new
-// one meanwhile stays. Gives its address.
+// marker, which gets the title and body once (a milestone planned again keeps its issue and gets new ones). What people
+// made of them since stays, also when the step runs again. Gives its address.
 export const subIssue = (run, cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
-    const held = yield* issueUnder(run, cwd, mark, title.slice(0, 200), body);
+    const words = { title: title.slice(0, 200).trim(), body: marked(body, mark) };
+    const held = yield* issueUnder(run, cwd, mark, words.title, body);
     const { url } = held;
     // Creation can lose its reply before the parent is set.
     const { id, parent: over } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
@@ -173,7 +182,9 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
     }
-    yield* held.fresh ? kept(run, cwd, url, mark) : written(run, cwd, held, mark, title.slice(0, 200), marked(body, mark));
+    if (!held.fresh && (yield* isDue(cwd, url, url, words))) yield* written(run, cwd, held, mark, words, (text) => sending(cwd, url, url, words, text));
+    else yield* kept(run, cwd, url, mark);
+    yield* noteText(url, words);
     return url;
   });
 
@@ -205,22 +216,24 @@ const dueSince = (cwd, issue, said) =>
       cursor = pageInfo.startCursor;
     }
   });
-// The comment is known before the close is sent. People can edit or delete it, and then it no longer counts as a run's.
+// The comment is known before the close is sent, and for good. People can edit or delete it, and then it no longer counts as
+// a run's. The step that closes can run again at any time, also in a run that goes on for this one.
 const closing = (issue, mark) => T3.store.entry(`issue-closes/${digestOf(`${issue}\n${mark}`)}`, S.String);
-export const close = (...args) => Effect.tap(closeOnce(...args), () => closing(args[2], args[3]).delete);
-// The same for one of several issues that a step closes. The record stays until all of them are closed, since the step begins
-// with the first one again.
+// For a person who was asked to open the issue again, so that a run can close it with a new comment.
+export const forgetClose = (issue, mark) => closing(issue, mark).delete;
 const closeOnce = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
-    const pending = closing(issue, mark);
-    let said = Option.getOrNull(yield* pending.get) ?? (yield* commented(run, cwd, issue, mark));
-    if (!said || (yield* dueSince(cwd, issue, said))) {
+    const known = closing(issue, mark);
+    let said = Option.getOrNull(yield* known.get) ?? (yield* commented(run, cwd, issue, mark));
+    const due = !said || (yield* dueSince(cwd, issue, said));
+    if (due) {
       said ??= yield* comment(run, cwd, issue, mark, body);
-      yield* pending.set(said);
+      yield* known.set(said);
       yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     }
-    return said;
+    return { said, due };
   });
+export const close = (...args) => Effect.map(closeOnce(...args), ({ said }) => said);
 
 // Report the end of a run and close only the open tasks that its epic made.
 export const abandon = (run, cwd, issue, mark, epic, text) =>
@@ -229,12 +242,9 @@ export const closeTasks = (run, cwd, issue, mark, epic, text) =>
   Effect.gen(function* () {
     const identity = yield* identityOf(run);
     const closed = [];
-    const parts = yield* partsOf(cwd, issue);
-    for (const part of parts) {
+    for (const part of yield* partsOf(cwd, issue)) {
       if (part.state !== "OPEN" || !epic || epicIssue(yield* madeAs(part.url, part, identity))?.id !== epic) continue;
-      yield* closeOnce(run, cwd, part.url, mark, text, "not planned");
-      closed.push(part.url);
+      if ((yield* closeOnce(run, cwd, part.url, mark, text, "not planned")).due) closed.push(part.url);
     }
-    for (const part of parts) yield* closing(part.url, mark).delete;
     return closed;
   });

@@ -45,12 +45,11 @@ epic has ended by then. Give the task yourself in that case: `/t3 resume {"task"
 
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
 in another issue has no effect. Neither has the key that you give a run in T3. You may
-edit the text of an issue that a run opened. Keep the two hidden lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new
-server needs them.
+edit the text of an issue that a run opened. Your text stays until the run has a new plan for the issue. Keep the two hidden
+lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new server needs them.
 
 A command finds a program by the issue that this server keeps for it. Write it there, on the issue of a milestone, or on the
-issue of a member. If you detach an issue from its milestone or its program, a command there has no effect on the
-program. If another program on this server has the same ID, `/t3 resume` starts nothing and says so.
+issue of a member. If you detach an issue from its parent, a command there has no effect on the program or the epic. If another program on this server has the same ID, `/t3 resume` starts nothing and says so.
 
 ### Check an issue without proof
 
@@ -67,12 +66,22 @@ error that gives the addresses to check.
 3. Resume the run with `t3 workflow resume <run>`. A run keeps the settings from its start, so after a change of the
    key start a new one.
 
-`This T3 server cannot tell whether a run made` means that somebody deleted the first text from the history of an edited
-issue.
+`This T3 server cannot tell whether a run made` has two causes, and the error says which one. In the first, somebody deleted
+the first text from the history of an edited issue.
 
 1. Open the issue. If a run opened it, delete it or keep it as a note of your own.
 2. Run the command from the error. It starts with `t3 workflow store delete`. The run then opens a new issue.
 3. Resume the run with `t3 workflow resume <run>`.
+
+In the second, GitHub has an earlier number without an issue, a pull request, or a discussion. Perhaps somebody deleted the
+issue of the run and left a copy. Perhaps they deleted an unrelated one.
+
+1. Open the issue from the error and compare the time of its creation with the first attempt of the failed step. A copy came
+   later.
+2. If the run opened it, run the command that starts with `t3 workflow store set`. The run then keeps this issue.
+3. If somebody copied it, delete it or take the two hidden lines out. Then run the command that starts with
+   `t3 workflow store delete`. The run then opens a new issue.
+4. Resume the run with `t3 workflow resume <run>`.
 
 ## Resume a run
 

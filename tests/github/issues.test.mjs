@@ -1,5 +1,5 @@
-// The issues of a run: opened once, known by proof through a lost reply, a copied marker and a lost store, kept under their
-// parent and closed. What a run reads and writes on one: github.test.mjs.
+// The issues of a run: opened once, known by proof through a lost reply, a copied marker, a deleted issue and a lost store,
+// and kept under their parent. What a run reads and writes on one: github.test.mjs, texts.test.mjs and closes.test.mjs.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -7,7 +7,7 @@ import { keepSettings, loseRecords, signedIssue } from "../support/records.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, close, closeTasks, foundIssue, ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { foundIssue, ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { issueMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { madeAs } = await import("../../workflows/src/github/proof.mjs");
 
@@ -16,7 +16,6 @@ const cwd = "/o/shop";
 const url = "https://github.com/o/shop/issues/1";
 const task = marker("epic", "abc", "api");
 const quoted = `${task}\n\n${marker("epic", "def", "web")}\r\n`;
-const end = marker("epic", "abc", "end", "cancelled");
 // GitHub with the issue `url`, whose comments come 100 at a time, as the real one gives them.
 const shop = () => {
   const hub = fakeGitHub("https://github.com/o/shop");
@@ -153,6 +152,48 @@ test("where GitHub no longer shows the first text of an issue that could be the 
   assert.deepEqual([last.real.body, last.real.parent], ["Mine", null]);
 });
 
+test("a copy of an issue that somebody deleted is not taken for it, while a pull request or a discussion in between stands in nobody's way", async () => {
+  for (const between of [0, 1, 250]) {
+    const { hub, real, start } = await cutOff(undefined, (hub) => {
+      // They came after the run had looked for the newest issue, and before the issue of the run.
+      for (let n = 3; n < 3 + between; n++) if (n % 3) hub.pulls.push({ url: `${hub.url}/pull/${n}` }); else hub.discussions.push(n);
+      if (between) hub.issue(`${hub.url}/issues/${3 + between}`, { body: "Of somebody else" });
+    });
+    const copy = hub.issue(`${hub.url}/issues/900`, { title: "Work", body: real.body, viewerDidAuthor: true, forged: true });
+    if (between !== 250) {
+      const number = Number(real.url.split("/").at(-1));
+      hub.remove(real.url);
+      const before = structuredClone([...hub.issues]);
+      const said = await start().then(assert.fail, ({ message }) => message);
+      assert.match(said, new RegExp(`cannot tell whether a run made \\S+/issues/900 under the hidden line <!-- t3 epic abc api --> or somebody copied it, since GitHub shows nothing at the earlier numbers from ${number} to 899,`));
+      assert.deepEqual([[...hub.issues], hub.calls.some((line) => line.startsWith("issue edit"))], [before, false]);
+      // A person can say that it is the run's all the same, or let the run open another one.
+      const [, key, value] = /t3 workflow store set '([^']+)' '([^']+)'/.exec(said);
+      const [, pending] = /t3 workflow store delete '([^']+)'/.exec(said);
+      if (between) records.set(key, JSON.parse(value));
+      else {
+        hub.rewrite(copy.url, "Mine");
+        records.delete(pending);
+      }
+      assert.equal(await start(), between ? copy.url : `${hub.url}/issues/901`);
+      assert.equal(copy.parent, between ? url : null);
+      continue;
+    }
+    assert.equal(await start(), real.url);
+    assert.deepEqual([copy.parent, copy.body], [null, real.created]);
+  }
+});
+
+test("one deleted number is enough for doubt, and a request that never arrived leaves none", async () => {
+  const { hub, real, start } = await cutOff(undefined, (hub) => hub.issue(`${hub.url}/issues/3`, { body: "Of somebody else" }));
+  hub.remove(`${hub.url}/issues/3`);
+  await assert.rejects(start(), /cannot tell whether a run made \S+\/issues\/4 .* GitHub shows nothing at the earlier number 3, where/);
+  assert.equal(real.parent, null);
+  const lost = await cutOff();
+  lost.hub.remove(lost.real.url);
+  assert.equal(await lost.start(), `${lost.hub.url}/issues/4`);
+});
+
 test("where an issue only claims to be a run's, nothing is opened or changed until a person has looked at it", async () => {
   // The marker stood there before the run began, or its request got lost and the marker of a later attempt was copied.
   for (const lost of [false, true]) {
@@ -192,136 +233,6 @@ test("what a person writes right after an issue was opened stays, also a line th
     for (const [address, mark] of [[made, task], [under, marker("epic", "abc", "web")]])
       assert.deepEqual([hub.issues.get(address).title, hub.issues.get(address).body.replace(/^<!-- proof \S+ -->\n/, "")], [title, `For the fair.\n<!-- begun example -->\nBody\n\n${mark}`]);
   }
-});
-
-test("a close repeated after a lost reply leaves an issue alone that a person has opened again", async () => {
-  const hub = shop();
-  const issue = hub.issues.get(url);
-  hub.on = (args, go) => args[1] === "close" ? (go(), refused("reply lost")) : go();
-  const finish = () => close("run", cwd, url, end, "Done", "completed").run();
-  await assert.rejects(finish(), /reply lost/);
-  const closes = () => hub.calls.filter((line) => line.startsWith("issue close")).length;
-  hub.on = null;
-  // It is closed already, so nothing is left to do.
-  assert.equal(await finish(), issue.comments[0].url);
-  assert.equal(closes(), 1);
-  hub.reopen(url);
-  assert.equal(await finish(), issue.comments[0].url);
-  assert.deepEqual([closes(), issue.state, issue.comments.length], [1, "OPEN", 1]);
-  // This time the request gets lost. The reopening came before the comment, so the issue still has to close.
-  const later = () => close("run", cwd, url, marker("epic", "def", "end", "passed"), "Done again", "completed").run();
-  hub.on = (args, go) => args[1] === "close" ? refused("request lost") : go();
-  await assert.rejects(later(), /request lost/);
-  hub.on = null;
-  await later();
-  assert.deepEqual([closes(), issue.state, issue.comments.length], [3, "CLOSED", 2]);
-});
-
-test("a step that closes several tasks leaves one alone that somebody reopened before the step came to its end", async () => {
-  for (const change of ["none", "edited", "deleted"]) {
-    records.clear();
-    const hub = shop();
-    const { on } = hub;
-    const [one, two] = ["api", "web"].map((name, i) => hub.issue(`${hub.url}/issues/${i + 2}`, { parent: url, body: marker("epic", "abc", name), viewerDidAuthor: true }));
-    const finish = () => closeTasks("run", cwd, url, end, "abc", "A new epic goes on").run();
-    hub.on = (args, go) => args[1] === "close" && args[2] === two.url ? refused("offline") : on(args, go);
-    await assert.rejects(finish(), /offline/);
-    hub.on = on;
-    hub.reopen(one.url);
-    const [said] = one.comments;
-    if (change === "edited") Object.assign(said, { body: "I go on with this one", lastEditedAt: "now" });
-    if (change === "deleted") Object.assign(one, { comments: [], events: one.events.filter((event) => event.url !== said.url) });
-    await finish();
-    assert.deepEqual([one.state, two.state], ["OPEN", "CLOSED"], change);
-    assert.deepEqual([...records.keys()].filter((key) => key.startsWith("issue-closes/")), []);
-  }
-});
-
-test("a close repeated after a lost reply leaves the reopened issue alone also when somebody edited or deleted its comment", async () => {
-  for (const change of ["edited", "deleted"]) {
-    records.clear();
-    const hub = shop();
-    const issue = hub.issues.get(url);
-    const { on } = hub;
-    hub.on = (args, go) => args[1] === "close" ? (go(), refused("reply lost")) : go();
-    const finish = () => close("run", cwd, url, end, "Done", "completed").run();
-    await assert.rejects(finish(), /reply lost/);
-    hub.on = on;
-    hub.reopen(url);
-    const [said] = issue.comments;
-    if (change === "edited") Object.assign(said, { body: "Not done, see below", lastEditedAt: "2025-01-01T01:00:00Z" });
-    else {
-      issue.comments.length = 0;
-      issue.events = issue.events.filter((event) => event.url !== said.url);
-    }
-    // Without the comment nobody can tell on which side of it the issue was opened again, unless that is the newest event.
-    assert.equal(await finish(), said.url);
-    assert.deepEqual([issue.state, issue.comments.length, hub.calls.filter((line) => line.startsWith("issue close")).length], ["OPEN", change === "edited" ? 1 : 0, 1], change);
-    assert.deepEqual([...records.keys()].filter((key) => key.startsWith("issue-closes/")), []);
-  }
-});
-
-test("a close repeated after any number of later comments looks back to its own one, and closes nothing where GitHub does not show it", async () => {
-  const done = marker("epic", "abc", "end", "passed");
-  const closed = (hub) => hub.calls.filter((line) => line.startsWith("issue close")).length;
-  for (const later of [0, 98, 99, 100, 101, 250])
-    for (const lost of ["reply", "request"]) {
-      records.clear();
-      const hub = shop();
-      const { on } = hub;
-      hub.comment(url, "Before", { author: { login: "owner" }, viewerDidAuthor: false });
-      hub.on = (args, go) => args[1] === "close" ? (lost === "reply" && go(), refused("offline")) : go();
-      const finish = () => close("run", cwd, url, done, "Done", "completed").run();
-      await assert.rejects(finish(), /offline/);
-      const [, said] = hub.issues.get(url).comments;
-      if (lost === "reply") hub.reopen(url);
-      for (let n = 0; n < later; n++) hub.comment(url, `Later ${n}`, { author: { login: "owner" }, viewerDidAuthor: false });
-      // A page that cannot be read, and a history without that comment, decide nothing.
-      const pages = Math.ceil((later + 1) / 100);
-      for (const broken of lost === "reply" ? [] : [pages, "gone"]) {
-        const { events } = hub.issues.get(url);
-        let page = 0;
-        hub.on = (args, go) => args.join(" ").includes("REOPENED_EVENT") && ++page === broken ? refused("HTTP 502") : on(args, go);
-        if (broken === "gone") hub.issues.get(url).events = events.filter((event) => event.url !== said.url);
-        await assert.rejects(finish(), broken === "gone" ? /does not show \S+#issuecomment-2 in the history of .* It stays open/ : /HTTP 502/);
-        hub.issues.get(url).events = events;
-        assert.deepEqual([closed(hub), hub.issues.get(url).state], [1, "OPEN"], `${later} later, ${broken}`);
-      }
-      hub.on = on;
-      assert.equal(await finish(), said.url);
-      assert.deepEqual([closed(hub), hub.issues.get(url).state], lost === "reply" ? [1, "OPEN"] : [2, "CLOSED"], `${later} later, ${lost} lost`);
-    }
-});
-
-test("the task of an epic in another repository closes also when its first close got lost", async () => {
-  const hub = shop();
-  const task2 = hub.issue("https://github.com/o/api/issues/4", { parent: url, body: task, viewerDidAuthor: true });
-  const end2 = () => abandon("run", cwd, url, end, "abc", "Stopped").run();
-  hub.on = (args, go) => args[1] === "close" ? refused("request lost") : go();
-  await assert.rejects(end2(), /request lost/);
-  hub.on = null;
-  assert.deepEqual(await end2(), [task2.url]);
-  assert.equal(task2.stateReason, "NOT_PLANNED");
-});
-
-test("what a person writes into a new task stays also when the run knows the task already and still has to edit it", async () => {
-  for (const cut of ["parent,id", "addSubIssue(", "issue edit"])
-    for (const lost of ["request", "reply"]) {
-      records.clear();
-      const hub = shop();
-      const { on } = hub;
-      const start = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run();
-      hub.on = (args, go) => args.join(" ").includes(cut) ? (lost === "reply" && go(), refused("offline")) : on(args, go);
-      await assert.rejects(start(), /offline/);
-      hub.on = on;
-      const made = [...hub.issues.values()].at(-1);
-      hub.rewrite(made.url, `In blue, please.\n${made.body}`);
-      assert.equal(await start(), made.url);
-      assert.equal(made.body, `In blue, please.\nBuild it\n\n${task}`, `${lost} at ${cut}`);
-      // From then on a new plan brings the text up to date.
-      await start("Build another one");
-      assert.equal(made.body, `Build another one\n\n${task}`);
-    }
 });
 
 test("the first edit of a new issue takes the word out also when it has to be repeated", async () => {
@@ -380,22 +291,6 @@ test("a task's issue is the run's own whose body still ends in its marker", asyn
   hub.issue("fake", { body: task });
   assert.equal((await foundIssue(cwd, task).run()).url, "real");
   assert.equal(await foundIssue(cwd, marker("epic", "abc", "cli")).run(), undefined);
-});
-
-test("abandoning an epic closes only the open issues the run made for that epic", async () => {
-  const hub = shop();
-  const part = (address, body, fields) => hub.issue(address, { parent: url, body, viewerDidAuthor: true, ...fields });
-  part("real", task);
-  part("other epic", quoted);
-  part("a quote", `> ${task}`);
-  part("a record", marker("epic", "abc", "end", "passed"));
-  part("a longer id", marker("epic", "abcd", "web"));
-  part("a stranger's", task, { viewerDidAuthor: false });
-  part("a copy", task, { forged: true });
-  part("closed", task, { state: "CLOSED", stateReason: "COMPLETED" });
-  assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), ["real"]);
-  assert.deepEqual([...hub.issues.values()].filter((i) => i.stateReason === "NOT_PLANNED").map((i) => i.url), ["real"]);
-  for (const address of [url, "real"]) assert.match(hub.issues.get(address).comments.at(-1).body, /^Stopped\n\n<!-- t3 epic abc end cancelled -->$/);
 });
 
 test("a task's issue under another parent is refused, and one that nobody attached yet is attached before it is edited", async () => {

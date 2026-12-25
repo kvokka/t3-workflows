@@ -10,8 +10,10 @@ import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { foundIssue, ownIssue } = await import("../../workflows/src/github/issues.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
+const { programIssue } = await import("../../workflows/src/program/issue.mjs");
 const { goesOnFrom } = await import("../../workflows/src/program/preflight.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const branch = "program/p";
 const issue = "https://github.com/o/shop/issues/1";
@@ -93,7 +95,8 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   hub.issue("https://github.com/o/shop/issues/2", { body: mark("p"), viewerDidAuthor: false });
   hub.issue("https://github.com/o/shop/issues/3", { body: `> ${mark("p").split("\n").at(-1)}\n\nand more`, viewerDidAuthor: true });
   hub.issue("https://github.com/o/shop/issues/4", { body: mark("q"), viewerDidAuthor: true });
-  await assert.rejects(look(), /no issue in o\/shop names the program p as its own\. Give the address of its issue with --issue/);
+  // None is the program's own, so a run would open one.
+  assert.equal((await look()).issue, null);
   const own = "https://github.com/o/shop/issues/5";
   hub.issue(own, { body: mark("p"), viewerDidAuthor: true });
   // A newer copy of the marker takes nothing over.
@@ -108,8 +111,43 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   assert.equal((await look({ identity: "/keys/ours" })).issue, own);
   records.set(`${branch}/issue`, { url: issue });
   assert.equal((await look()).issue, issue);
-  await assert.rejects(look({ issue: own }), /the program p reports to \S+issues\/1\. A run can't switch its history to \S+issues\/5/);
+  await assert.rejects(look({ issue: own }), /Program p reports to \S+issues\/1 and cannot switch its history to \S+issues\/5/);
+  records.delete(`${branch}/issue`);
   await assert.rejects(look({ issue: "https://github.com/o/api/issues/1" }), /is no issue of o\/shop, the origin of/);
+});
+
+test("the look takes and refuses an issue as the run does, with the same words, whatever T3 keeps for the program", async (t) => {
+  const { hub, look, shop } = product(t);
+  const { on } = hub;
+  T3.stop = (reason) => Effect.fail(new Error(reason));
+  t.after(() => { T3.stop = undefined; });
+  // A run asks GitHub alone, and the origin is a folder here.
+  const listed = commands.on;
+  commands.on = (file, args, options) => file === "git" && args.join(" ") === "remote get-url origin" && options.cwd === shop
+    ? "https://github.com/o/shop.git\n" : listed(file, args, options);
+  const at = (n, repo = "shop") => `https://github.com/o/${repo}/issues/${n}`;
+  // GitHub knows the first one by several addresses. A run opened the second one, and the third is a copy of it.
+  const known = [`${at(1)}#issue-2345678`, at(1).replace("https://", "http://www."), at(1, "Shop")];
+  hub.on = (args, go) => on(args, known.some((address) => args.includes(`url=${address}`)) ? () => ({ data: { resource: hub.issues.get(at(1)) } }) : go);
+  hub.issue(at(2), { body: "Goal\n\n<!-- t3 program p -->", viewerDidAuthor: true });
+  hub.issue(at(3), { body: "Goal\n\n<!-- t3 program p -->", viewerDidAuthor: true, forged: true });
+  const kept = [undefined, {}, { url: at(1) }, { url: at(2) }, { url: at(9, "api") }];
+  for (const home of kept)
+    for (const issue of [undefined, at(1), ...known, at(2), at(3), at(9, "api"), `${at(1)}/x`]) {
+      const own = structuredClone([...records]);
+      const set = () => {
+        records.clear();
+        for (const [key, value] of own) records.set(key, value);
+        if (home) records.set(`${branch}/issue`, home);
+      };
+      set();
+      const looked = await look({ issue }).then(({ issue }) => issue, ({ message }) => message);
+      const ran = await programIssue({ project: shop, goal: "Sell", program: "p", issue }, "p", "Shop", "run", settingsFrom("", "settings.toml")).run()
+        .then(({ url }) => url, ({ message }) => message);
+      assert.equal(looked, ran, JSON.stringify([home, issue]));
+      records.clear();
+      for (const [key, value] of own) records.set(key, value);
+    }
 });
 
 test("the look and the run find a program's issue by the same rule: by the first text after a creation without a reply, and with a claim alone or a text that is gone both refuse", async (t) => {
@@ -137,6 +175,14 @@ test("the look and the run find a program's issue by the same rule: by the first
   assert.equal((await both()).value.issue, own);
   hub.issues.get(own).created = null;
   assert.match((await both()).reason.message, /cannot tell whether a run made \S+\/issues\/3 under .*t3 workflow store delete/);
+  // Once somebody deleted it, its copy may not take its place. A pull request with that number would say that there was none.
+  const kept = hub.issues.get(own);
+  hub.remove(own);
+  assert.match((await both()).reason.message, /cannot tell whether a run made \S+\/issues\/4 .* or somebody copied it, since GitHub shows nothing at the earlier number 3,/);
+  hub.pulls.push({ url: "https://github.com/o/shop/pull/3" });
+  assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/4");
+  hub.pulls.pop();
+  hub.issue(own, kept);
   // One that a run made under another marker is out of the question.
   vouchIssue(own, "<!-- t3 program q -->");
   assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/4");

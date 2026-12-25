@@ -34,7 +34,7 @@ const USAGE =
 
 // What the issue's comments and body say was started on it: a program by its id, else an epic or a review loop by its
 // run's. `part`: the issue is of a milestone of the program, or of a repository of the epic. `live`: its runs that have
-// not ended. `epics` and `outcome`: `readAsked`. `taken`: a program of this T3 has the same id and reports elsewhere.
+// not ended. `epics` and `outcome`: `readAsked`. `taken`: the program with this id on this T3 reports elsewhere.
 const Target = {
   found: S.NullOr(S.Struct({ workflow: S.String, id: S.String, part: S.Boolean, started: S.optional(S.String) })),
   live: S.Array(S.String),
@@ -58,9 +58,11 @@ const askedOf = (project, url, stop, identity) =>
     const key = found.workflow === EPIC && run && (yield* starterOf(run)) ? plainKey(run.key) : "";
     const of = MILESTONE_KEY.test(key) ? { workflow: PROGRAM, id: key.split("/")[0], part: true } : found;
     if (of.workflow === EPIC && !found.part) asked.outcome = yield* epicOutcome(found.id, run, asked.outcome);
-    if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null && inTime(run, boundary) ? [run.id] : [] };
-    // Such an epic is known by its whole id. A marker on the issue itself has only the short id of a program.
-    const at = yield* reporters(project, of.id, url, of !== found);
+    const live = run?.endedAt === null && inTime(run, boundary);
+    if (of.workflow !== PROGRAM && !(live && found.part)) return { ...asked, found, live: live ? [run.id] : [] };
+    const at = yield* reporters(project, of.id, url);
+    // An epic made the issue for one of its repositories, and somebody can have detached it since.
+    if (of.workflow !== PROGRAM) return { ...asked, found, live: (yield* at.here(run.id)) ? [run.id] : [] };
     return { ...asked, found: of, ...(yield* programRuns(of, boundary, at)), ...(at.own === false && { taken: true }) };
   });
 

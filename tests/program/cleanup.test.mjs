@@ -17,6 +17,16 @@ const { entry } = T3.store;
 
 // The cancelled run `owner` of the program `p`, which holds the checkout `root` and brought up a stand there. The stop
 // of that stand succeeds once the file `clean` is there. `journal` sets how its onEnd stands, `cancel` runs it.
+// What the run that goes on with the program ends first. Only then does T3 know the program's issue, so a cancel reports nowhere.
+const goOn = async () => {
+  const issue = "https://github.com/o/product/issues/1";
+  records.set("program/p/issue", { url: issue });
+  try {
+    return await endStuck("p", "next", issue).run();
+  } finally {
+    records.delete("program/p/issue");
+  }
+};
 const cancelled = async (t) => {
   const { dir, repo, cleanup } = sandbox("stand-cleanup");
   const root = repo("product", { files: { stop: 'echo down; test -f "$STAND_STATE/clean"' } });
@@ -71,16 +81,16 @@ test("a cancel waits for its running child, and a failed cleanup holds the check
   showChild([]);
   await assert.rejects(cancel(), /Run child is running/);
   journal(onEnd("failed"));
-  await assert.rejects(endStuck("p", "next").run(), /Cleanup failed/);
+  await assert.rejects(goOn(), /Cleanup failed/);
   await assert.rejects(claim(root, { id: "next" }).run(), /Cleanup failed/);
   // After all retries, only a verified child stop permits cleanup to continue.
   journal(onEnd("failed", 4));
   await assert.rejects(claim(root, { id: "next" }).run(), /child child still active/);
   Object.assign(child, { status: "cancelled", endedAt: "now" });
   showChild(onEnd("failed", 4));
-  await assert.rejects(endStuck("p", "next").run(), /Cleanup failed: t3 workflow show child/);
+  await assert.rejects(goOn(), /Cleanup failed: t3 workflow show child/);
   records.set("cancellation/child", "draining");
-  await endStuck("p", "next").run();
+  await goOn();
   assert.ok(!records.has("children/review-loop/owner/e2e"));
 });
 
@@ -94,7 +104,7 @@ test("a cancel whose stand does not stop tells the owner, and keeps the stand's 
   assert.equal(readFileSync(join(dir, "stand-p-m1", "1-2", "stack-down.out"), "utf8"), "down\ndown\n");
   for (const [steps, version] of [[onEnd("completed")], [[], 1]]) {
     journal(steps, version);
-    await assert.rejects(endStuck("p", "next").run(), /did not stop/);
+    await assert.rejects(goOn(), /did not stop/);
     await assert.rejects(claim(root, { id: "other" }).run(), /still belongs to a stand of run owner/);
     assert.ok(records.has(KEY));
   }
@@ -121,11 +131,11 @@ for (const fault of ["snapshot", "stop", "notice"]) {
     }
     journal(onEnd("failed"));
     if (fault !== "notice") {
-      await assert.rejects(endStuck("p", "next").run(), /did not stop/);
+      await assert.rejects(goOn(), /did not stop/);
       await assert.rejects(claim(root, { id: "next" }).run(), /still belongs to a stand/);
       clean();
     }
-    await endStuck("p", "next").run();
+    await goOn();
     assert.ok(!records.has(KEY));
     assert.ok(records.has(neighbour));
     await claim(root, { id: "next" }).run();

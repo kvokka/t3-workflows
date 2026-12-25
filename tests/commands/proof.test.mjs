@@ -86,7 +86,6 @@ test("a command reaches the program that reports to its issue or to one above it
   }
   // On a new server nothing is kept of a program yet. A run that a person started for this issue counts, and one for another
   // issue doesn't, also once the program is known.
-  const given = (issue) => ({ settings: settingsFrom("", "settings.toml"), since: 0, issue });
   for (const [home, address] of [[null, URL.replace("shop", "Shop")], [{ url: URL }, `${URL}#issue-2345678`], [{ url: URL }, URL.replace("https://", "http://www.")]]) {
     const seed = { "run-settings/r2": given(address), "run-settings/r3": given(other) };
     const runs = [run("program", "r3", { tags, status: "paused" }), ...live()];
@@ -97,12 +96,10 @@ test("a command reaches the program that reports to its issue or to one above it
       assert.deepEqual([acts(), stops()], [done, ["program-stops/r2"]], `${command} with ${JSON.stringify(home)}`);
     }
   }
-  // This T3 made the milestone's issue and could not attach it yet, or the program's own and could not record it.
-  for (const [body, home] of [[milestone, { url: program }], [own, {}]]) {
-    scene(at(made(`Sell things.\n\n${body}`)), live(), { homes: { [id]: home } });
-    await on("/t3 resume");
-    assert.deepEqual(acts(), [["wake", "e1"]], body);
-  }
+  // This T3 opened the program's own issue and could not record it yet.
+  scene(at(made(`Sell things.\n\n${own}`)), live(), { homes: { [id]: {} } });
+  await on("/t3 resume");
+  assert.deepEqual(acts(), [["wake", "e1"]]);
   // The run that a command started here is known by its whole id before it has found its issue, with the runs after it.
   for (const home of [null, { url: other }]) {
     scene(issueOf(made(mark("program", id, "started", "r9"))), [...live(), run("program", "r9", { status: "paused" }),
@@ -110,6 +107,35 @@ test("a command reaches the program that reports to its issue or to one above it
     await on("/t3 stop!");
     assert.deepEqual([acts(), stops()], [[["cancel", "r9"], ["cancel", "next"]], ["program-stops/r9"]]);
   }
+});
+
+// What the store keeps of a run that was started with this issue.
+const given = (issue) => ({ settings: settingsFrom("", "settings.toml"), since: 0, issue });
+
+test("a command on an issue that somebody detached reaches neither the program nor the epic that made it, whatever this T3 knows of the issue", async () => {
+  const program = "https://github.com/o/shop/issues/9", other = "https://github.com/o/shop/issues/8";
+  const under = (...above) => above.reduceRight((parent, url) => ({ url, parent }), null);
+  const m4 = `${URL.slice(0, -1)}7`;
+  const cases = [
+    // The issue of the milestone, and the one that its epic made for a member.
+    [mark("program", id, "m4"), [[program]], [[], [other]], live(), {}, ["r2", "e1"]],
+    [mark("epic", "e1", "api"), [[m4, program]], [[], [other], [m4], [m4, other]], live(), {}, ["r2", "e1"]],
+    // The same where the run got the issue as its input, and for an epic that nobody but a person started.
+    [mark("program", id, "m4"), [[program]], [[], [other]], live(), { "run-settings/r2": given(program) }, ["r2", "e1"]],
+    [mark("epic", "e1", "api"), [[program]], [[], [other]], [run("epic", "e1", { status: "paused" })], { "run-settings/e1": given(program) }, ["e1"]],
+  ];
+  for (const [body, attached, detached, runs, seed, reached] of cases)
+    for (const above of [...attached, ...detached])
+      for (const command of ["/t3 stop!", "/t3 stop", "/t3 resume"]) {
+        const what = `${command} at ${body} under ${above}`;
+        scene(at({ ...made(`Sell things.\n\n${body}`), parent: under(...above) }), runs, { homes: { [id]: { url: program } } });
+        await on(command, { seed });
+        const ofProgram = reached.includes("r2");
+        if (attached.includes(above)) {
+          assert.deepEqual(acts(), command === "/t3 stop!" ? reached.map((run) => ["cancel", run]) : command === "/t3 resume" ? [["wake", "e1"]] : [], what);
+          assert.deepEqual(stops(), ofProgram ? ["program-stops/r2"] : [], what);
+        } else assert.deepEqual([acts(), stops(), /^(?:Nothing runs on this issue|The program .* reports to an issue that is neither|This issue belongs to the epic)/.test(replies()[0])], [[], [], true], what);
+      }
 });
 
 test("the key of an epic directs no command to a program: only an epic that a run of the program started stands for it", async () => {
@@ -127,7 +153,7 @@ test("the key of an epic directs no command to a program: only an epic that a ru
     assert.deepEqual([acts(), stops()], [[["wake", "e1"]], []], key);
   }
   // The same epic as the build of milestone 4, by the command on the issue it made for its member `api`.
-  const member = () => at(made(`Sell things.\n\n${mark("epic", "e1", "api")}`));
+  const member = () => at({ ...made(`Sell things.\n\n${mark("epic", "e1", "api")}`), parent: { url: "https://github.com/o/shop/issues/9" } });
   scene(member(), of(`${id}/m4`, { parent: "r2" }));
   await on("/t3 stop!");
   assert.deepEqual([acts(), stops()], [[["cancel", "r2"], ["cancel", "e1"]], ["program-stops/r2"]]);
@@ -141,7 +167,7 @@ test("the key of an epic directs no command to a program: only an epic that a ru
   assert.match(replies()[0], /^The program `a1b2c3d4` ends once its milestone/);
   // Without that word the member's issue is of an epic alone.
   scene(member(), of(`${id}/m4`));
-  await on("/t3 stop!");
+  await on("/t3 stop!", { seed: { "run-settings/e1": given("https://github.com/o/shop/issues/9") } });
   assert.deepEqual([acts(), stops()], [[["cancel", "e1"]], []]);
 });
 

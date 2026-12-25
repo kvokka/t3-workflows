@@ -6,6 +6,7 @@
 import { exec } from "../engine/exec.mjs";
 import { git } from "../git/tree.mjs";
 import { ghRepoAt, nameOf } from "../project/platform.mjs";
+import { foreignIssue } from "./proven.mjs";
 
 export const BODY_LIMIT = 60_000; // GitHub refuses a body over 65536 characters
 const PROOF = 2000; // of those, for the signature in front of a record (proof.mjs)
@@ -22,9 +23,8 @@ export const gh = (cwd, ...args) =>
 // Fails unless `url`, an issue or a comment, belongs to the origin of `cwd`. Whose words count, where a run starts and
 // where it answers all follow from the checkout, so another repository's issue must not get in.
 export const ownUrl = (cwd, url) => Effect.flatMap(originOf(cwd), ({ name }) => {
-  const [, repository] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+(?:#.*)?$/.exec(url) ?? [];
-  return repository?.toLowerCase() === name.toLowerCase() ? Effect.succeed(url)
-    : Effect.fail(new Error(`${url} is no issue of ${name}, the origin of ${cwd}`));
+  const why = foreignIssue(url, name, cwd);
+  return why ? Effect.fail(new Error(why)) : Effect.succeed(url);
 });
 export const json = (cwd, ...args) => Effect.map(gh(cwd, ...args), JSON.parse);
 // What marks an issue or a comment as made by a run: an HTML comment, which GitHub does not show.

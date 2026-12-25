@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import {
   apiRepo, asked, at, cleanup, command, did, edit, link, made, on, removeFiles, replies, root, run, scene, stage, startedWith, URL,
 } from "../support/commands.mjs";
+import { keepSettings } from "../support/records.mjs";
 import { fakeStep, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
@@ -216,21 +217,49 @@ test("the tree of a program's runs is read with one scan of the children for eac
   }
 });
 
+// What a run that goes on with the program of the scene ends first. The issue of the scene is the program's.
+const stuck = (home = URL) => {
+  records.set("program/a1b2c3d4/issue", { url: home });
+  return endStuck("a1b2c3d4", "new", home).run();
+};
 test("a stuck program ends only once a run of it is one T3 has no version of, and then its whole tree is cancelled", async () => {
   scene(issueOf(), deep());
   stage.runs.filter((r) => r.parent).forEach(link);
-  await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way/);
+  await assert.rejects(stuck(), /still under way/);
   assert.deepEqual(stage.calls, []);
   Object.assign(byId("e1"), { version: 7, retired: true });
-  assert.match((await endStuck("a1b2c3d4", "new").run())[0], /epic@7/);
+  assert.match((await stuck())[0], /epic@7/);
   assert.deepEqual(stage.calls, [["cancel", "e1"], ["cancel", "l1"], ["cancel", "r2"]]);
   // The first run gives the program its id and gets the tag only once it knows its issue.
   scene(issueOf(), [run("program", "a1b2c3d4ee"), run("program", "a1b2c3d4ff", { tags: ["program-other"] })]);
-  await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way: program a1b2c3d4ee/);
+  await assert.rejects(stuck(), /still under way: program a1b2c3d4ee/);
   // So does the run of the next milestone, which the one before it started.
   scene(issueOf(), [run("program", "next", { key: successorKey("a1b2c3d4", 2, "old"), by: "old", status: "paused" }), run("program", "old", { tags, endedAt: "then", status: "completed" })]);
   stage.runs.forEach(link);
-  await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way: program next/);
+  await assert.rejects(stuck(), /still under way: program next/);
+});
+
+test("a run of the same short id that reports to another issue stays when a run goes on with the program, and holds it up in no way", async () => {
+  const other = "https://github.com/o/api/issues/12";
+  const reportsTo = (id, issue) => {
+    keepSettings(id);
+    records.set(`run-settings/${id}`, { ...records.get(`run-settings/${id}`), issue });
+  };
+  for (const more of [{ tags }, {}, { key: successorKey("a1b2c3d4", 2, "old"), by: "old" }])
+    for (const retired of [true, false]) {
+      const near = run("program", more.by ? "next" : `a1b2c3d4${"0".repeat(24)}`, { status: "paused", version: 1, retired, ...more });
+      scene(issueOf(), [near, run("epic", "e1", { key: "a1b2c3d4/m4", parent: near.id, version: 1, retired })]);
+      stage.runs.forEach(link);
+      reportsTo(near.id, other);
+      assert.deepEqual([await stuck(), stage.calls], [[], []], JSON.stringify(more));
+      // The same run ends, or holds the program up, where it reports to the program's issue, by any address of it.
+      reportsTo(near.id, `${URL.replace("shop", "Shop")}#issue-1`);
+      if (retired) assert.match((await stuck()).join(), /epic@1.*program@1/s);
+      else await assert.rejects(stuck(), /still under way/);
+      // Nor does the program of another issue touch the ones of this.
+      stage.calls = [];
+      assert.deepEqual([await stuck(other), stage.calls], [[], []]);
+    }
 });
 
 test("cancellation status alone does not authorize a restart: a failed cleanup stays visible, and the next attempt still finds a dependent loop after its parent was marked cancelled", async () => {
@@ -239,11 +268,11 @@ test("cancellation status alone does not authorize a restart: a failed cleanup s
   scene(issueOf(), [run("program", "r2", { tags, status: "cancelled", endedAt: "then" }), stand, writer]);
   [stand, writer].forEach(link);
   cleanup.set("stand", "failed");
-  await assert.rejects(endStuck("a1b2c3d4", "new").run(), /Cleanup failed.*stand/);
+  await assert.rejects(stuck(), /Cleanup failed.*stand/);
   assert.deepEqual(stage.calls, [["cancel", "writer"], ["cleanup", "stand", "failed"]]);
   cleanup.set("stand", "completed");
   stage.calls = [];
-  await endStuck("a1b2c3d4", "new").run();
+  await stuck();
   assert.deepEqual(stage.calls, [["cleanup", "stand", "completed"]]);
 });
 

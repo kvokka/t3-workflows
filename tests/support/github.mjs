@@ -13,6 +13,29 @@ export const unedited = { author: { login: "owner" }, editor: null, lastEditedAt
 export const writtenOn = (issue, id, body) => ({ id: `N${id}`, databaseId: Number(id), url: `${issue}#issuecomment-${id}`, body, author: { login: "owner" },
   issue: { url: issue }, pullRequest: null, createdAt: "2025-01-01T01:00:00Z", lastEditedAt: null, userContentEdits: { totalCount: 0 } });
 
+const person = (login) => login && { login };
+// An edit of an issue or a pull request, which GitHub keeps where it changes something: every text and every title.
+export const edit = (place, login, { title = place.title, body = place.body }, lastEditedAt = "2025-01-01T00:00:09Z") => {
+  if (title !== place.title) (place.titles ??= []).push({ actor: { login }, currentTitle: title });
+  if (body !== place.body) (Object.assign(place, { lastEditedAt }).texts ??= []).push({ editor: { login }, diff: body, deletedAt: null });
+  return Object.assign(place, { title, body });
+};
+// As on GitHub, the history gives the newest edit first and the author's own text last, once somebody edited it.
+const history = ({ author, lastEditedAt, edits = [], texts = [], created = null, cut = false }) => {
+  const later = texts.length ? texts : (edits.length ? edits : lastEditedAt ? [author?.login] : []).map((login) => ({ editor: person(login) }));
+  const nodes = later.length ? [...later.toReversed(), { editor: author, diff: created || null, deletedAt: created === null ? lastEditedAt : null }] : [];
+  return { author, lastEditedAt, editor: later.at(-1)?.editor ?? null, includesCreatedEdit: nodes.length > 0 && !cut,
+    userContentEdits: { totalCount: nodes.length, nodes: cut ? nodes.slice(0, 1) : nodes, pageInfo: { hasNextPage: cut } } };
+};
+// Every rename. The total also counts what a query leaves out.
+const renamed = ({ renames = [], titles = [], events = [] }) => {
+  const nodes = [...renames.map((login) => ({ actor: person(login) })), ...titles];
+  return { nodes, filteredCount: nodes.length, totalCount: nodes.length + events.length + 1, pageInfo: { hasNextPage: false } };
+};
+// What GitHub shows of all that an issue or a pull request ever said (src/github/texts.mjs).
+export const HISTORY = "filteredCount";
+export const textsOf = (place) => ({ ...place, ...history(place), timelineItems: renamed(place) });
+
 const flag = (args, name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const variable = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
 // What `branch` has on origin once the workflow pushed it; null outside a repository.
@@ -31,20 +54,24 @@ const pushed = (cwd, branch) => {
 //   a run of this T3 made it by default, and with `forged: true` somebody else. `written`: every comment, in order.
 //   `edits` of an issue or a comment and `renames` of an issue name who changed it, oldest first, null for
 //   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history. `created`: the text of an
-//   issue at first, null once GitHub no longer shows it. `rewrite(url, body)` edits its text as a person does, and
-//   `reopen(url)` opens a closed one again.
-// - `pulls`: the pull requests, as GitHub's GraphQL shows them. `statuses`: the repository's `{ id, name }`.
+//   issue at first, null once GitHub no longer shows it. `rewrite(url, body, title)` edits its text as a person does,
+//   `reopen(url)` opens a closed one again, and `remove(url)` deletes it. Its number stays taken.
+// - `pulls`: the pull requests, as GitHub's GraphQL shows them. `rewrite` takes one of them too. `statuses`: the
+//   repository's `{ id, name }`. `discussions`: their numbers.
 // - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
 // - `calls`: every call, its arguments joined by a space.
 // - `on(args, go, options)`: set by a scenario to play a call itself. `go()` does what GitHub would and gives its
 //   answer, so `go(); return refused("reply lost")` loses a reply and `return refused("offline")` the call.
 export const fakeGitHub = (url) => {
-  const hub = { url, issues: new Map(), pulls: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
+  const hub = { url, issues: new Map(), pulls: [], discussions: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
   const at = (address) => hub.issues.get(address) ?? hub.issue(address);
-  const next = () => hub.issues.size + hub.pulls.length + 1;
+  // GitHub gives no number twice, whatever it was for.
+  let gone = 0;
+  const numberOf = (address) => address?.startsWith(`${url}/`) ? Number(address.split("/").at(-1)) || 0 : 0;
+  const next = () => Math.max(gone, ...hub.discussions, ...[...hub.issues.keys(), ...hub.pulls.map((p) => p.url)].map(numberOf)) + 1;
   hub.issue = (address, { forged, ...fields } = {}) => {
     const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [],
-      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], events: [], created: fields.body ?? "", ...fields };
+      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], texts: [], titles: [], events: [], created: fields.body ?? "", ...fields };
     hub.issues.set(address, issue);
     if (issue.viewerDidAuthor && !forged && markerLine(issue.body)) vouchIssue(address, markerLine(issue.body));
     return issue;
@@ -59,7 +86,11 @@ export const fakeGitHub = (url) => {
     hub.written.push(comment);
     return comment;
   };
-  hub.rewrite = (address, body) => Object.assign(at(address), { body, lastEditedAt: "2025-01-01T00:00:05Z" });
+  hub.rewrite = (address, body, title) => edit(hub.pulls.find((p) => p.url === address) ?? at(address), "owner", { title, body }, "2025-01-01T00:00:05Z");
+  hub.remove = (address) => {
+    gone = Math.max(gone, numberOf(address));
+    hub.issues.delete(address);
+  };
   // A person opens a closed issue again.
   hub.reopen = (address) => {
     Object.assign(at(address), { state: "OPEN", stateReason: "REOPENED" }).events.push({ __typename: "ReopenedEvent" });
@@ -67,21 +98,13 @@ export const fakeGitHub = (url) => {
   const found = (id) => [...hub.issues.values()].flatMap((issue) => issue.comments).find((c) => c.id === id);
   const parts = (address) => [...hub.issues.values()].filter((issue) => issue.parent === address);
   const plain = ({ id, url, title, body, viewerDidAuthor, lastEditedAt, state, stateReason }) => ({ id, url, title, body, viewerDidAuthor, lastEditedAt, state, stateReason });
-  const person = (login) => login && { login };
-  // As on GitHub, the history gives the newest edit first and the author's own text last, once somebody edited it.
-  const history = ({ author, lastEditedAt, edits, created = null, cut = false }) => {
-    const editors = edits.length ? edits : lastEditedAt ? [author?.login] : [];
-    const nodes = editors.length ? [...editors.toReversed().map((login) => ({ editor: person(login) })), { editor: author, diff: created || null, deletedAt: created === null ? lastEditedAt : null }] : [];
-    return { author, lastEditedAt, editor: person(editors.at(-1)) ?? null, includesCreatedEdit: nodes.length > 0 && !cut,
-      userContentEdits: { totalCount: nodes.length, nodes: cut ? nodes.slice(0, 1) : nodes, pageInfo: { hasNextPage: cut } } };
-  };
   const shown = ({ edits: _, cut: __, ...comment }) => comment;
   const part = (issue) => ({ ...plain(issue), subIssues: { nodes: parts(issue.url).map(plain) },
     comments: { nodes: issue.comments.slice(0, 100).map(shown), pageInfo: { hasNextPage: issue.comments.length > 100 } } });
   const above = ({ parent }) => parent && { url: parent, parent: above(at(parent)) };
   const whole = (issue) => ({
     ...plain(issue), ...history(issue), parent: above(issue),
-    timelineItems: { nodes: issue.renames.map((login) => ({ actor: person(login) })), pageInfo: { hasNextPage: false } },
+    timelineItems: renamed(issue),
     issueType: issue.type ? { name: issue.type } : null, status: issue.status ? { id: issue.status } : null,
     repository: { planningStatuses: { nodes: hub.statuses } },
     comments: { nodes: issue.comments.map((c) => ({ ...shown(c), ...history(c) })), pageInfo: { hasNextPage: false } }, subIssues: { nodes: parts(issue.url).map(part) },
@@ -97,6 +120,17 @@ export const fakeGitHub = (url) => {
       const nodes = hub.pulls.filter((p) => p.state === "OPEN" && p.headRefName === variable(args, "branch"));
       return [{ data: { repository: { ...target(), pullRequests: { nodes } } } }];
     }
+    if (query.includes(HISTORY)) {
+      const place = hub.issues.get(variable(args, "url")) ?? hub.pulls.find((p) => p.url === variable(args, "url"));
+      return { data: { resource: place ? textsOf(place) : null } };
+    }
+    if (query.includes("discussions(first:")) return { data: {
+      repository: { discussions: { nodes: hub.discussions.toReversed().slice(0, 100).map((number) => ({ number })) } },
+      ...Object.fromEntries(Array.from(query.matchAll(/(n\d+): resource\(url: "([^"]+)"\)/g), ([, name, address]) => {
+        const type = hub.issues.has(address) ? "Issue" : hub.pulls.some((p) => p.url === address.replace("/issues/", "/pull/")) ? "PullRequest" : null;
+        return [name, type && { __typename: type }];
+      })),
+    } };
     if (query.includes("on PullRequest")) return { data: { repository: target(), resource: hub.pulls.find((p) => p.url === variable(args, "url")) ?? null } };
     if (query.includes("addReaction")) {
       const ids = args.filter((a) => /^id\d+=/.test(a)).map((a) => a.slice(a.indexOf("=") + 1));
@@ -144,9 +178,8 @@ export const fakeGitHub = (url) => {
     if (op === "comment") return hub.comment(address, flag(args, "--body")).url;
     if (op === "close") return Object.assign(issue, { state: "CLOSED", stateReason: flag(args, "--reason") === "completed" ? "COMPLETED" : "NOT_PLANNED" }).url;
     assert.equal(op, "edit", `unexpected gh issue ${op}`);
-    for (const [name, field] of [["--title", "title"], ["--body", "body"], ["--type", "type"]])
-      if (rest.includes(name)) issue[field] = flag(rest, name);
-    if (rest.includes("--body")) issue.lastEditedAt = "2025-01-01T00:00:09Z";
+    edit(issue, "t3", { title: flag(rest, "--title"), body: flag(rest, "--body") });
+    if (rest.includes("--type")) issue.type = flag(rest, "--type");
     if (rest.includes("--add-blocked-by")) issue.blockedBy = [...(issue.blockedBy ?? []), ...flag(rest, "--add-blocked-by").split(",")];
     return address;
   };
@@ -154,13 +187,14 @@ export const fakeGitHub = (url) => {
     if (op === "create") {
       const branch = flag(args, "--head");
       hub.pulls.push({ url: `${url}/pull/${next()}`, state: "OPEN", isDraft: args.includes("--draft"), headRefName: branch, headRefOid: pushed(cwd, branch),
-        headRepository: { id: url }, baseRefName: flag(args, "--base"), title: flag(args, "--title"), body: flag(args, "--body") });
+        headRepository: { id: url }, baseRefName: flag(args, "--base"), title: flag(args, "--title"), body: flag(args, "--body"),
+        author: { login: "t3" }, lastEditedAt: null, created: flag(args, "--body") });
       return hub.pulls.at(-1).url;
     }
     if (op === "view") return pull(address);
     if (op === "ready") return Object.assign(pull(address), { isDraft: rest.includes("--undo") }).url;
     assert.equal(op, "edit", `unexpected gh pr ${op}`);
-    for (const name of ["title", "body"]) if (rest.includes(`--${name}`)) pull(address)[name] = flag(rest, `--${name}`);
+    edit(pull(address), "t3", { title: flag(rest, "--title"), body: flag(rest, "--body") });
     return address;
   };
   const play = (args, { cwd }) => {

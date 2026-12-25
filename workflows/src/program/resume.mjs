@@ -4,9 +4,11 @@ import { plainKey } from "../engine/keys.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
+import { forgetClose } from "../github/issues.mjs";
 import { milestoneMark } from "../github/markers.mjs";
 import { checkGates } from "../project/scripts.mjs";
 import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun, startedRuns } from "../runs/runs.mjs";
+import { reportersTo } from "./issue.mjs";
 import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE_KEY, newestFirst, tagOf } from "./keys.mjs";
 import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
@@ -31,14 +33,16 @@ const milestoneBuilds = (id, branch, project) =>
 // What a run that goes on with a program ends first. A run of the program or of its milestone's build that T3 has no
 // version of any more never goes on. So it is cancelled with the run that waits for it, and what it would do itself (T3
 // runs none of its code without the version) is done here: its loops cancelled, its stand stopped. Gives what it ended,
-// and why, for the owner. Refused while any other run of the program is under way.
-export const endStuck = (id, self) =>
+// and why, for the owner. Refused while any other run of the program is under way. A run whose id or tag only reads like the
+// program's reports to another issue than `issue`, and nobody here ends it.
+export const endStuck = (id, self, issue) =>
   Effect.gen(function* () {
     const pending = [];
+    const { here } = yield* reportersTo(id, [issue]);
     const tagged = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
     const early = [yield* untagged(id), ...(yield* successors(id))].filter((r) => r && !tagged.some((t) => t.id === r.id));
     for (const parent of [...tagged, ...early]) {
-      if (parent.id === self) continue;
+      if (parent.id === self || !(yield* here(parent.id))) continue;
       const current = parent.endedAt === null ? (yield* showRun(parent.id)).run : parent;
       if (current.status === "cancelled") {
         yield* settled(parent.id);
@@ -128,15 +132,17 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
     const milestones = yield* milestonesOf(project, issue, id, identity);
     const attempts = yield* milestoneBuilds(id, branch, project);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
-    const previous = yield* historyOf(project, issue, id, milestones, projects, latest, bodies, { self, identity });
     const n = milestones.length;
     const lastIssue = milestones.find((m) => m.n === n);
     const ticket = lastIssue?.url ?? null;
     const closing = Option.getOrNull(yield* closingOf(branch).get);
+    const confirmed = lastIssue?.state === "CLOSED";
+    // A closed milestone without its record needs a person. Whoever opens it again on this advice wants it closed with a new one.
+    const unproven = (error) => Effect.andThen(closing && confirmed ? forgetClose(closing.ticket, closing.mark) : Effect.void, Effect.fail(error));
+    const previous = yield* Effect.catch(historyOf(project, issue, id, milestones, projects, latest, bodies, { self, identity }), unproven);
     if (closing) {
-      const confirmed = lastIssue?.state === "CLOSED";
       if (closing.n !== n || closing.ticket !== ticket || (confirmed && previous?.record !== closing.mark))
-        return yield* Effect.fail(new Error(`Published milestone ${closing.n} needs its original closing record. Check ${closing.ticket} and reopen it to finish delivery.`));
+        return yield* unproven(new Error(`Published milestone ${closing.n} needs its original closing record. Check ${closing.ticket} and reopen it to finish delivery.`));
       yield* verifyHeads(branch, closing.repos, projects);
       return { milestone: n, attempt: 1, report: null, again: null, closing, confirmed };
     }

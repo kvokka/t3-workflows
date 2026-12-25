@@ -131,6 +131,23 @@ test("a settled milestone that was reopened is planned again, and what the run e
   assert.ok(pull.isDraft && pull.body.includes(ticket) && !pull.body.includes("Closes"));
 });
 
+test("a milestone that a person opened again after its close stays open and is planned again, and one opened on the advice of a run closes with a new record", async () => {
+  for (const advised of [false, true]) {
+    const made = await published();
+    const { hub, milestone, ticket } = made;
+    // GitHub closed the issue, T3 stopped before the step had its result, and somebody edited the record of it.
+    await assert.rejects(resume(made, "closing"), /lost close response/);
+    Object.assign(milestone.comments[0], { body: "Mine", lastEditedAt: "now" });
+    if (advised) await assert.rejects(resume(made, "look"), new RegExp(`${ticket}\\. Check its closing comment or reopen the milestone`));
+    hub.reopen(ticket);
+    if (advised) {
+      assert.equal((await resume(made, "resume")).milestones, 1);
+      assert.match(milestone.comments[1].body, /^Merged into `program\/aaaa`/);
+    } else await assert.rejects(resume(made, "resume"), /Milestone 1 is still open/);
+    assert.deepEqual([milestone.state, made.closes, records.has(`${branch}/closing`)], advised ? ["CLOSED", 2, false] : ["OPEN", 1, false]);
+  }
+});
+
 test("a milestone merged with a part left out names that part on the issue of the next one, which its own issue then points to", async () => {
   const { hub, input, milestone, ticket, head } = await published();
   records.delete(branch + "/closing");

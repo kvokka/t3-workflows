@@ -118,9 +118,13 @@ checks its branch alone.
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
-the run, or else in the store. An issue that this server made for the program counts as well. The tag comes before the
-first call of GitHub, since commands must find the run also when GitHub fails. If the store has another issue for the
-program, the run stops without the tag.
+the run, or else in the store. GitHub gives the parents at that moment, so an issue that somebody detached leads nowhere,
+whatever the store knows of it. The program's own issue counts from its creation, also before the store has its address.
+`endStuck` leaves a run alone that reports to another issue. The tag comes before the first call of GitHub, since commands
+must find the run also when GitHub fails.
+
+`program/home.mjs` decides which issue a program can report to, for a run and for `check-project`. If the store has another
+issue for the program, the run stops without the tag.
 
 ### Worktrees of one repository
 
@@ -138,17 +142,26 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 | --- | --- |
 | Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue |
 | Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
-| Issue whose creation lost its reply | No older issue began with the random word that the store got before the creation. GitHub keeps the text of the creation in the history of an edited issue. The run removes the word with its first edit and leaves what people changed. |
+| Issue whose creation lost its reply | No older issue began with the random word that the store got before the creation, and GitHub can account for each number before it. GitHub keeps the text of the creation in the history of an edited issue. The run removes the word with its first edit and leaves what people changed. |
 
 Nobody can know the word before the issue appears, so each copy has a higher number. Beside the word, the store keeps the
-highest number from before the creation. The run reads the first text of edited issues with a higher number alone.
+highest number from before the creation. The run reads the first text of edited issues with a higher number alone. Somebody
+can also delete the original and leave a copy. For this reason, the run asks GitHub for each number between the start of the
+creation and the issue it found. An issue, a pull request, or a discussion can have it.
 
-An issue can have the marker and none of these proofs, as a copy or after the loss of the store. GitHub can also have lost
-the first text, when somebody deleted it from the history. `pendingIssue` then refuses to choose. The run leaves the issues
-alone, and its error names them for a person to check.
+An issue can have the marker and none of these proofs, as a copy or after the loss of the store. Somebody can also
+have deleted the first text from the history, or an earlier issue. `pendingIssue` then
+refuses to choose. The run leaves the issues alone, and its error names them for a person to check.
 
 `comment`, `subIssue`, and the other functions that write take the id of the run. They sign with the key from the settings
 of that run, which the store keeps until its end.
+
+### Changes by people during a step
+
+When T3 stops between an effect and the entry in its journal, the step runs again. By then a person can have edited
+the text, or opened a closed issue again. `github/texts.mjs` sends the title and the text of an issue or a pull request once.
+Other words of the run go out again. When the reply to such a request gets lost, the history on GitHub shows whether
+the request arrived. `close` in `github/issues.mjs` keeps the address of its comment for good and looks for a reopening after it.
 
 ## Sessions without write access
 
@@ -210,7 +223,8 @@ workflows never delete a value marked *stays*.
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue and the number of the newest issue, from before its creation | Until the store has the issue |
-| `issue-closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue | Until the issue has closed |
+| `issue-closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue | Stays. The advice to open the issue again removes it |
+| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch. A request without a reply adds the number of texts and renames from before it | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |
@@ -241,8 +255,8 @@ for a continuation. [Follow a run](../../docs/follow.md) lists these places for 
 store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
 Whatever others put there stays, also in the place of something the run made. For this purpose, the record has the identity
 of the file or folder: its inode number and the time of its creation. For a file, the record also gets the digest of the text,
-before the text goes into the file. The clean-up removes a file with exactly this text. An edit by a person stays, and so does
-an empty or half text after the server stopped in between. The clean-up also leaves a file whose record it can't read, such
+before the text goes into the file. The clean-up removes a file with this same text. An edit by a person stays, and so does
+an empty or half text of a write that the server cut short. The clean-up also leaves a file whose record it can't read, such
 as one of an earlier version. The server's log lists what the clean-up left.
 
 The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and

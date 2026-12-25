@@ -4,6 +4,7 @@ import { bullets } from "../engine/text.mjs";
 import { git } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
+import { forgetText, isDue, noteText, sending } from "./texts.mjs";
 
 const S = Schema;
 
@@ -54,19 +55,32 @@ const matches = (p, target, branch) =>
   target.id && p.headRepository?.id === target.id && p.headRefName === branch && typeof p.isDraft === "boolean";
 const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be open from this repository's ${branch} at ${head} into its default branch`));
 
-// Create as draft. The ready step reads GitHub again after the last edit, including on replay.
+// Create as draft. The ready step reads GitHub again after the last edit, including on replay. The title and the text go out
+// once, and people may edit them from then on. A lost reply hides the address, so the store knows the place by its branch.
+const placeOf = (target, branch) => `${target.url}/tree/${branch}`;
 export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
     const target = pages[0].data.repository;
     const base = target.defaultBranchRef.name;
-    const text = ["--title", title.slice(0, 200), "--body", fit(body(target.url), BODY_LIMIT)];
+    const place = placeOf(target, branch);
+    const words = { title: title.slice(0, 200).trim(), body: fit(body(target.url), BODY_LIMIT) };
+    const text = ["--title", words.title, "--body", words.body];
     const list = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
     const open = list.find((p) => matches(p, target, branch));
-    if (!open) return yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
+    if (!open) {
+      yield* sending(cwd, place, undefined, words, words.body);
+      const url = yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
+      yield* noteText(place, words);
+      return url;
+    }
     if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
     if (draft && !open.isDraft) return yield* Effect.fail(new Error(`${open.url} is already ready for review`));
-    if (open.title !== text[1] || open.body !== text[3]) yield* gh(cwd, "pr", "edit", open.url, ...text);
+    if ((yield* isDue(cwd, place, open.url, words)) && (open.title !== words.title || open.body !== words.body)) {
+      yield* sending(cwd, place, open.url, words, words.body);
+      yield* gh(cwd, "pr", "edit", open.url, ...text);
+    }
+    yield* noteText(place, words);
     return open.url;
   });
 
@@ -100,7 +114,7 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
       const { data: { repository: target, resource: open } } = yield* queryPulls(path, VIEW, `url=${url}`);
       if (!target || open?.url !== url || !matches(open, target, branch) || open.headRefOid !== head)
         return yield* mismatch(url, branch, head);
-      return open;
+      return { ...open, target };
     });
     const draft = Boolean(backToDraft);
     const closes = `Closes ${backToDraft}.`;
@@ -121,8 +135,11 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
         }
         if (draft && open.body.includes(closes)) open = yield* read(pull);
       }
-      if (draft && open.body.includes(closes))
+      if (draft && open.body.includes(closes)) {
+        // The text of the finished program has to go out again later.
+        yield* forgetText(placeOf(open.target, branch));
         yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));
+      }
     }
     for (const pull of pulls) {
       const after = yield* read(pull);
