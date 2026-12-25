@@ -27,9 +27,8 @@ their commits.
 
 ### Next
 
-1. Record the last counted run of a program in `evidence.md`.
-2. Stop the test servers and remove their folders.
-3. Hand over.
+1. Stop the test server and remove its folder.
+2. Hand over.
 
 ### To tell the owner
 
@@ -50,5 +49,6 @@ their commits.
 9. After each update of Engineering Principles, Codex waits for the owner to trust its hooks again. Until then every run on
    that instance stops with this reason.
 10. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here.
-11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
+11. On a runner of GitHub, `mise run check` took 196 to 244 of its 300 seconds. A slower runner could reach the limit.
+12. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
