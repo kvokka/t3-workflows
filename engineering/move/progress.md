@@ -6,25 +6,28 @@ A session whose context was compacted goes on from here. Newest state only.
 
 ### Done
 
-- Read the brief, the laws, the whole source at `source_commit` and T3's workflow guide.
-- Imported the source with its history, 381 commits, without secrets.
-- Moved it into modules by responsibility under `workflows/src/`, tests under `tests/`. `.dependency-cruiser.mjs`
-  holds the allowed directions.
-- New contract: settings file, roles and presets, platform map, revision files, trusted users, portable saved input.
-  Dropped: see `behaviour.md`.
-- Prompts rewritten without what the laws say. 618 tests pass in random order with Effect's real codecs.
+- Imported the source at `source_commit` with its history and moved it into modules by responsibility.
+- New contract with projects, settings file, presets, trust, guides, checks, hooks and CI. See `behaviour.md`.
+- Two reviews by fresh agents before the counted runs. Their findings are fixed in `93c5e59`, `a17790b` and `919385c`.
+- All scenarios of the brief passed on a test server at `919385c`. See `evidence.md`.
 
 ### Next
 
-1. Project setup: hooks, Renovate, `t3.json`, `AGENTS.md`, CI, documentation checks.
-2. Adapt the scheduler trial in `tests/trial/`, add an accepted `/t3` command, an unknown settings key and an edit of the
-   settings during a run.
-3. Write `docs/`, `engineering/docs/` and the skills.
-4. Run the scenarios of the brief on a test server and record them in `evidence.md`.
-5. Go through every law once more, then hand over.
+Hand over. Later commits of this turn change documents alone.
+
+### Known and left
+
+- The closing comment of a milestone says `passed: passed: CI 1/15 …`, the word twice. A repair needs the program scenario
+  again, so it waits for the next change of that code.
 
 ### To tell the owner
 
-- `~/.config/engineering-principles/trusted-users.toml` on this machine still lists `kvokka-agent`. The dotfiles already
-  dropped it: `chezmoi apply` brings the change.
-- Engineering Principles is a private repository, so this public one can use neither its Git hooks nor its Actions in CI.
+1. `~/.config/engineering-principles/trusted-users.toml` on this machine still lists `kvokka-agent`. The dotfiles already
+   dropped it: `chezmoi apply` brings the change.
+2. Engineering Principles is a private repository, so this public one can use neither its Git hooks nor its Actions in CI,
+   and a reader needs access to install it.
+3. The Renovate app, the protection of `main` and the settings of Actions need the owner.
+4. The dotfiles will have to supply `t3-workflows/settings.toml` with the instances, the language, the address of T3, the
+   identity and the repositories of the commands.
+5. The old rule that the workflows keep nothing for an older version now has an exception for the records a program goes on
+   from, by the plugin's law on migrations. The owner may want the old rule back.

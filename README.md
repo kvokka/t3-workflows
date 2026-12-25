@@ -52,7 +52,8 @@ The commits wait on `export-orders` for the owner to read, push, and merge.
 ## Get started
 
 1. [Install the workflows](docs/install.md) into T3 Code.
-2. [Connect a project](docs/connect.md) and start your first `review-loop`.
+2. [Run a first review loop](docs/first-run.md) in a project.
+3. [Connect your products](docs/connect.md) for the larger workflows.
 
 ## Where to go next
 

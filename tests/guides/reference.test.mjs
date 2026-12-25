@@ -77,8 +77,8 @@ test("the examples of a project's files are read as the guide says", async (t) =
   assert.deepEqual(await budgetsIn(api), Object.fromEntries(table(text, "Variable", "Limit", "Default").map(([name, , value]) =>
     [name === "CI_BUDGET_SECONDS" ? "ci" : "test", Number(value)])));
   assert.deepEqual(namesIn(trusted, "example"), ["octocat"]);
-  const scripts = [...examples(text, "json"), ...examples(guide("stand"), "json")];
-  assert.equal(scripts.length, 3);
+  const scripts = ["connect", "first-run", "stand"].flatMap((name) => examples(guide(name), "json"));
+  assert.equal(scripts.length, 4);
   for (const source of scripts) {
     mkdirSync(dirname(join(shop, "t3.json")), { recursive: true });
     writeFileSync(join(shop, "t3.json"), source);

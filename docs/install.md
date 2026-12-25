@@ -135,7 +135,7 @@ t3 workflow hooks --json | jq -r '.[].workflow'
 | `A workflow definitions file was not loaded` in the log | Read the reason below it. For a missing `smol-toml`, run step 2 and restart the server. |
 | `No running T3 Code server uses …` | Start the server, or set `T3CODE_HOME` to its data directory. |
 
-Now [connect a project](connect.md).
+Now [run a first review loop](first-run.md).
 
 ## Give your agents the skills
 

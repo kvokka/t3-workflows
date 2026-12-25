@@ -8,7 +8,8 @@ These guides cover the use of the workflows. To change a workflow, read the
 | Task | Guide |
 | --- | --- |
 | Install or update the workflows | [Install](install.md) |
-| Prepare a project and start the first run | [Connect a project](connect.md) |
+| Take a small task to a reviewed commit | [First review loop](first-run.md) |
+| Prepare a project and check it | [Connect a project](connect.md) |
 | Choose models, clients, and the language of reports | [Settings](settings.md) |
 | Start and stop runs from a GitHub issue | [Commands on issues](commands.md) |
 
