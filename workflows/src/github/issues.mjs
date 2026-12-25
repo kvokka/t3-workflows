@@ -3,8 +3,9 @@
 import { identityOf } from "../settings/run.mjs";
 import { comment } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
-import { epicIssue, markerLine, markerLines } from "./markers.mjs";
-import { madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
+import { epicIssue } from "./markers.mjs";
+import { beginIssue, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
+import { beginningLine, withoutBeginning } from "./proven.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -35,44 +36,42 @@ export const readRequest = (cwd, url) =>
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
-// The issue of the repository of `cwd` that a run made under `mark`; undefined when there is none. T3's store knows its
+// The issue of the repository of `cwd` that a run made under `mark`, by the rule of `issueAmong`. T3's store knows its
 // address, also when people changed the text. Otherwise its absence allows the caller to open one, so only the whole list
-// may say so: a search lags behind, and the newest page can be full of others' issues. One that carries the marker
-// without proof can be a copy, or the run's own whose creation lost its reply. A copy only follows its original, so
-// without a proven one the oldest counts.
+// may say so: a search lags behind, and the newest page can be full of others' issues.
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url title body viewerDidAuthor } pageInfo { hasNextPage endCursor } } } }`;
-export const foundIssue = (cwd, mark, identity) =>
+export const lookForIssue = (cwd, mark, identity) =>
   Effect.gen(function* () {
-    const known = yield* madeUnder((yield* originOf(cwd)).target, mark);
+    const { target } = yield* originOf(cwd);
+    const known = yield* madeUnder(target, mark);
     if (known) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${known}`);
-      if (data.resource?.url) return data.resource;
+      if (data.resource?.url) return { issue: data.resource };
     }
     const seen = new Set();
-    let claimed;
+    const issues = [];
     for (let cursor; ;) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUES}`, "-F", "owner={owner}", "-F", "name={repo}",
         ...(cursor ? ["-f", `cursor=${cursor}`] : []));
       const { nodes, pageInfo } = data.repository.issues;
-      for (const issue of nodes) {
-        if (!issue.viewerDidAuthor || !markerLines(issue.body).includes(mark)) continue;
-        if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;
-        if (markerLine(issue.body) === mark) claimed = issue;
-      }
-      if (!pageInfo.hasNextPage) return claimed;
+      issues.push(...nodes.filter((issue) => issue.viewerDidAuthor));
+      if (!pageInfo.hasNextPage) break;
       cursor = pageInfo.endCursor;
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
       seen.add(cursor);
     }
+    return yield* madeAmong(issues, target, mark, identity);
   });
+export const foundIssue = (...args) => Effect.flatMap(lookForIssue(...args), ({ issue, unsure }) => unsure ? Effect.fail(new Error(unsure)) : Effect.succeed(issue));
 // The issue a run made under `mark`, or a new one.
 const issueUnder = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
     const found = yield* foundIssue(cwd, mark, yield* identityOf(run));
     if (found) return found;
-    const text = marked(body, mark);
+    const word = yield* beginIssue((yield* originOf(cwd)).target, mark);
+    const text = marked(body, `${beginningLine(word)}\n${mark}`);
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text, viewerDidAuthor: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
@@ -80,7 +79,7 @@ const issueUnder = (run, cwd, mark, title, body) =>
 const written = (run, cwd, held, mark, title, text) =>
   Effect.gen(function* () {
     yield* noteIssue(held.url, mark);
-    const body = yield* signedIssue(run, held.url, held.body, text, mark);
+    const body = yield* signedIssue(run, held.url, held.body, withoutBeginning(text), mark);
     if (held.title !== title || held.body.trim() !== body.trim()) yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
     return { ...held, title, body, mark };
   });

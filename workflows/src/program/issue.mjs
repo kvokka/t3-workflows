@@ -3,7 +3,7 @@ import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { commitOf } from "../git/read.mjs";
 import { git } from "../git/tree.mjs";
 import { marker } from "../github/gh.mjs";
-import { foundIssue, Issue, ownIssue, readIssue, subIssue, subIssues } from "../github/issues.mjs";
+import { foundIssue, Issue, lookForIssue, ownIssue, readIssue, subIssue, subIssues } from "../github/issues.mjs";
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
 import { hostIn } from "../project/platform.mjs";
@@ -86,7 +86,8 @@ export const cancelIssue = ({ project, issue }, id, run) => Effect.gen(function*
   const saved = yield* history(id).get;
   if (Option.isNone(saved)) return issue ?? null;
   if (saved.value.url !== undefined) return saved.value.url;
-  return (yield* foundIssue(project, marker("program", id), yield* identityOf(run)))?.url ?? null;
+  // An issue that only might be the program's gets no word of its end.
+  return (yield* lookForIssue(project, marker("program", id), yield* identityOf(run))).issue?.url ?? null;
 });
 
 const HELD = 100; // the sub-issues GitHub takes under one issue

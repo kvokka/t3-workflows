@@ -6,8 +6,9 @@ import { afterEach, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseRecords, signedBody, signedIssue } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { commands, git, records } from "../support/runtime.mjs";
+import { commands, git, records, refused } from "../support/runtime.mjs";
 
+const { foundIssue, ownIssue } = await import("../../workflows/src/github/issues.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const { goesOnFrom } = await import("../../workflows/src/program/preflight.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
@@ -109,6 +110,26 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   assert.equal((await look()).issue, issue);
   await assert.rejects(look({ issue: own }), /the program p reports to \S+issues\/1\. A run can't switch its history to \S+issues\/5/);
   await assert.rejects(look({ issue: "https://github.com/o/api/issues/1" }), /is no issue of o\/shop, the origin of/);
+});
+
+test("the look and the run find a program's issue by the same rule: by the word of a creation without a reply, and with a claim alone both refuse", async (t) => {
+  const { hub, look, shop } = product(t);
+  const { on } = hub;
+  const mark = "<!-- t3 program p -->";
+  const both = async (options) => {
+    const [looked, ran] = await Promise.allSettled([look(options), foundIssue(shop, mark, null).run()]);
+    assert.equal(looked.reason?.message, ran.reason?.message);
+    if (ran.status === "fulfilled") assert.equal(looked.value.issue, ran.value.url);
+    return looked;
+  };
+  const claim = hub.issue("https://github.com/o/shop/issues/2", { body: `Mine\n\n${mark}`, viewerDidAuthor: true, forged: true });
+  assert.match((await both()).reason.message, /cannot prove which issue a run made .* It stands in \S+\/issues\/2\. Nothing was opened/);
+  claim.body = "Mine";
+  hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
+  await assert.rejects(ownIssue("run", shop, mark, "Shop", "A program").run(), /reply lost/);
+  hub.on = on;
+  claim.body = `Mine\n\n${mark}`;
+  assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/3");
 });
 
 test("a history that a run would refuse is refused here with the same words", async (t) => {

@@ -15,10 +15,21 @@ export const digestOf = (text) => createHash("sha256").update(lines(text)).diges
 // marker it was made under.
 export const RECORDS = "records/";
 export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
-// The address of the issue that a run made under `mark` in the repository that `gh` calls `target`, by the `[key, value]` of
-// all those records; undefined where none is known. An origin can spell the name in another case than GitHub.
+// Where the issues of the repository that `gh` calls `target` are, and those of the one that has `issue`. An origin can
+// spell the name in another case than GitHub.
+const siteOf = (target) => `https://${target.split("/").length > 2 ? target : `github.com/${target}`}/issues/`.toLowerCase();
+const siteWith = (issue) => issue.slice(0, issue.lastIndexOf("/") + 1).toLowerCase();
+// Where the store keeps the word of a creation until its issue is known. A run records it before it sends the issue with
+// that word in it, so an issue whose creation lost its reply is found again. The marker can stand in any other text.
+const beginningKey = (site, mark) => `issue-beginnings/${encodeURIComponent(`${site} ${mark}`)}`;
+export const beginningAt = (target, mark) => beginningKey(siteOf(target), mark);
+export const beginningOf = (issue, mark) => beginningKey(siteWith(issue), mark);
+export const beginningLine = (word) => `<!-- begun ${word} -->`;
+export const withoutBeginning = (body) => body.replace(/^<!-- begun [\w-]+ -->\r?\n/m, "");
+// The address of the issue that a run made under `mark` in that repository, by the `[key, value]` of all those records;
+// undefined where none is known.
 export const issueMade = (records, target, mark) => {
-  const site = `https://${target.split("/").length > 2 ? target : `github.com/${target}`}/issues/`.toLowerCase();
+  const site = siteOf(target);
   for (const [key, value] of records) {
     const issue = decodeURIComponent(key.slice(RECORDS.length));
     if (value.mark === mark && issue.toLowerCase().startsWith(site)) return issue;
@@ -66,6 +77,19 @@ export const markOf = async (issue, { viewerDidAuthor, body }, { mark } = {}, ve
   if (!verify || !viewerDidAuthor) return "";
   for (const claimed of new Set(markerLines(body).slice(-FEW))) if (await signatureOf(issue, body, claimed, verify)) return claimed;
   return "";
+};
+// The issue that a run made under `mark`, among all `issues` of its repository: `{ issue }`, without one where no run did.
+// `madeAs(issue)`: the marker a run is known to have made it under. `word`: that of a creation without a reply. An issue
+// that only carries the marker can be a copy, or of a T3 whose store is lost. Then nobody may open another or touch that
+// one before a person has looked, and `unsure` says so.
+export const issueAmong = async (issues, mark, madeAs, word) => {
+  const own = issues.filter(({ viewerDidAuthor }) => viewerDidAuthor);
+  for (const issue of own.filter(({ body }) => markerLines(body).includes(mark))) if (await madeAs(issue) === mark) return { issue };
+  const begun = word ? own.filter(({ body }) => body.split(/\r?\n/).includes(beginningLine(word))) : [];
+  if (begun.length === 1) return { issue: begun[0] };
+  const claims = begun.length ? begun : own.filter(({ body }) => markerLine(body) === mark);
+  return claims.length ? { unsure: `This T3 server cannot prove which issue a run made under the hidden line ${mark}. It stands in ${claims.map(({ url }) => url).join(" and ")}. ` +
+    "Nothing was opened or changed. Take the line out of each issue that no run made. If a run of another T3 server made one, name the SSH key that signed it as commands.identity in the settings" } : {};
 };
 // The signature in `body` that holds for `mark`, wherever it stands; undefined without one.
 export const signatureOf = async (issue, body, mark, verify) => {

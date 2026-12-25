@@ -3,8 +3,7 @@
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
-import { markerLine, markerLines } from "../github/markers.mjs";
-import { accountOf, issueMade, markOf, RECORDS, recordsKey } from "../github/proven.mjs";
+import { accountOf, beginningAt, issueAmong, issueMade, markOf, RECORDS, recordsKey } from "../github/proven.mjs";
 import { ghRepoOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
@@ -29,8 +28,8 @@ const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { 
 // What the store of T3 has under the keys that begin with `prefix`, by key.
 const storeOf = async (cwd, prefix) => new Map((await read("t3", ["workflow", "store", "list", prefix, "--json"], { cwd })).map(({ key, value }) => [key, value]));
 
-// The issue of the program: the one given, the one this T3 keeps for it, or the one that carries its marker, chosen as a
-// run does (`foundIssue` in src/github/issues.mjs). A program that was given an issue left no marker in its text.
+// The issue of the program: the one given, the one this T3 keeps for it, or the one a run made for it, by the rule of the
+// run (`lookForIssue` in src/github/issues.mjs). A program that was given an issue left no marker in its text.
 const issueOf = async (project, id, env, given, kept, verify) => {
   const repository = env.GH_REPO.split("/").slice(-2).join("/");
   const [, own] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/.exec(given ?? "") ?? [];
@@ -42,11 +41,11 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const known = issueMade(stored, env.GH_REPO, mark);
   if (known) return known;
   const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
-  const marked = issues.filter(({ body, viewerDidAuthor }) => viewerDidAuthor && markerLines(body).includes(mark));
-  for (const issue of marked) if (await markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify) === mark) return issue.url;
-  const claimed = marked.filter(({ body }) => markerLine(body) === mark);
-  if (!claimed.length) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
-  return claimed.at(-1).url;
+  const at = beginningAt(env.GH_REPO, mark);
+  const { issue, unsure } = await issueAmong(issues, mark, (one) => markOf(one.url, one, stored.get(recordsKey(one.url)), verify), (await storeOf(project, at)).get(at));
+  if (unsure) throw new Error(unsure);
+  if (!issue) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
+  return issue.url;
 };
 
 // The issue, the repositories with the commit each goes on from (`selectProjects`), and their starting records. `identity`:

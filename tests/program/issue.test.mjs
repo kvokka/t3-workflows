@@ -1,13 +1,15 @@
 // What a run writes on a program's issue: a milestone under it, within the number of sub-issues GitHub takes, and the
 // 👀 on a comment it read.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
+import { vouchIssue } from "../support/records.mjs";
 import { commands, records, refused } from "../support/runtime.mjs";
 
 const { markRead } = await import("../../workflows/src/github/comments.mjs");
 const { marker } = await import("../../workflows/src/github/gh.mjs");
 const { digestOf } = await import("../../workflows/src/github/proven.mjs");
 const { milestoneIssue } = await import("../../workflows/src/program/issue.mjs");
+beforeEach(() => records.clear());
 
 // A `gh` of a program's issue with `held` sub-issues, u1 the first, in a repository whose issue for milestone 1 is
 // `found`. One reaction has an error and a comment changes during the same request.
@@ -22,6 +24,7 @@ commands.gh = (args) => {
     return { data: { repository: { issues: { nodes, pageInfo: { hasNextPage: false } } } } };
   }
   if (a.startsWith("issue create")) return "new";
+  if (a.startsWith("issue edit new")) return "";
   if (a.includes("--json parent")) return { parent: { url: "program" } };
   if (a.includes("id0=offline")) return refused("", "Bad Gateway");
   if (a.includes("addReaction")) return refused("", JSON.stringify({
@@ -30,6 +33,7 @@ commands.gh = (args) => {
 };
 const made = (sub, n, at = "u1") => {
   [held, found] = [sub, at];
+  vouchIssue(found, marker("program", "abc", "m1"));
   return milestoneIssue("run", cwd, "program", marker("program", "abc", "m" + n), "t", "").run();
 };
 
