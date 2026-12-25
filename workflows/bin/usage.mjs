@@ -14,6 +14,7 @@ import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { t3Path } from "../src/engine/files.mjs";
+import { plainKey } from "../src/engine/keys.mjs";
 import { fromText } from "../src/engine/step.mjs";
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
@@ -106,7 +107,7 @@ const tree = (db, runId) => {
       if (seen.has(c.run_id)) continue;
       seen.add(c.run_id);
       // A loop's key is `<epic run>/<wave>/<repo>`: the part after its parent tells the loops of one epic apart.
-      const tail = c.idempotency_key.startsWith(`${run.id}/`) ? ` ${c.idempotency_key.slice(run.id.length + 1)}` : "";
+      const tail = c.idempotency_key.startsWith(`${run.id}/`) ? ` ${plainKey(c.idempotency_key).slice(run.id.length + 1)}` : "";
       runs.push({ id: c.run_id, workflow: c.workflow, label: `${c.workflow}${tail}` });
     }
   }

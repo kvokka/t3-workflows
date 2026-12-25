@@ -1,6 +1,7 @@
 // A paused command gives up its concurrency slot. Reserve before reading the
 // issue so that no other start can act on a journalled view of a free issue.
 import { isDeepStrictEqual } from "node:util";
+import { uniqueKey } from "../engine/keys.mjs";
 import { includeSuccessors } from "../program/stop.mjs";
 import { findRun, retiredWithoutCleanup, showRun, startRun } from "../runs/runs.mjs";
 
@@ -36,7 +37,8 @@ const latest = (issue) => T3.store.entry(`github-commands/${encodeURIComponent(i
 export const current = ({ issue, id }, action) => Effect.flatMap(latest(issue).get, (last) =>
   Option.getOrNull(last) === id ? action : Effect.succeed(null));
 
-export const Admission = S.NullOr(S.Struct({ busy: S.NullOr(S.String), held: S.NullOr(Claim) }));
+// `key`: the one under which the command starts its run (`uniqueKey`), of a command that may start one.
+export const Admission = S.NullOr(S.Struct({ busy: S.NullOr(S.String), held: S.NullOr(Claim), key: S.optional(S.String) }));
 export const admit = ({ issue, id, url }, owner, key, command) => {
   const stopping = command === "stop" || command === "stop!";
   const action = Effect.gen(function* () {
@@ -45,7 +47,7 @@ export const admit = ({ issue, id, url }, owner, key, command) => {
     const busy = stopping ? null : yield* reserve(issue, owner, key, command === "resume");
     const held = stopping || busy ? yield* reservation(issue) : null;
     if (command === "stop!" && held?.owner) yield* veto(held.owner).set({ key: held.key, url });
-    return { busy, held };
+    return { busy, held, ...(!stopping && !busy && { key: (yield* reservation(issue)).key }) };
   });
   // A stop records its position and its veto together. A start also needs
   // non-store reads to reconcile the previous dispatch.
@@ -71,7 +73,7 @@ const reserve = (issue, owner, key, going) => Effect.gen(function* () {
   // onEnd can release a cancelled command while we inspect it. A retired
   // command, once cancelled, never runs onEnd at all.
   const next = yield* slot(issue).update((current) =>
-    isDeepStrictEqual(Option.getOrNull(current), held) ? { owner, key } : Option.getOrNull(current) ?? undefined);
+    isDeepStrictEqual(Option.getOrNull(current), held) ? { owner, key: uniqueKey(key) } : Option.getOrNull(current) ?? undefined);
   if (Option.getOrNull(next)?.owner !== owner)
     return yield* Effect.fail(new Error(`The start reservation changed for ${issue}`));
   return null;
@@ -82,11 +84,6 @@ const reserve = (issue, owner, key, going) => Effect.gen(function* () {
 export const Started = S.NullOr(S.Struct({ run: S.optional(S.String), ended: S.optional(S.String), told: S.optional(S.String) }));
 export const dispatch = (owner, workflow, key, input, refusal) => unlessStopped(owner, key, Effect.gen(function* () {
   const entry = slot(input.issue);
-  // T3 takes the same key for the same run, and a person can give theirs any. This command starts nothing before it has
-  // recorded what it starts.
-  const before = yield* reservation(input.issue);
-  const other = before?.owner === owner && !before.workflow ? yield* lookup({ workflow, key }) : null;
-  if (other) return { ended: `Nothing started. The run ${other.id} has the key ${key} of this command, and another start gave it that` };
   const held = yield* entry.update((current) => {
     const claim = Option.getOrNull(current);
     if (claim?.owner !== owner || claim.key !== key || (claim.workflow && claim.workflow !== workflow)) return claim ?? undefined;

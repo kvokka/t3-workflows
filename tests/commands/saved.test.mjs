@@ -114,6 +114,16 @@ test("a change that is no setting of the owner, unknown or impossible starts not
   }
 });
 
+test("a new task or goal without text is refused before anything ends", async () => {
+  for (const text of ["", "  \n"]) {
+    await ended();
+    await refused(`/t3 resume ${JSON.stringify({ goal: text })}`, /Cannot restore the settings/);
+    scene(at(made("Feature", false), [made("<!-- t3 epic e1 started e1 -->")]), [run("epic", "e1", { version: 1, retired: true })]);
+    stage.issue.comments.nodes.push(await save("epic", "e1", { task: "Sell things" }));
+    await refused(`/t3 resume ${JSON.stringify({ task: text })}`, /Cannot restore the settings/);
+  }
+});
+
 test("a run T3 has no version of is left to a new one, with the saved input", async () => {
   await ended();
   stage.runs = [run("program", "r2", { tags, retired: true })];

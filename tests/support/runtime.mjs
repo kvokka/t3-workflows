@@ -12,6 +12,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { mock } from "node:test";
 import assert from "node:assert/strict";
 import { Schema as real } from "effect";
+import { plainKey } from "../../workflows/src/engine/keys.mjs";
 
 // Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
 for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CI_BUDGET_SECONDS", "TEST_BUDGET_SECONDS", "GITHUB_TOKEN", "GH_TOKEN"]) delete process.env[name];
@@ -284,12 +285,23 @@ export const fakeAgent = (reply, run = (_name, _options, body) => body) => ({
   })),
 });
 
-// A child stub sees the payload its workflow accepts, before it writes any results.
+// A child stub sees the payload its workflow accepts, before it writes any results. A test names a run by what it is for, and
+// T3 has it under the key that the workflow made of that (src/engine/keys.mjs). So the stub gets the plain key, and
+// `T3.runs` below gives the run under the other one, as T3 does. A row with `stranger` is of a run that somebody gave its key.
+// `unique`: the key of the workflow, for a test of the keys themselves.
+const keys = new Map();
 export const fakeStart = (start) => (workflow, input, options) => effect(async () => {
   never(`start ${workflow.name}`);
   const { default: { payload } } = await import(`../../workflows/${workflow.name}.mjs`);
-  return start(workflow, Schema.decodeSync(payload)(input), options);
+  const key = plainKey(options.key);
+  keys.set(`${workflow.name} ${key}`, options.key);
+  return start(workflow, Schema.decodeSync(payload)(input), { ...options, key, unique: options.key });
 });
+const runsUnder = (runs) => (filter = {}) => {
+  const { keyPrefix } = filter;
+  return map(runs(keyPrefix ? { ...filter, keyPrefix: plainKey(keyPrefix) } : filter), (rows) =>
+    rows.map(({ stranger, ...row }) => ({ ...row, key: (!stranger && keys.get(`${row.workflow} ${row.key}`)) || row.key })));
+};
 
 // Tests supply the sessions, runs and owner answers their scenario calls for. As in T3, what the body of a step throws
 // is the step's failure, which `step.try` returns. A fixture's assertion is no part of the run: it escapes.
@@ -319,6 +331,9 @@ export const replay = () => {
 };
 
 export const records = new Map();
+// A new scenario begins with an empty store, and no run of the one before is known by its key.
+const { clear } = records;
+records.clear = () => { keys.clear(); clear.call(records); };
 let pending = Promise.resolve();
 const transaction = (body) => effect(() => {
   const result = pending.then(async () => {
@@ -368,6 +383,9 @@ globalThis.T3 = {
     }),
   },
 };
+
+let runs;
+Object.defineProperty(T3, "runs", { configurable: true, enumerable: true, get: () => runs, set: (value) => { runs = value && runsUnder(value); } });
 
 // Model the age pipes without consulting any host key. Only a token ever reaches the fake GitHub.
 const envelopes = new Map();

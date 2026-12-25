@@ -147,9 +147,13 @@ export const markRead = (cwd, batch) =>
     return made;
   });
 
+// The address of the comment that a run wrote on an issue under this marker, undefined without one.
+export const commented = (run, cwd, issue, mark) => Effect.gen(function* () {
+  return (yield* own(cwd, issue, yield* identityOf(run))).find((c) => markerLine(c.body) === mark)?.url;
+});
 // A comment of the run `run` on an issue, one per marker; its address.
 export const comment = (run, cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const found = (yield* own(cwd, issue, yield* identityOf(run))).find((c) => markerLine(c.body) === mark);
-    return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", yield* vouchedFor(run, issue, marked(body, mark)));
+    return (yield* commented(run, cwd, issue, mark)) ??
+      (yield* gh(cwd, "issue", "comment", issue, "--body", yield* vouchedFor(run, issue, marked(body, mark))));
   });

@@ -1,7 +1,7 @@
 // The first run or an explicit restart owns the chain. The key of a successor that a run of the chain
 // started identifies that chain even before the run has a tag or its predecessor has a start reply.
 import { runLink } from "../engine/links.mjs";
-import { byKey, findRun, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
+import { findRun, PROGRAM, runsOf, startedRuns } from "../runs/runs.mjs";
 import { tagOf } from "./keys.mjs";
 
 const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct({
@@ -18,7 +18,7 @@ const successors = (id) => Effect.map(startedRuns(PROGRAM, `${id}/m`), (runs) =>
 export const chainOf = (id, given, self) => Effect.gen(function* () {
   if (!given) return self;
   const key = successorKey(id, given.milestone, given.first);
-  const handed = (yield* starterOf({ workflow: PROGRAM, key })) && (yield* byKey(PROGRAM, key))?.id === self;
+  const handed = (yield* startedRuns(PROGRAM, key)).some((run) => run.id === self && run.key === key);
   return handed ? given.first : self;
 });
 
@@ -29,7 +29,8 @@ export const inTime = (run, boundary) =>
 export const programRuns = ({ id, started }, boundary) => Effect.gen(function* () {
   const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
   if (started ? !runs.some((r) => r.id === started) : !runs.length) {
-    const first = yield* findRun({ workflow: PROGRAM }, (r) => started ? r.id === started : r.id.startsWith(id));
+    // The first run gives the program its id, and its tag soon after. One with a tag is of the program that the tag names.
+    const first = yield* findRun({ workflow: PROGRAM }, (r) => started ? r.id === started : r.id.slice(0, 8) === id && !r.tags?.length);
     if (first) runs.push(first);
   }
   const next = yield* successors(id);

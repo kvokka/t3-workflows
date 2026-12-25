@@ -109,9 +109,16 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
       const { path, url } = pull;
       let open = yield* read(pull);
       if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
+        // The reply can get lost. The way back has to know of the change all the same.
+        if (!draft) {
+          tracked[i].changed = true;
+          yield* entry.set(tracked);
+        }
         yield* gh(path, "pr", "ready", url, ...(draft ? ["--undo"] : []));
-        tracked[i].changed = !draft;
-        yield* entry.set(tracked);
+        if (draft) {
+          tracked[i].changed = false;
+          yield* entry.set(tracked);
+        }
         if (draft && open.body.includes(closes)) open = yield* read(pull);
       }
       if (draft && open.body.includes(closes))

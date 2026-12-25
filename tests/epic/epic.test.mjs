@@ -71,7 +71,12 @@ test("the text of an issue that trusted people wrote is the task of the epic, ke
   await assert.rejects(run("trusted", { ciCycles: 7 }), /the owner ended the run/);
   assert.deepEqual([...sessions.keys()].sort(), ["plan-1", "scout-api", "scout-platform"]);
   for (const brief of sessions.values()) assert.match(brief, /<task>\nbuild\n\nin blue\n<\/task>/);
-  assert.deepEqual(records.get(`inputs/epic/trusted/trusted ${issue}`), { task: "build\n\nin blue", planReviewers: [], ciCycles: 7, fromIssue: true });
+  const kept = (id) => records.get(`inputs/epic/${id}/${id} ${issue}`);
+  assert.deepEqual(kept("trusted"), { task: "build\n\nin blue", planReviewers: [], ciCycles: 7, fromIssue: true });
+  // Whose words they are follows from where the task came from, whatever the input says of it.
+  sessions.clear();
+  await assert.rejects(run("denied", { fromIssue: false }), /the owner ended the run/);
+  assert.equal(kept("denied").fromIssue, true);
 });
 
 test("an issue that someone else wrote, edited or renamed starts no session, and the reason names that person", async (t) => {
@@ -133,7 +138,7 @@ test("laws that Engineering Principles cannot give a session end the epic before
   assert.equal(sessions.size, 0);
   assert.deepEqual(asked.map((args) => args.slice(0, 5)), ["coder", "utility"].map((preset) =>
     ["/plugin/hooks/session/start.py", "--project", platform, "--check-preset", preset]));
-  for (const args of asked) assert.match(args.slice(5).join(" "), /^--refs \/.*\/platform\.toml$/);
+  for (const args of asked) assert.match(args.slice(5).join(" "), /^--refs \/.*\/refs-platform-[\w-]+\.toml$/);
   // A member whose own configuration is broken stops the epic before its scout.
   commands.on = (file, args) => file !== "python3" ? file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : undefined
     : args.includes(api) ? refused("unknown key platfrom") : { interfaceVersion: 1, split: [] };

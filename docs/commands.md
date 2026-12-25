@@ -43,7 +43,7 @@ your comment gives the task. The reply says whether the old
 epic has ended by then. Give the task yourself in that case: `/t3 resume {"task": "…"}` for an epic, or `"goal"` for a program.
 
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
-in another issue has no effect. Neither has the key that you give a run in T3, even one like those of the workflows. You may
+in another issue has no effect. Neither has the key that you give a run in T3. You may
 edit the text of an issue that a run opened. Keep the two hidden lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new
 server needs them.
 

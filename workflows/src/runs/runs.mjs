@@ -1,9 +1,9 @@
 // The runs of another workflow: found, started, waited for, cancelled and cleaned up, and the agents' threads they leave.
-import { rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec } from "../engine/exec.mjs";
+import { plainKey, uniqueKey } from "../engine/keys.mjs";
 import { live } from "../engine/live.mjs";
-import { closeScratch, scratchOf } from "../engine/scratch.mjs";
+import { closeScratch, removeScratch, scratchOf } from "../engine/scratch.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { versions } from "../engine/versions.mjs";
 import { removeDetached } from "../git/snapshot.mjs";
@@ -44,41 +44,40 @@ export const Parent = S.Struct({ run: S.String, tag: S.String, key: S.String });
 const Child = S.Struct({ parent: S.String, workflow: S.String, key: S.String, id: S.NullOr(S.String) });
 export const binding = ({ workflow, key }) => T3.store.entry(`children/${workflow}/${key}`, Child);
 export const byKey = (workflow, key) => findRun({ workflow, keyPrefix: key }, (r) => r.workflow === workflow && r.key === key);
-// Which run started the one with this workflow and key, for good. The key itself proves nothing, since a person can give
-// theirs any. It is recorded before the start and only while no run has the key.
+// Which run started the one with this key, for good (`uniqueKey`). It is recorded before the start.
 const starts = (workflow) => `started-by/${workflow}/`;
-const starter = ({ workflow, key }) => T3.store.entry(starts(workflow) + key, S.String);
-export const starterOf = (run) => Effect.map(starter(run).get, Option.getOrNull);
-// The runs of `workflow` that a run started under a key with this prefix, newest first.
-export const startedRuns = (workflow, keyPrefix) => Effect.gen(function* () {
-  const known = new Set((yield* T3.store.entries(starts(workflow) + keyPrefix, S.String)).map(({ key }) => key.slice(starts(workflow).length)));
-  return known.size ? (yield* runsOf({ workflow, keyPrefix })).filter((run) => known.has(run.key)) : [];
+export const starterOf = ({ workflow, key }) => Effect.map(T3.store.entry(starts(workflow) + key, S.String).get, Option.getOrNull);
+// The runs of `workflow` that a run started for something that begins with `prefix`, newest first, each with its plain key.
+export const startedRuns = (workflow, prefix) => Effect.gen(function* () {
+  const known = new Set((yield* T3.store.entries(starts(workflow) + prefix, S.String)).map(({ key }) => key.slice(starts(workflow).length)));
+  if (!known.size) return [];
+  return (yield* runsOf({ workflow, keyPrefix: prefix })).filter((run) => known.has(run.key)).map((run) => ({ ...run, key: plainKey(run.key) }));
 });
+// The key under which the run `self` starts another one for `key`. After a lost request or a lost reply it is the same.
 const reserve = (self, workflow, key) => Effect.gen(function* () {
-  const prior = yield* starterOf({ workflow, key });
-  if (prior === self) return;
-  if (prior) return yield* Effect.fail(new Error(`${workflow} ${key} already belongs to run ${prior}`));
-  // start returns an earlier run even when somebody else started it.
-  const other = yield* byKey(workflow, key);
-  if (other) return yield* Effect.fail(new Error(`${workflow} ${key} is already run ${other.id} outside this handoff`));
-  yield* starter({ workflow, key }).set(self);
+  for (const { key: held, value } of yield* T3.store.entries(starts(workflow) + key, S.String)) {
+    const full = held.slice(starts(workflow).length);
+    if (plainKey(full) !== key) continue;
+    return value === self ? full : yield* Effect.fail(new Error(`${workflow} ${key} already belongs to run ${value}`));
+  }
+  const full = uniqueKey(key);
+  yield* T3.store.entry(starts(workflow) + full, S.String).set(self);
+  return full;
 });
 // Starts a run that goes on after this one has ended.
 export const startNext = (self, workflow, key, input) =>
-  Effect.andThen(T3.store.transaction(reserve(self, workflow, key)), startRun(workflow, key, input));
-const startChild = (parent, workflow, key, input) => Effect.gen(function* () {
-  const entry = binding({ workflow, key });
+  Effect.flatMap(T3.store.transaction(reserve(self, workflow, key)), (full) => startRun(workflow, full, input));
+const startChild = (parent, workflow, plain, inputOf) => Effect.gen(function* () {
   const saved = yield* T3.store.transaction(Effect.gen(function* () {
-    yield* reserve(parent, workflow, key);
-    const prior = Option.getOrNull(yield* entry.get);
-    if (prior) return prior;
-    const link = { parent, workflow, key, id: null };
+    const key = yield* reserve(parent, workflow, plain);
+    const entry = binding({ workflow, key });
+    const link = Option.getOrNull(yield* entry.get) ?? { parent, workflow, key, id: null };
     yield* entry.set(link);
     return link;
   }));
   if (saved.id) return saved.id;
-  const id = yield* startRun(workflow, key, input);
-  yield* entry.set({ ...saved, id });
+  const id = yield* startRun(workflow, saved.key, inputOf(saved.key));
+  yield* binding(saved).set({ ...saved, id });
   return id;
 });
 const forgetChild = (parent, child) => binding(child).update((old) => {
@@ -116,7 +115,7 @@ export const wavePoll = ({ run, tag }, keyPrefix) => Effect.gen(function* () {
 // Bound dispatch separately. A child waiting for the owner must leave other starts free.
 export const launch = ({ run, tag, parentTag = tag }, name, workflow, key, input) =>
   Effect.gen(function* () {
-    const handed = { ...input, parent: { ...input.parent, run, tag, key } };
+    const handed = (unique) => ({ ...input, parent: { ...input.parent, run, tag, key: unique } });
     const runId = yield* step(`${name}/start`, { returns: S.String }, startChild(run, workflow, key, handed));
     return (poll) => Effect.gen(function* () {
       const { outcome } = yield* live(name, { returns: Ended }, (_, report) =>
@@ -138,7 +137,7 @@ const endOf = (waiting, parentTag, runId, workflow, key, report, poll) =>
           yield* settled(runId);
           yield* drainChildren(runId);
         }
-        yield* forgetChild(waiting, { workflow, key });
+        yield* forgetChild(waiting, row);
         return { title, outcome: status };
       }
       const now = status === "paused" ? `${title} · paused: ${detail}` : title;
@@ -200,8 +199,8 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
 // runs it started may read them until each has stopped with its helpers. What others put among them stays, and the log of
 // the server names it.
 const discard = (id) => Effect.gen(function* () {
-  for (const { path, common, record } of yield* scratchOf(id)) {
-    yield* tryPromise(() => common ? removeDetached(common, path) : rm(path, { recursive: true, force: true }));
+  for (const { path, made, record } of yield* scratchOf(id)) {
+    yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
   const others = yield* closeScratch(id);
@@ -231,8 +230,12 @@ const gaveUp = (end) => end?.status === "failed" && end.attempts >= END_TRIES;
 // epic made for itself. So each run looks for them at its own end, which nothing here may fail. The settings that a run
 // keeps until its own end tell which ones these workflows still have to clean up. What cannot go yet waits for the run after.
 const discardLeft = (self) => Effect.catch(Effect.gen(function* () {
-  for (const id of yield* unendedRuns) {
-    if (id === self) continue;
+  const late = (yield* unendedRuns()).filter((id) => id !== self);
+  if (!late.length) return;
+  // The list of T3 costs far less than a look at one run. Only a run at work behind the newest 500 gets that look for nothing.
+  const atWork = new Set((yield* T3.runs({ limit: 500 })).filter((run) => run.endedAt === null).map((run) => run.id));
+  for (const id of late) {
+    if (atWork.has(id)) continue;
     yield* Effect.catch(Effect.gen(function* () {
       const shown = yield* showRun(id);
       const end = endStep(shown);

@@ -1,4 +1,5 @@
 // The commands on a GitHub issue: what a comment asks for, and what was started on its issue before.
+import { plainKey } from "../engine/keys.mjs";
 import { EpicResult } from "../epic/schema.mjs";
 import { issueComments } from "../github/comments.mjs";
 import { json } from "../github/gh.mjs";
@@ -108,7 +109,7 @@ const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function*
       // needs T3's earlier timestamp and an exact key from this issue.
       const run = yield* findRun({ workflow: start.workflow, keyPrefix: "github/" }, (r) => r.id === id);
       if (!run || !(Date.parse(run.startedAt) < boundary.at) ||
-          ![start.workflow, "resume"].includes(commands.get(run.key))) {
+          ![start.workflow, "resume"].includes(commands.get(plainKey(run.key)))) {
         // A lookup by program tag may see this same restart again.
         boundary.rejected.add(id);
         continue;

@@ -1,7 +1,7 @@
 // What the owner gets to see of a milestone they decide on: the diff on GitHub, a stand to look at, and only the choices
 // its checkouts allow.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { git } from "../support/runtime.mjs";
@@ -98,6 +98,20 @@ test("a personal branch checked out during the question stops the drop, and its 
   assert.equal(s.git("show", ":notes"), "staged");
   assert.equal(readFileSync(join(s.root, "notes"), "utf8"), "local");
   assert.equal(s.git("stash", "list"), "");
+});
+
+test("a worktree that somebody put at the place of the program's during the question stays as it is, whatever the owner decides", async (t) => {
+  for (const choice of ["drop", "merge"]) {
+    const { s, ask, branch } = stopped(t);
+    await assert.rejects(ask(() => {
+      // A new worktree has the branch and the commit, and lacks the word of who made it.
+      rmSync(join(s.root, ".git/t3-workflow"));
+      if (choice === "drop") writeFileSync(join(s.root, "notes"), "private");
+      return choice;
+    }), /was not created by program\/p, so nothing in it changes/);
+    assert.deepEqual([s.git("branch", "--show-current"), s.git("stash", "list")], [branch, ""]);
+    if (choice === "drop") assert.equal(readFileSync(join(s.root, "notes"), "utf8"), "private");
+  }
 });
 
 // A milestone that changes only the member `api`, on a commit of the platform that is not on GitHub yet.

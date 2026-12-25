@@ -123,7 +123,7 @@ test("a merged milestone is followed by the next one, which hears what became of
   assert.doesNotMatch(next.report, /PRIVATE|Dropped/);
   // A session must not read the issue, where a passer-by has "dropped" the milestone. The run gives it the records.
   assert.match(next.report, /Read that file and no comments of the issue/);
-  const written = readFileSync(/in `(.*input\.md)`/.exec(next.report)[1], "utf8");
+  const written = readFileSync(/in `(.*\/brief-\S+\.md)`/.exec(next.report)[1], "utf8");
   assert.match(written, new RegExp(`^# ${at(1)}\n\nMerged into`));
   assert.doesNotMatch(written, /PRIVATE|Dropped|<!-- t3/);
   assert.equal(git(s.project, "rev-parse", branch), git(s.origin, "rev-parse", branch));

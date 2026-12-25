@@ -49,12 +49,10 @@ export const forgetSettings = (run) => keptOf(run).delete;
 // Null without a key, and for a run that was cancelled before it had its settings.
 export const identityOf = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.settings.commands.identity ?? null);
 // The runs that began an hour ago or more and whose end is still due: at work, or given up by T3. A younger one is at work
-// or about to end.
+// or about to end. A record in another form is of no version that this one could clean up after.
 const LATE = 60 * 60_000;
-export const unendedRuns = Effect.gen(function* () {
-  const all = yield* T3.store.entries(KEPT, Kept);
-  return all.filter(({ value: { since } }) => Date.now() - since > LATE).map(({ key }) => key.slice(KEPT.length));
-});
+export const unendedRuns = () => Effect.map(T3.store.entries(KEPT, S.Json), (all) =>
+  all.filter(({ value }) => Date.now() - value?.since > LATE).map(({ key }) => key.slice(KEPT.length)));
 const handedBy = (parent) => Effect.flatMap(keptOf(parent).get, (kept) => Option.isSome(kept) ? Effect.succeed(kept.value.settings)
   : Effect.fail(new Error(`The run ${parent} that started this one left no settings for it. Start the work again with a new run in its place`)));
 

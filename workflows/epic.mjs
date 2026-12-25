@@ -91,7 +91,7 @@ export default workflow(
       const issue = read?.outcome === "done" ? read.value.url : null;
       const request = input.task ?? (issue && read.value.text) ?? "";
       if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput,
-        { ...input, task: request, fromIssue: input.fromIssue ?? input.task === undefined }, settings);
+        { ...input, task: request, fromIssue: !!input.fromIssue || input.task === undefined }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const prompts = yield* step(
         "prompts",

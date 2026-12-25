@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fakeGitHub } from "./github.mjs";
-import { mapOf, sandbox } from "./repos.mjs";
+import { mapOf, provenTo, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, replay } from "./runtime.mjs";
 
 const { checkOf } = await import("../../workflows/src/program/stand.mjs");
@@ -47,6 +47,7 @@ export const stand = (t, { members = [] } = {}) => {
   const root = repo("shop", { branch: PROGRAM, files, origin: true });
   const repos = Object.fromEntries(members.map((name) => [name, repo(name, { branch: PROGRAM, origin: true })]));
   const places = { platform: root, ...repos };
+  for (const path of Object.values(places)) provenTo(path, PROGRAM);
   const bases = Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
   const history = replay();
   const s = { dir, root, repos, hub: fakeGitHub(URL), journal: history.journal, restart: () => { history.run(Effect.void); },

@@ -8,10 +8,11 @@
 // the stand could not be checked: the project has no script for it, a stack script lacked what no code gives, or QA
 // could not look. What becomes of either is merge.mjs's.
 import { runLink } from "../engine/links.mjs";
+import { discardCopy } from "../engine/scratch.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { keepPair } from "../evidence/comparison.mjs";
-import { discard, publish } from "../evidence/publish.mjs";
+import { publish } from "../evidence/publish.mjs";
 import { Tree } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
@@ -327,7 +328,7 @@ const seen = (c, r) =>
     let link = "";
     if (copy) {
       yield* deliver(`gh-shots-${tag}`, { returns: S.Void }, publish(input.project, copy, branch));
-      yield* step(`discard-shots-${tag}`, { returns: S.Void }, discard(copy.path));
+      yield* step(`discard-shots-${tag}`, { returns: S.Void }, discardCopy(c.run.id, copy.path));
       const repo = c.issue.split("/issues/")[0];
       at = `${repo}/blob/${copy.head}/`;
       // Keep a link to every file even if GitHub's comment limit cuts the report short.

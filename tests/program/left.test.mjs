@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { startedBy } from "../support/records.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
 import { git, records } from "../support/runtime.mjs";
 
 const { keptKey } = await import("../../workflows/src/loop/continue.mjs");
@@ -28,6 +28,7 @@ const store = () => {
   const { dir, repo, cleanup } = sandbox("program-left");
   folders.push(cleanup);
   const path = repo("store", { branch: program, files: { f: "merged" }, origin: true });
+  provenTo(path, program);
   const at = (...args) => git(path, ...args);
   at("config", "status.showUntrackedFiles", "no");
   const loops = [];

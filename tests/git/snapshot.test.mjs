@@ -14,20 +14,22 @@ const { dir, repo, cleanup } = sandbox("snapshot");
 after(cleanup);
 const { worktreesIn } = await import("../../workflows/src/git/registry.mjs");
 const { tipOf } = await import("../../workflows/src/git/source.mjs");
-const { detach, dropDetached, removeDetached, withDetached } = await import("../../workflows/src/git/snapshot.mjs");
+const { detach, dropDetached, newMark, removeDetached, withDetached } = await import("../../workflows/src/git/snapshot.mjs");
 
 let count = 0;
-// A repository with the folder its worktrees share, its commit, and the place of a copy with the folder it lies in.
+// A repository with its commit, and a copy of it to be made at the place `copy` in the folder `folder`. `of(path)` is another.
 const project = () => {
   const path = repo(`shop-${++count}`, { files: { "a.txt": "reviewed\n", "docs/b.txt": "too\n" } });
   const folder = join(dir, `copies-${count}`);
   const common = join(path, ".git");
-  return { path, common, commit: git(path, "rev-parse", "HEAD"), folder, copy: join(folder, "review"), registry: join(common, "worktrees") };
+  const of = (path) => ({ path, common, mark: newMark() });
+  const copy = join(folder, "review");
+  return { path, commit: git(path, "rev-parse", "HEAD"), folder, copy, made: of(copy), of, registry: join(common, "worktrees") };
 };
 const listed = async (path) => (await worktreesIn(path)).slice(1).map((entry) => entry.path);
 
 test("a worktree or a folder that others put at the place of a copy stays with all its edits, and the refusal names it", async () => {
-  const { commit, common, copy, folder, path } = project();
+  const { commit, made, copy, folder, path } = project();
   git(path, "worktree", "add", "-qb", "owner", copy);
   writeFileSync(join(copy, "notes"), "editing");
   const kept = () => {
@@ -35,46 +37,70 @@ test("a worktree or a folder that others put at the place of a copy stays with a
     return true;
   };
   const refusal = ({ message }) => kept() && message.startsWith(`${copy} was not made by this workflow, so it stays.`);
-  await assert.rejects(detach(path, commit, copy), refusal);
-  await assert.rejects(dropDetached(common, copy), refusal);
-  assert.equal(await removeDetached(common, copy), true);
+  await assert.rejects(detach(path, commit, made), refusal);
+  await assert.rejects(dropDetached(made), refusal);
+  assert.equal(await removeDetached(made), true);
   assert.ok(kept());
   assert.deepEqual(await listed(path), [copy]);
   // The same for a folder without Git, also after a copy had stood there.
   git(path, "worktree", "remove", "--force", copy);
-  for (const before of [() => {}, () => detach(path, commit, copy)]) {
+  for (const before of [() => {}, () => detach(path, commit, made)]) {
     await before();
     rmSync(copy, { recursive: true, force: true });
     mkdirSync(copy, { recursive: true });
     writeFileSync(join(copy, "notes"), "editing");
-    await assert.rejects(detach(path, commit, copy), refusal);
+    await assert.rejects(detach(path, commit, made), refusal);
     assert.deepEqual(await listed(path), []);
     rmSync(copy, { recursive: true });
   }
-  assert.equal(await detach(path, commit, copy), copy);
-  await dropDetached(common, copy);
+  assert.equal(await detach(path, commit, made), copy);
+  await dropDetached(made);
   assert.deepEqual([await listed(path), readdirSync(folder)], [[], []]);
 });
 
+test("a lock that only reads like that of a copy proves nothing: the worktree under it stays, and so does its registration", async () => {
+  const { commit, made, copy, path, registry } = project();
+  // Somebody put a worktree of theirs at the place of the copy, with the words of the workflow for its lock.
+  await detach(path, commit, made);
+  const [name] = readdirSync(registry);
+  const words = readFileSync(join(registry, name, "locked"), "utf8").trim();
+  await dropDetached(made);
+  const replaced = (reason, at) => {
+    git(path, "worktree", "add", "-qb", `owner-${readdirSync(dir).length}-${at.split("/").at(-1)}`, at);
+    writeFileSync(join(at, "notes"), "editing");
+    git(path, "worktree", "lock", "--reason", reason, at);
+  };
+  replaced(words.replace(made.mark, newMark()), copy);
+  await assert.rejects(detach(path, commit, made), /was not made by this workflow, so it stays/);
+  assert.equal(await removeDetached(made), true);
+  // Another one has a lock that gives a place where nothing is, and is old.
+  const live = join(dir, `live-${count}`);
+  replaced(words.replace(copy, join(dir, "nowhere")), live);
+  for (const one of readdirSync(registry)) utimesSync(join(registry, one, "locked"), 0, 0);
+  await withDetached(path, commit, () => {});
+  assert.deepEqual((await listed(path)).sort(), [copy, live].sort());
+  for (const at of [copy, live]) assert.equal(readFileSync(join(at, "notes"), "utf8"), "editing");
+});
+
 test("what others put beside a copy stays, under whatever name", async () => {
-  const { commit, common, copy, folder, path } = project();
+  const { commit, made, copy, folder, path } = project();
   mkdirSync(folder);
   for (const [i, end] of ["~gone", "~new", "~repository"].entries()) git(path, "worktree", "add", "-qb", `owner${i}`, copy + end);
   writeFileSync(`${copy}~notes`, "mine");
   const beside = readdirSync(folder);
-  await detach(path, commit, copy);
-  await detach(path, commit, copy);
-  await dropDetached(common, copy);
+  await detach(path, commit, made);
+  await detach(path, commit, made);
+  await dropDetached(made);
   assert.deepEqual([readdirSync(folder), (await listed(path)).length], [beside, 3]);
 });
 
 test("a worktree whose folder is away keeps its registration while copies come and go", async () => {
-  const { commit, common, copy, path } = project();
+  const { commit, made, path } = project();
   const drive = join(dir, `drive-${count}`);
   git(path, "worktree", "add", "-qb", "travelling", drive);
   renameSync(drive, `${drive}-away`);
-  await detach(path, commit, copy);
-  await dropDetached(common, copy);
+  await detach(path, commit, made);
+  await dropDetached(made);
   assert.equal(await withDetached(path, commit, (at) => readFileSync(join(at, "a.txt"), "utf8")), "reviewed\n");
   assert.deepEqual(await listed(path), [drive]);
   renameSync(`${drive}-away`, drive);
@@ -82,7 +108,7 @@ test("a worktree whose folder is away keeps its registration while copies come a
 });
 
 test("a copy cut short at any moment is made anew and leaves no registration behind", async () => {
-  const { commit, common, copy, folder, path, registry } = project();
+  const { commit, made, copy, folder, path, registry } = project();
   // What a stop leaves: of the creation from its first write on, and of the removal, which takes the link to the
   // registration last of the files, then the folder and then the registration.
   const own = () => join(registry, readdirSync(registry)[0]);
@@ -98,30 +124,30 @@ test("a copy cut short at any moment is made anew and leaves no registration beh
     "after the registration": () => { rmSync(copy, { recursive: true }); rmSync(own(), { recursive: true }); },
   };
   for (const [moment, stop] of Object.entries(moments))
-    for (const next of [() => detach(path, commit, copy), () => removeDetached(common, copy)]) {
-      await detach(path, commit, copy);
+    for (const next of [() => detach(path, commit, made), () => removeDetached(made)]) {
+      await detach(path, commit, made);
       stop();
       if (await next() === copy) {
         assert.deepEqual(readdirSync(copy).sort(), [".git", "a.txt", "docs"], moment);
         assert.deepEqual(await listed(path), [copy], moment);
-        await dropDetached(common, copy);
+        await dropDetached(made);
       }
       assert.deepEqual([readdirSync(registry), readdirSync(folder)], [[], []], moment);
     }
 });
 
 test("a removal that fails on a file goes on the next time, for the copy still proves whose it is", async () => {
-  const { commit, common, copy, folder, path } = project();
-  await detach(path, commit, copy);
+  const { commit, made, copy, folder, path } = project();
+  await detach(path, commit, made);
   chmodSync(join(copy, "docs"), 0o500);
-  await assert.rejects(removeDetached(common, copy), /EACCES/);
+  await assert.rejects(removeDetached(made), /EACCES/);
   chmodSync(join(copy, "docs"), 0o700);
-  assert.equal(await removeDetached(common, copy), false);
+  assert.equal(await removeDetached(made), false);
   assert.deepEqual([readdirSync(folder), await listed(path)], [[], []]);
 });
 
 test("the next copy forgets a look that was interrupted a day after it lost its folder, and no other copy", async () => {
-  const { commit, common, copy, folder, path, registry } = project();
+  const { commit, made, copy, folder, of, path, registry } = project();
   const looking = spawn(process.execPath, ["--input-type=module", "-e", `
     import { withDetached } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
     await withDetached(${JSON.stringify(path)}, ${JSON.stringify(commit)}, (at) => { console.log(at); return new Promise((done) => setTimeout(done, 60_000)); });`],
@@ -134,18 +160,19 @@ test("the next copy forgets a look that was interrupted a day after it lost its 
     for (const name of readdirSync(registry)) utimesSync(join(registry, name, "locked"), 0, 0);
   };
   yesterday();
-  await detach(path, commit, copy);
+  await detach(path, commit, made);
   assert.deepEqual((await listed(path)).sort(), [left, copy].sort());
   // A folder that only seems to be gone, for one in use can be out of reach of this process.
   rmSync(join(left, ".."), { recursive: true });
   utimesSync(join(registry, "checkout", "locked"), new Date(), new Date());
-  await detach(path, commit, join(folder, "next"));
+  const next = of(join(folder, "next"));
+  await detach(path, commit, next);
   assert.equal((await listed(path)).length, 3);
-  await dropDetached(common, join(folder, "next"));
+  await dropDetached(next);
   yesterday();
-  await detach(path, commit, join(folder, "next"));
+  await detach(path, commit, next);
   assert.deepEqual((await listed(path)).sort(), [copy, join(folder, "next")].sort());
-  for (const name of [copy, join(folder, "next")]) await dropDetached(common, name);
+  for (const one of [made, next]) await dropDetached(one);
 });
 
 test("a branch is fetched only once no other process has the worktrees in hand, and a refusal of origin says why", async () => {
@@ -168,27 +195,28 @@ test("a branch is fetched only once no other process has the worktrees in hand, 
 });
 
 test("a copy is made and removed, and the worktrees are listed, only once no other process has them in hand", async () => {
-  const { commit, common, copy, path } = project();
-  await waitsFor(path, () => detach(path, commit, copy), "the copy", { changes: true });
+  const { commit, made, path } = project();
+  await waitsFor(path, () => detach(path, commit, made), "the copy", { changes: true });
   assert.equal((await waitsFor(path, () => worktreesIn(path), "the list")).length, 2);
-  await waitsFor(path, () => dropDetached(common, copy), "the removal", { changes: true });
+  await waitsFor(path, () => dropDetached(made), "the removal", { changes: true });
   assert.deepEqual(await listed(path), []);
 });
 
 test("copies come and go in parallel, in several processes, beside a slow reader, and each stays whole until it goes", async () => {
-  const { commit, common, copy, path, folder, registry } = project();
+  const { commit, made, copy, path, folder, registry } = project();
   git(path, "worktree", "add", "-qb", "neighbour", join(dir, "neighbour"));
-  await detach(path, commit, copy); // the reader that stays
+  await detach(path, commit, made); // the reader that stays
   const worker = `
     import { existsSync } from "node:fs";
     import { worktreesIn } from ${JSON.stringify(new URL("../../workflows/src/git/registry.mjs", import.meta.url).href)};
-    import { detach, dropDetached } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
+    import { detach, dropDetached, newMark } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
     const [path, commit, folder, name] = process.argv.slice(1);
     for (let round = 0; round < 5; round++) await Promise.all([1, 2, 3, 4].map(async (i) => {
       const copy = folder + "/" + name + i;
-      await detach(path, commit, copy);
+      const made = { path: copy, common: path + "/.git", mark: newMark() };
+      await detach(path, commit, made);
       if (!existsSync(copy + "/a.txt") || !(await worktreesIn(path)).some((entry) => entry.path === copy)) throw new Error(copy + " is not whole");
-      await dropDetached(path + "/.git", copy);
+      await dropDetached(made);
     }));`;
   const ended = await Promise.all(["a", "b", "c"].map(async (name) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", worker, path, commit, folder, name], { stdio: ["ignore", "ignore", "pipe"] });
@@ -198,6 +226,6 @@ test("copies come and go in parallel, in several processes, beside a slow reader
   assert.deepEqual(ended, [[0, ""], [0, ""], [0, ""]]);
   assert.deepEqual((await listed(path)).sort(), [copy, join(dir, "neighbour")].sort());
   assert.equal(readFileSync(join(copy, "a.txt"), "utf8"), "reviewed\n");
-  await dropDetached(common, copy);
+  await dropDetached(made);
   assert.deepEqual([readdirSync(registry), existsSync(copy)], [["neighbour"], false]);
 });

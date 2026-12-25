@@ -1,5 +1,6 @@
 // What a run that goes on with a program reads and ends first: the program's runs and their tag, the runs that cannot go
 // on, and where the program stands.
+import { plainKey } from "../engine/keys.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
@@ -51,13 +52,14 @@ export const endStuck = (id, self) =>
       const retired = current.retired ? [...busy] : [];
       for (const owner of busy) {
         if (owner.workflow === LOOP) continue;
-        for (const { run } of yield* childrenOf(owner.id)) {
+        for (const { run, link } of yield* childrenOf(owner.id)) {
           if (run?.endedAt !== null) continue;
           const child = (yield* showRun(run.id)).run;
           if (child.endedAt !== null) continue;
           const row = { ...child, id: run.id };
           if (child.retired) retired.push(row);
-          if (run.key.startsWith(`${id}/m`) && MILESTONE_KEY.test(run.key)) busy.push(row);
+          const key = plainKey(link.key);
+          if (key.startsWith(`${id}/m`) && MILESTONE_KEY.test(key)) busy.push(row);
         }
       }
       if (!retired.some((r) => r.workflow !== PROGRAM) && busy.some((r) => !r.retired))

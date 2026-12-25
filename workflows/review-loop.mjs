@@ -6,6 +6,7 @@
 // How it works and its input: docs/review-loop.md.
 import { Budgets, budgetsOf, ciOfProject, minutes } from "./src/ci/ci.mjs";
 import { ciLogs, readingCopy } from "./src/engine/files.mjs";
+import { plainKey } from "./src/engine/keys.mjs";
 import { cancellation, forgetAddress, runLink } from "./src/engine/links.mjs";
 import { pendingNotice } from "./src/engine/notices.mjs";
 import { loopSlot } from "./src/engine/slots.mjs";
@@ -256,7 +257,7 @@ export default workflow(
       const stalled = (why) => end(`not passed: no progress. ${why} (${progress()}). Check the logs and correct the cause before continuing`, setup);
       const first = (inherited?.round ?? 0) + 1;
       // Stand and E2E loops inherit the history after the build has taken over the work.
-      const recoverWork = begun && (epic || MILESTONE_KEY.test(parent?.key));
+      const recoverWork = begun && (epic || MILESTONE_KEY.test(plainKey(parent?.key)));
       const told = (round, rows, reviewEvidence) => ({
         rows,
         task,

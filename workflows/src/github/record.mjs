@@ -1,4 +1,5 @@
 // The closing record of a milestone, in the marker of the comment that closes its issue.
+import { plainKey } from "../engine/keys.mjs";
 import { fitsMarker, marker } from "./gh.mjs";
 
 // `owed`: the stand checks the milestone still owes, sealed for the next plans or a word that this T3 keeps them.
@@ -13,7 +14,7 @@ export const closureMark = (id, m, choice, fell, repos, rest, epic = null, { pai
 
 // The epic plans before its commit IDs exist. Their encoded size is fixed.
 export const closureError = (parent, names, rest, epic) => {
-  const [id, m] = parent.key.split("/");
+  const [id, m] = plainKey(parent.key).split("/");
   const repos = names.map((repo) => ({ repo, head: "0".repeat(40) }));
   return fitsMarker(closureMark(id, m, "merge", false, repos, rest?.trim() || null, epic)) ? null :
     "The milestone record exceeds the GitHub comment limit. Shorten rest or link the remaining task in the roadmap.";

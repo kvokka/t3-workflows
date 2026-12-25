@@ -31,6 +31,10 @@ export const waitsFor = async (path, act, what, { changes } = {}) => {
   return acted;
 };
 
+// The proof that `creator` made the worktree `path`, as src/runs/worktrees.mjs leaves it. A program makes its own as
+// `program/<id>`.
+export const provenTo = (path, creator) => writeFileSync(join(git(path, "rev-parse", "--absolute-git-dir"), "t3-workflow"), `${creator}\n${path}`);
+
 // A temporary folder `dir`, which is HOME with a git identity of its own from here on, and `cleanup()` that removes it.
 // `repo(name, options)` makes the repository `o/<name>` and gives its path. It is on `branch`, with `files` (path ->
 // text) in its first commit. With `origin: true` it has a bare copy at `<path>.git` as its remote `origin`, which

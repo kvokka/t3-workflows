@@ -43,8 +43,8 @@ A step can run twice when T3 stops between the effect and the record of its resu
 1. Add `retry: READ_RETRY` to a step that reads. T3 then makes one more attempt at once.
 2. Omit `retry` from a step that writes, starts a run, or cancels one.
 3. Before a write, look for the result of an earlier attempt. GitHub writes look for a marker, a branch, or a relation.
-   Take a marker, a key, a tag, or a file name for a hint alone. Record what you want to make in the store first, and take
-   that record as the proof.
+   Take a marker, a key, a tag, or a file name for a hint alone. Before the write, record a random word in
+   the store and put it into what you make. A match proves it.
 4. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
 5. Before a command of a person takes effect, check in the same step that they may still give it. `act` in
    `github-comment.mjs` does that. Give it the `request` of the issue if the step acts for a task from there. An answer from an

@@ -3,7 +3,7 @@
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
-import { accountOf, beginningAt, issueAmong, issueMade, markOf, RECORDS, recordsKey } from "../github/proven.mjs";
+import { accountOf, beginningAt, claiming, issueMade, markOf, pendingIssue, RECORDS, recordsKey } from "../github/proven.mjs";
 import { ghRepoOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
@@ -21,7 +21,7 @@ const nodesOf = async (env, cwd, query, variables, of) => (await read("gh", ["ap
 
 const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}) {
-    nodes { url body viewerDidAuthor } pageInfo { hasNextPage endCursor } } } }`;
+    nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
 const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { ... on Issue {
   comments(first: 100, after: $endCursor) { nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } } }`;
 
@@ -41,8 +41,9 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const known = issueMade(stored, env.GH_REPO, mark);
   if (known) return known;
   const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
+  for (const issue of claiming(issues, mark)) if (await markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify) === mark) return issue.url;
   const at = beginningAt(env.GH_REPO, mark);
-  const { issue, unsure } = await issueAmong(issues, mark, (one) => markOf(one.url, one, stored.get(recordsKey(one.url)), verify), (await storeOf(project, at)).get(at));
+  const { issue, unsure } = pendingIssue(issues, mark, (await storeOf(project, at)).get(at));
   if (unsure) throw new Error(unsure);
   if (!issue) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
   return issue.url;

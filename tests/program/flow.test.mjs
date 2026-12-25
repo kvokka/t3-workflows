@@ -10,6 +10,7 @@ import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
+const { plainKey } = await import("../../workflows/src/engine/keys.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 const { settledAt } = await import("../../workflows/src/program/told.mjs");
@@ -84,7 +85,7 @@ const scenario = (status, bare = false) => {
       assert.equal(name, "review-loop");
       const { ciCycles, reviews, worktree, parent } = input;
       assert.deepEqual({ ciCycles, reviews }, limits);
-      assert.deepEqual(parent, { run: "parent", tag: "m1", key, branch: "milestone/parent-m1" });
+      assert.deepEqual({ ...parent, key: plainKey(parent.key) }, { run: "parent", tag: "m1", key, branch: "milestone/parent-m1" });
       assert.equal(input.base, git(project, "rev-parse", branch));
       s.build = input;
       s.building?.();
@@ -258,7 +259,7 @@ test("a product of several repositories has its milestone built by one epic in t
     const { worktrees, parent } = input;
     assert.deepEqual([input.project, input.base, input.push, input.ciCycles], [project, branch, false, 5]);
     assert.equal(records.get("run-settings/parent").settings.roles.reviewer.model, "sonnet");
-    assert.deepEqual([parent.run, parent.tag, parent.key, key], ["parent", "m1", key, "parent/m1"]);
+    assert.deepEqual([parent.run, parent.tag, plainKey(parent.key), key], ["parent", "m1", key, "parent/m1"]);
     assert.match(parent.plan, /merge automatically[^]*Pick a currency/);
     task.parent = input.issue;
     hub.issues.set(task.url, task);

@@ -10,7 +10,7 @@ import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { LOOP } from "../runs/runs.mjs";
-import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
+import { madeFor, prepareWorktree, switchTo } from "../runs/worktrees.mjs";
 import { basePair, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { leftOf } from "./left.mjs";
@@ -24,10 +24,16 @@ export const shelve = (path, { branch, dirty }) =>
       return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
     yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
   });
+// The worktrees of a program are its own. A person can have put another one at the place of one since.
+export const verifyOwn = (path, branch) => Effect.gen(function* () {
+  if (!(yield* madeFor(path, branch)))
+    return yield* Effect.fail(new Error(`${path} was not created by ${branch}, so nothing in it changes. Move your work elsewhere and restore the worktree of the program, then retry.`));
+});
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one.
 export const home = (path, branch, builds) =>
   Effect.gen(function* () {
+    yield* verifyOwn(path, branch);
     const current = yield* tree(path);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))

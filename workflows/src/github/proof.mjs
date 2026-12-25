@@ -5,7 +5,8 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, commentClaim, digestOf, issueAmong, issueClaim, issueMade, markOf, proofLine, provenAmong, RECORDS, recordsKey, signatureOf,
+  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, issueClaim, issueMade, markOf, pendingIssue, proofLine, provenAmong, RECORDS,
+  recordsKey, signatureOf,
 } from "./proven.mjs";
 
 const S = Schema;
@@ -25,7 +26,7 @@ export const vouchedFor = (run, issue, text) => Effect.gen(function* () {
   return body;
 });
 // The word of the creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one.
-const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), S.String).get, Option.getOrNull);
+export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), S.String).get, Option.getOrNull);
 export const beginIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), S.String)
   .update((word) => Option.getOrNull(word) ?? randomUUID()), Option.getOrNull);
 // A run made `issue` under `mark`, or found it as its own.
@@ -44,13 +45,8 @@ export const signedIssue = (run, issue, held, text, mark) => Effect.gen(function
 export const madeUnder = (target, mark) => Effect.map(T3.store.entries(RECORDS, Written), (all) =>
   issueMade(all.map(({ key, value }) => [key, value]), target, mark));
 
-// `issueAmong` by what this T3 knows.
-export const madeAmong = (issues, target, mark, identity) => Effect.gen(function* () {
-  const stored = new Map((yield* T3.store.entries(RECORDS, Written)).map(({ key, value }) => [key, value]));
-  const verify = identity && verifier(identity);
-  const word = yield* begunIssue(target, mark);
-  return yield* tryPromise(() => issueAmong(issues, mark, (issue) => markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify), word));
-});
+// `pendingIssue` by what this T3 knows.
+export const begunAmong = (issues, target, mark) => Effect.map(begunIssue(target, mark), (word) => pendingIssue(issues, mark, word));
 
 // The rule with what this T3 knows. `identity`: the key to check signatures with, null for none.
 const known = (rule) => (issue, given, identity) => Effect.flatMap(writtenOn(issue), (held) =>
@@ -58,3 +54,7 @@ const known = (rule) => (issue, given, identity) => Effect.flatMap(writtenOn(iss
 export const proven = known(provenAmong);
 export const accountIn = known(accountOf);
 export const madeAs = known(markOf);
+// The issue among `issues` that a run is known to have made under `mark`, undefined without one.
+export const madeAmong = (issues, mark, identity) => Effect.gen(function* () {
+  for (const issue of claiming(issues, mark)) if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;
+});

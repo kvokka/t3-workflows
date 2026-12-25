@@ -33,7 +33,7 @@ export default {
     { name: "no-entry-from-src", comment: "Modules do not reach back into the workflows and tools that assemble them.", severity: "error",
       from: { path: src }, to: { path: "^workflows/(?:[^/]+\\.mjs$|bin/)" } },
     { name: "tools-without-engine-globals", comment: "A tool of bin/ runs in plain Node, without T3's globals.", severity: "error",
-      from: { path: "^workflows/bin/" }, to: { path: `${src}(?!git/(?:read|registry)|project/|settings/(?:file|instances|roles|trusted-users)|engine/(?:files|step|text)|sessions/reading-rules|program/preflight)` } },
+      from: { path: "^workflows/bin/" }, to: { path: `${src}(?!git/(?:read|registry)|project/|settings/(?:file|instances|roles|trusted-users)|engine/(?:files|keys|step|text)|sessions/reading-rules|program/preflight)` } },
     { name: "no-tests-from-workflows", comment: "The folder T3 loads knows no tests.", severity: "error",
       from: { path: "^workflows/" }, to: { path: "^tests/" } },
     { name: "no-circular", severity: "error", from: {}, to: { circular: true } },

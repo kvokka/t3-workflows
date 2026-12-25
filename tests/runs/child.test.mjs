@@ -3,6 +3,7 @@
 // counts.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { childOf } from "../support/records.mjs";
 import { commands, fakeStart, records } from "../support/runtime.mjs";
 
 const { child, launch, pace, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
@@ -12,7 +13,6 @@ const { LoopResult } = await import("../../workflows/src/loop/schemas.mjs");
 const LOOP = "review-loop";
 const waiting = { run: "w1", tag: "m1" };
 const started = { id: "c1", workflow: LOOP, key: "w1/a" };
-const link = `children/${LOOP}/${started.key}`;
 const completed = { title: "r", status: "completed", endedAt: "then" };
 
 const steps = new Map(); // a step -> its result
@@ -31,9 +31,10 @@ const wait = async (looks, { look = 20, cancelledAt, reason = "the owner stopped
   const cancels = [];
   const reads = { parent: 0, child: 0 };
   pace.look = look;
-  T3.start = fakeStart(({ name }, input, { key }) => {
+  T3.start = fakeStart(({ name }, input, { key, unique }) => {
     assert.deepEqual([name, input, key],
-      [LOOP, { project: "/o/app", task: "t", parent: { ...waiting, key: started.key, branch: "epic/feature" } }, started.key]);
+      [LOOP, { project: "/o/app", task: "t", parent: { ...waiting, key: input.parent.key, branch: "epic/feature" } }, started.key]);
+    assert.equal(input.parent.key, unique);
     return { runId: started.id };
   });
   T3.runs = ({ status, tag, workflow, keyPrefix, limit, before }) => Effect.sync(() => {
@@ -62,8 +63,11 @@ test("a child is reserved before its start, so after a lost request or a lost re
     const runs = [];
     let calls = 0;
     T3.runs = () => Effect.sync(() => structuredClone(runs));
-    T3.start = fakeStart(({ name }, _, { key }) => {
-      assert.deepEqual(records.get(link), { parent: "w1", workflow: LOOP, key: started.key, id: null });
+    const asked = new Set();
+    T3.start = fakeStart(({ name }, _, { key, unique }) => {
+      assert.deepEqual(childOf(LOOP, started.key), { parent: "w1", workflow: LOOP, key: unique, id: null });
+      assert.match(unique, /^w1\/a~[\w-]{36}$/);
+      asked.add(unique);
       if (++calls === 1 && lost === "request") throw new Error("lost");
       // T3 takes the same workflow and key for the same run.
       if (!runs.length) runs.push({ id: started.id, workflow: name, key, ...completed });
@@ -74,9 +78,10 @@ test("a child is reserved before its start, so after a lost request or a lost re
     await assert.rejects(start(), /lost/);
     await start();
     assert.equal(runs.length, 1, lost);
-    assert.equal(records.get(link).id, started.id);
+    assert.equal(childOf(LOOP, started.key).id, started.id);
     await start();
     assert.equal(calls, 2, "a recorded start is not repeated");
+    assert.equal(asked.size, 1);
   }
 });
 
@@ -91,7 +96,7 @@ test("the step shows each title of the started run and why it is paused, and its
   const shown = [...steps].filter(([name]) => name.startsWith("a/out-")).map(([, text]) => text);
   assert.deepEqual(shown, ["r1", "r2 · paused: it failed"]);
   assert.deepEqual(cancels, []);
-  assert.equal(records.has(link), false);
+  assert.equal(childOf(LOOP, started.key), undefined);
 });
 
 test("a cancel of the run that waits cancels the started one, with its reason or else with the run that waited", async () => {

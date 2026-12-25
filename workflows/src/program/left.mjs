@@ -1,6 +1,7 @@
 // The work of a milestone that was stopped before it was merged or dropped, or of an epic of its own that `/t3 resume`
 // goes on with. It is what its builds left in each repository, told to the architect of the run that goes on and to the
 // build that takes it over.
+import { plainKey } from "../engine/keys.mjs";
 import { runLink } from "../engine/links.mjs";
 import { planAnswersOf } from "../epic/schema.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
@@ -25,7 +26,7 @@ const standLoops = (builds) => Effect.gen(function* () {
     const n = tag.slice(1).split(".")[0];
     const match = new RegExp(`^([^/]+)/(e2e-write-${n}|(?:e2e|stand)-fix-${n}-\\d+)$`);
     for (const { id, key } of yield* runsOf({ workflow: LOOP, tag })) {
-      const [, parent, role] = match.exec(key) ?? [];
+      const [, parent, role] = match.exec(plainKey(key)) ?? [];
       if (role && parents.has(parent) && (yield* starterOf({ workflow: LOOP, key })) === parent) found.push({ id, repo: PLATFORM, label: role.startsWith("stand") ? "stand repair" : "end-to-end tests" });
     }
   }

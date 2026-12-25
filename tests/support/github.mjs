@@ -58,7 +58,7 @@ export const fakeGitHub = (url) => {
   };
   const found = (id) => [...hub.issues.values()].flatMap((issue) => issue.comments).find((c) => c.id === id);
   const parts = (address) => [...hub.issues.values()].filter((issue) => issue.parent === address);
-  const plain = ({ id, url, title, body, viewerDidAuthor, state, stateReason }) => ({ id, url, title, body, viewerDidAuthor, state, stateReason });
+  const plain = ({ id, url, title, body, viewerDidAuthor, lastEditedAt, state, stateReason }) => ({ id, url, title, body, viewerDidAuthor, lastEditedAt, state, stateReason });
   const person = (login) => login && { login };
   // As on GitHub, the history begins with the author's own text once somebody edited it.
   const history = ({ author, lastEditedAt, edits, cut = false }) => {
@@ -125,6 +125,7 @@ export const fakeGitHub = (url) => {
     assert.equal(op, "edit", `unexpected gh issue ${op}`);
     for (const [name, field] of [["--title", "title"], ["--body", "body"], ["--type", "type"]])
       if (rest.includes(name)) issue[field] = flag(rest, name);
+    if (rest.includes("--body")) issue.lastEditedAt = "2025-01-01T00:00:09Z";
     if (rest.includes("--add-blocked-by")) issue.blockedBy = [...(issue.blockedBy ?? []), ...flag(rest, "--add-blocked-by").split(",")];
     return address;
   };

@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, signedBody, signedIssue } from "../support/records.mjs";
-import { GATE, mapOf, sandbox } from "../support/repos.mjs";
+import { GATE, mapOf, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { settle } = await import("../../workflows/src/program/merge.mjs");
@@ -47,6 +47,7 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
   const repos = [], heads = {};
   for (const [name, path] of Object.entries(paths)) {
     git(path, "worktree", "remove", initial.places[name]);
+    provenTo(path, branch);
     git(path, "switch", "-qc", "epic/bbbb");
     git(path, "commit", "--allow-empty", "-qm", name);
     heads[name] = git(path, "rev-parse", "HEAD");

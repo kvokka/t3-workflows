@@ -146,7 +146,7 @@ test("the reviewer of a reached goal is a new session on the architect's model, 
   p.settings = { ...settings, roles: { ...settings.roles, architect: { client: "claude", model: "opus", effort: "max" } } };
   const checked = await p.plans(text, { ...done, coverage: [page, address] });
   assert.match(p.reviewed[0], /Add export.*Previous report.*Export verified.*Claimed coverage.*service\/tests\/export.js:3/s);
-  const written = readFileSync(/`(\S+input\.md)`/.exec(p.reviewed[0])[1], "utf8");
+  const written = readFileSync(/`(\S+\/brief-\S+\.md)`/.exec(p.reviewed[0])[1], "utf8");
   assert.match(written, /issues\/11\n\nQA 1 passed/);
   assert.doesNotMatch(written, /PRIVATE/);
   assert.deepEqual(p.landed.heads, p.heads());

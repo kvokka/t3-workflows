@@ -9,7 +9,7 @@ import { records, refused } from "../support/runtime.mjs";
 const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
 const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
 const { BODY_LIMIT, marked, marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, foundIssue, ownIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { abandon, close, foundIssue, ownIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { mergeOrder, pullRequest } = await import("../../workflows/src/github/pulls.mjs");
 const { digestOf, issueMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { madeAs } = await import("../../workflows/src/github/proof.mjs");
@@ -262,6 +262,73 @@ test("where an issue only claims to be a run's, nothing is opened or changed unt
   copy.body = "Mine";
   const { url: found, body } = await ownIssue("run", cwd, task, "Work", "Body").run();
   assert.deepEqual([found, body, real.body], [real.url, `Body\n\n${task}`, `Body\n\n${task}`]);
+});
+
+test("the word of a creation counts in the text an issue was created with alone: moved into another one, it leaves both to a person", async () => {
+  const hub = shop();
+  keepSettings("run", "/keys/ours");
+  const other = hub.issue(`${hub.url}/issues/2`, { title: "Mine", body: "Untouched", viewerDidAuthor: true, forged: true });
+  const start = () => subIssue("run", cwd, url, task, "Work", "Build it").run();
+  hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
+  await assert.rejects(start(), /reply lost/);
+  hub.on = null;
+  const real = hub.issues.get(`${hub.url}/issues/3`);
+  const [word] = real.body.match(/^<!-- begun .*$/m);
+  const edit = (issue, body) => Object.assign(issue, { body, lastEditedAt: "2025-01-01T00:00:05Z" });
+  // The word alone, the word with the marker, and both still in the real one that somebody also edited.
+  for (const [theirs, ours] of [[word, `Build it\n\n${task}`], [`${word}\n${task}`, "Build it"], [`${word}\n${task}`, `Built\n\n${word}\n${task}`]]) {
+    edit(other, `Untouched\n\n${theirs}`);
+    edit(real, ours);
+    const before = structuredClone([...hub.issues]);
+    await assert.rejects(start(), /cannot prove which issue a run made/);
+    assert.deepEqual([[...hub.issues], records.has(recordsKey(other.url))], [before, false]);
+  }
+});
+
+test("what a person writes right after an issue was opened stays, also a line that looks like the word of the creation", async () => {
+  for (const identity of [null, "/keys/ours"]) {
+    const hub = shop();
+    records.clear();
+    keepSettings("run", identity);
+    hub.on = (args, go) => {
+      const answer = go();
+      const issue = hub.issues.get(answer);
+      if (args[1] === "create") Object.assign(issue, { title: "Shop, first version", body: `For the fair.\n<!-- begun example -->\n${issue.body}` });
+      return answer;
+    };
+    const { url: made, title } = await ownIssue("run", cwd, task, "Work", "Body").run();
+    assert.equal(title, "Shop, first version");
+    assert.deepEqual([hub.issues.get(made).title, hub.issues.get(made).body.replace(/^<!-- proof \S+ -->\n/, "")], [title, `For the fair.\n<!-- begun example -->\nBody\n\n${task}`]);
+  }
+});
+
+test("a close repeated after a lost reply leaves an issue alone that a person has opened again", async () => {
+  const hub = shop();
+  const issue = hub.issues.get(url);
+  hub.on = (args, go) => args[1] === "close" ? (go(), refused("reply lost")) : go();
+  const finish = () => close("run", cwd, url, end, "Done", "completed").run();
+  await assert.rejects(finish(), /reply lost/);
+  const closes = () => hub.calls.filter((line) => line.startsWith("issue close")).length;
+  hub.on = null;
+  // It is closed already, so nothing is left to do.
+  assert.equal(await finish(), issue.comments[0].url);
+  assert.equal(closes(), 1);
+  Object.assign(issue, { state: "OPEN", stateReason: "REOPENED" });
+  assert.equal(await finish(), issue.comments[0].url);
+  assert.deepEqual([closes(), issue.state, issue.comments.length], [1, "OPEN", 1]);
+  // Where the request got lost, the issue still has to close.
+  Object.assign(issue, { state: "OPEN", stateReason: null });
+  await finish();
+  assert.deepEqual([closes(), issue.state], [2, "CLOSED"]);
+});
+
+test("a new server finds a signed issue without a look at the pages behind it", async () => {
+  const hub = fakeGitHub("https://github.com/o/shop");
+  for (let n = 0; n < 250; n++) hub.issue(`${hub.url}/issues/${n + 1}`, { body: quoted });
+  const address = `${hub.url}/issues/251`;
+  hub.issue(address, { body: signedIssue("/keys/ours", address, task), viewerDidAuthor: true, forged: true });
+  assert.equal((await foundIssue(cwd, task, "/keys/ours").run()).url, address);
+  assert.equal(hub.calls.filter((line) => line.includes("issues(first:")).length, 1);
 });
 
 test("of two edits in the same second the second is read too, also when it lies beyond the excerpt a session was shown", async () => {

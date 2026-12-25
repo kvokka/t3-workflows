@@ -363,6 +363,19 @@ test("a pull request that someone else made ready stays ready when the owner add
   assert.equal(hub.pulls.shop.isDraft, false);
 });
 
+test("a pull request whose way to ready lost its reply goes back to draft all the same", async (t) => {
+  const { branch, heads, hub, paths } = await accepted(t, "epic");
+  const one = [{ path: paths.platform, head: heads.platform, url: hub.pulls.shop.url }];
+  const { gh } = commands;
+  commands.gh = (args, options) => args[1] === "ready" ? (gh(args, options), refused("reply lost")) : gh(args, options);
+  await assert.rejects(setPulls("lost", branch, one).run(), /reply lost/);
+  commands.gh = gh;
+  await setPulls("lost", branch, one).run();
+  assert.equal(hub.pulls.shop.isDraft, false);
+  await setPulls("lost", branch, one, issue).run();
+  assert.equal(hub.pulls.shop.isDraft, true);
+});
+
 test("a head that changes between the check and the transition prevents even one ready", async (t) => {
   const { branch, heads, hub, paths } = await accepted(t, "epic");
   hub.read = (n) => { if (n === 2) hub.pulls.shop.headRefOid = "unreviewed"; };

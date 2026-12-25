@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { after, test } from "node:test";
+import { plainKey } from "../../workflows/src/engine/keys.mjs";
 import { versions } from "../../workflows/src/engine/versions.mjs";
 import { settingsPath } from "../../workflows/src/settings/file.mjs";
 import { unedited, writtenOn } from "../support/github.mjs";
@@ -322,7 +323,8 @@ test("a start that failed before, after or in its reply keeps the issue: a dupli
     assert.equal(replies.length, count);
     assert.deepEqual(runs.filter((r) => !r.endedAt).map((r) => r.key), ["github/N10", "github/N4"]);
     await command.onEnd({}, { id: "command1", outcome: "completed" }).run();
-    assert.deepEqual(records.get(slot), { owner: "command4", key: "github/N4", workflow: "epic" });
+    const held = records.get(slot);
+    assert.deepEqual({ ...held, key: plainKey(held.key) }, { owner: "command4", key: "github/N4", workflow: "epic" });
     await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
     assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings)\//.test(key)), [[latest, 4]]);
   }

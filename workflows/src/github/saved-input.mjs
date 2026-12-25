@@ -71,6 +71,8 @@ export const restore = ({ workflow, id, started = id }, issue, sealed, { schema,
     if (own === null) return null;
     const unknown = Object.keys(changes ?? {}).filter((key) => !Object.hasOwn(schema.fields, key));
     if (unknown.length) return yield* Effect.fail(new Error(`Only the owner's settings can change on resume, not ${unknown.join(", ")}`));
+    const blank = ["task", "goal"].find((key) => typeof changes?.[key] === "string" && !changes[key].trim());
+    if (blank) return yield* Effect.fail(new Error(`The new ${blank} has no text`));
     const validated = yield* S.decodeEffect(schema)({ ...pick(own, schema), ...changes });
     const invalid = check(validated);
     if (invalid) return yield* Effect.fail(new Error(invalid));

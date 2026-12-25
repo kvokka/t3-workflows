@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { records, signatureBy } from "./runtime.mjs";
+import { plainKey } from "../../workflows/src/engine/keys.mjs";
 
 const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
@@ -23,6 +24,8 @@ export const keepSettings = (run, identity = null, since) => {
 };
 // The run `by` started the one with this workflow and key. Without that word the key is what somebody gave a run of theirs.
 export const startedBy = (by, { workflow, key }) => records.set(`started-by/${workflow}/${key}`, by);
+// The reservation of the child that a run started for `key`, undefined without one.
+export const childOf = (workflow, key) => [...records].find(([at]) => at.startsWith("children/") && plainKey(at) === `children/${workflow}/${key}`)?.[1];
 // Until the test `t` ends, `ssh-keygen` finds no key at any path.
 export const loseKey = (t, dir) => {
   const { PATH } = process.env;

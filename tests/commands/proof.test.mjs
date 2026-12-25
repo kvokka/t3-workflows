@@ -98,10 +98,33 @@ test("a program that somebody gave the key of a next milestone is no run of the 
   assert.deepEqual(acts(), [["wake", "r2"], ["wake", "next"]]);
 });
 
-test("a command takes no run for its own that somebody else started under its key", async () => {
-  scene(at(made("Sell things.", false)), [run("epic", "e9", { key: "github/N7" })]);
-  await assert.rejects(on("/t3 epic"), /stopped: Nothing started\. The run e9 has the key github\/N7 of this command/);
-  assert.deepEqual(did(), ["seen"]);
+test("on a new server a program whose id only begins like that of the issue's is left alone", async () => {
+  scene(at(made(`Goal.\n\n${mark("program", id)}`)), [run("program", `${id}ffff`, { tags: ["program-99999999"], status: "paused" }), run("program", `${id}eeee`, { status: "paused", key: "own" })], sealed);
+  await loseStore();
+  await on("/t3 stop!");
+  assert.deepEqual([acts(), stops()], [[["cancel", `${id}eeee`]], [`program-stops/${id}eeee`]]);
+});
+
+test("a command takes no run for its own that somebody gave the key of its comment, whether its own start arrived or not", async () => {
+  const { start } = T3;
+  try {
+    for (const lost of [false, true]) {
+      scene(at(made("Sell things.", false)));
+      if (lost) T3.start = () => Effect.fail(new Error("request lost"));
+      if (lost) await assert.rejects(on("/t3 epic"), /request lost/);
+      else {
+        await on("/t3 epic");
+        assert.deepEqual(did(), ["seen", "start", "reply"]);
+      }
+      stage.runs.push(run("epic", "e9", { key: "github/N7", stranger: true, status: "paused" }));
+      for (const command of ["/t3 stop!", "/t3 resume"]) {
+        await on(command, { after: "cancelled" });
+        assert.deepEqual(acts(), [], command);
+      }
+    }
+  } finally {
+    T3.start = start;
+  }
 });
 
 // The command goes on after a pause at the step `paused`, before which `change` has happened.
@@ -189,6 +212,13 @@ test("a new epic in place of an old one acts only while the project trusts who w
   };
   await assert.rejects(on("/t3 resume", { step: pausedAt("ended", late) }), /holds text of friend/);
   assert.deepEqual(acts(), cut);
+  // The new epic has started by then, so its reply stands. The issues of the old one stay open.
+  for (const trusted of [["owner"], ["friend"]]) {
+    await retired();
+    await assert.rejects(on("/t3 resume", { step: pausedAt("close", () => { stage.trusted = trusted; }) }), /stopped: /);
+    assert.deepEqual([acts().at(-1)[0], did().includes("close")], ["start", false]);
+    assert.match(replies()[0], /The epic `abcdef0123456789` started/);
+  }
   // A person who loses the trust while their own command waits ends it as well, and a task in the command needs nobody else's.
   for (const paused of ["ended", "begun"]) {
     const work = await retired();

@@ -11,7 +11,7 @@ import { versions } from "./src/engine/versions.mjs";
 import { Begun, EpicInput } from "./src/epic/schema.mjs";
 import { comment, isCommand, markRead } from "./src/github/comments.mjs";
 import { marker, originOf } from "./src/github/gh.mjs";
-import { abandon, readRequest, Request, untrusted } from "./src/github/issues.mjs";
+import { closeTasks, readRequest, Request, untrusted } from "./src/github/issues.mjs";
 import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
 import { trustedIn } from "./src/github/trust.mjs";
 import { ProgramInput } from "./src/program/keys.mjs";
@@ -124,11 +124,10 @@ export default workflow(
       yield* title(`${changes ? "/t3 resume" : said.body.trim().slice(0, 40)} · ${said.issue}`);
       yield* subject(said.issue);
       yield* at("seen", { returns: S.Number }, markRead(project, [{ id: said.node, digest: said.digest }]));
-      const reply = (text) => mute ? stop(`${text} The issue got no answer: ${mute}`)
-        : at("reply", { returns: S.String }, comment(run.id, project, said.issue, marker("command", run.id), text));
+      const reply = (text, name = "reply") => mute ? stop(`${text} The issue got no answer: ${mute}`)
+        : at(name, { returns: S.String }, comment(run.id, project, said.issue, marker("command", run.id), text));
       if (!command) return yield* reply(USAGE);
 
-      const key = `github/${said.node}`;
       const going = command === "resume";
       const superseded = () => skip("superseded by another command on this issue or program");
       // What speaks against an act at that moment, null for nothing: the command no longer stands (`ended`), or the issue no
@@ -145,13 +144,13 @@ export default workflow(
       const act = (name, returns, action, { request, advice } = {}) => Effect.gen(function* () {
         const done = yield* at(name, { returns: S.Struct({ ended: S.optional(S.String), told: S.optional(S.String), value: S.optional(returns) }) },
           Effect.flatMap(against(request), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
-        if (done.told) yield* reply(`${done.told} ${advice}`);
+        if (done.told) yield* reply(`${done.told} ${advice}`, `${name}/reply`);
         return done.ended ?? done.told ? yield* stop(done.ended ?? done.told) : done.value;
       });
       const apply = (name, action) => act(name, S.NullOr(S.Boolean), current(said, action));
-      const admission = yield* act("reserve", Admission, admit(said, run.id, key, command));
+      const admission = yield* act("reserve", Admission, admit(said, run.id, `github/${said.node}`, command));
       if (!admission) return yield* superseded();
-      const { busy, held } = admission;
+      const { busy, held, key } = admission;
       if (busy && !going) return yield* reply(busy);
       const prevent = command === "stop!" && held?.owner;
       // Once tied to a dispatch, a retry must never follow a newer marker on the issue.
@@ -260,9 +259,12 @@ export default workflow(
       const id = name === PROGRAM ? started.slice(0, 8) : started;
       const mark = marker(name, id, "started", started);
       const text = `▶️ The ${name} \`${id}\` started: the run \`${started}\`.`;
+      const more = going ? ` It goes on with the work of the epic \`${found.id}\` and closes the issues of that one. Its pull requests, if it has any open, are yours to close once the new ones stand.` : "";
       // A stopped command retrying delivery must not make an older start the newest marker.
-      const report = !going ? comment(run.id, project, said.issue, mark, text) :
-        abandon(run.id, project, said.issue, mark, found.id, `${text} It goes on with the work of the epic \`${found.id}\`, whose issues are closed; its pull requests, if it has any open, are yours to close once the new ones stand.`);
-      return yield* at("reply", { returns: S.NullOr(S.Union([S.String, S.Array(S.String)])) }, guard(report));
+      const told = yield* at("reply", { returns: S.NullOr(S.String) }, guard(comment(run.id, project, said.issue, mark, text + more)));
+      // The new epic runs, whatever became of the command since. The old issues close only while it still stands.
+      if (told && going) yield* act("close", S.NullOr(S.Array(S.String)),
+        unlessStopped(run.id, key, closeTasks(run.id, project, said.issue, mark, found.id, text + more)), { request: wish, advice: "The new epic goes on. Close the issues of the old one yourself." });
+      return told;
     }),
 );

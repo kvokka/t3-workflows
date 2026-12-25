@@ -2,7 +2,7 @@
 // and the copy goes with the session or with the run.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { keepSettings } from "../support/records.mjs";
@@ -12,7 +12,7 @@ import { commands, git, records, refused, replay } from "../support/runtime.mjs"
 const { dir, repo, cleanup } = sandbox("reading");
 after(cleanup);
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
-const { inputFile } = await import("../../workflows/src/engine/scratch.mjs");
+const { discardCopy, inputFile, workingCopy } = await import("../../workflows/src/engine/scratch.mjs");
 const { versions } = await import("../../workflows/src/engine/versions.mjs");
 const { withDetached } = await import("../../workflows/src/git/snapshot.mjs");
 const { writeRefs } = await import("../../workflows/src/project/refs.mjs");
@@ -170,7 +170,8 @@ test("the end of a later run removes what a cancelled one left, or one that T3 r
   const shown = (runId, version, steps) => () => ({ run: { runId, workflow: "epic", version, ...ENDED }, steps });
   commands.runs = { "gave-up": shown("gave-up", versions.epic, [session, end]), retired: shown("retired", 1, [{ ...session, status: "completed" }]),
     unknown: () => refused("no such run") };
-  for (const id of ["unknown", "gave-up", "retired"]) keepSettings(id, null, 0);
+  for (const id of ["unknown", "gave-up"]) keepSettings(id, null, 0);
+  T3.runs = () => Effect.succeed([]);
   const left = await opened("gave-up", shop);
   // Its session is at work, and then T3 still has an attempt of its end to make.
   await later();
@@ -182,6 +183,7 @@ test("the end of a later run removes what a cancelled one left, or one that T3 r
   assert.deepEqual([existsSync(left), trees(shop.path).length, records.has("run-settings/gave-up")], [false, 1, false]);
   // T3 never ends a run whose version it no longer has, and a loop of that epic still reads its files.
   const old = await opened("retired", shop);
+  keepSettings("retired", null, 0);
   records.set("children/review-loop/retired/build", { parent: "retired", workflow: "review-loop", key: "retired/build", id: "loop" });
   const loops = [{ id: "loop", workflow: "review-loop", key: "retired/build", endedAt: null }];
   commands.runs.loop = () => ({ run: { runId: "loop", workflow: "review-loop", status: "completed", version: 1, endedAt: loops[0].endedAt }, steps: [] });
@@ -189,6 +191,15 @@ test("the end of a later run removes what a cancelled one left, or one that T3 r
   await later();
   assert.ok(existsSync(old));
   loops[0].endedAt = "then";
+  // The list of T3 already says that a run is at work, so nobody looks at it.
+  const { retired } = commands.runs;
+  let looks = 0;
+  commands.runs.retired = () => (looks++, retired());
+  loops.push({ id: "retired", workflow: "epic", key: "k", endedAt: null });
+  await later();
+  loops.pop();
+  commands.runs.retired = retired;
+  assert.equal(looks, 0);
   // A run that began just now is at work or about to end, so nobody asks for it.
   keepSettings("retired");
   await later();
@@ -245,6 +256,8 @@ test("the end of a run leaves the files of a workflow of others whose clean-up g
   writeFileSync(files("independent", "scratch/orders.csv"), "1,tea");
   utimesSync(files("independent", "scratch"), 0, 0);
   keepSettings("tried", null, 0);
+  // A run of another version left its settings in another form.
+  records.set("run-settings/previous", { language: "English" });
   const brief = await inputFile("tried", "Review it.").run();
   await later();
   assert.deepEqual([existsSync(brief), readFileSync(files("independent", "scratch/orders.csv"), "utf8")], [false, "1,tea"]);
@@ -283,9 +296,23 @@ test("the end of a run leaves what others put among its files, under any name, a
   assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it did not make: /);
   for (const path of theirs) assert.ok(said.mock.calls[0].arguments[0].includes(path));
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/shared/")), []);
-  // The same where the run has nothing of its own left there.
+  // The same where somebody moved what the run made away and put something of theirs in its place.
+  const file = await inputFile("shared", "Review it.").run();
+  const folders = [await workingCopy("shared", "evidence").run(), await workingCopy("shared", "evidence").run()];
+  await discardCopy("shared", folders[1]).run();
+  assert.ok(!existsSync(folders[1]));
+  assert.equal([...records.keys()].filter((key) => key.startsWith("scratch/shared/evidence-")).length, 1);
+  for (const path of [file, folders[0]]) renameSync(path, `${path}-moved`);
+  for (const [i, path] of [file, ...folders].entries()) {
+    git(shop.path, "worktree", "add", "-qb", `replaced${i}`, path);
+    writeFileSync(join(path, "notes"), "editing");
+    theirs.push(path);
+  }
   await finishWork({ id: "shared", outcome: "completed" }).run();
-  assert.deepEqual(theirs.map((path) => existsSync(join(path, "notes"))), [true, true, true]);
+  assert.deepEqual(theirs.filter((path) => !existsSync(join(path, "notes"))), []);
+  // And where the run has nothing of its own left there.
+  await finishWork({ id: "shared", outcome: "completed" }).run();
+  assert.deepEqual(theirs.filter((path) => !existsSync(join(path, "notes"))), []);
 });
 
 test("the copy goes also where Git links worktrees by relative paths", async () => {

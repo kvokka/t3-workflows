@@ -1,10 +1,10 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
 // of the run that writes, whose key signs it.
 import { identityOf } from "../settings/run.mjs";
-import { comment } from "./comments.mjs";
+import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue } from "./markers.mjs";
-import { beginIssue, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
+import { begunAmong, begunIssue, beginIssue, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
 import { beginningLine, withoutBeginning } from "./proven.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
@@ -36,12 +36,12 @@ export const readRequest = (cwd, url) =>
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
-// The issue of the repository of `cwd` that a run made under `mark`, by the rule of `issueAmong`. T3's store knows its
+// The issue of the repository of `cwd` that a run made under `mark`, by the rules of proven.mjs. T3's store knows its
 // address, also when people changed the text. Otherwise its absence allows the caller to open one, so only the whole list
 // may say so: a search lags behind, and the newest page can be full of others' issues.
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
-    nodes { url title body viewerDidAuthor } pageInfo { hasNextPage endCursor } } } }`;
+    nodes { url title body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
 export const lookForIssue = (cwd, mark, identity) =>
   Effect.gen(function* () {
     const { target } = yield* originOf(cwd);
@@ -56,13 +56,15 @@ export const lookForIssue = (cwd, mark, identity) =>
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUES}`, "-F", "owner={owner}", "-F", "name={repo}",
         ...(cursor ? ["-f", `cursor=${cursor}`] : []));
       const { nodes, pageInfo } = data.repository.issues;
-      issues.push(...nodes.filter((issue) => issue.viewerDidAuthor));
+      const issue = yield* madeAmong(nodes, mark, identity);
+      if (issue) return { issue };
+      issues.push(...nodes.filter(({ viewerDidAuthor }) => viewerDidAuthor));
       if (!pageInfo.hasNextPage) break;
       cursor = pageInfo.endCursor;
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
       seen.add(cursor);
     }
-    return yield* madeAmong(issues, target, mark, identity);
+    return yield* begunAmong(issues, target, mark);
   });
 export const foundIssue = (...args) => Effect.flatMap(lookForIssue(...args), ({ issue, unsure }) => unsure ? Effect.fail(new Error(unsure)) : Effect.succeed(issue));
 // The issue a run made under `mark`, or a new one.
@@ -75,11 +77,11 @@ const issueUnder = (run, cwd, mark, title, body) =>
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text, viewerDidAuthor: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
-// issue gets it with an edit.
+// issue gets it with an edit, which also takes out the word it was created with.
 const written = (run, cwd, held, mark, title, text) =>
   Effect.gen(function* () {
     yield* noteIssue(held.url, mark);
-    const body = yield* signedIssue(run, held.url, held.body, withoutBeginning(text), mark);
+    const body = yield* signedIssue(run, held.url, held.body, text, mark);
     if (held.title !== title || held.body.trim() !== body.trim()) yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
     return { ...held, title, body, mark };
   });
@@ -87,8 +89,10 @@ const written = (run, cwd, held, mark, title, text) =>
 // and text stays.
 export const ownIssue = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
-    const held = yield* issueUnder(run, cwd, mark, title, body);
-    return yield* written(run, cwd, held, mark, held.title, held.body);
+    const { url } = yield* issueUnder(run, cwd, mark, title, body);
+    const word = yield* begunIssue((yield* originOf(cwd)).target, mark);
+    const now = yield* resource(cwd, ISSUE, url);
+    return yield* written(run, cwd, now, mark, now.title, word ? withoutBeginning(now.body, word) : now.body);
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
@@ -161,18 +165,26 @@ export const blockedBy = (cwd, issue, blockers) =>
     return missing.length;
   });
 
-// An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned".
+// An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned". A
+// repeated step closes no issue that a person opened again since the comment.
+const STATE = "query($url: URI!) { resource(url: $url) { ... on Issue { url state stateReason } } }";
 export const close = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
-    const said = yield* comment(run, cwd, issue, mark, body);
+    const said = yield* commented(run, cwd, issue, mark);
+    if (said) {
+      const { state, stateReason } = yield* resource(cwd, STATE, issue);
+      if (state === "CLOSED" || stateReason === "REOPENED") return said;
+    }
+    const told = said ?? (yield* comment(run, cwd, issue, mark, body));
     yield* gh(cwd, "issue", "close", issue, "--reason", reason);
-    return said;
+    return told;
   });
 
 // Report the end of a run and close only the open tasks that its epic made.
 export const abandon = (run, cwd, issue, mark, epic, text) =>
+  Effect.andThen(comment(run, cwd, issue, mark, text), closeTasks(run, cwd, issue, mark, epic, text));
+export const closeTasks = (run, cwd, issue, mark, epic, text) =>
   Effect.gen(function* () {
-    yield* comment(run, cwd, issue, mark, text);
     const identity = yield* identityOf(run);
     const closed = [];
     for (const part of yield* partsOf(cwd, issue)) {

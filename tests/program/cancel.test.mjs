@@ -2,7 +2,7 @@
 // reservation it made first, cancelled, and cleaned up before the reservation goes. Nothing else is touched.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import { keep, startedBy } from "../support/records.mjs";
+import { childOf, keep, startedBy } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records } from "../support/runtime.mjs";
 
@@ -10,7 +10,8 @@ const { default: program } = await import("../../workflows/program.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 const { buildOf } = await import("../../workflows/src/program/build.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { child } = await import("../../workflows/src/runs/runs.mjs");
+const { plainKey } = await import("../../workflows/src/engine/keys.mjs");
+const { child, startedRuns } = await import("../../workflows/src/runs/runs.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const { repo, cleanup: removeFiles } = sandbox("cancel");
@@ -31,7 +32,7 @@ commands.on = (file, args) => {
 const interrupted = fakeStep((name, _, body) => /^(loop|epic)-1$/.test(name) ? Effect.fail(new Error("wait interrupted")) : body);
 Object.assign(T3, {
   start: fakeStart(({ name: workflow }, input, options) => {
-    assert.deepEqual([input.parent.run, input.parent.key, options.key], [parent, key, key]);
+    assert.deepEqual([input.parent.run, input.parent.key, options.key], [parent, options.unique, key]);
     active = { id: "mine", workflow, key, endedAt: null, status: "running" };
     if (lost) throw new Error("reply lost");
     return { runId: active.id };
@@ -40,7 +41,7 @@ Object.assign(T3, {
     if (workflow === "program") return [];
     if (!active) return [{ id: "foreign", workflow, key: "p/m1.2", endedAt: null }];
     assert.equal(workflow, active.workflow);
-    assert.equal(keyPrefix, key);
+    assert.ok(key.startsWith(keyPrefix) || keyPrefix.startsWith(key));
     return [{ ...active, id: "foreign", key: "p/m1.2" }, active];
   }),
   cancel: (id) => Effect.sync(() => {
@@ -49,6 +50,7 @@ Object.assign(T3, {
     Object.assign(active, { endedAt: "now", status: "cancelled" });
   }),
 });
+const { start } = T3;
 // Each scenario has a program branch of its own, no run yet and an empty store.
 beforeEach(() => {
   project = repo(`product${++scenarios}`, { branch: "program/p" });
@@ -72,37 +74,40 @@ for (const workflow of ["epic", "review-loop"]) for (const reply of ["given", "l
       milestone: { task: "Pay", title: "Buy", heads: { platform: git(project, "rev-parse", "program/p") } }, prompts: { task: "{{task}}" },
     });
     await assert.rejects(build("").run(), lost ? /reply lost/ : /wait interrupted/);
-    const slot = `children/${workflow}/${key}`;
-    assert.deepEqual(records.get(slot), { workflow, key, parent, id: lost ? null : "mine" });
-    const other = `${slot}.2`;
+    const slot = childOf(workflow, key);
+    assert.deepEqual({ ...slot, key: plainKey(slot.key) }, { workflow, key, parent, id: lost ? null : "mine" });
+    const other = `children/${workflow}/${key}.2`;
     records.set(other, { workflow, key: "p/m1.2", parent: "another", id: "foreign" });
     cleanup = "failed";
     await assert.rejects(finish(), /Cleanup failed.*mine/);
-    assert.ok(records.has(slot));
+    assert.ok(childOf(workflow, key));
     cleanup = "completed";
     await finish();
     await finish();
     assert.deepEqual(calls, ["mine", "failed", "completed"]);
-    assert.equal(records.has(slot), false);
+    assert.equal(childOf(workflow, key), undefined);
     assert.equal(records.get(other).id, "foreign");
   });
 
-test("a run somebody else started with the same key is neither taken over nor cancelled", async () => {
-  active = { id: "earlier", workflow: "epic", key, endedAt: null, status: "running" };
-  await assert.rejects(startEpic(), /already run earlier/);
-  assert.equal(records.has(`children/epic/${key}`), false);
+test("a run somebody else started with the same key is neither taken over nor cancelled, before the start and after a lost request", async () => {
+  const earlier = { id: "earlier", workflow: "epic", key, endedAt: null, status: "running" };
+  active = earlier;
+  T3.start = () => Effect.fail(new Error("request lost"));
+  await assert.rejects(startEpic(), /request lost/);
   await finish();
-  assert.deepEqual(calls, []);
-  assert.equal(active.endedAt, null);
+  assert.deepEqual([calls, earlier.endedAt, childOf("epic", key)], [[], null, undefined]);
+  // Nor does that key make it a build of the program from then on.
+  assert.deepEqual(await startedRuns("epic", key).run(), []);
+  T3.start = start;
 });
 
 test("a replay after a lost reply to the start finds the same run and starts no second one", async () => {
   lost = true;
   await assert.rejects(startEpic(), /reply lost/);
-  assert.equal(records.get(`children/epic/${key}`).id, null);
+  assert.equal(childOf("epic", key).id, null);
   lost = false;
   await assert.rejects(startEpic(), /wait interrupted/);
-  assert.equal(records.get(`children/epic/${key}`).id, "mine");
+  assert.equal(childOf("epic", key).id, "mine");
   // From here on no start is sent: the one that would lose its reply again never happens.
   lost = true;
   await assert.rejects(startEpic(), /wait interrupted/);
@@ -125,7 +130,7 @@ test("a child whose parent lost the reply to its start waits, and takes the chec
     }
   });
   T3.step = fakeStep((name, options, body) => name === "ci-command" ? Effect.fail(new Error("setup completed")) : interrupted(name, options, body));
-  const handed = { ...work, parent: { ...work.parent, run: parent, key, tag: "m1" } };
+  const handed = { ...work, parent: { ...work.parent, run: parent, key: childOf("review-loop", key).key, tag: "m1" } };
   await assert.rejects(loop.body(handed, { id: "mine" }).run(), /setup completed/);
   assert.equal(waits, 3);
   assert.deepEqual(records.get(`worktrees${project}`), [parent, "mine"]);

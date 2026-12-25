@@ -15,7 +15,7 @@ import { PLATFORM } from "../project/platform.mjs";
 import { onBranch, verifyTree } from "../runs/ownership.mjs";
 import { switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
-import { checkMap, home } from "./places.mjs";
+import { checkMap, home, verifyOwn } from "./places.mjs";
 import { publishHeads, verifyHeads } from "./publish.mjs";
 import { addresses, printed, quoted, standDown, standHeads, standUp } from "./stack.mjs";
 import { keepOwed, settledAt } from "./told.mjs";
@@ -73,6 +73,7 @@ const candidates = (places, branch, epic, merging) =>
       const path = places[repo];
       if (!path) return yield* Effect.fail(new Error(`Missing the worktree for ${repo}`));
       yield* verifyTree(project, path);
+      yield* verifyOwn(path, branch);
       const current = yield* tree(path);
       const switched = merging && current.branch === branch;
       if (current.dirty || (!switched && current.branch !== epic.branch))
@@ -108,6 +109,7 @@ const homeAll = ({ input, setup, branch, stored }) =>
     for (const [repo, worktree] of Object.entries(setup.places)) {
       const project = repo === PLATFORM ? input.project : setup.repos[repo];
       yield* verifyTree(project, worktree);
+      yield* verifyOwn(worktree, branch);
       const current = yield* tree(worktree);
       if (current.branch === branch && !current.dirty) continue;
       const saved = stored.repos.find((r) => r.repo === repo);
