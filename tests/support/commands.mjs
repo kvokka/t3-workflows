@@ -51,6 +51,7 @@ commands.gh = (args) => {
     if (editing) return Object.assign(said, editing), { data: { r0: { subject: { id: said.id, body: said.body }, reaction: { content: "EYES" } } } };
     return { data: { r0: { subject: { id: said.id, body: said.body }, reaction: { content: "EYES" } } } };
   }
+  if (line.includes("REOPENED_EVENT")) return { data: { resource: { state: part.state, timelineItems: { filteredCount: 0 } } } };
   if (line.startsWith("api graphql")) return { data: { resource: { ...stage.issue, url: URL } } };
   return failed(`unexpected: gh ${line}`);
 };

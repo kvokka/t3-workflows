@@ -8,9 +8,8 @@ import { madeHere } from "../github/proof.mjs";
 import { sameIssue } from "../github/proven.mjs";
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
-import { hostIn } from "../project/platform.mjs";
 import { identityOf, issueGiven } from "../settings/run.mjs";
-import { astray, ownMark, switched } from "./home.mjs";
+import { astray, homeless, ownMark, switched } from "./home.mjs";
 import { ProgramInput, tagOf } from "./keys.mjs";
 import { isAbsolute } from "node:path";
 
@@ -41,24 +40,24 @@ const History = Schema.Struct({ url: Schema.optional(Schema.String) });
 const history = (id) => T3.store.entry(`program/${id}/issue`, History);
 
 // Which runs of the program `id` report to one of `issues`: `here(run)` for one by its id. `own`: the same for the issue this
-// T3 keeps for the program, null where it keeps none. An id proves nothing: another T3 can have given it as well, and a
-// person can start a program under any.
+// T3 keeps for the program, null where it keeps none. `elsewhere(run)`: whether it is known to report to another one. An id
+// proves nothing: another T3 can have given it as well, and a person can start a program under any.
 export const reportersTo = (id, issues) => Effect.gen(function* () {
   const saved = Option.getOrNull(yield* history(id).get)?.url;
   const among = (address) => issues.some((issue) => sameIssue(issue, address));
   let own = saved ? among(saved) : null;
   // The program of this T3 has opened its issue and stopped before it recorded that.
   if (!saved) for (const issue of issues) if ((yield* madeHere(issue)) === ownMark(id)) own = true;
-  return { own, here: (run) => Effect.map(issueGiven(run), (given) => given ? among(given) : own === true) };
+  const by = (known, unknown) => (run) => Effect.map(issueGiven(run), (given) => given ? known(among(given)) : unknown);
+  return { own, here: by((yes) => yes, own === true), elsewhere: by((yes) => !yes, own === false) };
 });
 // The same for a command on `url`: for that issue and those above it now, as a milestone and a member's issue have the
 // program's. What this T3 made and a person has detached since leads nowhere.
 export const reporters = (cwd, id, url) => Effect.flatMap(upFrom(cwd, url), (issues) => reportersTo(id, issues));
 
-const onGitHub = (cwd) => Effect.gen(function* () {
-  if (!(yield* git(cwd, "remote")).split("\n").includes("origin")) return false;
-  const host = hostIn(yield* git(cwd, "remote", "get-url", "origin"));
-  return host === "github.com" || host === "ssh.github.com" || (!!host && host === process.env.GH_HOST);
+const originAt = (cwd) => Effect.gen(function* () {
+  if (!(yield* git(cwd, "remote")).split("\n").includes("origin")) return "";
+  return yield* git(cwd, "remote", "get-url", "origin");
 });
 
 // `astray` by what this T3 knows.
@@ -76,12 +75,13 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
   if (why) return yield* T3.stop(why);
   yield* T3.tags([tagOf(id)]);
   const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, issue, settings.commands.identity)) : null;
-  // null: the program has nowhere to report, so nothing is pinned.
-  const pinned = yield* step("history", { returns: Schema.NullOr(History) }, Effect.gen(function* () {
+  // A text: the program has nowhere to report, so nothing is pinned.
+  const pinned = yield* step("history", { returns: Schema.Union([Schema.String, History]) }, Effect.gen(function* () {
     const entry = history(id);
     let saved = yield* entry.get;
     if (Option.isNone(saved)) {
-      if (!supplied && !(yield* onGitHub(project))) return null;
+      const nowhere = supplied ? null : homeless(yield* originAt(project), project);
+      if (nowhere) return nowhere;
       saved = yield* entry.update((current) => Option.getOrNull(current) ?? (supplied ? { url: supplied.url } : {}));
     }
     // An earlier run was about to look for the issue of the program, and this one was given it.
@@ -89,8 +89,7 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
       saved = yield* entry.update((current) => Option.getOrNull(current)?.url ? current.value : { url: supplied.url });
     return saved.value;
   }));
-  if (pinned === null)
-    return yield* T3.stop(`A program reports to an issue on GitHub, and ${project} has no GitHub origin. Give it one, then start the program again.`);
+  if (typeof pinned === "string") return yield* T3.stop(pinned);
   const { url } = pinned;
   // Another run of the program was faster, or an earlier one was about to look for an issue.
   const other = supplied && switched({ id, issue: supplied, kept: pinned });
@@ -98,7 +97,12 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
   if (!input.chain && tooLarge(ProgramInput, input, settings))
     return yield* rejectSize("program", input, url, run);
   if (supplied) return supplied;
-  if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url, settings.commands.identity));
+  if (url) {
+    const read = yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url, settings.commands.identity));
+    // GitHub leads the address of a moved issue to its new place.
+    const moved = switched({ id, issue: read, kept: pinned });
+    return moved ? yield* T3.stop(moved) : read;
+  }
   // The step may have saved the URL but lost its journal result. A second run of the program can get here before it learns
   // that this one works, so one run at a time looks for the issue and opens it.
   return yield* T3.within("program-issue", { limit: 1 }, step("issue", { returns: Issue }, Effect.gen(function* () {

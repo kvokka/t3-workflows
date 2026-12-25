@@ -90,6 +90,35 @@ for (const kind of Object.keys(kinds)) {
     assert.deepEqual([made().title, made().body], ["Work", `Build another one${foot}`]);
   });
 
+  test(`${kind}: what a person writes stays wherever the store failed on the way`, async () => {
+    const { set, delete: remove } = records;
+    try {
+      for (let at = 1; ; at++) {
+        const { hub, put, foot, made } = started(kind);
+        let touched = false, writes = 0;
+        hub.on = (args, go) => {
+          const answer = go();
+          if (args[1] === "create") touch(hub, made()), touched = true;
+          return answer;
+        };
+        const fail = (go) => (...args) => {
+          if (touched && ++writes === at) throw new Error("store unavailable");
+          return go.apply(records, args);
+        };
+        Object.assign(records, { set: fail(set), delete: fail(remove) });
+        const cut = await put().then(() => false, ({ message }) => assert.equal(message, "store unavailable") ?? true);
+        delete records.set;
+        delete records.delete;
+        for (let again = 0; again < 2; again++) await put();
+        assert.deepEqual([made().title, made().body], ["My title", `My edit\nBuild it${foot}`], `write ${at}`);
+        if (!cut) return assert.ok(at > 1);
+      }
+    } finally {
+      delete records.set;
+      delete records.delete;
+    }
+  });
+
   test(`${kind}: where somebody deleted a text from the history, or wrote more than GitHub shows, the words of people stay`, async () => {
     for (const change of [
       (place) => { place.texts.at(-1).deletedAt = "now"; place.texts.at(-1).diff = null; },
@@ -105,6 +134,20 @@ for (const kind of Object.keys(kinds)) {
     }
   });
 }
+
+test("another pull request of the same branch gets the text of the run, also when somebody opened it with their own", async () => {
+  const { hub, put, made } = started("pull");
+  await put();
+  const [first] = hub.pulls;
+  first.state = "CLOSED";
+  hub.pulls.unshift({ ...first, url: `${hub.url}/pull/90`, state: "OPEN", title: "Mine", body: "My draft", created: "My draft", texts: [], titles: [] });
+  assert.equal(await put(), `${hub.url}/pull/90`);
+  assert.deepEqual([hub.pulls[0].title, hub.pulls[0].body], ["Work", "Build it"]);
+  hub.rewrite(hub.pulls[0].url, "Mine again");
+  await put();
+  assert.equal(hub.pulls[0].body, "Mine again");
+  assert.throws(made);
+});
 
 test("what a person writes into a new task stays also when the run knows the task already and still has to edit it", async () => {
   for (const cut of ["parent,id", "addSubIssue(", "issue edit"])

@@ -46,7 +46,8 @@ const closure = (cwd, id, milestone, identity) =>
     };
     const body = (yield* ownComments(cwd, url, identity, milestone.comments)).findLast(closing);
     if (!body && stateReason === "NOT_PLANNED") return { closed: "", heads: [], fell: false, rest: null };
-    const invalid = new Error(`Cannot verify the accepted commits of milestone ${n}: ${url}. Check its closing comment or reopen the milestone.`);
+    // `reopen`: what a person has to open again.
+    const invalid = Object.assign(new Error(`Cannot verify the accepted commits of milestone ${n}: ${url}. Check its closing comment or reopen the milestone.`), { reopen: url });
     if (!body) return yield* Effect.fail(invalid);
     const { record: encoded } = milestoneMark(body, id);
     const proof = yield* Effect.try({

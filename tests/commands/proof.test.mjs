@@ -138,6 +138,41 @@ test("a command on an issue that somebody detached reaches neither the program n
       }
 });
 
+test("a command that waits while somebody detaches its issue touches neither the program nor the epic any more, and says so", async () => {
+  const program = "https://github.com/o/shop/issues/9";
+  for (const [body, runs, seed, steps] of [
+    [mark("program", id, "m4"), live, {}, { "/t3 stop!": ["stop", "cancel"], "/t3 stop": ["stop"], "/t3 resume": ["no-stop", "wake-e1"] }],
+    [mark("epic", "e1", "api"), () => [run("epic", "e1", { status: "paused" })], { "run-settings/e1": given(program) }, { "/t3 stop!": ["cancel"], "/t3 resume": ["wake-e1"] }],
+  ])
+    for (const [command, names] of Object.entries(steps))
+      for (const [i, paused] of names.entries()) {
+        scene(at({ ...made(`Sell things.\n\n${body}`), parent: { url: program } }), runs(), { homes: { [id]: { url: program } } });
+        await assert.rejects(on(command, { seed, step: pausedAt(paused, () => { stage.issue.parent = null; }) }), /stopped: Somebody detached this issue from the/);
+        const what = `${command} at ${paused}`;
+        // What had taken effect before stays, and the reply tells it.
+        assert.deepEqual([acts(), stops()], [[], i ? ["program-stops/r2"] : []], what);
+        assert.match(replies()[0], i ? /has no effect there\. Nothing started\. The program `a1b2c3d4` (?:starts no other milestone|goes on after its milestone)/ : /has no effect there\. Nothing started\.$/m, what);
+      }
+});
+
+test("a hard stop that waited cuts nothing off after a newer command decided about the run, and one that stands already goes through", async () => {
+  const slot = `github-commands/${encodeURIComponent(URL)}`;
+  const woken = { command: 8, url: null, hard: false };
+  const epic = () => at(made("Sell things.", false), [made(mark("epic", "e1", "started", "e1"))]);
+  for (const [paused, issue, runs, newer, cut] of [
+    // The newer command came to the same issue, or to another one of the program.
+    ["stop", issueOf, live, { [slot]: 8, "program-stops/r2": woken }, []], ["stop", issueOf, live, { "program-stops/r2": woken }, []], ["stop", issueOf, live, { [slot]: 8 }, []],
+    ["cancel", issueOf, live, { [slot]: 8 }, [["cancel", "r2"], ["cancel", "e1"]]],
+    ["cancel", epic, () => [run("epic", "e1")], { [slot]: 8 }, []], ["cancel", epic, () => [run("epic", "e1")], {}, [["cancel", "e1"]]],
+  ]) {
+    scene(issue(), runs());
+    const going = on("/t3 stop!", { step: pausedAt(paused, () => { for (const [key, value] of Object.entries(newer)) records.set(key, value); }) });
+    if (cut.length) await going;
+    else await assert.rejects(going, /skipped: superseded by another command/);
+    assert.deepEqual([acts(), records.get("program-stops/r2")?.hard], [cut, paused === "cancel" && issue === issueOf ? true : newer["program-stops/r2"]?.hard], `${paused} ${JSON.stringify(newer)}`);
+  }
+});
+
 test("the key of an epic directs no command to a program: only an epic that a run of the program started stands for it", async () => {
   // A comment of the workflow on the issue says that the epic `e1` started there. A program of the same server is at work too.
   const own = () => at(made("Sell things.", false), [made(mark("epic", "e1", "started", "e1"))]);

@@ -104,14 +104,14 @@ export const createdText = ({ body, lastEditedAt, includesCreatedEdit, userConte
   const first = userContentEdits.nodes[0];
   return includesCreatedEdit && first && !first.deletedAt ? first.diff ?? "" : null;
 };
-// The issues among `issues` whose first text `pendingIssue` needs beside the present one.
-export const editedSince = (issues, begun) =>
-  begun ? issues.filter((issue) => issue.viewerDidAuthor && issue.lastEditedAt && numberOf(issue) > begun.after) : [];
+// The issues among `issues` whose first text `pendingIssue` needs beside the present one. Whose they are says nothing: the
+// workflows can have got another account since the creation.
+export const editedSince = (issues, begun) => begun ? issues.filter((issue) => issue.lastEditedAt && numberOf(issue) > begun.after) : [];
 // The oldest issue that was created with the word of `begun` (`found`), with that text, and those before it whose first text
 // GitHub no longer shows (`hidden`). `first`: as for `pendingIssue`.
 const begunAt = (issues, begun, first) => {
   const textOf = (issue) => issue.lastEditedAt ? first.get(issue.url) ?? null : issue.body;
-  const later = issues.filter((issue) => issue.viewerDidAuthor && numberOf(issue) > begun.after).sort((a, b) => numberOf(a) - numberOf(b));
+  const later = issues.filter((issue) => numberOf(issue) > begun.after).sort((a, b) => numberOf(a) - numberOf(b));
   const at = later.findIndex((issue) => textOf(issue)?.split(/\r?\n/).includes(beginningLine(begun.word)));
   const found = later[at];
   return { found, created: found && textOf(found), hidden: later.slice(0, at < 0 ? later.length : at).filter((issue) => textOf(issue) === null) };
@@ -123,26 +123,36 @@ const unseen = (issues, begun, found) => {
   for (let n = begun.after + 1; n < numberOf(found); n++) if (!seen.has(n)) numbers.push(n);
   return numbers;
 };
-// The queries that tell which of these numbers belong to something else than an issue. `othersIn` reads each answer. GitHub
-// finds a pull request also by the address of an issue. A discussion has no such address, so the newest ones are listed.
+// Asks which of these numbers belong to something else than an issue: gives one query after the other, takes the data of each
+// answer, and returns those numbers. GitHub finds a pull request also by the address of an issue. A discussion has no such
+// address, so the list of them is read back to the first number in question.
 const AT_ONCE = 100;
-export const unseenBefore = (issues, begun, first) => {
+export const othersBefore = function* (issues, begun, first) {
   const { found } = begun ? begunAt(issues, begun, first) : {};
-  const numbers = found ? unseen(issues, begun, found) : [];
+  const left = new Set(found ? unseen(issues, begun, found) : []);
+  const others = [];
+  const take = (numbers) => { for (const n of numbers) if (left.delete(n)) others.push(n); };
   const site = found?.url.slice(0, found.url.lastIndexOf("/") + 1);
-  return Array.from({ length: Math.ceil(numbers.length / AT_ONCE) }, (_, i) =>
-    `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
-      discussions(first: ${AT_ONCE}, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number } } }
-      ${numbers.slice(i * AT_ONCE, (i + 1) * AT_ONCE).map((n) => `n${n}: resource(url: ${JSON.stringify(site + n)}) { __typename }`).join(" ")} }`);
+  const numbers = [...left];
+  for (let i = 0; i < numbers.length; i += AT_ONCE) {
+    const some = numbers.slice(i, i + AT_ONCE);
+    const at = yield `query { ${some.map((n) => `n${n}: resource(url: ${JSON.stringify(site + n)}) { __typename }`).join(" ")} }`;
+    take(some.filter((n) => at[`n${n}`]?.__typename === "PullRequest"));
+  }
+  for (let cursor; left.size; ) {
+    const { repository: { discussions: { nodes, pageInfo } } } = yield `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+      discussions(first: ${AT_ONCE}, ${cursor ? `after: ${JSON.stringify(cursor)}, ` : ""}orderBy: {field: CREATED_AT, direction: DESC}) {
+        nodes { number } pageInfo { hasNextPage endCursor } } } }`;
+    take(nodes.map(({ number }) => number));
+    if (!pageInfo.hasNextPage || !pageInfo.endCursor || pageInfo.endCursor === cursor || nodes.some(({ number }) => number < numbers[0])) break;
+    cursor = pageInfo.endCursor;
+  }
+  return others;
 };
-export const othersIn = ({ repository, ...numbered }) => [
-  ...repository.discussions.nodes.map(({ number }) => number),
-  ...Object.entries(numbered).flatMap(([name, at]) => at?.__typename === "PullRequest" ? [Number(name.slice(1))] : []),
-];
 // The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue, created }`
 // with the text it was created with, or nothing where no run made it. `begun`: what the store has of that creation. `first`:
 // the first text of each issue of `editedSince` by its address, "" for one that a run made under another marker. `others`:
-// the numbers of what is no issue (`unseenBefore`).
+// the numbers of what is no issue (`othersBefore`).
 //
 // Nobody knows the word before the issue is there, so the oldest issue created with it is the run's, whatever people made of
 // its text since. A copy follows it, and can be all that is left once somebody deleted the issue. So GitHub has to show

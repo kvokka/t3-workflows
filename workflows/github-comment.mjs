@@ -17,7 +17,7 @@ import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved
 import { trustedIn } from "./src/github/trust.mjs";
 import { reporters } from "./src/program/issue.mjs";
 import { MILESTONE_KEY, ProgramInput } from "./src/program/keys.mjs";
-import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./src/program/stop.mjs";
+import { afterResume, includeSuccessors, inTime, programRuns, setStop, stopNow } from "./src/program/stop.mjs";
 import { membersAt } from "./src/project/platform.mjs";
 import { checkPrograms } from "./src/project/programs.mjs";
 import { release } from "./src/runs/ownership.mjs";
@@ -134,18 +134,26 @@ export default workflow(
       // What speaks against an act at that moment, null for nothing: the command no longer stands (`ended`), or the issue no
       // longer makes the request that the act is for (`told`). `request`: `{ text }` as it was read, without a text for a run
       // that goes on, and undefined where the writer of the command gives the task.
-      const against = (request) => Effect.gen(function* () {
+      // `target`: what the command acts on, as `Target`. Somebody can have detached the issue from it since.
+      const against = (request, target) => Effect.gen(function* () {
         const ended = yield* refusalOf(project, repo, said);
         if (ended) return { ended };
-        const told = request && (yield* requestRefusal(project, said.issue, request.text));
+        const told = request ? yield* requestRefusal(project, said.issue, request.text) : target && (yield* detached(target));
         return told ? { told } : null;
+      });
+      // A run that the issue itself names as started there needs no issue above it.
+      const detached = ({ found, live }) => found.started ? Effect.succeed(null) : Effect.gen(function* () {
+        const { elsewhere } = yield* reporters(project, found.id, said.issue);
+        for (const id of live) if (yield* elsewhere(id))
+          return `Somebody detached this issue from the ${found.workflow} \`${found.id}\` after the command was read, so the command has no effect there.`;
+        return null;
       });
       // What a command does, it does as it was read and for people the project trusts at that moment, a word on GitHub
       // included. After a no it ends, which frees the issue for the next command. `advice`: what the writer can do about the
       // request.
-      const act = (name, returns, action, { request, advice } = {}) => Effect.gen(function* () {
+      const act = (name, returns, action, { request, target, advice } = {}) => Effect.gen(function* () {
         const done = yield* at(name, { returns: S.Struct({ ended: S.optional(S.String), told: S.optional(S.String), value: S.optional(returns) }) },
-          Effect.flatMap(against(request), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
+          Effect.flatMap(against(request, target), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
         return done.ended ?? done.told ? yield* refused(done, advice, `${name}/reply`) : done.value;
       });
       // The end after a no. Whoever reads the issue learns of what the command has done before, also when its writer lost the
@@ -168,7 +176,7 @@ export default workflow(
 
       const going = command === "resume";
       const superseded = () => skip("superseded by another command on this issue or program");
-      const apply = (name, action) => act(name, S.NullOr(S.Boolean), current(said, action));
+      const apply = (name, action, target) => act(name, S.NullOr(S.Boolean), current(said, action), { target });
       const admission = yield* act("reserve", Admission, admit(said, run.id, `github/${said.node}`, command));
       if (!admission) return yield* superseded();
       const { busy, held, key } = admission;
@@ -188,23 +196,27 @@ export default workflow(
       if (!asked) return yield* (prevent ? report("Stopped the pending command on this issue.") : superseded());
       const { saved, found, live, chains, epics, outcome, taken } = asked;
       const ofProgram = found?.workflow === PROGRAM;
+      const target = found && { found, live };
       if (stopping) {
         if (live.length === 0) return yield* (prevent ? report("Stopped the pending command on this issue.") : answer("Nothing runs on this issue."));
         if (command === "stop!") {
           // Once identified, the chain and its successors stay stopped even
           // if a duplicate start arrives during cancellation.
           if (ofProgram) {
-            yield* act("stop", S.Void, hardStop(chains, said.url));
+            if (!(yield* act("stop", S.Boolean, stopNow(chains, said, current(said, Effect.succeed(true))), { target }))) return yield* superseded();
             took = `The program \`${found.id}\` starts no other milestone. Write \`/t3 stop!\` again to cut off what still runs.`;
           }
-          // The cancelled run tells its issue itself (`onEnd`).
-          return yield* act("cancel", S.Void, Effect.gen(function* () {
+          // The cancelled run tells its issue itself (`onEnd`). The stop of a program stands by now, whatever command came later.
+          const cut = Effect.gen(function* () {
             const targets = ofProgram ? yield* includeSuccessors(found.id, chains, live) : live;
             for (const id of yield* runTree(targets)) yield* T3.cancel(id, `The owner stopped it: ${said.url}`);
-          }));
+            return true;
+          });
+          if (!(yield* (ofProgram ? act("cancel", S.Boolean, cut, { target }) : apply("cancel", cut, target)))) return yield* superseded();
+          return;
         }
         if (!ofProgram) return yield* answer(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
-        if (!(yield* apply("stop", setStop(chains, said, true)))) return yield* superseded();
+        if (!(yield* apply("stop", setStop(chains, said, true), target))) return yield* superseded();
         return yield* report(`The program \`${found.id}\` ends once its milestone is merged or dropped. \`/t3 stop!\` cuts it off now, \`/t3 resume\` lets it go on.`);
       }
 
@@ -221,14 +233,14 @@ export default workflow(
           let goesOn = "";
           if (changes) return yield* answer("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
           if (ofProgram) {
-            if (!(yield* apply("no-stop", setStop(chains, said, false)))) return yield* superseded();
+            if (!(yield* apply("no-stop", setStop(chains, said, false), target))) return yield* superseded();
             took = goesOn = `The program \`${found.id}\` goes on after its milestone.`;
           }
           if (stuck.paused.length === 0)
             return yield* (ofProgram ? report : answer)(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
           const resumed = [], changed = [];
           for (const pause of stuck.paused) {
-            const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause));
+            const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause), target);
             if (woke === null) return yield* superseded();
             (woke ? resumed : changed).push(`\`t3 workflow show ${pause.id}\``);
             if (woke) took = `${goesOn} ▶️ The step that failed runs again: ${resumed.join(", ")} says which.`.trim();

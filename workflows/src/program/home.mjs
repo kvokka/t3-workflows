@@ -3,10 +3,17 @@
 //
 // Plain Node: a run decides by it (issue.mjs), and so does the look before one (preflight.mjs).
 import { foreignIssue, sameIssue } from "../github/proven.mjs";
+import { hostIn } from "../project/platform.mjs";
 
 // The marker under which a run opens the program's own issue.
 export const ownMark = (id) => `<!-- t3 program ${id} -->`;
 
+// Why a program without an issue can't open one from the checkout `cwd`, whose origin is at `address`; null for no reason.
+export const homeless = (address, cwd) => {
+  const host = address && hostIn(address);
+  return host && ["github.com", "ssh.github.com", process.env.GH_HOST].includes(host) ? null
+    : `A program reports to an issue on GitHub, and ${cwd} has no GitHub origin. Give it one, then start the program again.`;
+};
 // Why the program can't go on where its input says (`given`, an address or nothing), null for no reason. This much is known
 // without GitHub. `origin`: the `owner/repository` of the checkout `cwd`.
 export const astray = ({ id, given, kept, origin, cwd }) => {

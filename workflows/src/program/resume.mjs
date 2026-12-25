@@ -40,7 +40,7 @@ export const endStuck = (id, self, issue) =>
     const pending = [];
     const { here } = yield* reportersTo(id, [issue]);
     const tagged = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
-    const early = [yield* untagged(id), ...(yield* successors(id))].filter((r) => r && !tagged.some((t) => t.id === r.id));
+    const early = [...(yield* untagged(id)), ...(yield* successors(id))].filter((r) => !tagged.some((t) => t.id === r.id));
     for (const parent of [...tagged, ...early]) {
       if (parent.id === self || !(yield* here(parent.id))) continue;
       const current = parent.endedAt === null ? (yield* showRun(parent.id)).run : parent;
@@ -137,12 +137,12 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
     const ticket = lastIssue?.url ?? null;
     const closing = Option.getOrNull(yield* closingOf(branch).get);
     const confirmed = lastIssue?.state === "CLOSED";
-    // A closed milestone without its record needs a person. Whoever opens it again on this advice wants it closed with a new one.
-    const unproven = (error) => Effect.andThen(closing && confirmed ? forgetClose(closing.ticket, closing.mark) : Effect.void, Effect.fail(error));
+    // Whoever opens the closed milestone again on the advice of an error wants it closed with a new record.
+    const unproven = (error) => Effect.andThen(closing && confirmed && error.reopen === closing.ticket ? forgetClose(closing.ticket, closing.mark) : Effect.void, Effect.fail(error));
     const previous = yield* Effect.catch(historyOf(project, issue, id, milestones, projects, latest, bodies, { self, identity }), unproven);
     if (closing) {
       if (closing.n !== n || closing.ticket !== ticket || (confirmed && previous?.record !== closing.mark))
-        return yield* unproven(new Error(`Published milestone ${closing.n} needs its original closing record. Check ${closing.ticket} and reopen it to finish delivery.`));
+        return yield* unproven(Object.assign(new Error(`Published milestone ${closing.n} needs its original closing record. Check ${closing.ticket} and reopen it to finish delivery.`), { reopen: closing.ticket }));
       yield* verifyHeads(branch, closing.repos, projects);
       return { milestone: n, attempt: 1, report: null, again: null, closing, confirmed };
     }

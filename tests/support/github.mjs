@@ -33,7 +33,7 @@ const renamed = ({ renames = [], titles = [], events = [] }) => {
   return { nodes, filteredCount: nodes.length, totalCount: nodes.length + events.length + 1, pageInfo: { hasNextPage: false } };
 };
 // What GitHub shows of all that an issue or a pull request ever said (src/github/texts.mjs).
-export const HISTORY = "filteredCount";
+export const HISTORY = "currentTitle";
 export const textsOf = (place) => ({ ...place, ...history(place), timelineItems: renamed(place) });
 
 const flag = (args, name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
@@ -124,13 +124,16 @@ export const fakeGitHub = (url) => {
       const place = hub.issues.get(variable(args, "url")) ?? hub.pulls.find((p) => p.url === variable(args, "url"));
       return { data: { resource: place ? textsOf(place) : null } };
     }
-    if (query.includes("discussions(first:")) return { data: {
-      repository: { discussions: { nodes: hub.discussions.toReversed().slice(0, 100).map((number) => ({ number })) } },
-      ...Object.fromEntries(Array.from(query.matchAll(/(n\d+): resource\(url: "([^"]+)"\)/g), ([, name, address]) => {
-        const type = hub.issues.has(address) ? "Issue" : hub.pulls.some((p) => p.url === address.replace("/issues/", "/pull/")) ? "PullRequest" : null;
-        return [name, type && { __typename: type }];
-      })),
-    } };
+    // Which kind of thing has each number, and the discussions, the newest first and at most 100 to a page.
+    if (/\bn\d+: resource\(/.test(query)) return { data: Object.fromEntries(Array.from(query.matchAll(/(n\d+): resource\(url: "([^"]+)"\)/g), ([, name, address]) => {
+      const type = hub.issues.has(address) ? "Issue" : hub.pulls.some((p) => p.url === address.replace("/issues/", "/pull/")) ? "PullRequest" : null;
+      return [name, type && { __typename: type }];
+    })) };
+    if (query.includes("discussions(first:")) {
+      const from = Number(/after: "(\d+)"/.exec(query)?.[1] ?? 0);
+      const all = hub.discussions.toSorted((a, b) => b - a).map((number) => ({ number }));
+      return { data: { repository: { discussions: { nodes: all.slice(from, from + 100), pageInfo: { hasNextPage: all.length > from + 100, endCursor: String(from + 100) } } } } };
+    }
     if (query.includes("on PullRequest")) return { data: { repository: target(), resource: hub.pulls.find((p) => p.url === variable(args, "url")) ?? null } };
     if (query.includes("addReaction")) {
       const ids = args.filter((a) => /^id\d+=/.test(a)).map((a) => a.slice(a.indexOf("=") + 1));
@@ -151,11 +154,8 @@ export const fakeGitHub = (url) => {
       return { data: { setIssueStatus: { clientMutationId: null } } };
     }
     if (query.includes("REOPENED_EVENT")) {
-      // The last 100 events, or those before the cursor.
       const { state, events } = at(variable(args, "url"));
-      const end = Number(variable(args, "cursor") ?? events.length);
-      const start = Math.max(0, end - 100);
-      return { data: { resource: { state, timelineItems: { nodes: events.slice(start, end), pageInfo: { hasPreviousPage: start > 0, startCursor: String(start) } } } } };
+      return { data: { resource: { state, timelineItems: { filteredCount: events.filter((event) => event.__typename === "ReopenedEvent").length } } } };
     }
     if (query.includes("issues(first:")) return { data: { repository: { issues: page(variable(args, "cursor")) } } };
     const issue = whole(at(variable(args, "url")));

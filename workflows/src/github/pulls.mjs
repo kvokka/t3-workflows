@@ -71,7 +71,7 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
     if (!open) {
       yield* sending(cwd, place, undefined, words, words.body);
       const url = yield* gh(cwd, "pr", "create", "--head", branch, "--base", base, "--draft", ...text);
-      yield* noteText(place, words);
+      yield* noteText(place, url, words);
       return url;
     }
     if (open.headRefOid !== head) return yield* mismatch(open.url, branch, head);
@@ -80,7 +80,7 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
       yield* sending(cwd, place, open.url, words, words.body);
       yield* gh(cwd, "pr", "edit", open.url, ...text);
     }
-    yield* noteText(place, words);
+    yield* noteText(place, open.url, words);
     return open.url;
   });
 

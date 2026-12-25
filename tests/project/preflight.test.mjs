@@ -1,6 +1,7 @@
 // The look at a program before a run goes on with it: it finds the commits and the repositories the run itself would
 // (`resumeOf`), and moves nothing while it looks.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -39,6 +40,9 @@ const product = (t) => {
     assert.doesNotMatch(line, /mutation|^issue (?:create|comment|edit|close)/);
     return args.includes("--slurp") ? [go()] : go();
   };
+  // A run asks for an address on GitHub before it opens an issue. Behind this one is the folder.
+  writeFileSync(join(dir, "ssh"), `#!/bin/sh\nexec sh -c "$(echo "$2" | sed "s#'/#'${dir}/#")"\n`, { mode: 0o755 });
+  for (const [key, value] of Object.entries({ "core.sshCommand": join(dir, "ssh"), "ssh.variant": "simple", "remote.origin.url": "ssh://git@github.com/o/shop.git" })) git(shop, "config", key, value);
   commands.on = (file, args) => file === "t3" && args.slice(0, 3).join(" ") === "workflow store list" && args[4] === "--json"
     ? [...records].filter(([key]) => key.startsWith(args[3])).map(([key, value]) => ({ key, value })) : undefined;
   const refs = () => [shop, api].map((path) => git(path, "show-ref"));
@@ -121,33 +125,36 @@ test("the look takes and refuses an issue as the run does, with the same words, 
   const { on } = hub;
   T3.stop = (reason) => Effect.fail(new Error(reason));
   t.after(() => { T3.stop = undefined; });
-  // A run asks GitHub alone, and the origin is a folder here.
-  const listed = commands.on;
-  commands.on = (file, args, options) => file === "git" && args.join(" ") === "remote get-url origin" && options.cwd === shop
-    ? "https://github.com/o/shop.git\n" : listed(file, args, options);
   const at = (n, repo = "shop") => `https://github.com/o/${repo}/issues/${n}`;
-  // GitHub knows the first one by several addresses. A run opened the second one, and the third is a copy of it.
+  // GitHub knows the first one by several addresses, and leads the one of a moved issue to its new place. A run opened the
+  // second one, and the third is a copy of it.
   const known = [`${at(1)}#issue-2345678`, at(1).replace("https://", "http://www."), at(1, "Shop")];
-  hub.on = (args, go) => on(args, known.some((address) => args.includes(`url=${address}`)) ? () => ({ data: { resource: hub.issues.get(at(1)) } }) : go);
+  hub.on = (args, go) => {
+    const from = args.find((arg) => arg.startsWith("url="))?.slice(4);
+    return on(args, known.includes(from) || from === at(7) ? () => ({ data: { resource: hub.issues.get(from === at(7) ? at(9, "api") : at(1)) } }) : go);
+  };
+  hub.issue(at(9, "api"));
   hub.issue(at(2), { body: "Goal\n\n<!-- t3 program p -->", viewerDidAuthor: true });
   hub.issue(at(3), { body: "Goal\n\n<!-- t3 program p -->", viewerDidAuthor: true, forged: true });
-  const kept = [undefined, {}, { url: at(1) }, { url: at(2) }, { url: at(9, "api") }];
-  for (const home of kept)
-    for (const issue of [undefined, at(1), ...known, at(2), at(3), at(9, "api"), `${at(1)}/x`]) {
-      const own = structuredClone([...records]);
-      const set = () => {
-        records.clear();
-        for (const [key, value] of own) records.set(key, value);
-        if (home) records.set(`${branch}/issue`, home);
-      };
-      set();
-      const looked = await look({ issue }).then(({ issue }) => issue, ({ message }) => message);
-      const ran = await programIssue({ project: shop, goal: "Sell", program: "p", issue }, "p", "Shop", "run", settingsFrom("", "settings.toml")).run()
-        .then(({ url }) => url, ({ message }) => message);
-      assert.equal(looked, ran, JSON.stringify([home, issue]));
+  const kept = [undefined, {}, { url: at(1) }, { url: at(2) }, { url: at(7) }, { url: at(9, "api") }];
+  const cases = kept.flatMap((home) => [undefined, at(1), ...known, at(2), at(3), at(9, "api"), `${at(1)}/x`].map((issue) => [home, issue]));
+  // The last two have no origin on GitHub.
+  for (const [i, [home, issue]] of [...cases, [undefined, undefined], [{}, undefined]].entries()) {
+    if (i === cases.length) git(shop, "remote", "set-url", "origin", `${shop}.git`);
+    const own = structuredClone([...records]);
+    const set = () => {
       records.clear();
       for (const [key, value] of own) records.set(key, value);
-    }
+      if (home) records.set(`${branch}/issue`, home);
+    };
+    set();
+    const looked = await look({ issue }).then(({ issue }) => issue, ({ message }) => message);
+    const ran = await programIssue({ project: shop, goal: "Sell", program: "p", issue }, "p", "Shop", "run", settingsFrom("", "settings.toml")).run()
+      .then(({ url }) => url, ({ message }) => message);
+    assert.equal(looked, ran, JSON.stringify([home, issue]));
+    records.clear();
+    for (const [key, value] of own) records.set(key, value);
+  }
 });
 
 test("the look and the run find a program's issue by the same rule: by the first text after a creation without a reply, and with a claim alone or a text that is gone both refuse", async (t) => {

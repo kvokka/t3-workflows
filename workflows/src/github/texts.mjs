@@ -6,15 +6,18 @@ import { digestOf } from "./proven.mjs";
 const S = Schema;
 
 // By the address of an issue, or of the branch of a pull request, whose address nobody knows before its creation. `words`:
-// the digest of the title and the text as the run has them. `sent` stays until GitHub has answered: the digest of the body as
-// it goes out, and how many texts and renames the place had before.
-const Given = S.Struct({ words: S.String, sent: S.optional(S.Struct({ body: S.String, texts: S.Number, renames: S.Number })) });
+// the digest of the title and the text as the run has them. `url`: the address of what has them, once it is known. A branch
+// can get another pull request. `sent` stays until GitHub has answered: the digest of the body as it goes out, and how many
+// texts and renames there were before.
+const Given = S.Struct({
+  words: S.String, url: S.optional(S.String), sent: S.optional(S.Struct({ body: S.String, texts: S.Number, renames: S.Number })),
+});
 const entry = (place) => T3.store.entry(`texts/${encodeURIComponent(place)}`, Given);
 const digest = (body) => digestOf(body.trimEnd());
 const wordsOf = ({ title, body }) => digest(`${title}\n${body}`);
 
-// The place has these words of the run, or had them before people went on with it.
-export const noteText = (place, words) => entry(place).set({ words: wordsOf(words) });
+// What is at `url` has these words of the run, or had them before people went on with it.
+export const noteText = (place, url, words) => entry(place).set({ words: wordsOf(words), url });
 // The next words of the run go out whatever they are.
 export const forgetText = (place) => entry(place).delete;
 
@@ -43,12 +46,12 @@ const arrived = ({ texts, bodies, renames, titles }, title, sent) => {
 // Whether the run still has to send `words`, `{ title, body }`, to the issue or the pull request `url`.
 export const isDue = (cwd, place, url, words) => Effect.gen(function* () {
   const known = Option.getOrNull(yield* entry(place).get);
-  if (known?.words !== wordsOf(words)) return true;
+  if (known?.words !== wordsOf(words) || (known.url && known.url !== url)) return true;
   return !!known.sent && !arrived(yield* historyOf(cwd, url), words.title, known.sent);
 });
 // To call before `words` go out, with `body` as the place gets it, and `noteText` after the answer. `url`: undefined where the
 // place is new.
 export const sending = (cwd, place, url, words, body) => Effect.gen(function* () {
   const { texts, renames } = url ? yield* historyOf(cwd, url) : { texts: 0, renames: 0 };
-  yield* entry(place).set({ words: wordsOf(words), sent: { body: digest(body), texts, renames } });
+  yield* entry(place).set({ words: wordsOf(words), ...(url && { url }), sent: { body: digest(body), texts, renames } });
 });

@@ -96,34 +96,33 @@ test("an issue that a person opens again on the advice of a run closes with a ne
   assert.deepEqual([issue.state, issue.comments[1].body], ["CLOSED", `Done\n\n${end}`]);
 });
 
-test("a close repeated after any number of later comments looks back to its own one, and closes nothing where GitHub does not show it", async () => {
-  const done = marker("epic", "abc", "end", "passed");
-  for (const later of [0, 98, 99, 100, 101, 250])
-    for (const lost of ["reply", "request"]) {
-      records.clear();
-      const hub = shop();
-      hub.comment(url, "Before", { author: { login: "owner" }, viewerDidAuthor: false });
-      hub.on = (args, go) => args[1] === "close" ? (lost === "reply" && go(), refused("offline")) : go();
-      const finish = () => close("run", cwd, url, done, "Done", "completed").run();
-      await assert.rejects(finish(), /offline/);
-      const [, said] = hub.issues.get(url).comments;
-      if (lost === "reply") hub.reopen(url);
-      for (let n = 0; n < later; n++) hub.comment(url, `Later ${n}`, { author: { login: "owner" }, viewerDidAuthor: false });
-      // A page that cannot be read, and a history without that comment, decide nothing.
-      const pages = Math.ceil((later + 1) / 100);
-      for (const broken of lost === "reply" ? [] : [pages, "gone"]) {
-        const { events } = hub.issues.get(url);
-        let page = 0;
-        hub.on = (args, go) => args.join(" ").includes("REOPENED_EVENT") && ++page === broken ? refused("HTTP 502") : go();
-        if (broken === "gone") hub.issues.get(url).events = events.filter((event) => event.url !== said.url);
-        await assert.rejects(finish(), broken === "gone" ? /does not show \S+#issuecomment-2 in the history of .* It stays open/ : /HTTP 502/);
-        hub.issues.get(url).events = events;
-        assert.deepEqual([closed(hub), hub.issues.get(url).state], [1, "OPEN"], `${later} later, ${broken}`);
-      }
-      hub.on = null;
-      assert.equal(await finish(), said.url);
-      assert.deepEqual([closed(hub), hub.issues.get(url).state], lost === "reply" ? [1, "OPEN"] : [2, "CLOSED"], `${later} later, ${lost} lost`);
-    }
+test("a close whose request got lost closes the issue although somebody deleted its comment and had opened the issue again before that", async () => {
+  const hub = shop();
+  const issue = hub.issues.get(url);
+  Object.assign(issue, { state: "CLOSED" });
+  hub.reopen(url);
+  const finish = () => close("run", cwd, url, end, "Done", "completed").run();
+  hub.on = (args, go) => args[1] === "close" ? refused("offline") : go();
+  await assert.rejects(finish(), /offline/);
+  hub.on = null;
+  const [said] = issue.comments;
+  Object.assign(issue, { comments: [], events: issue.events.filter((event) => event.url !== said.url) });
+  assert.equal(await finish(), said.url);
+  assert.equal(issue.state, "CLOSED");
+});
+
+test("a close that cannot read the issue or lost the record of its comment closes nothing", async () => {
+  const hub = shop();
+  const issue = hub.issues.get(url);
+  const finish = () => close("run", cwd, url, end, "Done", "completed").run();
+  hub.on = (args, go) => args[1] === "close" ? refused("offline") : go();
+  await assert.rejects(finish(), /offline/);
+  hub.on = (args, go) => args.join(" ").includes("REOPENED_EVENT") ? refused("HTTP 502") : go();
+  await assert.rejects(finish(), /HTTP 502/);
+  hub.on = null;
+  for (const key of [...records.keys()]) if (key.startsWith("closes/")) records.delete(key);
+  await assert.rejects(finish(), /does not know whether a person opened \S+\/issues\/1 again after \S+#issuecomment-1\. It stays open/);
+  assert.deepEqual([closed(hub), issue.state], [1, "OPEN"]);
 });
 
 test("the task of an epic in another repository closes also when its first close got lost", async () => {

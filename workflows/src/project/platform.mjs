@@ -16,7 +16,7 @@ export const repoVariable = (name) => `STAND_REPO_${name.toUpperCase().replaceAl
 
 // `owner/repository` of an address or a path: the last two parts.
 export const nameOf = (origin) => origin.trim().replace(/\.git\/?$/, "").split(/[/:]/).filter(Boolean).slice(-2).join("/");
-const addressOf = async (path) => (await git(path, ["remote", "get-url", "origin"], 2))?.trim() ?? "";
+export const addressOf = async (path) => (await git(path, ["remote", "get-url", "origin"], 2))?.trim() ?? "";
 export const originOf = async (path) => nameOf(await addressOf(path));
 // The host of an address, `ssh://git@host/path` as well as `git@host:path`; undefined for a folder.
 export const hostIn = (address) => /^(?:\w+:\/\/)?(?:[^/@]+@)?([^/:.][^/:]*)[:/]/.exec(address)?.[1].toLowerCase();

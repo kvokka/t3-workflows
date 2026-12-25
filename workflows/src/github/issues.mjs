@@ -62,8 +62,7 @@ export const lookForIssue = (cwd, mark, identity) =>
       const issue = yield* madeAmong(nodes, mark, identity);
       if (issue) return { issue };
       after = Math.max(after, newestOf(nodes));
-      // Of an issue by somebody else its number alone counts.
-      issues.push(...nodes.map((node) => node.viewerDidAuthor ? node : { url: node.url, viewerDidAuthor: false }));
+      issues.push(...nodes);
       if (!pageInfo.hasNextPage) break;
       cursor = pageInfo.endCursor;
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
@@ -93,16 +92,19 @@ const issueUnder = (run, cwd, mark, title, body) =>
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), fresh: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
-// issue gets it with an edit, which also takes out the word it was created with. `before(body)` comes before the edit.
-const written = (run, cwd, held, mark, { title, body: text }, before = () => Effect.void) =>
+// issue gets it with an edit, which also takes out the word it was created with. `words`: those of the run, where they are
+// what the issue gets. The store has them before the creation is over, since nothing else tells a repeated step of them.
+const written = (run, cwd, held, mark, { title, body: text }, words) =>
   Effect.gen(function* () {
-    yield* noteIssue(held.url, mark);
-    const body = yield* signedIssue(run, held.url, held.body, text, mark);
+    const { url } = held;
+    yield* noteIssue(url, mark);
+    const body = yield* signedIssue(run, url, held.body, text, mark);
     if (held.title !== title || held.body.trim() !== body.trim()) {
-      yield* before(body);
-      yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
+      if (words) yield* sending(cwd, url, url, words, body);
+      yield* gh(cwd, "issue", "edit", url, "--title", title, "--body", body);
     }
-    yield* endBeginning(held.url, mark);
+    if (words) yield* noteText(url, url, words);
+    yield* endBeginning(url, mark);
     return { ...held, title, body, mark };
   });
 // The same with the title and the text that the issue at `url` has now, and with its marker again where people took it out.
@@ -182,9 +184,9 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
     }
-    if (!held.fresh && (yield* isDue(cwd, url, url, words))) yield* written(run, cwd, held, mark, words, (text) => sending(cwd, url, url, words, text));
+    if (held.fresh) yield* noteText(url, url, words);
+    if (yield* isDue(cwd, url, url, words)) yield* written(run, cwd, held, mark, words, words);
     else yield* kept(run, cwd, url, mark);
-    yield* noteText(url, words);
     return url;
   });
 
@@ -198,39 +200,30 @@ export const blockedBy = (cwd, issue, blockers) =>
   });
 
 // An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned". A
-// repeated step closes no issue that a person opened again since the comment. An epic closes issues of other repositories.
-const STATE = `query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { state timelineItems(last: 100, before: $cursor, itemTypes: [ISSUE_COMMENT, REOPENED_EVENT]) {
-  nodes { __typename ... on IssueComment { url } } pageInfo { hasPreviousPage startCursor } } } } }`;
-// Whether the close after the comment `said` is still due. The events are read back from the newest one to that comment,
-// however many came since.
-const dueSince = (cwd, issue, said) =>
-  Effect.gen(function* () {
-    for (let cursor; ;) {
-      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`, ...(cursor ? ["-f", `cursor=${cursor}`] : []));
-      const { state, timelineItems: { nodes, pageInfo } } = data.resource;
-      if (state === "CLOSED") return false;
-      const event = nodes.findLast((node) => node?.__typename === "ReopenedEvent" || node?.url === said);
-      if (event) return event.url === said;
-      if (!pageInfo.hasPreviousPage || !pageInfo.startCursor || pageInfo.startCursor === cursor)
-        return yield* Effect.fail(new Error(`GitHub does not show ${said} in the history of ${issue}, so nobody can tell whether a person opened the issue again. It stays open. Close it if its work is done, then resume the run`));
-      cursor = pageInfo.startCursor;
-    }
-  });
-// The comment is known before the close is sent, and for good. People can edit or delete it, and then it no longer counts as
-// a run's. The step that closes can run again at any time, also in a run that goes on for this one.
-const closing = (issue, mark) => T3.store.entry(`issue-closes/${digestOf(`${issue}\n${mark}`)}`, S.String);
+// repeated step closes no issue that a person opened again since. An epic closes issues of other repositories.
+//
+// GitHub counts the reopenings of an issue, and nobody can take one back. So the count from before the comment tells one that
+// came later, whatever people made of the comment. The record stays, since the step can run again at any time, also in a run
+// that goes on for this one. `said`: the address of the comment, known before the close is sent.
+const STATE = "query($url: URI!) { resource(url: $url) { ... on Issue { state timelineItems(itemTypes: REOPENED_EVENT, last: 1) { filteredCount } } } }";
+const Close = S.Struct({ reopened: S.Number, said: S.optional(S.String) });
+const closing = (issue, mark) => T3.store.entry(`closes/${digestOf(`${issue}\n${mark}`)}`, Close);
 // For a person who was asked to open the issue again, so that a run can close it with a new comment.
 export const forgetClose = (issue, mark) => closing(issue, mark).delete;
 const closeOnce = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
-    const known = closing(issue, mark);
-    let said = Option.getOrNull(yield* known.get) ?? (yield* commented(run, cwd, issue, mark));
-    const due = !said || (yield* dueSince(cwd, issue, said));
-    if (due) {
-      said ??= yield* comment(run, cwd, issue, mark, body);
-      yield* known.set(said);
-      yield* gh(cwd, "issue", "close", issue, "--reason", reason);
-    }
+    const { data: { resource: { state, timelineItems: { filteredCount: reopened } } } } =
+      yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`);
+    const known = Option.getOrNull(yield* closing(issue, mark).get);
+    const earlier = known?.said ?? (yield* commented(run, cwd, issue, mark));
+    if (earlier && !known && state === "OPEN")
+      return yield* Effect.fail(new Error(`This T3 server does not know whether a person opened ${issue} again after ${earlier}. It stays open. Close it if its work is done, then resume the run`));
+    const before = known?.reopened ?? reopened;
+    if (!known) yield* closing(issue, mark).set({ reopened });
+    const said = earlier ?? (yield* comment(run, cwd, issue, mark, body));
+    if (!known?.said) yield* closing(issue, mark).set({ reopened: before, said });
+    const due = reopened === before && !(known?.said && state === "CLOSED");
+    if (due) yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return { said, due };
   });
 export const close = (...args) => Effect.map(closeOnce(...args), ({ said }) => said);

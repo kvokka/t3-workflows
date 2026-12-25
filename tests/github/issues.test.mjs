@@ -154,12 +154,14 @@ test("where GitHub no longer shows the first text of an issue that could be the 
 
 test("a copy of an issue that somebody deleted is not taken for it, while a pull request or a discussion in between stands in nobody's way", async () => {
   for (const between of [0, 1, 250]) {
+    const later = between ? 101 : 0; // discussions since, more than GitHub lists at once
     const { hub, real, start } = await cutOff(undefined, (hub) => {
       // They came after the run had looked for the newest issue, and before the issue of the run.
       for (let n = 3; n < 3 + between; n++) if (n % 3) hub.pulls.push({ url: `${hub.url}/pull/${n}` }); else hub.discussions.push(n);
       if (between) hub.issue(`${hub.url}/issues/${3 + between}`, { body: "Of somebody else" });
     });
     const copy = hub.issue(`${hub.url}/issues/900`, { title: "Work", body: real.body, viewerDidAuthor: true, forged: true });
+    for (let n = 0; n < later; n++) hub.discussions.push(1000 + n);
     if (between !== 250) {
       const number = Number(real.url.split("/").at(-1));
       hub.remove(real.url);
@@ -182,6 +184,14 @@ test("a copy of an issue that somebody deleted is not taken for it, while a pull
     assert.equal(await start(), real.url);
     assert.deepEqual([copy.parent, copy.body], [null, real.created]);
   }
+});
+
+test("the issue of a creation is found also when the workflows have another account by now, and a copy under the new one is not", async () => {
+  const { hub, real, start } = await cutOff();
+  real.viewerDidAuthor = false;
+  const copy = hub.issue(`${hub.url}/issues/4`, { body: real.body, viewerDidAuthor: true, forged: true });
+  assert.equal(await start(), real.url);
+  assert.equal(copy.parent, null);
 });
 
 test("one deleted number is enough for doubt, and a request that never arrived leaves none", async () => {

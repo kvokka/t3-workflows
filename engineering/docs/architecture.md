@@ -172,7 +172,8 @@ of that run, which the store keeps until its end.
 When T3 stops between an effect and the entry in its journal, the step runs again. By then a person can have edited
 the text, or opened a closed issue again. `github/texts.mjs` sends the title and the text of an issue or a pull request once.
 Other words of the run go out again. When the reply to such a request gets lost, the history on GitHub shows whether
-the request arrived. `close` in `github/issues.mjs` keeps the address of its comment for good and looks for a reopening after it.
+the request arrived. `close` in `github/issues.mjs` stores how often people had opened the issue again before its comment.
+After one more reopening, a repeated close leaves the issue open.
 
 ## Sessions without write access
 
@@ -234,8 +235,8 @@ workflows never delete a value marked *stays*.
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue and the number of the newest issue, from before its creation | Until the store has the issue |
-| `issue-closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue | Stays. The advice to open the issue again removes it |
-| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch. A request without a reply adds the number of texts and renames from before it | Stays |
+| `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again removes it |
+| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds the number of texts and renames from before it | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |

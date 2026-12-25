@@ -4,12 +4,12 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, othersIn, pendingIssue, RECORDS, recordsKey, unseenBefore,
+  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
 } from "../github/proven.mjs";
-import { ghRepoOf, originOf } from "../project/platform.mjs";
+import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
-import { astray, ownMark, switched } from "./home.mjs";
+import { astray, homeless, ownMark, switched } from "./home.mjs";
 
 export { programId } from "./bases.mjs";
 
@@ -49,6 +49,8 @@ const issueOf = async (project, id, env, given, kept, verify) => {
     if (other) throw new Error(other);
     return issue.url;
   }
+  const nowhere = kept ? null : homeless(await addressOf(project), project);
+  if (nowhere) throw new Error(nowhere);
   const mark = ownMark(id);
   const REPOSITORY = ["-F", "owner={owner}", "-F", "name={repo}"];
   const known = issueMade(stored, env.GH_REPO, mark);
@@ -59,9 +61,10 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const begun = (await storeOf(project, at)).get(at);
   const first = new Map();
   for (const issue of editedSince(issues, begun)) first.set(issue.url, await markIn(issue) ? "" : createdText((await ask(CREATION, ["-f", `url=${issue.url}`])).resource));
-  const others = [];
-  for (const query of unseenBefore(issues, begun, first)) others.push(...othersIn(await ask(query, REPOSITORY)));
-  const { issue, unsure } = pendingIssue(issues, mark, begun, first, others);
+  const asking = othersBefore(issues, begun, first);
+  let next = asking.next();
+  while (!next.done) next = asking.next(await ask(next.value, REPOSITORY));
+  const { issue, unsure } = pendingIssue(issues, mark, begun, first, next.value);
   if (unsure) throw new Error(unsure);
   return issue?.url ?? null;
 };

@@ -5,8 +5,8 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issueMade, markOf, othersIn, pendingIssue,
-  proofLine, provenAmong, RECORDS, recordsKey, signatureOf, unseenBefore,
+  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issueMade, markOf, othersBefore, pendingIssue,
+  proofLine, provenAmong, RECORDS, recordsKey, signatureOf,
 } from "./proven.mjs";
 
 const S = Schema;
@@ -66,7 +66,8 @@ export const begunAmong = (issues, target, mark, identity, { read, ask }) => Eff
   const begun = yield* begunIssue(target, mark);
   const first = new Map();
   for (const issue of editedSince(issues, begun)) first.set(issue.url, (yield* madeAs(issue.url, issue, identity)) ? "" : yield* read(issue.url));
-  const others = [];
-  for (const query of unseenBefore(issues, begun, first)) others.push(...othersIn(yield* ask(query)));
-  return pendingIssue(issues, mark, begun, first, others);
+  const asking = othersBefore(issues, begun, first);
+  let next = asking.next();
+  while (!next.done) next = asking.next(yield* ask(next.value));
+  return pendingIssue(issues, mark, begun, first, next.value);
 });

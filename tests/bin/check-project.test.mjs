@@ -251,6 +251,8 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.equal(check(args).ok["platform commit"], ok["platform commit"]);
   // Without a branch and an issue of its own a run would begin the program there and open one.
   write(at("issues"), JSON.stringify([{ data: { repository: { issues: { nodes: [] } } } }]));
+  // The origin has an address on GitHub for that.
+  write(at("bin/git"), `#!/bin/sh\ntest "$PWD $*" = "${shop} remote get-url origin" && echo https://github.com/o/shop.git && exit\nexec ${execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim()} "$@"\n`, 0o755);
   const fresh = check(["--workflow", "program", "--program", "q"]);
   assert.equal(fresh.ok.program, "program/q goes on, and an epic builds each milestone");
   assert.match(fresh.note.program, /^no issue names it as its own, so a run opens one\. If it has an issue, give the address with --issue$/);

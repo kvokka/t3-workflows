@@ -262,6 +262,26 @@ test("a run of the same short id that reports to another issue stays when a run 
     }
 });
 
+test("of two programs whose ids begin alike a stop and a run that goes on find the one that reports to the issue, whichever T3 lists first", async () => {
+  const [near, own] = ["0", "1"].map((digit) => run("program", `a1b2c3d4${digit.repeat(24)}`, { status: "paused", version: 1, retired: true }));
+  for (const runs of [[near, own], [own, near]]) {
+    const reports = () => {
+      for (const [{ id }, issue] of [[near, "https://github.com/o/api/issues/12"], [own, URL]]) {
+        keepSettings(id);
+        records.set(`run-settings/${id}`, { ...records.get(`run-settings/${id}`), issue });
+      }
+    };
+    scene(issueOf(), runs, { homes: { a1b2c3d4: { url: URL } } });
+    reports();
+    await on("/t3 stop!", { seed: Object.fromEntries([...records].filter(([key]) => key.startsWith("run-settings/"))) });
+    assert.deepEqual(stage.calls, [["seen"], ["cancel", own.id]]);
+    scene(issueOf(), runs);
+    reports();
+    assert.match((await stuck()).join(), new RegExp(own.id));
+    assert.deepEqual(stage.calls, [["cancel", own.id]]);
+  }
+});
+
 test("cancellation status alone does not authorize a restart: a failed cleanup stays visible, and the next attempt still finds a dependent loop after its parent was marked cancelled", async () => {
   const stand = run("review-loop", "stand", { key: "r2/stand-fix-4-1", parent: "r2", status: "cancelled", endedAt: "then" });
   const writer = run("review-loop", "writer", { key: "r2/e2e-write-4", parent: "r2" });

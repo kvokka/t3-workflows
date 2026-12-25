@@ -148,6 +148,20 @@ test("a milestone that a person opened again after its close stays open and is p
   }
 });
 
+test("a recovery that fails for another reason keeps the word that a milestone was closed", async () => {
+  const made = await published();
+  const { hub, milestone, ticket } = made;
+  await assert.rejects(resume(made, "closing"), /lost close response/);
+  const { on } = hub;
+  hub.on = (args, go) => args.join(" ").includes("comments(first:") && args.includes(`url=${ticket}`) ? refused("HTTP 502") : on(args, go);
+  await assert.rejects(resume(made, "offline"), /HTTP 502/);
+  hub.on = on;
+  Object.assign(milestone.comments[0], { body: "Mine", lastEditedAt: "now" });
+  hub.reopen(ticket);
+  await assert.rejects(resume(made, "resume"), /Milestone 1 is still open/);
+  assert.deepEqual([milestone.state, made.closes], ["OPEN", 1]);
+});
+
 test("a milestone merged with a part left out names that part on the issue of the next one, which its own issue then points to", async () => {
   const { hub, input, milestone, ticket, head } = await published();
   records.delete(branch + "/closing");

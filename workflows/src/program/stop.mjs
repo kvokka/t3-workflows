@@ -23,7 +23,8 @@ export const chainOf = (id, given, self) => Effect.gen(function* () {
 });
 
 // The first run gives the program its id, and has its tag soon after. One with a tag is of the program that the tag names.
-export const untagged = (id) => findRun({ workflow: PROGRAM }, (r) => r.id.slice(0, 8) === id && !r.tags?.length);
+// Several runs can begin with the same id, and the issue tells them apart.
+export const untagged = (id) => Effect.map(runsOf({ workflow: PROGRAM }), (runs) => runs.filter((r) => r.id.slice(0, 8) === id && !r.tags?.length));
 
 export const inTime = (run, boundary) =>
   !boundary || (!boundary.rejected.has(run.id) &&
@@ -33,10 +34,8 @@ export const inTime = (run, boundary) =>
 // issue names as started there, counts with its successors whatever the issue of the program is.
 export const programRuns = ({ id, started }, boundary, { own, here }) => Effect.gen(function* () {
   const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
-  if (started ? !runs.some((r) => r.id === started) : own && !runs.length) {
-    const first = yield* started ? findRun({ workflow: PROGRAM }, (r) => r.id === started) : untagged(id);
-    if (first) runs.push(first);
-  }
+  if (started ? !runs.some((r) => r.id === started) : own && !runs.length)
+    runs.push(...yield* (started ? Effect.map(findRun({ workflow: PROGRAM }, (r) => r.id === started), (run) => run ? [run] : []) : untagged(id)));
   const next = yield* successors(id);
   runs.push(...next);
   const chains = new Map(next.map((r) => [r.id, r.chain]));
@@ -58,9 +57,20 @@ export const programRuns = ({ id, started }, boundary, { own, here }) => Effect.
   };
 });
 
-export const hardStop = (chains, url) =>
+const hardStop = (chains, url) =>
   Effect.asVoid(Effect.all(chains.map((chain) => stopOf(chain).update((current) =>
     Option.getOrNull(current)?.hard ? current.value : { url, hard: true }))));
+
+// The same by a command. False where a newer command has decided about one of the chains since. A stop that this command has
+// set already holds, whatever came later.
+export const stopNow = (chains, { id, url }, newest) => T3.store.transaction(Effect.gen(function* () {
+  const last = [];
+  for (const chain of chains) last.push(Option.getOrNull(yield* stopOf(chain).get));
+  if (last.every((stop) => stop?.hard && stop.url === url)) return true;
+  if ((yield* newest) === null || last.some((stop) => stop && !stop.hard && stop.command > id)) return false;
+  yield* hardStop(chains, url);
+  return true;
+}));
 
 // A parent and its sub-issues share the chain but have separate start slots.
 // Withdrawing a stop must keep the command ID even when there was no stop.
