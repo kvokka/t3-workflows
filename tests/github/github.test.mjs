@@ -11,7 +11,7 @@ const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await
 const { BODY_LIMIT, marked, marker } = await import("../../workflows/src/github/gh.mjs");
 const { abandon, foundIssue, ownIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { mergeOrder, pullRequest } = await import("../../workflows/src/github/pulls.mjs");
-const { digestOf } = await import("../../workflows/src/github/proven.mjs");
+const { digestOf, issueMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { madeAs } = await import("../../workflows/src/github/proof.mjs");
 const { epicsIn } = await import("../../workflows/src/program/told.mjs");
 
@@ -194,10 +194,17 @@ test("an issue is known as a run's by its address and its marker: a copy proves 
   const other = { ...hub.issues.get(real), body: body.replace("epic abc", "epic def") };
   // The word of the store holds whatever the text says. A T3 without it needs the marker with its signature.
   for (const issue of [rewritten, other, { ...other, body: "" }]) assert.equal(await mark(issue), task);
+  // Nor does a run open a second issue when people wrote below the hidden line or removed it.
+  for (const text of [`${body}\n\nThe owner: in blue, please.`, "Rewritten"]) {
+    hub.issues.get(real).body = text;
+    assert.equal((await foundIssue(cwd, task, null).run()).url, real);
+  }
+  hub.issues.get(real).body = body;
   assert.equal(await mark(copy), "");
   assert.equal((await foundIssue(cwd, task, "/keys/ours").run()).url, real);
   loseRecords();
-  assert.deepEqual([await mark(rewritten), await mark(other), await mark({ ...rewritten, viewerDidAuthor: false }), await mark(copy)], [task, "", "", ""]);
+  const below = { ...rewritten, body: `A word before.\n${rewritten.body}\n\nAnd one after.` };
+  assert.deepEqual([await mark(rewritten), await mark(below), await mark(other), await mark({ ...rewritten, viewerDidAuthor: false }), await mark(copy)], [task, task, "", "", ""]);
   assert.equal((await foundIssue(cwd, task, "/keys/ours").run()).url, real);
   // Without proof of either the original is the older one.
   assert.equal((await foundIssue(cwd, task, null).run()).url, real);
@@ -240,7 +247,8 @@ test("an issue lies behind any number of newer ones: a run opens a second one on
 
 test("a list of issues that breaks off allows no new one, and an empty page with a next one is no end", async () => {
   const hub = fakeGitHub("https://github.com/o/shop");
-  const real = hub.issue(`${hub.url}/issues/1`, { body: task, viewerDidAuthor: true });
+  // The reply to its creation was lost, so that T3's store knows nothing of it.
+  const real = hub.issue(`${hub.url}/issues/1`, { body: task, viewerDidAuthor: true, forged: true });
   const pages = (...answers) => {
     hub.on = (args, go) => args.join(" ").includes("issues(first:") ? answers.shift() ?? assert.fail("one page too many") : go();
   };
@@ -295,6 +303,43 @@ test("a task's issue under another parent is refused, and one a lost reply left 
   hub.on = null;
   assert.equal(await update(), "real");
   assert.deepEqual([real.parent, real.title, real.body], [url, "Title", `Task\n\n${task}`]);
+});
+
+test("a task whose attachment lost its reply is known as the run's own already", async () => {
+  const hub = shop();
+  hub.on = (args, go) => {
+    const answer = go();
+    return args.join(" ").includes("addSubIssue(") ? refused("reply lost") : answer;
+  };
+  await assert.rejects(subIssue("run", cwd, url, task, "Title", "Task").run(), /reply lost/);
+  const [, made] = [...hub.issues.values()];
+  assert.equal(made.parent, url);
+  assert.equal(await madeAs(made.url, made, null).run(), task);
+});
+
+test("a task keeps one issue and its signature whatever people wrote around the hidden lines and however the origin spells its name", async () => {
+  const hub = shop();
+  keepSettings("run", "/keys/ours");
+  keepSettings("keyless", null);
+  const real = await subIssue("run", cwd, url, task, "Title", "Task").run();
+  const issue = hub.issues.get(real);
+  const update = (run, body, from = cwd) => subIssue(run, from, url, task, "Title", body).run();
+  const around = () => { issue.body = `From the owner.\n${issue.body}\n\nThanks.`; };
+  issue.body = "Rewritten";
+  assert.equal(await update("run", "Task", "/O/Shop"), real);
+  const records = [[recordsKey("https://github.com/Octo/Shop/issues/2"), { digests: [], mark: task }]];
+  for (const [target, found] of [["octo/shop", "https://github.com/Octo/Shop/issues/2"], ["octo/shop-api", undefined], ["git.example.org/octo/shop", undefined]])
+    assert.equal(issueMade(records, target, task), found);
+  for (const [run, lost] of [["run", false], ["keyless", false], ["run", true]]) {
+    around();
+    if (lost) loseRecords();
+    assert.equal(await update(run, `Task of ${run}, ${lost}`), real);
+    assert.equal(issue.body.match(/<!-- proof /g).length, 1);
+    assert.match(issue.body, new RegExp(`^<!-- proof \\S+ -->\nTask of ${run}, ${lost}\n`));
+  }
+  loseRecords();
+  assert.equal(await madeAs(real, issue, "/keys/ours").run(), task);
+  assert.equal([...hub.issues.values()].length, 2);
 });
 
 test("a quoted or edited marker neither starts nor ends an epic, so its end is still posted", async () => {

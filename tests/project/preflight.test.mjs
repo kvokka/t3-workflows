@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { loseRecords, signedBody } from "../support/records.mjs";
+import { loseRecords, signedBody, signedIssue } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
@@ -98,6 +98,13 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   // A newer copy of the marker takes nothing over.
   hub.issue("https://github.com/o/shop/issues/6", { body: mark("p"), viewerDidAuthor: true, forged: true });
   assert.equal((await look()).issue, own);
+  // Also after people rewrote its text. A T3 that lost its store finds it by the signature.
+  hub.issues.get(own).body = "Rewritten";
+  assert.equal((await look()).issue, own);
+  hub.issues.get(own).body = signedIssue("/keys/ours", own, mark("p"));
+  loseRecords();
+  hub.comment(issue, "Another run's word");
+  assert.equal((await look({ identity: "/keys/ours" })).issue, own);
   records.set(`${branch}/issue`, { url: issue });
   assert.equal((await look()).issue, issue);
   await assert.rejects(look({ issue: own }), /the program p reports to \S+issues\/1\. A run can't switch its history to \S+issues\/5/);

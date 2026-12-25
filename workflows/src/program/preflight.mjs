@@ -3,8 +3,8 @@
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
-import { markerLine } from "../github/markers.mjs";
-import { accountOf, markOf, recordsKey } from "../github/proven.mjs";
+import { markerLine, markerLines } from "../github/markers.mjs";
+import { accountOf, issueMade, markOf, RECORDS, recordsKey } from "../github/proven.mjs";
 import { ghRepoOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
@@ -37,14 +37,15 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   if (given && own?.toLowerCase() !== repository.toLowerCase()) throw new Error(`${given} is no issue of ${repository}, the origin of ${project}`);
   if (given && kept && given !== kept) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
   if (given ?? kept) return given ?? kept;
-  const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
   const mark = `<!-- t3 program ${id} -->`;
-  const claimed = issues.filter(({ body, viewerDidAuthor }) => viewerDidAuthor && markerLine(body) === mark);
+  const stored = await storeOf(project, RECORDS);
+  const known = issueMade(stored, env.GH_REPO, mark);
+  if (known) return known;
+  const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
+  const marked = issues.filter(({ body, viewerDidAuthor }) => viewerDidAuthor && markerLines(body).includes(mark));
+  for (const issue of marked) if (await markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify) === mark) return issue.url;
+  const claimed = marked.filter(({ body }) => markerLine(body) === mark);
   if (!claimed.length) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
-  for (const issue of claimed) {
-    const stored = (await storeOf(project, recordsKey(issue.url))).get(recordsKey(issue.url));
-    if (await markOf(issue.url, issue, stored, verify) === mark) return issue.url;
-  }
   return claimed.at(-1).url;
 };
 

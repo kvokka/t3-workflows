@@ -26,13 +26,12 @@ const png = (data) => Buffer.from(`iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVA
 const part = (n, body, repo = "shop") => ({
   url: `https://github.com/o/${repo}/issues/${n}`, state: "CLOSED", stateReason: "COMPLETED", viewerDidAuthor: true, body,
 });
+// A part that a run made, by the marker in its body.
+const own = (made) => (vouchIssue(made.url, made.body), made);
+const milestone = (n, mark) => own(part(n, `<!-- t3 program ${mark} -->`));
 // The issue an epic made for `api`, and one that only says so.
 const claim = (n, epic) => part(n, `<!-- t3 epic ${epic} api -->`, "api");
-const task = (n, epic) => {
-  const made = claim(n, epic);
-  vouchIssue(made.url, made.body);
-  return made;
-};
+const task = (n, epic) => own(claim(n, epic));
 const said = (id, body) => ({ id, url: issue, body, createdAt: "now", viewerDidAuthor: false, lastEditedAt: null, editor: null, author: { login: "owner" }, reactionGroups: [] });
 // A comment as a round of the architect has read it.
 const message = (c) => ({ ...c, digest: digestOf(c.body) });
@@ -49,14 +48,14 @@ const gitHub = (branch, origins) => {
   });
   const milestones = () => {
     if (hub.fail === "history") return refused("history unavailable");
-    const nodes = hub.fail === "gap" ? [part(4, "<!-- t3 program demo m2 -->")] : hub.fail === "empty" ? [] : [
-      { ...part(2, "<!-- t3 program demo m1 -->"),
+    const nodes = hub.fail === "gap" ? [milestone(4, "demo m2")] : hub.fail === "empty" ? [] : [
+      { ...milestone(2, "demo m1"),
         subIssues: { nodes: [
           task(3, "ce01"), task(7, "ce00"), { ...claim(8, "ce01"), viewerDidAuthor: false }, part(9, "Manual"), claim(14, "ce01"),
           { ...task(10, "ce01"), stateReason: "NOT_PLANNED" }, { ...task(11, "ce01"), state: "OPEN", stateReason: null },
         ] } },
-      { ...part(4, "<!-- t3 program demo m2 -->"), stateReason: "NOT_PLANNED", subIssues: { nodes: [task(12, "ce01")] } },
-      part(5, "<!-- t3 program abcd m1 -->"), { ...part(6, "<!-- t3 program demo m3 -->"), viewerDidAuthor: false },
+      { ...milestone(4, "demo m2"), stateReason: "NOT_PLANNED", subIssues: { nodes: [task(12, "ce01")] } },
+      milestone(5, "abcd m1"), { ...part(6, "<!-- t3 program demo m3 -->"), viewerDidAuthor: false },
       part(13, "Manual"),
     ];
     hub.histories++;

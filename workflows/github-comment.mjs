@@ -3,9 +3,9 @@
 // it. No model reads a comment.
 //
 // GitHub calls its hook. The commands and how a repository is connected: docs/commands.md.
-import { commandOf, Comment, epicOutcome, readAsked, readComment, requestStands, stands } from "./src/commands/commands.mjs";
+import { commandOf, Comment, epicOutcome, readAsked, readComment, refusalOf, requestRefusal } from "./src/commands/commands.mjs";
 import { begunBy, runTree, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
-import { Admission, admit, current, dispatch, finishCommand, pendingStart, unlessStopped } from "./src/commands/start.mjs";
+import { Admission, admit, current, dispatch, finishCommand, pendingStart, Started, unlessStopped } from "./src/commands/start.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { Begun, EpicInput } from "./src/epic/schema.mjs";
@@ -107,30 +107,38 @@ export default workflow(
         { try: (name, options, action) => step.try(name, options, bound(action)) });
       // The request only says where to look: who wrote what is GitHub's word, so a request made up by someone who has
       // the hook's address starts nothing.
-      const said = yield* at("comment", { returns: Comment, retry: READ_RETRY }, readComment(project, repo, sent.comment.id));
+      const said = yield* at("comment", { returns: S.NullOr(Comment), retry: READ_RETRY }, readComment(project, repo, sent.comment.id));
+      if (!said) return yield* skip("the comment was deleted");
       const known = yield* at("trusted", { returns: S.Boolean, retry: READ_RETRY }, Effect.map(trustedIn(project), (trusted) => trusted(said.login)));
       if (!known || !isCommand(said.body) || !said.issue) return yield* skip("no command of a trusted user on an issue");
 
-      // A key that cannot sign would stop the reply, after the command had taken its issue.
+      const { command, changes } = commandOf(said.body);
+      const stopping = command === "stop" || command === "stop!";
+      // A key that cannot sign would stop the reply, after the command had taken its issue. What a person wants stopped
+      // stops all the same, and only the answer is missing.
       const host = yield* step.try("host", { returns: S.String, retry: READ_RETRY },
         tryPromise(async () => (await checkPrograms({ github: true, identity })).join(", ")));
-      if (host.outcome === "failed") return yield* stop(`Nothing done for ${said.url}. ${host.reason}`);
-
-      const { command, changes } = commandOf(said.body);
+      const mute = host.outcome === "failed" ? host.reason : null;
+      if (mute && !stopping) return yield* stop(`Nothing done for ${said.url}. ${mute}`);
       yield* title(`${changes ? "/t3 resume" : said.body.trim().slice(0, 40)} · ${said.issue}`);
       yield* subject(said.issue);
       yield* at("seen", { returns: S.Number }, markRead(project, [{ id: said.node, digest: said.digest }]));
-      const reply = (text) => at("reply", { returns: S.String }, comment(run.id, project, said.issue, marker("command", run.id), text));
+      const reply = (text) => mute ? stop(`${text} The issue got no answer: ${mute}`)
+        : at("reply", { returns: S.String }, comment(run.id, project, said.issue, marker("command", run.id), text));
       if (!command) return yield* reply(USAGE);
 
       const key = `github/${said.node}`;
       const going = command === "resume";
-      const stopping = command === "stop" || command === "stop!";
       const superseded = () => skip("superseded by another command on this issue or program");
-      // What a command does, it does as it was read and for a person the project trusts at that moment.
-      const ifStands = (action) => Effect.andThen(stands(project, repo, said), action);
-      const apply = (name, action) => at(name, { returns: S.NullOr(S.Boolean) }, current(said, ifStands(action)));
-      const admission = yield* at("reserve", { returns: Admission }, ifStands(admit(said, run.id, key, command)));
+      // What a command does, it does as it was read and for a person the project trusts at that moment. One that no longer
+      // stands ends there, which frees the issue for the next command.
+      const act = (name, returns, action) => Effect.gen(function* () {
+        const done = yield* at(name, { returns: S.Struct({ refused: S.optional(S.String), value: S.optional(returns) }) },
+          Effect.flatMap(refusalOf(project, repo, said), (refused) => refused ? Effect.succeed({ refused }) : Effect.map(action, (value) => ({ value }))));
+        return done.refused ? yield* stop(done.refused) : done.value;
+      });
+      const apply = (name, action) => act(name, S.NullOr(S.Boolean), current(said, action));
+      const admission = yield* act("reserve", Admission, admit(said, run.id, key, command));
       if (!admission) return yield* superseded();
       const { busy, held } = admission;
       if (busy && !going) return yield* reply(busy);
@@ -141,7 +149,8 @@ export default workflow(
       if (busy && !pending) return yield* reply(busy);
       // A reservation survives rejected duplicates. Without one, recheck the
       // order inside the retried read, even when admission is in the journal.
-      const readIssue = askedOf(project, said.issue, stopping ? said : null, identity);
+      // Without its key this server counts what its own store knows.
+      const readIssue = askedOf(project, said.issue, stopping ? said : null, mute ? null : identity);
       const asked = pending ?? (yield* at("issue", { returns: S.NullOr(Asked), retry: READ_RETRY },
         stopping ? current(said, readIssue) : unlessStopped(run.id, key, readIssue)));
       if (!asked) return yield* (prevent ? reply("Stopped the pending command on this issue.") : superseded());
@@ -152,16 +161,12 @@ export default workflow(
         if (command === "stop!") {
           // Once identified, the chain and its successors stay stopped even
           // if a duplicate start arrives during cancellation.
-          if (ofProgram) yield* at("stop", { returns: S.Void }, ifStands(hardStop(chains, said.url)));
+          if (ofProgram) yield* act("stop", S.Void, hardStop(chains, said.url));
           // The cancelled run tells its issue itself (`onEnd`).
-          return yield* at(
-            "cancel",
-            { returns: S.Void },
-            ifStands(Effect.gen(function* () {
-              const targets = ofProgram ? yield* includeSuccessors(found.id, chains, live) : live;
-              for (const id of yield* runTree(targets)) yield* T3.cancel(id, `The owner stopped it: ${said.url}`);
-            })),
-          );
+          return yield* act("cancel", S.Void, Effect.gen(function* () {
+            const targets = ofProgram ? yield* includeSuccessors(found.id, chains, live) : live;
+            for (const id of yield* runTree(targets)) yield* T3.cancel(id, `The owner stopped it: ${said.url}`);
+          }));
         }
         if (!ofProgram) return yield* reply(`The ${found.workflow} \`${live[0]}\` starts nothing after it: it goes on to its end. \`/t3 stop!\` cuts it off now.`);
         if (!(yield* apply("stop", setStop(chains, said, true)))) return yield* superseded();
@@ -206,10 +211,12 @@ export default workflow(
         if (read.value === null) return yield* reply(`This T3 has no settings of the ${found.workflow} \`${found.id}\`, and ${said.issue} holds no sealed copy it can open. Start it from T3 with its original input.`);
         input = read.value;
         if (tooLarge(OWN[found.workflow], input, settings)) return yield* reply(sizeAdvice(found.workflow));
+        // Before anything of the old run ends: the new one could not start.
+        const unfit = input.fromIssue && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue)));
+        if (unfit) return yield* reply(`${unfit} To go on with a task of your own, write \`/t3 resume {"${found.workflow === EPIC ? "task" : "goal"}": "…"}\`.`);
         if (found.workflow === EPIC) {
-          yield* at("cancel", { returns: S.Void }, ifStands(Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`))))));
-          const begun = yield* at("begun", { returns: S.NullOr(Begun) },
-            unlessStopped(run.id, key, ifStands(begunBy(project, epics, run.id, input.base))));
+          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
+          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)));
           if (begun) input = { ...input, begun };
         }
       }
@@ -224,10 +231,18 @@ export default workflow(
         if (tooLarge(OWN[name], { task: wish, ...input }, settings)) return yield* reply(sizeAdvice(name));
       }
       const chosen = { ...input, project, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
-      const ready = ifStands(wish !== undefined || input.fromIssue ? requestStands(project, said.issue, wish) : Effect.void);
+      const refusal = Effect.gen(function* () {
+        const ended = yield* refusalOf(project, repo, said);
+        if (ended) return { ended };
+        const told = wish !== undefined || input.fromIssue ? yield* requestRefusal(project, said.issue, wish) : null;
+        return told && { told };
+      });
       // A program ends first what cannot go on of it.
-      const started = yield* at("start", { returns: S.NullOr(S.String) }, dispatch(run.id, name, key, chosen, ready));
-      if (!started) return;
+      const start = yield* at("start", { returns: Started }, dispatch(run.id, name, key, chosen, refusal));
+      if (!start) return;
+      if (start.ended) return yield* stop(start.ended);
+      if (start.told) return yield* reply(start.told);
+      const started = start.run;
       // The marker is how a later command finds the run.
       const guard = (action) => bound(unlessStopped(run.id, key, action));
       if (ofProgram) return yield* recordRestart(run.id, project, said.issue, found.id, started, guard);

@@ -14,15 +14,25 @@ import { verifyHeads } from "./publish.mjs";
 // The ids of the epics that say something in `bodies` (comments, oldest first), the newest first.
 export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => epicMark(body)?.id ?? []))].reverse();
 
-// The milestones of the program `id` on its `issue`: each with its number `n` and its issue.
-export const milestonesOf = (cwd, issue, id, links) =>
-  Effect.map(partsOf(cwd, issue, { comments: true, links }), (parts) =>
-    parts.flatMap((part) => {
-      if (!part.viewerDidAuthor) return [];
-      const mark = milestoneMark(part.body, id);
-      return mark && !mark.action ? [{ ...part, n: mark.n }] : [];
-    }),
-  );
+// The milestones of the program `id` on its `issue`: each with its number `n` and its issue. A part that only claims to be a
+// milestone is none. Where no other issue has its number, it could be one that this T3 cannot prove, so nothing goes on.
+export const milestonesOf = (cwd, issue, id, identity, links) => Effect.gen(function* () {
+  const numberOf = (text) => {
+    const mark = milestoneMark(text, id);
+    return mark && !mark.action ? mark.n : null;
+  };
+  const milestones = [], claims = [];
+  for (const part of yield* partsOf(cwd, issue, { comments: true, links })) {
+    const n = numberOf(yield* madeAs(part.url, part, identity));
+    const claimed = part.viewerDidAuthor && numberOf(part.body);
+    if (n) milestones.push({ ...part, n });
+    else if (claimed) claims.push({ url: part.url, n: claimed });
+  }
+  const unproven = claims.find(({ n }) => !milestones.some((m) => m.n === n));
+  return unproven ? yield* Effect.fail(new Error(`${unproven.url} says it is milestone ${unproven.n} of the program ${id}, and this T3 server cannot prove that a run made it. ` +
+    "If one did, name the SSH key that signed it as commands.identity in the settings. Otherwise take it out of the sub-issues there."))
+    : milestones;
+});
 
 // A report without the tables folded under it.
 const plain = (body = "") => unmarked(body).split("\n<details")[0].trim();
@@ -68,7 +78,7 @@ const sequence = (milestones, issue, { started = 0, settled = 0, final }) => Eff
 const completed = (part) => part.state === "CLOSED" && part.stateReason === "COMPLETED";
 export const milestoneLinks = (cwd, issue, id, settled, final, identity) =>
   Effect.gen(function* () {
-    const milestones = yield* sequence(yield* milestonesOf(cwd, issue, id, true), issue, { settled, final });
+    const milestones = yield* sequence(yield* milestonesOf(cwd, issue, id, identity, true), issue, { settled, final });
     const done = [];
     const pairs = Object.create(null);
     const records = [];
@@ -115,7 +125,7 @@ const reportOf = (id, milestone, { closed, fell, rest, record }, reports, writte
 // every earlier merge, including repositories untouched by a later milestone or drop.
 export const settledAt = (cwd, issue, id, n, identity) =>
   Effect.gen(function* () {
-    const matches = (yield* milestonesOf(cwd, issue, id)).filter((m) => m.n === n);
+    const matches = (yield* milestonesOf(cwd, issue, id, identity)).filter((m) => m.n === n);
     if (matches.length !== 1 || matches[0].state !== "CLOSED")
       return yield* Effect.fail(new Error(`Cannot verify the verdict of milestone ${n} on ${issue}`));
     const closed = yield* closure(cwd, id, matches[0], identity);

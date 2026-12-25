@@ -2,7 +2,8 @@
 import { tryPromise } from "../engine/step.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
-import { accountOf, commentClaim, digestOf, issueClaim, markOf, proofOf, provenAmong, recordsKey } from "./proven.mjs";
+import { proofsIn } from "./markers.mjs";
+import { accountOf, commentClaim, digestOf, issueClaim, issueMade, markOf, proofLine, provenAmong, RECORDS, recordsKey, signatureOf } from "./proven.mjs";
 
 const S = Schema;
 
@@ -11,25 +12,29 @@ const entry = (issue) => T3.store.entry(recordsKey(issue), Written);
 const writtenOn = (issue) => Effect.map(entry(issue).get, (held) => Option.getOrNull(held) ?? { digests: [] });
 const note = (issue, change) => entry(issue).update((held) => change(Option.getOrNull(held) ?? { digests: [] }));
 
-const proofBy = (identity, claim) => Effect.map(tryPromise(() => sign(identity, claim)), (signature) => `<!-- proof ${signature} -->\n`);
-
 // `text` as the run `run` sends it to GitHub for a comment on `issue`, signed with the key of its own settings. Its digest
 // is stored first, so that a comment whose reply is lost is known as well.
 export const vouchedFor = (run, issue, text) => Effect.gen(function* () {
   const identity = yield* identityOf(run);
-  const body = (identity ? yield* proofBy(identity, commentClaim(issue, text)) : "") + text;
+  const body = identity ? `${proofLine(yield* tryPromise(() => sign(identity, commentClaim(issue, text))))}\n${text}` : text;
   const digest = digestOf(body.trimEnd());
   yield* note(issue, (held) => held.digests.includes(digest) ? held : { ...held, digests: [...held.digests, digest] });
   return body;
 });
-// `text` as the body of the issue `held` that the run made or found under `mark`, which is stored as well. A signature
-// already there stays when it holds or when this run has no key.
-export const vouchedIssue = (run, held, text, mark) => Effect.gen(function* () {
-  yield* note(held.url, (known) => ({ ...known, mark }));
+// A run made `issue` under `mark`, or found it as its own.
+export const noteIssue = (issue, mark) => note(issue, (known) => ({ ...known, mark }));
+// `text` as the body of that issue, whose body is `held` now. The signature there stays when it holds, or when this run has
+// no key to tell.
+export const signedIssue = (run, issue, held, text, mark) => Effect.gen(function* () {
   const identity = yield* identityOf(run);
-  const signed = !identity || (yield* tryPromise(() => markOf(held.url, held, {}, verifier(identity)))) === mark;
-  return (signed ? proofOf(held.body) : yield* proofBy(identity, issueClaim(held.url, mark))) + text;
+  const signature = !identity ? proofsIn(held)[0] : yield* tryPromise(async () =>
+    await signatureOf(issue, held, mark, verifier(identity)) ?? await sign(identity, issueClaim(issue, mark)));
+  return !signature || proofsIn(text).includes(signature) ? text : `${proofLine(signature)}\n${text}`;
 });
+
+// `issueMade` by what this T3 knows.
+export const madeUnder = (target, mark) => Effect.map(T3.store.entries(RECORDS, Written), (all) =>
+  issueMade(all.map(({ key, value }) => [key, value]), target, mark));
 
 // The rule with what this T3 knows. `identity`: the key to check signatures with, null for none.
 const known = (rule) => (issue, given, identity) => Effect.flatMap(writtenOn(issue), (held) =>

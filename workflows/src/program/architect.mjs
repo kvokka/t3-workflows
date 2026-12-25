@@ -119,7 +119,7 @@ export const architect = (c) =>
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
         const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
-          Effect.flatMap(milestonesOf(input.project, issue, id), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
+          Effect.flatMap(milestonesOf(input.project, issue, id, settings.commands.identity), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
         const review = yield* oneShot(run.id, `completion-${k}`, {
           ...session,
           ...sessionOf(settings, "architect"),

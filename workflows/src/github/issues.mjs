@@ -2,15 +2,15 @@
 // of the run that writes, whose key signs it.
 import { identityOf } from "../settings/run.mjs";
 import { comment } from "./comments.mjs";
-import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
-import { epicIssue, markerLine } from "./markers.mjs";
-import { madeAs, vouchedIssue } from "./proof.mjs";
-import { withoutProof } from "./proven.mjs";
+import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
+import { epicIssue, markerLine, markerLines } from "./markers.mjs";
+import { madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
 
-export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean });
+// `mark`: the marker a run made it under, "" where none did.
+export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean, mark: S.String });
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
 const REQUEST = `query($url: URI!) { resource(url: $url) { ... on Issue { url title body ${HISTORY} ${RENAMES} } } }`;
 const resource = (cwd, query, url) => Effect.gen(function* () {
@@ -18,7 +18,8 @@ const resource = (cwd, query, url) => Effect.gen(function* () {
   const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`);
   return data.resource?.url ? data.resource : yield* Effect.fail(new Error(`No issue at ${url}`));
 });
-export const readIssue = (cwd, url) => resource(cwd, ISSUE, url);
+export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
+  Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
 // The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else
 // null, and whose text it holds.
 export const Request = S.Struct({ url: S.String, text: S.NullOr(S.String), by: S.String });
@@ -34,15 +35,21 @@ export const readRequest = (cwd, url) =>
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
-// The issue of the repository of `cwd` that a run made under `mark`; undefined when there is none. That it is absent
-// allows the caller to open one, so only the whole list may say so: a search lags behind, and the newest page can be
-// full of others' issues. One that carries the marker without proof can be a copy, or the run's own whose creation lost
-// its reply. A copy only follows its original, so without a proven one the oldest counts.
+// The issue of the repository of `cwd` that a run made under `mark`; undefined when there is none. T3's store knows its
+// address, also when people changed the text. Otherwise its absence allows the caller to open one, so only the whole list
+// may say so: a search lags behind, and the newest page can be full of others' issues. One that carries the marker
+// without proof can be a copy, or the run's own whose creation lost its reply. A copy only follows its original, so
+// without a proven one the oldest counts.
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url title body viewerDidAuthor } pageInfo { hasNextPage endCursor } } } }`;
 export const foundIssue = (cwd, mark, identity) =>
   Effect.gen(function* () {
+    const known = yield* madeUnder((yield* originOf(cwd)).target, mark);
+    if (known) {
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${known}`);
+      if (data.resource?.url) return data.resource;
+    }
     const seen = new Set();
     let claimed;
     for (let cursor; ;) {
@@ -50,9 +57,9 @@ export const foundIssue = (cwd, mark, identity) =>
         ...(cursor ? ["-f", `cursor=${cursor}`] : []));
       const { nodes, pageInfo } = data.repository.issues;
       for (const issue of nodes) {
-        if (!issue.viewerDidAuthor || markerLine(issue.body) !== mark) continue;
+        if (!issue.viewerDidAuthor || !markerLines(issue.body).includes(mark)) continue;
         if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;
-        claimed = issue;
+        if (markerLine(issue.body) === mark) claimed = issue;
       }
       if (!pageInfo.hasNextPage) return claimed;
       cursor = pageInfo.endCursor;
@@ -72,16 +79,17 @@ const issueUnder = (run, cwd, mark, title, body) =>
 // issue gets it with an edit.
 const written = (run, cwd, held, mark, title, text) =>
   Effect.gen(function* () {
-    const body = yield* vouchedIssue(run, held, text, mark);
+    yield* noteIssue(held.url, mark);
+    const body = yield* signedIssue(run, held.url, held.body, text, mark);
     if (held.title !== title || held.body.trim() !== body.trim()) yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
-    return { ...held, title, body };
+    return { ...held, title, body, mark };
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
 // and text stays.
 export const ownIssue = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
     const held = yield* issueUnder(run, cwd, mark, title, body);
-    return yield* written(run, cwd, held, mark, held.title, withoutProof(held.body));
+    return yield* written(run, cwd, held, mark, held.title, held.body);
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
@@ -132,13 +140,16 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
     const { url } = held;
     // Creation can lose its reply before the parent is set.
     const { id, parent: over } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
+    if (over !== null && over?.url !== parent)
+      return yield* Effect.fail(new Error(`Cannot verify ${url} as a sub-issue of ${parent}. Check its parent before retrying.`));
+    // The program reads its sub-issues by proof. One whose attachment loses its reply has to have it already.
+    yield* noteIssue(url, mark);
     if (over === null) {
       const target = yield* json(cwd, "issue", "view", parent, "--json", "id");
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ATTACH}`, "-f", `parent=${target.id}`, "-f", `child=${id}`);
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
-    } else if (over?.url !== parent)
-      return yield* Effect.fail(new Error(`Cannot verify ${url} as a sub-issue of ${parent}. Check its parent before retrying.`));
+    }
     return (yield* written(run, cwd, held, mark, title.slice(0, 200), marked(body, mark))).url;
   });
 

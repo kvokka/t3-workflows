@@ -43,7 +43,8 @@ task that an earlier one got from the issue. In that case, give the task yoursel
 epic, or `"goal"` for a program.
 
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
-in another issue has no effect. You may edit the text of an issue that a run opened.
+in another issue has no effect. You may edit the text of an issue that a run opened. Keep the two hidden lines
+`<!-- proof … -->` and `<!-- t3 … -->`, since a new server needs them.
 
 ## Resume a run
 

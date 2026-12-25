@@ -15,7 +15,6 @@ import { versions } from "./src/engine/versions.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
 import { abandon, sign } from "./src/github/issues.mjs";
-import { markerLine } from "./src/github/markers.mjs";
 import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { recordRestart, remember } from "./src/github/saved-input.mjs";
@@ -121,7 +120,7 @@ export default workflow(
       if (going) yield* recordRestart(run.id, input.project, issue, id, run.id);
       const headline = name?.headline ?? read.title;
       const named = read.title;
-      const own = read.viewerDidAuthor && markerLine(read.body) === marker("program", id);
+      const own = read.mark === marker("program", id);
       if (own) yield* step.try("gh-type", { returns: S.String }, sign(input.project, issue, { type: "Epic" }));
       // What going on ends is a step of its own: what it ended stays told when a later step fails.
       const stuck = going ? yield* step.try("resume-ended", { returns: S.Array(S.String) }, endStuck(id, run.id)) : null;

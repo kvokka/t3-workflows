@@ -45,7 +45,7 @@ const onGitHub = (cwd) => Effect.gen(function* () {
 
 export const programIssue = (input, id, headline, run, settings) => Effect.gen(function* () {
   const { project, issue } = input;
-  const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, issue)) : null;
+  const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, issue, settings.commands.identity)) : null;
   // null: the program has nowhere to report, so nothing is pinned.
   const pinned = yield* step("history", { returns: Schema.NullOr(History) }, Effect.gen(function* () {
     const entry = history(id);
@@ -64,12 +64,12 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
   if (!input.chain && tooLarge(ProgramInput, input, settings))
     return yield* rejectSize("program", input, url, run);
   if (supplied) return supplied;
-  if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url));
+  if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url, settings.commands.identity));
   // The step may have saved the URL but lost its journal result.
   return yield* step("issue", { returns: Issue }, Effect.gen(function* () {
     const known = Option.getOrNull(yield* history(id).get);
     if (!known) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
-    if (known.url) return yield* readIssue(project, known.url);
+    if (known.url) return yield* readIssue(project, known.url, settings.commands.identity);
     const made = yield* ownIssue(run, project, marker("program", id), headline, programBody(`program/${id}`));
     if (!made.url) return yield* Effect.fail(new Error(`GitHub returned no issue URL for program ${id}`));
     const saved = yield* history(id).update((current) => {

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { signedBody } from "../support/records.mjs";
+import { signedBody, signedIssue } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
@@ -46,9 +46,12 @@ const moved = () => {
   hub.issue(ISSUE);
   const s = {
     dir, old, origin, project, start, accepted, hub, asked: { history: 0, comments: 0 }, duringClosure: undefined,
-    milestone: (n, state = "CLOSED", stateReason = "COMPLETED") => hub.issue(at(n), {
-      viewerDidAuthor: true, parent: ISSUE, title: `Milestone ${n}: a step`, body: `The task.\n\n<!-- t3 program aaaa m${n} -->`, state, stateReason,
-    }),
+    // `own`: a run made it. Else somebody gave an issue the same text. `n`: the number of the milestone, `url` its issue.
+    milestone: (n, state = "CLOSED", stateReason = "COMPLETED", { own = true, url = at(n) } = {}) => {
+      const body = `The task.\n\n<!-- t3 program aaaa m${n} -->`;
+      return hub.issue(url, { viewerDidAuthor: true, forged: true, parent: ISSUE, title: `Milestone ${n}: a step`,
+        body: own ? signedIssue(identity, url, body) : body, state, stateReason });
+    },
     // `own`: what a run of the program wrote there. Else somebody wrote the same words without the key.
     say: (url, body, own = true) => hub.comment(url, own ? signedBody(identity, url, body) : body, { forged: true }),
     unsay: (url) => hub.issues.get(url).comments.pop(),
@@ -124,6 +127,23 @@ test("a merged milestone is followed by the next one, which hears what became of
   assert.match(written, new RegExp(`^# ${at(1)}\n\nMerged into`));
   assert.doesNotMatch(written, /PRIVATE|Dropped|<!-- t3/);
   assert.equal(git(s.project, "rev-parse", branch), git(s.origin, "rev-parse", branch));
+});
+
+test("a milestone counts by proof: people may write around its hidden lines, a copy of it is none, and one nobody can prove stops the program", async () => {
+  const s = moved();
+  s.hub.issues.get(at(1)).body = `Looks good.\n${s.hub.issues.get(at(1)).body}\n\nThe owner: thanks.`;
+  assert.equal((await s.goesOn()).milestone, 2);
+  // The same account copies the milestone, text and signature.
+  const copy = s.milestone(1, "OPEN", null, { url: at(8) });
+  copy.body = s.hub.issues.get(at(1)).body;
+  assert.equal((await s.goesOn()).milestone, 2);
+  // An invented one would have the program skip a milestone, or plan one again that is merged.
+  for (const [state, reason] of [["CLOSED", "NOT_PLANNED"], ["OPEN", null]]) {
+    s.milestone(2, state, reason, { own: false, url: at(9) });
+    await assert.rejects(s.goesOn(), new RegExp(`${at(9)} says it is milestone 2 of the program aaaa, and this T3 server cannot prove that a run made it`));
+  }
+  s.hub.issues.delete(at(9));
+  assert.equal((await s.goesOn()).milestone, 2);
 });
 
 test("how a milestone fell and what it left come from its last closing record, which a long rest shortens and never loses", async () => {

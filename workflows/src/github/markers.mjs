@@ -1,14 +1,18 @@
 import { MEMBER } from "../project/platform.mjs";
 
+const isMarker = (line) => /^<!-- t3 [^\s<>]+(?: [^\s<>]+)* -->$/.test(line);
 // Only the final line belongs to the workflow. Its prose can quote any other record.
 export const markerLine = (body) => {
   const text = body.trimEnd();
   const line = text.slice(text.lastIndexOf("\n") + 1);
-  return /^<!-- t3 [^\s<>]+(?: [^\s<>]+)* -->$/.test(line) ? line : "";
+  return isMarker(line) ? line : "";
 };
+// Every line that has the form of a marker, for a text whose signature tells which one is the workflow's.
+export const markerLines = (body) => body.split(/\r?\n/).filter(isMarker);
 
 // The signature in front of a record (proof.mjs), an HTML comment like the marker.
 export const PROOF_LINE = /^<!-- proof ([A-Za-z0-9+/=]+) -->\n/;
+export const proofsIn = (body) => [...body.matchAll(/^<!-- proof ([A-Za-z0-9+/=]+) -->\r?$/gm)].map(([, signature]) => signature);
 // What a comment of a workflow says to a reader.
 export const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).replace(PROOF_LINE, "").trim();
 

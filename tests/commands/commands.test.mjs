@@ -90,7 +90,7 @@ test("a command edited after it was read starts, stops and wakes nothing", async
   for (const [body, runs] of [["/t3 epic", []], ["/t3 stop", [run("program", "r2", { tags })]], ["/t3 stop!", [run("program", "r2", { tags })]]])
     for (const edited of [{ body: "/t3 program" }, { lastEditedAt: "2025-01-01T01:00:00Z" }]) {
       scene(runs.length ? issueOf() : at(made("Sell things.", false)), runs);
-      await assert.rejects(on(body, { edited }), /was edited after it was read/);
+      await assert.rejects(on(body, { edited }), /stopped: .* was edited after it was read/);
       assert.deepEqual(did(), ["seen"]);
     }
   // The last look comes right before the start.

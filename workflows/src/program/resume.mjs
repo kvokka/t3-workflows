@@ -120,7 +120,7 @@ export const resumeOf = (id, branch, project, base, issue, ended, self, { start,
 
 const positionOf = (id, branch, project, issue, ended, projects, bodies, { self, identity }) =>
   Effect.gen(function* () {
-    const milestones = yield* milestonesOf(project, issue, id);
+    const milestones = yield* milestonesOf(project, issue, id, identity);
     const attempts = yield* milestoneBuilds(id, branch, project);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
     const previous = yield* historyOf(project, issue, id, milestones, projects, latest, bodies, { self, identity });

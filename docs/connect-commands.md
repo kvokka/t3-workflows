@@ -108,8 +108,8 @@ as a file and pass its path. For an epic, link the full description in a shorter
 | --- | --- |
 | The comment gets no 👀 | Check that you belong to the trusted users and wrote a new comment on an issue. Then run `connect-github.mjs` again. |
 | `t3 workflow list --status skipped` shows a run of `github-comment` | Read its reason. The settings may lack the repository, or its path may lead to a checkout of another one. |
-| `t3 workflow list --status stopped` shows a run of `github-comment` | Read its reason. The [settings file](settings.md#errors) contains an error, the server lacks a program, or the key of `commands.identity` can't sign. Fix it and write a new comment. |
-| `t3 workflow list --status paused` shows a run of `github-comment` | Read the failed step with `t3 workflow show <run>`, fix the cause, and run `t3 workflow resume <run>`. After an edit of the comment, or once its writer has left the list, cancel the run with `t3 workflow cancel <run>`. |
+| `t3 workflow list --status stopped` shows a run of `github-comment` | Read its reason. The [settings file](settings.md#errors) contains an error, the server lacks a program, or the key of `commands.identity` can't sign. It also ends when somebody edited the comment or its writer has left the list. Fix the cause and write a new comment. A stop works without the key, though the issue then lacks a reply. |
+| `t3 workflow list --status paused` shows a run of `github-comment` | Read the failed step with `t3 workflow show <run>`, fix the cause, and run `t3 workflow resume <run>`. |
 
 | Message of `connect-github.mjs` | Fix |
 | --- | --- |

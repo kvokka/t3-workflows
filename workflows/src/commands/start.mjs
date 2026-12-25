@@ -77,8 +77,10 @@ const reserve = (issue, owner, key, going) => Effect.gen(function* () {
   return null;
 });
 
-// `ready` is the last look at the command before its run starts. A run it has started already is found first.
-export const dispatch = (owner, workflow, key, input, ready) => unlessStopped(owner, key, Effect.gen(function* () {
+// `refusal` is the last look at the command before its run starts: what speaks against it, or null. A run it has started
+// already is found first.
+export const Started = S.NullOr(S.Struct({ run: S.optional(S.String), ended: S.optional(S.String), told: S.optional(S.String) }));
+export const dispatch = (owner, workflow, key, input, refusal) => unlessStopped(owner, key, Effect.gen(function* () {
   const entry = slot(input.issue);
   const held = yield* entry.update((current) => {
     const claim = Option.getOrNull(current);
@@ -88,9 +90,10 @@ export const dispatch = (owner, workflow, key, input, ready) => unlessStopped(ow
   if (Option.getOrNull(held)?.owner !== owner || held.value.key !== key || held.value.workflow !== workflow)
     return yield* Effect.fail(new Error(`Lost the start reservation for ${input.issue}`));
   const prior = yield* lookup(held.value);
-  if (prior) return prior.id;
-  yield* ready;
-  return yield* Effect.ensuring(startRun(workflow, key, input), Effect.orDie(cancelStopped(held.value)));
+  if (prior) return { run: prior.id };
+  const refused = yield* refusal;
+  if (refused) return refused;
+  return { run: yield* Effect.ensuring(startRun(workflow, key, input), Effect.orDie(cancelStopped(held.value))) };
 }));
 
 // A stop or resume can arrive before the reply on the issue, even after a lost start response.

@@ -41,7 +41,7 @@ commands.gh = (args) => {
   if (line.startsWith("issue comment")) return stage.calls.push(["reply", args.at(-1)]), "https://reply";
   if (line.includes("subIssues(first:")) return { data: { resource: { subIssues: { nodes: [part] } } } };
   if (line.startsWith("issue close")) return stage.calls.push(["close", args[2]]), "";
-  if (line.startsWith("api repos/")) return { id: said.databaseId, node_id: said.id };
+  if (line.startsWith("api repos/")) return said.deleted ? failed("gh: Not Found (HTTP 404)") : { id: said.databaseId, node_id: said.id };
   if (line.includes("node(id:")) return { data: { node: said } };
   if (line.includes("trusted-users.toml"))
     return { data: { repository: { object: stage.trusted && { text: `github = ${JSON.stringify(stage.trusted)}`, isTruncated: false } } } };
@@ -105,10 +105,12 @@ export const link = ({ id, workflow, key, parent }) => records.set(`children/${w
 // What the workflow does on the comment `body`, with the engine's own steps; `truth` is what GitHub has in place of what
 // the request says. The store keeps the inputs of earlier runs and nothing of an earlier command.
 // `step`: the engine's step in place of the usual one. `edited`: what the comment has once the command got its reaction.
-export const on = async (body, { truth = {}, result, planning = {}, step: played = step, edited, ...request } = {}) => {
+// `after`: how the run of the command before this one ended, whose store this one finds.
+export const on = async (body, { truth = {}, result, planning = {}, step: played = step, edited, after, ...request } = {}) => {
   stage.calls = [];
   cancelled.clear();
-  for (const key of [...records.keys()]) if (!key.startsWith("inputs/")) records.delete(key);
+  if (after) await command.onEnd({}, { id: "run", outcome: after }).run();
+  else for (const key of [...records.keys()]) if (!key.startsWith("inputs/")) records.delete(key);
   T3.step = step;
   for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);

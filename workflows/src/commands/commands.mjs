@@ -30,7 +30,7 @@ export const commandOf = (body) => {
   return { command: name === "continue" ? "resume" : [PROGRAM, EPIC, "resume"].includes(name) ? name : null };
 };
 
-// The comment `id` of `repo` as GitHub has it. `issue` is null on a pull request and once it was edited. The times of a
+// The comment `id` of `repo` as GitHub has it, null once it was deleted. `issue` is null on a pull request and once it was edited. The times of a
 // comment tell no edit of the same second, so its history does.
 export const Comment = S.Struct({
   id: S.Number, node: S.String, digest: S.String, url: S.String, at: S.String, login: S.String, body: S.String, issue: S.NullOr(S.String),
@@ -38,30 +38,30 @@ export const Comment = S.Struct({
 const COMMENT = `query($id: ID!) { node(id: $id) { ... on IssueComment { databaseId url body createdAt lastEditedAt author { login }
   issue { url } pullRequest { url } userContentEdits(first: 1) { totalCount } } } }`;
 export const readComment = (cwd, repo, id) => Effect.gen(function* () {
-  const { node_id: node } = yield* json(cwd, "api", `repos/${repo}/issues/comments/${id}`);
-  const { data: { node: c } } = yield* json(cwd, "api", "graphql", "-f", `query=${COMMENT}`, "-f", `id=${node}`);
-  if (c?.databaseId !== id) return yield* Effect.fail(new Error(`GitHub shows no comment ${id} of ${repo}`));
+  const found = yield* Effect.catch(json(cwd, "api", `repos/${repo}/issues/comments/${id}`), (cause) =>
+    cause.message.includes("HTTP 404") ? Effect.succeed(null) : Effect.fail(cause));
+  if (!found) return null;
+  const { data: { node: c } } = yield* json(cwd, "api", "graphql", "-f", `query=${COMMENT}`, "-f", `id=${found.node_id}`);
+  if (!c) return null;
+  if (c.databaseId !== id) return yield* Effect.fail(new Error(`GitHub shows another comment than ${id} of ${repo}`));
   const edited = c.lastEditedAt || c.userContentEdits?.totalCount !== 0;
-  return { id, node, digest: digestOf(c.body), url: c.url, at: c.createdAt, login: c.author?.login ?? "", body: c.body,
+  return { id, node: found.node_id, digest: digestOf(c.body), url: c.url, at: c.createdAt, login: c.author?.login ?? "", body: c.body,
     issue: c.pullRequest || edited ? null : c.issue.url };
 });
-// The command still stands: nobody edited it since it was read, and the project still trusts who wrote it. A pause can lie
-// between the reading and the act, so each step that acts asks again.
-export const stands = (cwd, repo, said) => Effect.gen(function* () {
+// Why the command no longer stands, null while it does: somebody edited or deleted it since it was read, or the project no
+// longer trusts who wrote it. A pause can lie between the reading and the act, so each step that acts asks again.
+export const refusalOf = (cwd, repo, said) => Effect.gen(function* () {
   const now = yield* readComment(cwd, repo, said.id);
+  if (!now) return `${said.url} was deleted after it was read, so it does nothing`;
   if (now.issue !== said.issue || now.digest !== said.digest || now.login !== said.login)
-    return yield* Effect.fail(new Error(`${said.url} was edited after it was read. An edited command does nothing: write a new comment`));
-  if (!(yield* trustedIn(cwd))(said.login))
-    return yield* Effect.fail(new Error(`${said.login} is no longer on the list of trusted users, so ${said.url} does nothing. Cancel this run`));
+    return `${said.url} was edited after it was read. An edited command does nothing: write a new comment`;
+  return (yield* trustedIn(cwd))(said.login) ? null : `${said.login} is no longer on the list of trusted users, so ${said.url} does nothing`;
 });
-// So does the request of its issue that gives a run its task. `text`: as it was read for this command. A run that goes on
-// keeps its task whatever became of the issue, and only who wrote there counts.
-export const requestStands = (cwd, issue, text) => Effect.gen(function* () {
-  const now = yield* readRequest(cwd, issue);
-  if (now.text === null) return yield* Effect.fail(new Error(`${untrusted(now)}. Nothing started`));
-  if (text !== undefined && now.text !== text)
-    return yield* Effect.fail(new Error(`${issue} was edited after it was read. Nothing started: write a new comment`));
-});
+// The same for the request of its issue that gives a run its task. `text`: as it was read for this command. A run that goes
+// on keeps its task whatever became of the issue, and only who wrote there counts.
+export const requestRefusal = (cwd, issue, text) => Effect.map(readRequest(cwd, issue), (now) =>
+  now.text === null ? `${untrusted(now)}. Nothing started.`
+    : text !== undefined && now.text !== text ? "The issue was edited after the command was read. Nothing started: write the command again." : null);
 
 // What was started on an issue, by the markers the runs leave: the one a run made the issue under says it for good, else
 // the newest start or saved input. A late terminal marker belongs only to its own attempt.

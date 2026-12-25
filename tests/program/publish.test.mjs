@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { keepSettings, signedBody } from "../support/records.mjs";
+import { keepSettings, signedBody, signedIssue } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -35,12 +35,13 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
   folders.push(cleanup);
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue(issue);
-  const milestone = hub.issue(ticket, { title: "Export", body: "<!-- t3 program aaaa m1 -->", viewerDidAuthor: true, parent: issue });
   const platform = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api").replace("api =", `${member} =`) }, origin: true });
   const api = repo("api", { files: { "t3.json": GATE }, origin: true });
   const paths = { platform, [member]: api }, origins = { platform: `${platform}.git`, [member]: `${api}.git` };
   const settings = settingsFrom(sealed ? '[commands]\nidentity = "key"' : "", join(dir, "settings.toml"));
   const { identity } = settings.commands;
+  const own = (address, body, fields) => hub.issue(address, { body: identity ? signedIssue(identity, address, body) : body, viewerDidAuthor: true, parent: issue, ...fields });
+  const milestone = own(ticket, "<!-- t3 program aaaa m1 -->", { title: "Export" });
   for (const run of ["first", "abcd"]) keepSettings(run, identity);
   const initial = await setupOf(platform, branch, "main", "first", undefined, issue, { identity }).run();
   const repos = [], heads = {};
@@ -57,7 +58,7 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
   const hooks = join(api, ".git", "hooks");
   git(api, "config", "core.hooksPath", hooks);
   return {
-    dir, hub, milestone, paths, origins, initial, repos, heads, history, identity,
+    dir, hub, own, milestone, paths, origins, initial, repos, heads, history, identity,
     comments: milestone.comments, records: hub.issues.get(issue).comments,
     // A hook of the member's checkout, or none any more.
     hook: (name, script) => script ? writeFileSync(join(hooks, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 }) : rmSync(join(hooks, name)),
@@ -231,7 +232,7 @@ test("checks a merged milestone owes are sealed in its closing record with an id
   const t3 = elsewhere(s);
   const next = await t3.resume();
   assert.deepEqual([next.milestone, next.deferred], [2, deferred]);
-  const second = s.hub.issue(ticket + "0", { ...s.milestone, url: ticket + "0", state: "OPEN", stateReason: null, body: "<!-- t3 program aaaa m2 -->", comments: [] });
+  const second = s.own(ticket + "0", "<!-- t3 program aaaa m2 -->");
   const replanned = await t3.resume();
   assert.deepEqual([replanned.attempt, replanned.deferred], [2, deferred]);
   // Planned again a second time: the attempt before left its word on the milestone's issue, and a branch each.
