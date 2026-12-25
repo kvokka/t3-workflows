@@ -8,6 +8,9 @@ import { commitOf, commonDir, git, textAt } from "../git/read.mjs";
 export const PLATFORM = "platform"; // the name of the platform repository among its members, and of a single one
 export const MAP = "engineering/platform.toml";
 
+// The short name of a repository in the map, which also goes into Git refs and the records on GitHub.
+export const MEMBER = /^[a-z0-9][a-z0-9_-]*$/i;
+
 // The variable a stand finds a repository in.
 export const repoVariable = (name) => `STAND_REPO_${name.toUpperCase().replaceAll("-", "_")}`;
 
@@ -26,7 +29,7 @@ const mapIn = (source) => {
   const seen = new Set([PLATFORM]);
   const variables = new Set([repoVariable(PLATFORM)]);
   for (const [name, repository] of Object.entries(repositories)) {
-    if (!/^[a-z0-9][a-z0-9_-]*$/i.test(name)) throw new Error(`${MAP}: invalid repository name "${name}"`);
+    if (!MEMBER.test(name)) throw new Error(`${MAP}: invalid repository name "${name}"`);
     if (seen.has(name.toLowerCase())) throw new Error(`${MAP}: the name "${name}" is taken`);
     seen.add(name.toLowerCase());
     if (variables.has(repoVariable(name))) throw new Error(`${MAP}: more than one repository sets ${repoVariable(name)}`);

@@ -74,7 +74,7 @@ test("an approved pair is named to the owner without the coder's report and reac
   const notice = records.get("notifications/owner/approved/notify");
   assert.ok(notice.includes(folder + "/before.txt") && notice.includes(folder + "/after.txt"));
   assert.doesNotMatch(notice, /PRIVATE/);
-  const build = await builtOf({ id: "approved", workflow: "review-loop", key: "abc/m1", status: "completed" }, project).run();
+  const build = await builtOf({ id: "approved", workflow: "review-loop", key: "abc/m1", status: "completed" }, "program", project).run();
   assert.equal(build.repos[0].comparison.head, head);
   assert.deepEqual(build.repos[0].comparison, passed.comparison);
 });

@@ -2,7 +2,7 @@
 // on, and where the program stands.
 import { tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
-import { ownComments } from "../github/comments.mjs";
+import { ownComments, ownRecords } from "../github/comments.mjs";
 import { milestoneMark } from "../github/markers.mjs";
 import { checkGates } from "../project/scripts.mjs";
 import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun } from "../runs/runs.mjs";
@@ -10,7 +10,7 @@ import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE
 import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
 import { stopStands } from "./stack.mjs";
-import { epicsIn, historyOf, milestonesOf } from "./told.mjs";
+import { epicsIn, historyOf, milestonesOf, recordsIn } from "./told.mjs";
 
 const S = Schema;
 
@@ -113,17 +113,17 @@ export const resumeOf = (id, branch, project, base, issue, ended, self, { start,
     const heads = Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head]));
     const writes = Object.values(projects).filter(({ base: head, local, tip }) => head === tip && local !== tip);
     if (writes.length) yield* tryPromise(() => checkGates(projects));
-    const position = yield* positionOf(id, branch, project, issue, ended, projects, bodies, identity);
+    const position = yield* positionOf(id, branch, project, issue, ended, projects, bodies, { self, identity });
     for (const source of writes) yield* syncProgram(branch, self, source);
     return { ...position, repos, heads };
   });
 
-const positionOf = (id, branch, project, issue, ended, projects, bodies, identity) =>
+const positionOf = (id, branch, project, issue, ended, projects, bodies, { self, identity }) =>
   Effect.gen(function* () {
     const milestones = yield* milestonesOf(project, issue, id);
     const attempts = yield* milestoneBuilds(id, branch, project);
     const latest = attempts.length ? attemptOf(attempts[0].key).n : 0;
-    const previous = yield* historyOf(project, issue, id, milestones, projects, latest, bodies, identity);
+    const previous = yield* historyOf(project, issue, id, milestones, projects, latest, bodies, { self, identity });
     const n = milestones.length;
     const lastIssue = milestones.find((m) => m.n === n);
     const ticket = lastIssue?.url ?? null;
@@ -156,7 +156,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, identit
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];
 
     const last = known[0] ?? told[0];
-    const epic = known[0]?.id ? yield* Effect.orElseSucceed(builtOf(last, project), () => null) : null;
+    const epic = known[0]?.id ? yield* Effect.orElseSucceed(builtOf(last, self, project), () => null) : null;
     const by = last?.workflow === LOOP ? "loop" : "epic";
     const how = epic
       ? `its ${by} ${last.id} ended ${epic.disposition}: ${epic.outcome}. Its work stays on ${epic.branch}`
@@ -170,7 +170,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, identit
       report:
         `Milestone ${n} did not end, and this run plans it again, under its number and on its issue ${ticket}: ${how}.` +
         (ended.length ? `\nThis run ended what could not go on:\n${bullets(ended)}` : "") +
-        `\nWhat its stand showed if it came to one, and the plan of an epic, are comments on that issue.` +
+        `\n${recordsIn(yield* ownRecords(project, [ticket], self))}` +
         `\nPublication may have stopped partway. Check each ${branch} for work already included.` +
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
         // The milestone before this one, as the first attempt was told of it.

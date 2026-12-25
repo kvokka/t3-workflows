@@ -16,11 +16,12 @@ const listening = () => {
   }
 };
 
-export const runLink = (runId, label) =>
-  `[${label}](${addresses.get(runId) ?? listening()}/workflows?run=${encodeURIComponent(runId)})`;
+// A run that links to another one gives itself as `reader`: the other has ended, and its own address went with it.
+export const runLink = (runId, label, reader = runId) =>
+  `[${label}](${addresses.get(reader) ?? listening()}/workflows?run=${encodeURIComponent(runId)})`;
 
 // Failure details belong to the journal. Public reports name the failing step and how to inspect it.
-export const publicStep = (runId, name, kind) => `${kind}. Inspect ${runLink(runId, name)} in T3.`;
+export const publicStep = (runId, name, kind, reader) => `${kind}. Inspect ${runLink(runId, name, reader)} in T3.`;
 
 export const cancellation = (end, private_) => private_
   ? end.reason ?? "No reason was given."

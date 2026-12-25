@@ -1,3 +1,5 @@
+import { MEMBER } from "../project/platform.mjs";
+
 // Only the final line belongs to the workflow. Its prose can quote any other record.
 export const markerLine = (body) => {
   const text = body.trimEnd();
@@ -5,13 +7,16 @@ export const markerLine = (body) => {
   return /^<!-- t3 [^\s<>]+(?: [^\s<>]+)* -->$/.test(line) ? line : "";
 };
 
+// What a comment of a workflow says to a reader.
+export const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).trim();
+
 export const markerParts = (body) => markerLine(body).split(" ").slice(2, -1);
 
 export const epicMark = (body) => {
   const [kind, id, type, value, extra] = markerParts(body);
   if (kind !== "epic" || !/^[0-9a-f]+$/.test(id) || extra) return null;
   // A plan comment and an issue for a repository named "plan" have the same marker.
-  if (!value && type && /^[a-z0-9][a-z0-9_-]*$/.test(type)) return { id, repo: type };
+  if (!value && type && MEMBER.test(type)) return { id, repo: type };
   if (type === "end" && ["passed", "failed", "stopped", "cancelled"].includes(value)) return { id, outcome: value };
   if (["started", "input"].includes(type) && value === id) return { id };
   return null;

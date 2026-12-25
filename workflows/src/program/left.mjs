@@ -87,7 +87,7 @@ export const leftOf = (places, branch, epics, run, step) =>
       if (kept.history.length) state.report ??= handoff(kept.history, kept.summarized);
       // A continuation copies the answers. A new attempt can stop before applying them.
       for (const answer of kept.answers.toReversed()) state.answers.add(answer);
-      state.links.push(runLink(id, keptKey(id)));
+      state.links.push(runLink(id, keptKey(id), run));
       stood.set(label, state);
     }
     if (!found.size && !stood.size && !planning.length) return null;

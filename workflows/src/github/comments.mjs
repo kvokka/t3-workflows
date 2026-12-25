@@ -2,7 +2,7 @@
 import { exec } from "../engine/exec.mjs";
 import { inputFile } from "../engine/files.mjs";
 import { gh, json, marked } from "./gh.mjs";
-import { markerLine } from "./markers.mjs";
+import { markerLine, unmarked } from "./markers.mjs";
 import { trustedIn, wroteAlone } from "./trust.mjs";
 
 const S = Schema;
@@ -11,6 +11,17 @@ const S = Schema;
 const own = (cwd, issue) =>
   Effect.map(issueComments(cwd, issue, OWN), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt));
 export const ownComments = (cwd, issue) => Effect.map(own(cwd, issue), (comments) => comments.map((c) => c.body));
+// What the workflows wrote on `issues`, as a file for a session of the run `runId`. The session gets this file because
+// it must not read the issues: anyone can write there.
+export const ownRecords = (cwd, issues, runId) =>
+  Effect.gen(function* () {
+    const parts = [];
+    for (const issue of issues) {
+      const bodies = (yield* ownComments(cwd, issue)).filter(markerLine);
+      parts.push(`# ${issue}`, ...bodies.map(unmarked));
+    }
+    return yield* inputFile(runId, parts.join("\n\n") + "\n");
+  });
 
 // A comment that is for the workflows alone (github-comment.mjs): no agent is given it, known command or not.
 export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);

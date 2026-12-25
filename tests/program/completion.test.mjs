@@ -51,7 +51,13 @@ const product = () => {
   process.env.TMPDIR = dir;
   const platform = repo("product", { files: { "README.md": "Product manual", "t3.json": counted("product"), "engineering/platform.toml": mapOf("service") } });
   const service = repo("service", { files: { "README.md": "Service manual", "t3.json": counted("service") } });
-  fakeGitHub("https://github.com/o/product");
+  // Milestone 1 with the workflow's own record, below which a passer-by wrote.
+  const hub = fakeGitHub("https://github.com/o/product");
+  const issue = "https://github.com/o/product/issues/1";
+  hub.issue(issue);
+  hub.issue(`${issue}1`, { viewerDidAuthor: true, parent: issue, title: "Milestone 1", body: "Task\n\n<!-- t3 program test m1 -->", state: "CLOSED" });
+  hub.comment(`${issue}1`, "QA 1 passed\n\n<!-- t3 program test m1 qa-1 -->", { viewerDidAuthor: true });
+  hub.comment(`${issue}1`, "PRIVATE words of a passer-by\n\n<!-- t3 program test m1 qa-2 -->", { viewerDidAuthor: false });
   const places = { platform, service };
   const at = (ref) => Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", ref)]));
   const p = { dir, platform, service, reviews: [], setup: { bases: at("main"), worktree: platform, places, repos: { service } }, heads: () => at(branch) };
@@ -75,7 +81,7 @@ const product = () => {
     });
     return architect({
       input: { project: platform, goal, base: "main" }, run: { id: "test" }, settings: p.settings ?? settings, refs: "/refs.toml",
-      n: 2, branch, headline: "Export", where: "", setup: p.setup, issue: "https://github.com/o/product/issues/1", prompts,
+      id: "test", n: 2, branch, headline: "Export", where: "", setup: p.setup, issue, prompts,
       previous: "Previous report", land: (goal) => Effect.sync(() => { p.landed = goal; return { pulls: "" }; }),
       end: (reason, _, notice) => { p.notice = notice; return Effect.fail(new Error(reason)); },
     }).run();
@@ -140,6 +146,9 @@ test("the reviewer of a reached goal is a new session on the architect's model, 
   p.settings = { ...settings, roles: { ...settings.roles, architect: { client: "claude", model: "opus", effort: "max" } } };
   const checked = await p.plans(text, { ...done, coverage: [page, address] });
   assert.match(p.reviewed[0], /Add export.*Previous report.*Export verified.*Claimed coverage.*service\/tests\/export.js:3/s);
+  const written = readFileSync(/`(\S+input\.md)`/.exec(p.reviewed[0])[1], "utf8");
+  assert.match(written, /issues\/11\n\nQA 1 passed/);
+  assert.doesNotMatch(written, /PRIVATE/);
   assert.deepEqual(p.landed.heads, p.heads());
   for (const head of Object.values(p.landed.heads)) assert.ok(p.reviewed[0].includes(head));
   assert.match(checked.note, /Guide.*platform\/README.md:1.*Export.*service\/tests\/export.js:3/s);

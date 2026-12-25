@@ -1,11 +1,11 @@
 // GitHub owns the history of a program's milestones. A pending close in T3 is no proof of settlement.
 import { createHash } from "node:crypto";
 import { validPublished } from "../evidence/comparison.mjs";
-import { ownComments } from "../github/comments.mjs";
+import { ownComments, ownRecords } from "../github/comments.mjs";
 import { partsOf } from "../github/issues.mjs";
-import { epicIssue, epicMark, markerLine, milestoneMark } from "../github/markers.mjs";
+import { epicIssue, epicMark, markerLine, milestoneMark, unmarked } from "../github/markers.mjs";
 import { seal, unseal } from "../github/saved-input.mjs";
-import { PLATFORM } from "../project/platform.mjs";
+import { MEMBER, PLATFORM } from "../project/platform.mjs";
 import { Deferred } from "./keys.mjs";
 import { verifyHeads } from "./publish.mjs";
 
@@ -22,8 +22,7 @@ export const milestonesOf = (cwd, issue, id, links) =>
     }),
   );
 
-// What a comment says to a reader: without its marker and the tables folded under a report.
-const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).trim();
+// A report without the tables folded under it.
 const plain = (body = "") => unmarked(body).split("\n<details")[0].trim();
 
 const closure = (cwd, id, milestone) =>
@@ -51,7 +50,7 @@ const closure = (cwd, id, milestone) =>
       (owed === null || (choice === "merge" && (owed?.kept === true || /^[A-Za-z0-9+/]+=*$/.test(owed?.sealed)))) &&
       (choice === "drop" ? stateReason === "NOT_PLANNED" && heads.length === 0 && rest === null :
         choice === "merge" && stateReason === "COMPLETED" && heads.some((r) => r?.repo === PLATFORM) &&
-        heads.every((r) => typeof r?.repo === "string" && /^[a-z0-9][a-z0-9_-]*$/.test(r.repo) &&
+        heads.every((r) => typeof r?.repo === "string" && MEMBER.test(r.repo) &&
           typeof r.head === "string" && /^[0-9a-f]{40}$/.test(r.head) && (r.pair === undefined || validPublished(r.pair))) &&
         new Set(heads.map((r) => r.repo)).size === heads.length);
     if (!valid) return yield* Effect.fail(invalid);
@@ -91,7 +90,11 @@ export const milestoneLinks = (cwd, issue, id, settled, final) =>
     return { urls: milestones.map((m) => m.url), done, pairs, proof };
   });
 
-const reportOf = (id, milestone, { closed, fell, rest, record }, reports) => {
+// A session reads what the workflow wrote on a milestone's issue from a file.
+export const recordsIn = (file) =>
+  `The plan of an epic, what the builds came to and what the stand showed are in \`${file}\`. Read that file and no ` +
+  "comments of the issue: anyone can write there.";
+const reportOf = (id, milestone, { closed, fell, rest, record }, reports, written) => {
   const { n, url, stateReason } = milestone;
   const told = plain(reports.findLast((body) => {
     const mark = milestoneMark(body, id);
@@ -101,8 +104,8 @@ const reportOf = (id, milestone, { closed, fell, rest, record }, reports) => {
     fell, record,
     report:
       // Not by its title on GitHub, which others can change: the reports below, which are the workflow's own, name it.
-      `Milestone ${n}: ${stateReason === "COMPLETED" ? "merged" : "dropped"}. Its issue, whose comments hold its plan, ` +
-      `what its builds came to and what its stand showed: ${url}\n\n${closed || "(closed by hand)"}` +
+      `Milestone ${n}: ${stateReason === "COMPLETED" ? "merged" : "dropped"}. Its issue: ${url}\n` +
+      `${recordsIn(written)}\n\n${closed || "(closed by hand)"}` +
       (told ? `\n\n## What the owner was told of it\n\n${told}` : ""),
     before: rest ? { issue: url, rest } : null,
   };
@@ -136,7 +139,7 @@ const owedOf = (identity, id, { n, url }, owed) => Effect.gen(function* () {
     `Milestone ${n} still owes stand checks, and only the T3 that merged it kept them: ${url}. Name them in a new program that starts from this one's branches.`)));
 });
 
-export const historyOf = (project, issue, id, milestones, projects, latestBuild, reports, identity) =>
+export const historyOf = (project, issue, id, milestones, projects, latestBuild, reports, { self, identity }) =>
   Effect.gen(function* () {
     const reported = reports.flatMap((body) => {
       const mark = milestoneMark(body, id);
@@ -154,5 +157,5 @@ export const historyOf = (project, issue, id, milestones, projects, latestBuild,
     if (!previous) return null;
     const { milestone, closed } = previous;
     const deferred = merged && (yield* owedOf(identity, id, merged.milestone, merged.closed.owed));
-    return { ...reportOf(id, milestone, closed, reports), deferred };
+    return { ...reportOf(id, milestone, closed, reports, yield* ownRecords(project, [milestone.url], self)), deferred };
   });

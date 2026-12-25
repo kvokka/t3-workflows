@@ -6,7 +6,7 @@ import { relative } from "node:path";
 import { selectSource } from "../git/read.mjs";
 import { markerParts } from "../github/markers.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
-import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
+import { MAP, MEMBER, membersAt, PLATFORM } from "../project/platform.mjs";
 
 // The same identifier appears in Git refs and the program's issue markers.
 export const programId = /^[\w-]+$/;
@@ -21,9 +21,9 @@ export const basesFrom = (branch, bodies) => {
     const [kind, id, action, ...pairs] = markerParts(body);
     if (kind !== "program" || `program/${id}` !== branch || action !== "bases") continue;
     for (const pair of pairs) {
-      const [, name, head, digest] = /^([a-z0-9][a-z0-9_-]*)=([0-9a-f]{40}):([0-9a-f]{64})$/.exec(pair) ?? [];
+      const [, name, head, digest] = /^([^=]+)=([0-9a-f]{40}):([0-9a-f]{64})$/.exec(pair) ?? [];
       const prior = records[name];
-      if (!name || (prior && (prior.head !== head || prior.digest !== digest)))
+      if (!name || !MEMBER.test(name) || (prior && (prior.head !== head || prior.digest !== digest)))
         throw new Error(`Invalid or conflicting starting records for ${branch}. Check its starting commits on the program issue.`);
       records[name] = { head, digest };
     }

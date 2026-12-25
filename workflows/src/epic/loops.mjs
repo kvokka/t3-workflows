@@ -97,7 +97,7 @@ export const loopsOf = (ctx) => {
         yield* Effect.all(started.map(({ repo, path, wait, source, gaps }) => Effect.gen(function* () {
           const ran = yield* wait(poll);
           const result = yield* step(`${path}/result`, { returns: S.NullOr(LoopResult), retry: READ_RETRY },
-            childResult(ran, LoopResult, branch, places[repo].path));
+            childResult(ran, run.id, LoopResult, branch, places[repo].path));
           last[repo] = { ...ran, result: keepPair(last[repo]?.result, result), source, gaps };
         })), { concurrency: "unbounded" });
         const lines = Object.keys(tasks).map((repo) => {

@@ -6,6 +6,7 @@ import { beforeEach, test } from "node:test";
 import { commands, fakeStart, records } from "../support/runtime.mjs";
 
 const { child, launch, pace, wavePoll } = await import("../../workflows/src/runs/runs.mjs");
+const { forgetAddress, openAt } = await import("../../workflows/src/engine/links.mjs");
 const { childResult } = await import("../../workflows/src/runs/results.mjs");
 const { LoopResult } = await import("../../workflows/src/loop/schemas.mjs");
 const LOOP = "review-loop";
@@ -176,13 +177,17 @@ test("a result counts only from a run that completed, or that stopped and says s
   const read = (result, outcome, branch = "topic", worktree = "/o/topic") => {
     if (result) records.set("run-results/c1", result);
     else records.delete("run-results/c1");
-    return childResult({ runId: "c1", outcome }, LoopResult, branch, worktree).run();
+    return childResult({ runId: "c1", outcome }, "parent", LoopResult, branch, worktree).run();
   };
   assert.deepEqual(await read(passed, "completed"), passed);
   for (const [result, outcome] of [[passed, "cancelled"], [passed, "stopped"], [stopped, "cancelled"], [undefined, "completed"]])
     assert.equal(await read(result, outcome), null, `${result?.disposition} ${outcome}`);
   const { outcome, ...rest } = await read(stopped, "stopped");
   assert.match(outcome, /^Child run stopped\. Inspect .*run=c1/);
+  // The child forgot its own address when it ended.
+  openAt("parent", "https://t3.example.org");
+  assert.match((await read(stopped, "stopped")).outcome, /\(https:\/\/t3\.example\.org\/workflows\?run=c1\)/);
+  forgetAddress("parent");
   assert.deepEqual({ ...rest, outcome: "PRIVATE" }, stopped);
   await assert.rejects(read(passed, "completed", "other"), /Expected other from c1, found topic/);
   await assert.rejects(read(passed, "completed", "topic", "/o/other"), /Expected \/o\/other from c1, found \/o\/topic/);

@@ -2,7 +2,7 @@
 // what a run on this T3 or a new one finds of it afterwards.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
@@ -25,8 +25,8 @@ T3.runs = () => Effect.succeed([]);
 
 // The platform `shop` and its member `api`, built on `epic/bbbb` in their main checkouts and accepted at `heads`, with
 // the program's issue and the open milestone under it on GitHub. `settle(more)` decides on the milestone, again after a
-// failure. `sealed`: the settings name an identity.
-const shop = async ({ sealed = false } = {}) => {
+// failure. `sealed`: the settings name an identity. `member`: the name the map gives to the second repository.
+const shop = async ({ sealed = false, member = "api" } = {}) => {
   records.clear();
   delete process.env.T3CODE_HOME;
   commands.sealed = undefined;
@@ -35,9 +35,9 @@ const shop = async ({ sealed = false } = {}) => {
   const hub = fakeGitHub("https://github.com/o/shop");
   hub.issue(issue);
   const milestone = hub.issue(ticket, { title: "Export", body: "<!-- t3 program aaaa m1 -->", viewerDidAuthor: true, parent: issue });
-  const platform = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  const platform = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api").replace("api =", `${member} =`) }, origin: true });
   const api = repo("api", { files: { "t3.json": GATE }, origin: true });
-  const paths = { platform, api }, origins = { platform: `${platform}.git`, api: `${api}.git` };
+  const paths = { platform, [member]: api }, origins = { platform: `${platform}.git`, [member]: `${api}.git` };
   const initial = await setupOf(platform, branch, "main", "first", undefined, issue).run();
   const repos = [], heads = {};
   for (const [name, path] of Object.entries(paths)) {
@@ -61,7 +61,7 @@ const shop = async ({ sealed = false } = {}) => {
     published: (name) => git(origins[name], "branch", "--list", branch) !== "",
     settle: (more) => history.run(settle({
       input: { project: platform }, settings, id: "aaaa", run: { id: "abcd" }, issue, ticket, branch, n: 1, m: "m1",
-      end: (reason) => Effect.fail(new Error(reason)), setup: { places: paths, repos: { api } },
+      end: (reason) => Effect.fail(new Error(reason)), setup: { places: paths, repos: { [member]: api } },
       stored: { repos, branch: "epic/bbbb", ...more }, milestone: { title: "Export" },
       outcome: "not checked", passed: false, fell: true, deferred, shows: ["PRIVATE-log"],
     })),
@@ -82,7 +82,7 @@ const elsewhere = (s) => {
   mkdirSync(join(s.dir, "data"));
   process.env.T3CODE_HOME = join(s.dir, "link");
   symlinkSync(join(s.dir, "data"), process.env.T3CODE_HOME);
-  for (const [name, origin] of Object.entries(s.origins)) git(s.dir, "clone", "-q", "--single-branch", origin, join(s.dir, "new/o", name === "platform" ? "shop" : name));
+  for (const origin of Object.values(s.origins)) git(s.dir, "clone", "-q", "--single-branch", origin, join(s.dir, "new/o", basename(origin, ".git")));
   const platform = join(s.dir, "new/o/shop");
   return { platform, api: join(s.dir, "new/o/api"),
     resume: (id = "resume") => resumeOf("aaaa", branch, platform, undefined, issue, [], id, { identity: s.identity }).run(),
@@ -101,6 +101,12 @@ test("setup records the starting commits once on the program's issue, which hold
   assert.equal(s.records.length, 1);
   s.records[0].lastEditedAt = "now";
   await assert.rejects(t3.setup(undefined, "main"), /Missing starting commit/);
+});
+
+test("a member whose short name has capitals is found again by the records on GitHub", async () => {
+  const s = await shop({ member: "Api" });
+  await s.settle();
+  assert.equal((await elsewhere(s).resume()).milestone, 2);
 });
 
 test("a closing record too long for GitHub stops the merge before a branch moves or a comment is written", async () => {

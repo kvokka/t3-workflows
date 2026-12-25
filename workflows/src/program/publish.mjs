@@ -16,7 +16,8 @@ export const recover = (path, names) =>
     // A missing exact ref would fail the whole fetch. Prefix patterns allow missing attempts.
     // Trust only exact destinations reported by this fetch, including up-to-date refs.
     const refs = new Map(names.map((name) => [`refs/remotes/origin/${name}`, name]));
-    const specs = [...refs].map(([ref, name]) => `refs/heads/${name}*:${ref}*`);
+    // The owner may have rewritten a branch and pushed it by force. "+" takes its new tip into the tracking ref alone.
+    const specs = [...refs].map(([ref, name]) => `+refs/heads/${name}*:${ref}*`);
     const fetched = yield* exec("git", ["fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune", "--no-auto-maintenance",
       "--no-write-fetch-head", "--refmap=", "origin", ...specs], path);
     if (fetched.code) return yield* Effect.fail(new Error(`git fetch origin in ${path}: ${fetched.out.trim()}`));

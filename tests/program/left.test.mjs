@@ -157,6 +157,12 @@ test("a commit of an attempt that is only on origin is named without moving the 
   const divergent = await s.left([three]);
   assert.match(divergent, /diverged/);
   for (const sha of [remote, s.git("rev-parse", built)]) assert.ok(divergent.includes(sha));
+  // The owner rewrites the branch on origin, which the checkout has fetched before.
+  const rewritten = git(mirror, "commit-tree", `${previous}^{tree}`, "-p", s.git("rev-parse", program), "-m", "test: rewritten");
+  git(mirror, "update-ref", `refs/heads/${built}`, rewritten, remote);
+  const again = await s.left([three]);
+  assert.match(again, /diverged/);
+  assert.ok(again.includes(rewritten));
 });
 
 test("going home refuses a branch it does not know, and shelves an untracked file but never an ignored one", async () => {

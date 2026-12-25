@@ -18,13 +18,13 @@ import { LoopResult, SummaryResult } from "./schemas.mjs";
 const { stop } = T3;
 const S = Schema;
 
-const rounds = (history, previous, continued) => {
+const rounds = (id, history, previous, continued) => {
   if (!continued) return history.join("\n\n") || "(none)";
   const through = previous?.through ?? 0;
   const review = lastReview(history);
   return [
-    runLink(continued, "Previous run and original evidence"),
-    previous && previous.run !== continued && runLink(previous.run, "Latest summary"), previous?.text,
+    runLink(continued, "Previous run and original evidence", id),
+    previous && previous.run !== continued && runLink(previous.run, "Latest summary", id), previous?.text,
     review >= 0 && review < through && history[review],
     ...history.slice(through),
   ].filter(Boolean).join("\n\n");
@@ -58,7 +58,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,
           ...setup, head, task, program,
           answers: answers.join("\n\n") || "(none)",
-          history: rounds(history, summarized, input.continue),
+          history: rounds(run.id, history, summarized, input.continue),
           ci,
         });
         const summed = yield* loopSlot(oneShot(run.id, "summary", {

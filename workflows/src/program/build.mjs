@@ -97,7 +97,7 @@ export const buildOf = (c) => (suffix, more, before) =>
       },
     );
     const stored = yield* step(`${name}/result`, { returns: S.NullOr(EpicResult), retry: READ_RETRY }, Effect.gen(function* () {
-      const result = yield* builtOf({ id: built.runId, status: built.outcome, workflow, key }, input.project);
+      const result = yield* builtOf({ id: built.runId, status: built.outcome, workflow, key }, run.id, input.project);
       if (!result) return null;
       for (const { repo, path, worktree, head } of result.repos) {
         const project = repo === PLATFORM ? input.project : setup.repos[repo];

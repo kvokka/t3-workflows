@@ -148,11 +148,11 @@ export const Ran = S.Struct({
   said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String, addresses: S.optional(S.String),
 });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
-// when it left none. A loop builds the whole milestone in the only repository.
-export const builtOf = (run, project) =>
+// when it left none. A loop builds the whole milestone in the only repository. `reader` is the run that asks.
+export const builtOf = (run, reader, project) =>
   Effect.gen(function* () {
     const branch = branchOf(run);
-    const left = yield* childResult({ runId: run.id, outcome: run.status }, run.workflow === LOOP ? LoopResult : EpicResult, branch);
+    const left = yield* childResult({ runId: run.id, outcome: run.status }, reader, run.workflow === LOOP ? LoopResult : EpicResult, branch);
     if (left === null || run.workflow !== LOOP) return left;
     return {
       disposition: left.disposition,

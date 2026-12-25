@@ -4,8 +4,8 @@ import { readResult } from "./runs.mjs";
 
 const S = Schema;
 
-// The store is written before onEnd. A cancelled run can leave a complete-looking report.
-export const childResult = ({ runId, outcome }, schema, branch, worktree) => Effect.gen(function* () {
+// The store is written before onEnd. A cancelled run can leave a complete-looking report. `reader` is the run that asks.
+export const childResult = ({ runId, outcome }, reader, schema, branch, worktree) => Effect.gen(function* () {
   const result = yield* readResult(runId, schema);
   const stopped = result?.disposition === "stopped";
   if (!result || (outcome !== "completed" && !(outcome === "stopped" && stopped))) return null;
@@ -16,7 +16,7 @@ export const childResult = ({ runId, outcome }, schema, branch, worktree) => Eff
   if (!unplaced && worktree && result.worktree !== worktree)
     return yield* Effect.fail(new Error(`Expected ${worktree} from ${runId}, found ${result.worktree}`));
   // Parent reports and questions may be public. Keep raw step errors in the child's journal.
-  return stopped ? { ...result, outcome: publicStep(runId, "result", "Child run stopped") } : result;
+  return stopped ? { ...result, outcome: publicStep(runId, "result", "Child run stopped", reader) } : result;
 });
 export const loopPassed = (result) => result?.disposition === "passed";
 export const limitFields = { ciCycles: S.optional(S.Number), reviews: S.optional(S.Number) };

@@ -3,7 +3,7 @@
 import { publicStep, runLink } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
-import { acknowledge, COMMENT_BATCH, revision, Said, unread } from "../github/comments.mjs";
+import { acknowledge, COMMENT_BATCH, ownRecords, revision, Said, unread } from "../github/comments.mjs";
 import { planningHints } from "../hints/hints.mjs";
 import { planningOf, programChanges } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
@@ -17,6 +17,7 @@ import { oneShot } from "../sessions/persist.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { checkGoal, finalGate, Goal, prdGoal, verifyGoal } from "./completion.mjs";
 import { completionReview, milestonePlan, milestoneResult } from "./keys.mjs";
+import { milestonesOf } from "./told.mjs";
 
 const S = Schema;
 
@@ -112,6 +113,8 @@ export const architect = (c) =>
         const { prdDiff, ...reached } = goal.value;
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
+        const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
+          Effect.flatMap(milestonesOf(input.project, issue, c.id), (all) => ownRecords(input.project, all.map((m) => m.url), run.id)));
         const review = yield* oneShot(run.id, `completion-${k}`, {
           ...session,
           ...sessionOf(settings, "architect"),
@@ -128,6 +131,7 @@ export const architect = (c) =>
             issue,
             repos: bullets(Object.entries(setup.places).map(([name, path]) => `${name}: ${path} at ${reached.heads[name]}`)),
             report: previous ?? "(none)",
+            records,
             comments: [comments(), ...answers].join("\n"),
             note: draft.note,
             coverage: reached.coverage,

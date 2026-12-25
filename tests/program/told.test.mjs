@@ -115,6 +115,11 @@ test("a merged milestone is followed by the next one, which hears what became of
   assert.deepEqual([next.milestone, next.attempt, next.before], [2, 1, { issue: at(1), rest: "the cart" }]);
   assert.match(next.report, /^Milestone 1: merged\.[^]*issues\/11[^]*The owner said: go on[^]*the cart[^]*Milestone 1 merged: Export\n\nIt sells\.$/);
   assert.doesNotMatch(next.report, /PRIVATE|Dropped/);
+  // A session must not read the issue, where a passer-by has "dropped" the milestone. The run gives it the records.
+  assert.match(next.report, /Read that file and no comments of the issue/);
+  const written = readFileSync(/in `(.*input\.md)`/.exec(next.report)[1], "utf8");
+  assert.match(written, new RegExp(`^# ${at(1)}\n\nMerged into`));
+  assert.doesNotMatch(written, /PRIVATE|Dropped|<!-- t3/);
   assert.equal(git(s.project, "rev-parse", branch), git(s.origin, "rev-parse", branch));
 });
 
@@ -203,7 +208,7 @@ test("a milestone dropped or closed by hand is settled and fell on no stand", as
   assert.deepEqual(await settledAt(s.project, ISSUE, "aaaa", 2).run(), { fell: false });
   const next = await s.goesOn();
   assert.equal(next.milestone, 3);
-  assert.match(next.report, /^Milestone 2: dropped.*\n\n\(closed by hand\)$/);
+  assert.match(next.report, /^Milestone 2: dropped[^]*\n\n\(closed by hand\)$/);
 });
 
 test("a gap in the history, a closing without a record, an edited record and one that proves nothing each stop the program", async () => {
@@ -225,7 +230,7 @@ test("a gap in the history, a closing without a record, an edited record and one
   await assert.rejects(s.goesOn(), /must be reachable/);
 });
 
-test("the whole history costs one query of the sub-issues, and one more only when the last comment is no closing record", async () => {
+test("the whole history costs a query of the sub-issues and one of the last milestone, and one more only when the last comment is no closing record", async () => {
   const s = moved();
   const count = async (settled) => {
     s.asked.history = 0;
@@ -236,7 +241,7 @@ test("the whole history costs one query of the sub-issues, and one more only whe
   last.length = 1;
   for (const [body, more] of [[last[0].body, { viewerDidAuthor: false }], [last[0].body, { lastEditedAt: "later" }], ["A later comment", {}]]) {
     s.hub.comment(at(1), body, more);
-    assert.equal(await count(1), 2);
+    assert.equal(await count(1), 3);
     s.unsay(at(1));
   }
   s.hub.issues.delete(at(99));
@@ -244,7 +249,7 @@ test("the whole history costs one query of the sub-issues, and one more only whe
     s.milestone(n);
     s.say(at(n), s.proof(n, false, null));
   }
-  assert.equal(await count(100), 1);
+  assert.equal(await count(100), 2);
 });
 
 test("no answer of the remote is no word that it has no work", async () => {

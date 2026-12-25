@@ -64,7 +64,7 @@ const loopOf = (c, stored, name, work, about) =>
     const result = yield* step(
       `${name}/result`,
       { returns: S.NullOr(LoopResult), retry: READ_RETRY },
-      childResult(loop, LoopResult, stored.branch, worktree),
+      childResult(loop, run.id, LoopResult, stored.branch, worktree),
     );
     const { head, dirty } = yield* step(`${name}/head`, { returns: Tree },
       onBranch({ project, worktree, branch: stored.branch, base }));
