@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { keepSettings } from "../support/records.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { subIssue } = await import("../../workflows/src/github/issues.mjs");
-const { pullRequest } = await import("../../workflows/src/github/pulls.mjs");
+const { ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { pullRequest, setPulls } = await import("../../workflows/src/github/pulls.mjs");
 
 beforeEach(() => records.clear());
 const cwd = "/o/shop";
@@ -149,12 +150,25 @@ test("another pull request of the same branch gets the text of the run, also whe
   assert.throws(made);
 });
 
+test("a pull request that goes back to draft keeps what a person writes at the moment of that edit, and closes no issue", async () => {
+  const { hub, put, made } = started("pull");
+  await put({ body: `Build it\n\nCloses ${url}.` });
+  const pulls = [{ path: cwd, head: made().headRefOid = "abc", url: made().url }];
+  await setPulls("run", "epic/abc", pulls).run();
+  hub.on = (args, go) => {
+    if (args[1] === "edit") hub.rewrite(made().url, `In blue, please.\n\nCloses ${url}.`, "My title"), hub.on = null;
+    return go();
+  };
+  await setPulls("run", "epic/abc", pulls, url).run();
+  assert.deepEqual([made().isDraft, made().title, made().body], [true, "My title", `In blue, please.\n\nPart of ${url}.`]);
+});
+
 test("what a person writes into a new task stays also when the run knows the task already and still has to edit it", async () => {
   for (const cut of ["parent,id", "addSubIssue(", "issue edit"])
     for (const lost of ["request", "reply"]) {
       records.clear();
       const hub = shop();
-          const start = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run();
+      const start = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run();
       hub.on = (args, go) => args.join(" ").includes(cut) ? (lost === "reply" && go(), refused("offline")) : go();
       await assert.rejects(start(), /offline/);
       hub.on = null;
@@ -167,3 +181,75 @@ test("what a person writes into a new task stays also when the run knows the tas
       assert.equal(made.body, `Build another one\n\n${task}`);
     }
 });
+
+// The issue of a task and the one a program opens for itself: `open()` puts it there, or finds it when the step runs again.
+const issues = {
+  task: () => subIssue("run", cwd, url, task, "Work", "Build it").run(),
+  own: () => ownIssue("run", cwd, task, "Work", "Build it").run().then((made) => made.url),
+};
+const lines = `\n\n${task}`;
+const edited = (hub) => hub.calls.filter((line) => line.startsWith("issue edit")).length;
+const long = (length) => "a".repeat(length - 4) + "LAST";
+const MOST = 65_536; // the characters GitHub takes in a body
+
+for (const [kind, open] of Object.entries(issues)) {
+  test(`${kind}: once an issue is opened, the run writes nothing into what a person made of it, whatever they took out and however long it is`, async () => {
+    const hub = shop();
+    const address = await open();
+    const before = edited(hub);
+    for (const length of [10, 59_999, 60_000, 60_001, 64_000, MOST]) {
+      hub.rewrite(address, long(length), "My title");
+      for (let again = 0; again < 2; again++) assert.equal(await open(), address);
+      const { title, body } = hub.issues.get(address);
+      assert.deepEqual([title, body === long(length), edited(hub)], ["My title", true, before], `${length}`);
+    }
+  });
+
+  test(`${kind}: the edit that ends a creation leaves the words of a person whole, or alone where they leave no room for the hidden lines`, async () => {
+    const room = MOST - lines.length;
+    for (const [length, fits] of [[59_999, true], [60_001, true], [room, true], [room + 1, false], [MOST, false]]) {
+      records.clear();
+      const hub = shop();
+      hub.on = (args, go) => args[1] === "edit" ? refused("offline") : go();
+      await assert.rejects(open(), /offline/);
+      hub.on = null;
+      const made = [...hub.issues.values()].at(-1);
+      hub.rewrite(made.url, long(length), "My title");
+      if (!fits) {
+        await assert.rejects(open(), /issues\/2 has no room for what the run has to add\. Nothing changed there\. Shorten its text, then resume the run/);
+        assert.ok(made.body === long(length) && made.title === "My title", `${length}`);
+        hub.rewrite(made.url, long(room));
+      }
+      assert.equal(await open(), made.url);
+      assert.ok(made.body === long(Math.min(length, room)) + lines && made.title === "My title", `${length}`);
+    }
+  });
+
+  test(`${kind}: what a person writes at the moment of that edit stays, also when the server stops right after it`, async () => {
+    for (const identity of [null, "/keys/ours"])
+      for (const stop of [false, true])
+        for (const [words, after] of [["In blue, please."], ["In blue, please.\n\n<!-- begun example -->"], ["In blue, please.", "In red, please."]]) {
+          records.clear();
+          keepSettings("run", identity);
+          const hub = shop();
+          let made, over = false;
+          hub.on = (args, go) => {
+            if (over && stop) return refused("the server stopped");
+            if (args[1] !== "edit" || made) return go();
+            made = [...hub.issues.values()].at(-1);
+            // The run has read the text by now, and its request is on the way.
+            hub.rewrite(made.url, words, "My title");
+            const answer = go();
+            if (after) hub.rewrite(made.url, after);
+            over = true;
+            return answer;
+          };
+          if (stop) await assert.rejects(open(), /the server stopped/);
+          else await open();
+          hub.on = null;
+          for (let again = 0; again < 2; again++) assert.equal(await open(), made.url);
+          const signature = made.body.match(/^<!-- proof \S+ -->\n/)?.[0] ?? "";
+          assert.deepEqual([made.title, made.body, signature !== ""], ["My title", `${signature}${after ?? words}${lines}`, identity !== null], `${identity}, ${stop}, ${after}`);
+        }
+  });
+}

@@ -46,10 +46,14 @@ epic has ended by then. Give the task yourself in that case: `/t3 resume {"task"
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
 in another issue has no effect. Neither has the key that you give a run in T3. You may
 edit the text of an issue that a run opened. Your text stays until the run has a new plan for the issue. Keep the two hidden
-lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new server needs them.
+lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new server needs them. If you take one out, it stays out.
 
 A command finds a program by the issue that this server keeps for it. Write it there, on the issue of a milestone, or on the
 issue of a member. If you detach an issue from its parent, a command there has no effect on the program or the epic. If another program on this server has the same ID, `/t3 resume` starts nothing and says so.
+
+A run adds the two lines right after it opens an issue. If you wrote so much there by then that they no longer fit, the run
+pauses with `has no room for what the run has to add` and leaves your text alone. Shorten the text, then resume the run with
+`t3 workflow resume <run>`.
 
 ### Check an issue without proof
 

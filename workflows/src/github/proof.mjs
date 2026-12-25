@@ -5,7 +5,7 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issueMade, markOf, othersBefore, pendingIssue,
+  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issuesMade, markOf, othersBefore, pendingIssue,
   proofLine, provenAmong, RECORDS, recordsKey, signatureOf,
 } from "./proven.mjs";
 
@@ -38,18 +38,18 @@ export const noteIssue = (issue, mark) => note(issue, (known) => ({ ...known, ma
 export const madeHere = (issue) => Effect.map(writtenOn(issue), ({ mark = "" }) => mark);
 // The word of its creation is out of its text.
 export const endBeginning = (issue, mark) => T3.store.entry(beginningOf(issue, mark), Beginning).delete;
-// `text` as the body of that issue, whose body is `held` now. The signature there stays when it holds, or when this run has
-// no key to tell.
-export const signedIssue = (run, issue, held, text, mark) => Effect.gen(function* () {
+// The signature for that issue, whose body is `held` now. The one there stays when it holds, or when this run has no key to
+// tell. Undefined where neither has one.
+export const issueSignature = (run, issue, held, mark) => Effect.gen(function* () {
   const identity = yield* identityOf(run);
-  const signature = !identity ? proofsIn(held)[0] : yield* tryPromise(async () =>
+  return !identity ? proofsIn(held)[0] : yield* tryPromise(async () =>
     await signatureOf(issue, held, mark, verifier(identity)) ?? await sign(identity, issueClaim(issue, mark)));
-  return !signature || proofsIn(text).includes(signature) ? text : `${proofLine(signature)}\n${text}`;
 });
+export const withSignature = (text, signature) => !signature || proofsIn(text).includes(signature) ? text : `${proofLine(signature)}\n${text}`;
 
-// `issueMade` by what this T3 knows.
+// `issuesMade` by what this T3 knows.
 export const madeUnder = (target, mark) => Effect.map(T3.store.entries(RECORDS, Written), (all) =>
-  issueMade(all.map(({ key, value }) => [key, value]), target, mark));
+  issuesMade(all.map(({ key, value }) => [key, value]), target, mark));
 
 // The rule with what this T3 knows. `identity`: the key to check signatures with, null for none.
 const known = (rule) => (issue, given, identity) => Effect.flatMap(writtenOn(issue), (held) =>

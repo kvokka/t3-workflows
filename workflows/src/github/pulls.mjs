@@ -4,7 +4,7 @@ import { bullets } from "../engine/text.mjs";
 import { git } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
-import { forgetText, isDue, noteText, sending } from "./texts.mjs";
+import { amend, forgetText, isDue, noteText, sending } from "./texts.mjs";
 
 const S = Schema;
 
@@ -138,7 +138,7 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
       if (draft && open.body.includes(closes)) {
         // The text of the finished program has to go out again later.
         yield* forgetText(placeOf(open.target, branch));
-        yield* gh(path, "pr", "edit", url, "--body", open.body.replaceAll(closes, `Part of ${backToDraft}.`));
+        yield* amend(path, "pr", url, (text) => text.replaceAll(closes, `Part of ${backToDraft}.`));
       }
     }
     for (const pull of pulls) {

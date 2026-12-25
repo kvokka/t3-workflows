@@ -29,6 +29,7 @@ export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
 // spell the name in another case than GitHub.
 const siteOf = (target) => `https://${target.split("/").length > 2 ? target : `github.com/${target}`}/issues/`.toLowerCase();
 const siteWith = (issue) => issue.slice(0, issue.lastIndexOf("/") + 1).toLowerCase();
+const numberIn = (issue) => Number(issue.slice(issue.lastIndexOf("/") + 1));
 // Where the store keeps the creation of an issue until that issue is known: `{ word, after }`, a random word and the number
 // of the newest issue there was before. A run records both before it sends the issue with that word in it, so an issue whose
 // creation lost its reply is found again. The marker can stand in any other text.
@@ -37,14 +38,12 @@ export const beginningAt = (target, mark) => beginningKey(siteOf(target), mark);
 export const beginningOf = (issue, mark) => beginningKey(siteWith(issue), mark);
 export const beginningLine = (word) => `<!-- begun ${word} -->`;
 export const withoutBeginning = (body, word) => body.split("\n").filter((line) => line.trimEnd() !== beginningLine(word)).join("\n");
-// The address of the issue that a run made under `mark` in that repository, by the `[key, value]` of all those records;
-// undefined where none is known.
-export const issueMade = (records, target, mark) => {
+// The addresses of the issues that runs made under `mark` in that repository, the newest first, by the `[key, value]` of all
+// those records. There is a second one once somebody deleted the first or moved it, so the caller has to ask GitHub for each.
+export const issuesMade = (records, target, mark) => {
   const site = siteOf(target);
-  for (const [key, value] of records) {
-    const issue = decodeURIComponent(key.slice(RECORDS.length));
-    if (value.mark === mark && issue.toLowerCase().startsWith(site)) return issue;
-  }
+  return [...records].filter(([, value]) => value.mark === mark).map(([key]) => decodeURIComponent(key.slice(RECORDS.length)))
+    .filter((issue) => issue.toLowerCase().startsWith(site)).sort((a, b) => numberIn(b) - numberIn(a));
 };
 
 // What a signature covers. It counts on its issue alone: with the whole text of a comment, and of an issue with its
@@ -93,7 +92,7 @@ export const markOf = async (issue, { viewerDidAuthor, body }, { mark } = {}, ve
 export const claiming = (issues, mark) => issues.filter(({ viewerDidAuthor, body }) => viewerDidAuthor && markerLines(body).includes(mark));
 
 // GitHub numbers the issues of a repository in the order of their creation and never gives a number twice.
-const numberOf = ({ url }) => Number(url.slice(url.lastIndexOf("/") + 1));
+const numberOf = ({ url }) => numberIn(url);
 export const newestOf = (issues) => Math.max(0, ...issues.map(numberOf));
 // The text an issue was created with, by the answer to `CREATION`; null where GitHub no longer shows it. The history of an
 // issue that somebody edited ends with that text, whole in `diff`, which is null for an issue created without one. A person

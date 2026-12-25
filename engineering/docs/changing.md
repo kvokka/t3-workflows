@@ -49,7 +49,8 @@ A step can run twice when T3 stops between the effect and the record of its resu
    the store and put it into what you make. A match proves it. Read a list or a history back to the thing itself. The newest
    page can lack it.
 4. Keep what the step needs to recognize its own effect until the journal has the result. After the end of the effect the
-   step can still run again, and a person can have changed the thing by then. Never undo that change.
+   step can still run again, and a person can have changed the thing by then. Never undo that change. To change a part of a
+   text where people write, use `amend` in `src/github/texts.mjs`.
 5. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
 6. Before a command of a person takes effect, check in the same step that they may still give it. `act` in
    `github-comment.mjs` does that, and `answer` does it for a reply. Use `report` for a reply about something that has taken

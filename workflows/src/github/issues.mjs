@@ -4,9 +4,9 @@ import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
-import { begunAmong, begunIssue, beginIssue, endBeginning, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
+import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
 import { beginningLine, createdText, CREATION, digestOf, newestOf, withoutBeginning } from "./proven.mjs";
-import { isDue, noteText, sending } from "./texts.mjs";
+import { amend, isDue, noteText, sending } from "./texts.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -41,8 +41,9 @@ export const readRequest = (cwd, url) =>
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
 // The issue of the repository of `cwd` that a run made under `mark`, by the rules of proven.mjs. T3's store knows its
-// address, also when people changed the text. Otherwise its absence allows the caller to open one, so only the whole list
-// may say so: a search lags behind, and the newest page can be full of others' issues.
+// address, also when people changed the text. It has those of the issues before it too, once somebody deleted one. Without
+// an answer the caller opens another issue, so only the whole list may say that there is none: a search lags behind, and the
+// newest page can be full of others' issues.
 // `{ issue }`, else `{ after }` or `{ unsure }` (`pendingIssue`).
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
@@ -50,8 +51,7 @@ const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { reposi
 export const lookForIssue = (cwd, mark, identity) =>
   Effect.gen(function* () {
     const { target } = yield* originOf(cwd);
-    const known = yield* madeUnder(target, mark);
-    if (known) {
+    for (const known of yield* madeUnder(target, mark)) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${known}`);
       // GitHub has nothing at the address of an issue that somebody deleted or moved to another repository.
       if (data.resource?.url) return { issue: data.resource };
@@ -91,34 +91,41 @@ const issueUnder = (run, cwd, mark, title, body) =>
     const { word } = yield* beginIssue(target, mark, after, words);
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", marked(body, `${beginningLine(word)}\n${mark}`)), fresh: true };
   });
-// The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
-// issue gets it with an edit, which also takes out the word it was created with. `words`: those of the run, where they are
-// what the issue gets. The store has them before the creation is over, since nothing else tells a repeated step of them.
-const written = (run, cwd, held, mark, { title, body: text }, words) =>
+// The issue `held` gets the title and the text of `words`. The store has them before the edit is over, since nothing else
+// tells a repeated step of them.
+const written = (run, cwd, { url, title, body: held }, mark, words) =>
   Effect.gen(function* () {
-    const { url } = held;
-    yield* noteIssue(url, mark);
-    const body = yield* signedIssue(run, url, held.body, text, mark);
-    if (held.title !== title || held.body.trim() !== body.trim()) {
-      if (words) yield* sending(cwd, url, url, words, body);
-      yield* gh(cwd, "issue", "edit", url, "--title", title, "--body", body);
+    const body = withSignature(words.body, yield* issueSignature(run, url, held, mark));
+    if (title !== words.title || held.trim() !== body.trim()) {
+      yield* sending(cwd, url, url, words, body);
+      yield* gh(cwd, "issue", "edit", url, "--title", words.title, "--body", body);
     }
-    if (words) yield* noteText(url, url, words);
+    yield* noteText(url, url, words);
     yield* endBeginning(url, mark);
-    return { ...held, title, body, mark };
   });
-// The same with the title and the text that the issue at `url` has now, and with its marker again where people took it out.
-const kept = (run, cwd, url, mark) =>
+// Ends the creation of the issue at `url`. A signature needs the address, so the text gets it with an edit. That also takes
+// out the word it was created with and restores the marker, and leaves what people made of the rest. From then on the store
+// knows the issue, so the run needs no line in the text and leaves it to people.
+const settled = (run, cwd, url, mark) =>
   Effect.gen(function* () {
     const begun = yield* begunIssue((yield* originOf(cwd)).target, mark);
-    const now = yield* resource(cwd, ISSUE, url);
-    const text = begun ? withoutBeginning(now.body, begun.word) : now.body;
-    return yield* written(run, cwd, now, mark, { title: now.title, body: markerLines(text).includes(mark) ? text : marked(text.trimEnd(), mark) });
+    if (!begun) return;
+    const signature = yield* issueSignature(run, url, (yield* resource(cwd, ISSUE, url)).body, mark);
+    yield* amend(cwd, "issue", url, (body) => {
+      const text = withoutBeginning(body, begun.word);
+      return withSignature(markerLines(text).includes(mark) ? text : `${text.trimEnd()}\n\n${mark}`, signature);
+    });
+    yield* endBeginning(url, mark);
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
 // and text stays.
 export const ownIssue = (run, cwd, mark, title, body) =>
-  Effect.flatMap(issueUnder(run, cwd, mark, title, body), ({ url }) => kept(run, cwd, url, mark));
+  Effect.gen(function* () {
+    const { url } = yield* issueUnder(run, cwd, mark, title, body);
+    yield* noteIssue(url, mark);
+    yield* settled(run, cwd, url, mark);
+    return { ...(yield* resource(cwd, ISSUE, url)), mark };
+  });
 // The address of an issue and of those above it: the milestone and the program of a member's issue, at most.
 const ABOVE = "query($url: URI!) { resource(url: $url) { ... on Issue { url parent { url parent { url } } } } }";
 export const upFrom = (cwd, url) => Effect.map(resource(cwd, ABOVE, url), (issue) =>
@@ -185,8 +192,7 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
     }
     if (held.fresh) yield* noteText(url, url, words);
-    if (yield* isDue(cwd, url, url, words)) yield* written(run, cwd, held, mark, words, words);
-    else yield* kept(run, cwd, url, mark);
+    yield* (yield* isDue(cwd, url, url, words)) ? written(run, cwd, held, mark, words) : settled(run, cwd, url, mark);
     return url;
   });
 

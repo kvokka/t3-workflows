@@ -196,6 +196,23 @@ test("the look and the run find a program's issue by the same rule: by the first
   assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/4");
 });
 
+test("the look and the run find the issue that replaced a deleted one also once a person took its marker out", async (t) => {
+  const { hub, look, shop } = product(t);
+  const { on } = hub;
+  const mark = "<!-- t3 program p -->";
+  const open = () => ownIssue("run", shop, mark, "Shop", "A program").run();
+  const gone = new Set();
+  hub.on = (args, go) => gone.has(args.find((arg) => arg.startsWith("url="))?.slice(4)) ? { data: { resource: null } } : go();
+  const first = (await open()).url;
+  gone.add(first);
+  hub.remove(first);
+  const { url } = await open();
+  hub.rewrite(url, "Mine");
+  hub.on = (args, go) => on(args, () => gone.has(args.find((arg) => arg.startsWith("url="))?.slice(4)) ? { data: { resource: null } } : go());
+  assert.deepEqual([(await look()).issue, (await foundIssue(shop, mark, null).run()).url], [url, url]);
+  assert.notEqual(url, first);
+});
+
 test("a history that a run would refuse is refused here with the same words", async (t) => {
   const { api, hub, look, record, resume, shop } = product(t);
   const refused = async (message, options) => {

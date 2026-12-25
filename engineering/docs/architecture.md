@@ -190,8 +190,15 @@ the request arrived. `close` in `github/issues.mjs` stores how often people had 
 After one more reopening, a repeated close leaves the issue open. `adviseReopening` notes that the run asked a person to
 open it again. The next close then counts as the first one.
 
+GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
+people. It adds the hidden lines to a new issue and changes the closing line of a pull request. After its edit it reads the
+history again and puts back the words that came between. After the creation of an issue, the run writes there again when it
+has new words. A hidden line that somebody took out stays out, since the store knows the address.
+
 After somebody deletes an issue or moves it to another repository, the GraphQL API of GitHub doesn't find its old address.
-A task then gets a new issue. By the address of an issue, GitHub also gives a pull request, which `resource` refuses.
+A task then gets a new issue. The store keeps the address of each issue of a task. Before a run opens another one, it asks
+GitHub for each of them, and so does `check-project`. By the address of an issue, GitHub also gives a pull request, which `resource`
+refuses.
 
 ## Sessions without write access
 

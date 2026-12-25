@@ -8,8 +8,9 @@ import { git } from "../git/tree.mjs";
 import { ghRepoAt, nameOf } from "../project/platform.mjs";
 import { foreignIssue } from "./proven.mjs";
 
-export const BODY_LIMIT = 60_000; // GitHub refuses a body over 65536 characters
-const PROOF = 2000; // of those, for the signature in front of a record (proof.mjs)
+const BODY_MOST = 65_536; // the characters GitHub takes in a body
+export const BODY_LIMIT = 60_000; // those of a text that a run writes
+const PROOF = 2000; // for the signature in front of a record (proof.mjs)
 
 // The origin of a checkout: its `owner/repository`, and what `gh` calls it. Git expands `insteadOf` aliases.
 export const originOf = (cwd) => Effect.map(git(cwd, "remote", "get-url", "origin"), (origin) => ({ name: nameOf(origin), target: ghRepoAt(origin) }));
@@ -37,9 +38,11 @@ export const fit = (text, chars, bytes = ARGUMENT) => {
   while ((buffer[end] & 0xc0) === 0x80) end--;
   return buffer.toString("utf8", 0, end);
 };
+export const fits = (body) => body.length <= BODY_MOST && Buffer.byteLength(body) <= ARGUMENT;
 const cut = "… [text shortened]";
-const space = (mark) => 65_536 - PROOF - mark.length - 2;
+const space = (mark) => BODY_MOST - PROOF - mark.length - 2;
 export const fitsMarker = (mark) => space(mark) >= cut.length && Buffer.byteLength(mark + cut) + 2 <= ARGUMENT - PROOF;
+// For a text of the run itself. One of a person never gets shorter.
 export const marked = (body, mark) => {
   if (!fitsMarker(mark)) throw new Error("The record exceeds the GitHub comment limit");
   // Keep the whole marker.

@@ -8,7 +8,7 @@ import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
 const { foundIssue, ownIssue, readRequest, subIssue } = await import("../../workflows/src/github/issues.mjs");
-const { issueMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
+const { issuesMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { madeAs } = await import("../../workflows/src/github/proof.mjs");
 
 beforeEach(() => records.clear());
@@ -116,16 +116,33 @@ test("a program's own issue is found in the same way, and a task planned anew me
   }
 });
 
-test("a task whose issue somebody deleted or moved to another repository gets a new one", async () => {
-  const { hub, real, start } = await cutOff();
-  await start();
-  // GitHub has nothing at its address any more, also after a move.
-  const { on } = hub;
-  hub.on = (args, go) => args.includes(`url=${real.url}`) ? { data: { resource: null } } : on(args, go);
-  hub.remove(real.url);
-  const next = `${hub.url}/issues/4`;
-  for (let again = 0; again < 2; again++) assert.equal(await start(), next);
-  assert.match(hub.issues.get(next).body, signed("Build it"));
+test("a task whose issue somebody deleted or moved to another repository gets a new one, and keeps that also without its marker", async () => {
+  // As of the ninth issue, the order of the numbers is another one than that of the keys in the store.
+  for (const more of [0, 7]) {
+    const { hub, real, start } = await cutOff(undefined, (hub) => { for (let n = 0; n < more; n++) hub.issue(`${hub.url}/issues/${n + 3}`, { body: "Of somebody else" }); });
+    await start();
+    // GitHub has nothing at the address of a gone issue, also after a move.
+    const { on } = hub;
+    const gone = new Set();
+    hub.on = (args, go) => gone.has(args.find((arg) => arg.startsWith("url="))?.slice(4)) ? { data: { resource: null } } : on(args, go);
+    let last = real.url;
+    for (let n = 4 + more; n < 6 + more; n++) {
+      gone.add(last);
+      hub.remove(last);
+      const next = `${hub.url}/issues/${n}`;
+      for (let again = 0; again < 2; again++) assert.equal(await start(), next);
+      assert.match(hub.issues.get(next).body, signed("Build it"));
+      hub.rewrite(next, "My edit", "My title");
+      // A copy without proof is no reason to take or to change anything.
+      const copy = hub.issue(`${hub.url}/issues/900`, { title: "Work", body: `Build it\n\n${task}`, viewerDidAuthor: true, forged: true });
+      const before = structuredClone([...hub.issues]);
+      for (let again = 0; again < 2; again++) assert.equal(await start(), next);
+      assert.equal((await foundIssue(cwd, task, "/keys/ours").run()).url, next);
+      assert.deepEqual([...hub.issues], before);
+      hub.issues.delete(copy.url);
+      last = next;
+    }
+  }
 });
 
 test("a run takes no task from a pull request, which GitHub also gives by the address of an issue", async () => {
@@ -365,8 +382,8 @@ test("a task keeps one issue and its signature whatever people wrote around the 
   issue.body = "Rewritten";
   assert.equal(await update("run", "Task", "/O/Shop"), real);
   const records = [[recordsKey("https://github.com/Octo/Shop/issues/2"), { digests: [], mark: task }]];
-  for (const [target, found] of [["octo/shop", "https://github.com/Octo/Shop/issues/2"], ["octo/shop-api", undefined], ["git.example.org/octo/shop", undefined]])
-    assert.equal(issueMade(records, target, task), found);
+  for (const [target, found] of [["octo/shop", ["https://github.com/Octo/Shop/issues/2"]], ["octo/shop-api", []], ["git.example.org/octo/shop", []]])
+    assert.deepEqual(issuesMade(records, target, task), found);
   for (const [run, lost] of [["run", false], ["keyless", false], ["run", true]]) {
     around();
     if (lost) loseRecords();

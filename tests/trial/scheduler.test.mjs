@@ -294,23 +294,21 @@ def kept():
   assert.equal(code, 0, out);
 });
 
-test("a look at all runs shows them at one moment", async () => {
+test("a look at all runs shows them at one moment, whatever the server writes between its queries", async () => {
   const { out, code } = await run(`${JOURNAL}
 def moment():
     _tables()
     _write(_run("r1", "epic"), "INSERT INTO workflow_store VALUES ('status', '\\"running\\"')")
-    over = threading.Event()
-    def change():
-        while not over.is_set():
-            for status in ("waiting", "running"):
-                _write(f"UPDATE workflow_runs SET status = '{status}'", f"UPDATE workflow_store SET value_json = '\\"{status}\\"'")
-    changes = threading.Thread(target=change)
-    changes.start()
-    try: seen = [(now.runs[0].status, now.store["status"]) for now in (play.look_around() for _ in range(500))]
-    finally:
-        over.set()
-        changes.join()
-    assert {status for status, _ in seen} == {"waiting", "running"} and all(status == stored for status, stored in seen), seen
+    after = iter(("waiting", "running"))
+    read = play.run_in
+    def then_changed(*given):
+        """The look has read the run and still has to read the store."""
+        row, status = read(*given), next(after)
+        _write(f"UPDATE workflow_runs SET status = '{status}'", f"UPDATE workflow_store SET value_json = '\\"{status}\\"'")
+        return row
+    play.run_in = then_changed
+    seen = [(now.runs[0].status, now.store["status"]) for now in (play.look_around(), play.look_around())]
+    assert seen == [("running", "running"), ("waiting", "waiting")], seen
 `);
   assert.equal(code, 0, out);
 });
