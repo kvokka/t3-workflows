@@ -29,7 +29,7 @@ const withdraw = (id) => ({ kind: "withdraw", id, evidence: "This filter skips t
 const { step } = T3;
 const journal = new Map();
 const record = (name, options, body) => Effect.tap(step(name, options, body), (row) => Effect.sync(() => {
-  if (row?.outcome) journal.set(name, row.outcome === "failed" ? row : fromText(row.value));
+  if (row?.outcome) journal.set(name, row.outcome === "failed" ? row : row.value === null ? null : fromText(row.value));
 }));
 
 let project, other;

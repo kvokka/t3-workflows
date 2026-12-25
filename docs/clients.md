@@ -65,6 +65,10 @@ In an epic, each repository [connected to the platform](connect.md#share-laws-be
 shared laws at the revision of that epic. Before its first session, a run checks these presets with the plugin
 in every repository it can work in, and stops if the plugin refuses one.
 
+A commit can also break a page or a law that the plugin has to read. The plugin then refuses each new session in that
+repository. The run repeats this check before each session and after each session that commits. The session that
+broke the page gets the message of the plugin and corrects it. If the correction fails too, the run asks you.
+
 1. Install the [programs the plugin requires](https://github.com/kvokka-agent/engineering-principles#requirements). Your GitHub
    account needs read access to that repository.
 2. Install the plugin in Claude Code.

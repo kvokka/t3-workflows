@@ -55,6 +55,16 @@ test("a review works in a copy of its commit, whatever happens in the checkout, 
   assert.equal(readFileSync(join(shop.path, "a.txt"), "utf8"), "later\n");
 });
 
+test("a review that Engineering Principles would refuse leaves no copy behind", async (t) => {
+  t.after(() => { commands.on = null; });
+  commands.on = (file) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }]
+    : file === "python3" ? refused("Expected a nonempty list of tags in guide.md") : undefined;
+  const shop = project();
+  const result = await review(replay(), "refused", shop, () => assert.fail("the review started"));
+  assert.match(result.reason, /^the agent could not be started: .*Expected a nonempty list of tags in guide\.md$/);
+  assert.deepEqual(trees(shop.path), [`worktree ${shop.path}`]);
+});
+
 test("in the copy Claude Code runs the hook before every tool, in the mode in which it does nothing without a permission", async () => {
   const shop = project();
   await review(replay(), "claude", shop, ({ workspace: { worktreePath: copy }, runtimeMode }) => {

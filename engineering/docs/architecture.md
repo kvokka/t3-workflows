@@ -77,7 +77,8 @@ A review loop passes through the modules in this order:
 3. `loop/setup.mjs` reserves and verifies the checkout.
 4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
    has it.
-5. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left.
+5. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left. Before each new
+   session, and after each that commits, `sessions/brief.mjs` asks Engineering Principles about the preset again.
 6. A green, clean commit goes to a new reviewer. Blocking findings start the next round.
 7. `loop/end.mjs` asks for a summary and checks the tree again. It then stores the result for the parent.
 8. `onEnd` in the entry verifies that the sessions stopped. It frees the checkout unless someone cancelled the run.

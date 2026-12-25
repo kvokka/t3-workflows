@@ -94,6 +94,7 @@ const checkHooks = async (instance, worktree, instances, plugin) => {
   if (missing.length) throw refusal(`has no hook of Engineering Principles for ${missing.join(", ")}`, "Install the plugin there again and trust its hooks in /hooks");
 };
 
+class Refusal extends Error {}
 export const NOT_INSTALLED = "Engineering Principles is not installed here: sessions get no laws from it";
 // Whether the plugin would take these sessions in `worktree`, each asked in the profile it runs in: `said`, null where no
 // profile has the plugin, and `note`, what a person should know. A refusal is an error.
@@ -121,7 +122,7 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
         "--project", worktree, "--check-preset", preset, ...(refs ? ["--refs", refs] : [])], { cwd: worktree });
       if (code === "ENOENT") throw new Error(`On the instance ${instance}, Engineering Principles needs python3, which is not on the PATH of the T3 server`);
       if (code !== 0)
-        throw new Error(`On the instance ${instance}, Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${(stdout + stderr).trim() || code}`);
+        throw new (typeof code === "number" ? Refusal : Error)(`On the instance ${instance}, Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${(stdout + stderr).trim() || code}`);
       const policy = JSON.parse(stdout);
       if (policy.interfaceVersion !== 1) throw new Error(`On the instance ${instance}, Engineering Principles answers in ${policy.interfaceVersion === undefined ? "a format without a version" : `version ${policy.interfaceVersion} of its format`}, and a run reads version 1. Update the plugin there, or these workflows`);
       for (const { name } of policy.split) parts.add(name);
@@ -137,3 +138,9 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
 export const checkPresets = async (...args) => Object.values(await presetsIn(...args)).filter(Boolean).join(". ");
 // The same for a repository that has no worktree of the run yet, at the commit the run starts from.
 export const checkPresetsAt = ({ path, base }, ...more) => inCopy(path, base, (copy) => checkPresets(copy, ...more));
+// What the plugin itself has against such a session, null for nothing. A commit can mend that. Anything else that keeps a
+// session from its laws, such as hooks a person has to trust, is still an error.
+export const refusalOf = (...args) => presetsIn(...args).then(() => null, (cause) => {
+  if (cause instanceof Refusal) return cause.message;
+  throw cause;
+});

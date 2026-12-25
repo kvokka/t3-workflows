@@ -126,7 +126,8 @@ After a confirmed interruption the session starts once more without a question.
 
 1. Open the thread of the failed step and check that it no longer works. A second session in the same checkout
    can damage the work of the first.
-2. Fix the cause, such as a provider without a valid sign-in.
+2. Fix the cause, such as a provider without a valid sign-in. If Engineering Principles refuses a page of the
+   repository, commit a corrected page in the checkout of the run.
 3. Answer `again`. For the title `Result missing or invalid` the same thread submits its result
    once more. In every other case a new session goes on with the work.
 

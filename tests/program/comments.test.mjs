@@ -21,7 +21,7 @@ const head = "a".repeat(40);
 const url = "https://github.com/o/product", issue = url + "/issues/1";
 // The checkout is played: a clean tree of the program's branch that holds the report.
 commands.on = (file, args) => {
-  if (file !== "git") return assert.ok(file === "gh" || threadShow(file, args), file);
+  if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args), file);
   if (args.includes("status")) return `# branch.oid ${head}\n# branch.head program/p`;
   if (args[0] === "rev-parse") return head;
   if (args[0] === "cat-file") return "Report";

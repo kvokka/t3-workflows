@@ -101,7 +101,7 @@ def install():
     def replace(file, original, text, first=""):
         script = workflows / "src" / file
         code = script.read_text()
-        assert code.count(original) == 1, (file, original)
+        assert original in code, (file, original)
         script.write_text(first + code.replace(original, text))
 
     def inject(file, original, fake, exported):

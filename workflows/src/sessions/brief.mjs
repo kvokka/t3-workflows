@@ -1,6 +1,7 @@
 // The message a session starts with: the preset that brings it its laws, then the whole brief, within T3's limit.
 import { inputFile } from "../engine/files.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { confirmStop } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -13,11 +14,24 @@ const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.Stri
 // what it started with.
 const headerOf = ({ preset, refs }) => !preset ? "" : `[EP: ${preset}]\n${refs ? `[EP refs: ${refs}]\n` : ""}`;
 
-// `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on. `writes`: the session may commit.
-// `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
-// that does not fit is shortened if that helps. If not, the session gets the original in a file.
-export const attempt = (runId, name, { writes, reads, client, preset, refs, compact, brief, ...options }) => Effect.gen(function* () {
-  if (!options.thread === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
+// Where Engineering Principles cannot read the laws or the pages of a repository, it refuses the first message of every
+// session there, and the client ends the turn without a word. The commit of an earlier session can be the cause. So the
+// plugin is asked before each new session.
+const ask = (returns, question) => (name, { worktree, refs, ...session }) =>
+  step.try(name, { returns, retry: READ_RETRY }, tryPromise(() => question(worktree, [session], { refs })));
+const lawsFor = ask(Schema.String, checkPresets);
+const refusalFor = ask(Schema.NullOr(Schema.String), refusalOf);
+const unstarted = (reason) => ({ outcome: "failed", reason: `the agent could not be started: ${reason}` });
+const amend = (worktree, reason) =>
+  `The plugin Engineering Principles would refuse every further session in ${worktree} at your commit, so nobody could review or continue ` +
+  `the work. It said:\n\n${reason}\n\nCorrect the cause, commit, and submit your whole result again as of the new commit.`;
+
+// `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
+// `writes`: the session may commit. `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief
+// with less of the logs. A brief that does not fit is shortened if that helps. If not, the session gets the original in a
+// file.
+export const attempt = (runId, name, { writes, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
+  if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
   const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
   const fits = (text) => header.length + text.length <= LIMIT;
   if (!fits(brief)) {
@@ -25,14 +39,37 @@ export const attempt = (runId, name, { writes, reads, client, preset, refs, comp
     brief = short !== undefined && fits(short) ? short :
       `Read the complete instructions and evidence in \`${yield* save(runId, name, brief)}\` before acting. Follow that brief in full.`;
   }
-  const copy = reads && preset ? { workspace: existingWorktree(yield* openCopy(runId, name, { client, instance: options.model?.instanceId }, reads)), runtimeMode: MODES[client] } : {};
-  const result = yield* T3.agent.try(name, { ...options, ...copy, brief: header + brief });
+  const instance = options.model?.instanceId;
+  const copy = reads && preset ? { workspace: existingWorktree(yield* openCopy(runId, name, { client, instance }, reads)), runtimeMode: MODES[client] } : {};
+  const { place = { worktree: (copy.workspace ?? options.workspace)?.worktreePath ?? options.project, client, instance, preset, refs }, ...thread } = known ?? {};
+  if (preset) {
+    const laws = yield* lawsFor(`${name}/laws`, place);
+    if (laws.outcome === "failed") {
+      if (copy.workspace) yield* closeCopy(runId, name);
+      return unstarted(laws.reason);
+    }
+  }
+  const idle = (at, { thread: ended }) => step(`${at}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(ended?.threadId));
+  let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
   // An accepted result ends the turn even with background work left in its thread.
   if ((writes || reads) && result.outcome === "done") {
-    yield* step(`${name}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(result.thread?.threadId));
+    yield* idle(name, result);
     if (copy.workspace) yield* closeCopy(runId, name);
   }
-  return result;
+  // Its own thread goes on where a new session could not. A commit that stays refused is no result: whoever reviewed it
+  // would start at that commit again. What only a person can mend is left to the next session, which asks the owner.
+  if (writes && place.preset === "coder" && result.outcome === "done") {
+    const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place);
+    if (refusal) {
+      const { timeout, quiet, returns } = options;
+      const again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
+      yield* idle(`${name}/laws-fix`, again.thread ? again : result);
+      const { value: left } = yield* refusalFor(`${name}/laws-fixed`, place);
+      if (left) result = { ...unstarted(left), thread: result.thread };
+      else if (again.outcome === "done") result = again;
+    }
+  }
+  return result.thread ? { ...result, thread: { ...result.thread, place } } : result;
 });
 
 // What a session that commits writes in each message: what it did, and the run and the issue it was done for.

@@ -51,5 +51,6 @@ test("a member whose laws no session can get ends a program before its architect
 test("a program whose laws hold goes on to its architect, also without another repository", async (t) => {
   const { asked, sessions } = await plan(t, [], () => null);
   assert.deepEqual(sessions, ["milestone-1"]);
-  assert.deepEqual(asked, ["coder", "utility"].map((preset) => ["shop", preset, "program/parent", undefined]));
+  // For all roles at the start, and again before the session.
+  assert.deepEqual(asked, ["coder", "utility", "coder"].map((preset) => ["shop", preset, "program/parent", undefined]));
 });

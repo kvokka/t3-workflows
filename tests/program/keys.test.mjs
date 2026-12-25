@@ -1,8 +1,11 @@
 // The keys and results of a program: the order of its runs, and what a session of the architect may give.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { sandbox } from "../support/repos.mjs";
 import { fakeAgent, fakeStep, validate } from "../support/runtime.mjs";
 
+// The home of this test, so that no provider instance of the person who runs it counts.
+after(sandbox("keys").cleanup);
 const { milestoneResult, newestFirst, Payload } = await import("../../workflows/src/program/keys.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { UNREVIEWED } = await import("../../workflows/src/planning/review.mjs");
@@ -40,7 +43,7 @@ test("a blank question or stop beside a plan reaches neither GitHub nor the owne
   const result = await architect({
     run: { id: "planner" }, input: { project: "/o/shop", goal: "CSV", planReviewers: [] }, issue: "https://github.com/o/shop/issues/1",
     settings: settingsFrom("", "settings.toml"),
-    setup: { loop: true, places: {}, repos: {} }, prompts: { milestone: "" },
+    setup: { loop: true, worktree: "/o/shop", places: {}, repos: {} }, prompts: { milestone: "" },
     publish: () => assert.fail("a blank question must not publish"),
     asking: () => assert.fail("a blank question must not reach the owner"),
   }).run();

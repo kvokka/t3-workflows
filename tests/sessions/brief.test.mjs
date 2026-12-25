@@ -1,11 +1,11 @@
 // The message a session starts with: its header, its length, and the file that stands in for a long one. Also what of
 // the history a brief hands on.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { commands, replay } from "../support/runtime.mjs";
+import { commands, principlesHooks, refused, replay } from "../support/runtime.mjs";
 
 const { dir: home, cleanup } = sandbox("brief");
 after(cleanup);
@@ -27,7 +27,8 @@ const asked = async (options, name = "coder-1") => {
     calls.push(given);
     return { outcome: "done", value: "done", thread: { threadId: "writer" } };
   });
-  const result = await history.run(attempt(`run-${++runs}`, name, options)).catch((error) => ({ error: error.message }));
+  const own = options.preset ? { client: "codex", ...options } : options;
+  const result = await history.run(attempt(`run-${++runs}`, name, own)).catch((error) => ({ error: error.message }));
   assert.ok(calls.length < 2);
   return { given: calls[0], result, steps: [...history.journal.keys()] };
 };
@@ -97,13 +98,89 @@ test("a session that writes counts as done only once its thread is idle, backgro
   const { given, result, steps } = await asked({ ...options, writes: true });
   assert.equal(result.outcome, "done");
   assert.equal(given.writes, undefined);
-  assert.deepEqual(steps, ["coder-1", "coder-1/idle"]);
+  assert.deepEqual(steps, ["coder-1/laws", "coder-1", "coder-1/idle", "coder-1/laws-after"]);
+});
+
+// Engineering Principles on this machine, which reads the pages of the checkout `shop`. `turns`: what the sessions do there,
+// by name. Gives what T3 was asked for, and the result.
+const inShop = async (t, shop, turns, options) => {
+  t.after(() => { commands.on = null; });
+  commands.on = (file, args) => {
+    if (file === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
+    if (file !== "python3") return;
+    assert.deepEqual(args.slice(2), ["--project", shop, "--check-preset", options.preset ?? options.thread.place.preset, "--refs", refs]);
+    return existsSync(join(shop, "broken")) ? refused("Expected a nonempty list of tags in broken") : { interfaceVersion: 1, split: [] };
+  };
+  const calls = [];
+  const history = replay();
+  T3.agent = history.agent((name, given) => {
+    calls.push([name, given]);
+    return { outcome: "done", value: turns[name](), thread: { threadId: "writer" } };
+  });
+  const result = await history.run(attempt(`run-${++runs}`, "coder-1", { client: "codex", refs, project: "/elsewhere", brief: "Paint it.", timeout: "2 hours",
+    workspace: { type: "existing_worktree", worktreePath: shop }, ...options }));
+  return { calls, result };
+};
+const paint = (shop, broken) => (broken ? writeFileSync(join(shop, "broken"), "") : rmSync(join(shop, "broken"), { force: true }));
+
+test("a session that Engineering Principles would refuse never starts, and the result says what the plugin said", async (t) => {
+  const shop = mkdtempSync(join(home, "shop-"));
+  paint(shop, true);
+  const { calls, result } = await inShop(t, shop, {}, { preset: "coder", writes: true });
+  assert.deepEqual(calls, []);
+  assert.equal(result.outcome, "failed");
+  assert.match(result.reason, /^the agent could not be started: .*refuses a session with the preset coder in .*: Expected a nonempty list of tags in broken$/);
+});
+
+test("a session that commits what the plugin cannot read is asked once in its own thread to correct it, and its new result counts", async (t) => {
+  const shop = mkdtempSync(join(home, "shop-"));
+  for (const mended of [true, false]) {
+    paint(shop, false);
+    const { calls, result } = await inShop(t, shop, {
+      "coder-1": () => (paint(shop, true), "first"),
+      "coder-1/laws-fix": () => (paint(shop, !mended), "second"),
+    }, { preset: "coder", writes: true });
+    const [[, first], [, again]] = calls;
+    assert.equal(calls.length, 2);
+    assert.equal(first.thread, undefined);
+    assert.deepEqual([again.thread, again.timeout, again.workspace], [{ threadId: "writer" }, "2 hours", undefined]);
+    assert.match(again.brief, /would refuse every further session in .*Expected a nonempty list of tags in broken.*Correct the cause, commit, and submit/s);
+    // Whoever reviewed a commit that stays refused would start at it again, so the writer's attempt is what failed.
+    if (mended) assert.deepEqual([result.outcome, result.value], ["done", "second"]);
+    else assert.deepEqual([result.outcome, result.value, result.reason.match(/^the agent could not be started: .*: (Expected .*)$/)?.[1]],
+      ["failed", undefined, "Expected a nonempty list of tags in broken"]);
+    // The thread keeps where it works, so that a later word there is followed by the same question.
+    paint(shop, false);
+    const later = await inShop(t, shop, { "coder-1": () => (paint(shop, true), "third"), "coder-1/laws-fix": () => (paint(shop, false), "fourth") },
+      { client: undefined, refs: undefined, project: undefined, workspace: undefined, thread: result.thread, writes: true });
+    assert.deepEqual([later.calls.map(([name, { thread }]) => [name, thread]), later.result.value],
+      [[["coder-1", { threadId: "writer" }], ["coder-1/laws-fix", { threadId: "writer" }]], "fourth"]);
+  }
+});
+
+test("a writer is not asked to mend what a person has to: hooks that lost their trust while it worked stay for the next session", async (t) => {
+  const trusted = commands.hooks;
+  t.after(() => { commands.hooks = trusted; });
+  const shop = mkdtempSync(join(home, "shop-"));
+  const work = () => (commands.hooks = principlesHooks.map((hook) => ({ ...hook, trustStatus: "modified" })), "first");
+  const { calls, result } = await inShop(t, shop, { "coder-1": work }, { preset: "coder", writes: true });
+  assert.deepEqual([calls.length, result.outcome, result.value], [1, "done", "first"]);
+  const next = await inShop(t, shop, {}, { preset: "coder", writes: true });
+  assert.deepEqual([next.calls.length, next.result.outcome], [0, "failed"]);
+  assert.match(next.result.reason, /trust them in \/hooks/);
+});
+
+test("QA, which commits nothing, and a review are asked for before they start and not after", async (t) => {
+  const shop = mkdtempSync(join(home, "shop-"));
+  paint(shop, false);
+  const { calls } = await inShop(t, shop, { "coder-1": () => (paint(shop, true), "seen") }, { preset: "utility", writes: true });
+  assert.equal(calls.length, 1);
 });
 
 test("a paused session is replayed with the same file after the container lost its temporary files, and the end of the run removes it", async () => {
   const history = replay();
   const brief = "brief ".repeat(25_000);
-  const run = () => history.run(attempt("paused", "code/task", { preset: "coder", brief }));
+  const run = () => history.run(attempt("paused", "code/task", { client: "codex", preset: "coder", brief }));
   let paused = true;
   const paths = [];
   T3.agent = history.agent((_, given) => {

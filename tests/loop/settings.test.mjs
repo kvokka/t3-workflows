@@ -1,13 +1,13 @@
 // What a loop settles before its first session: the settings of the person who runs it, and whether Engineering
 // Principles would take its sessions.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
-import { commands, records, refused, replay } from "../support/runtime.mjs";
+import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("loop-settings");
 after(cleanup);
@@ -30,7 +30,7 @@ const started = (id, input = {}) => {
   const run = replay();
   let on;
   T3.agent = run.agent((name, options) => {
-    sessions.push([name, options.model.model]);
+    sessions.push([name, options.model?.model]);
     on?.(name, options);
     const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [] }
       : name.startsWith("reviewer") ? { score: 9, findings: [], review: "", observations: [] } : { summary: "done" };
@@ -98,6 +98,43 @@ test("a loop on an issue whose key cannot sign ends before it writes to the stor
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith("records/")), []);
   await lost.end("stopped");
   assert.equal((await started("local").pass()).disposition, "passed");
+});
+
+test("a page that the plugin cannot read is mended by the coder who wrote it, and one that stays goes to the owner before the CI, who can mend it and go on", async () => {
+  const page = join(project, "guide.md");
+  commands.on = (command) => {
+    if (command === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
+    if (command !== "python3") return;
+    return existsSync(page) ? refused("Expected a nonempty list of tags in guide.md") : { interfaceVersion: 1, split: [] };
+  };
+  const commit = (...args) => {
+    git(project, ...args);
+    git(project, "commit", "-qm", "docs: change the guide");
+  };
+  const write = () => {
+    writeFileSync(page, "# Guide\n");
+    commit("add", "guide.md");
+  };
+  const mended = started("mended");
+  const result = await mended.pass((name) => {
+    if (name === "coder-1") write();
+    if (name === "coder-1/laws-fix") commit("rm", "-qf", "guide.md");
+  });
+  assert.deepEqual([result.disposition, mended.sessions.map(([name]) => name)], ["passed", ["coder-1", "coder-1/laws-fix", "reviewer-1", "summary"]]);
+  await mended.end();
+  const asked = [];
+  const stays = started("stays");
+  T3.ask = (name, { title, data }) => {
+    asked.push([name, title, data.body, stays.sessions.length]);
+    commit("rm", "-qf", "guide.md");
+    return Effect.succeed({ value: { choice: "again" } });
+  };
+  const after = await stays.pass((name) => { if (name === "coder-1") write(); });
+  assert.deepEqual([after.disposition, stays.sessions.map(([name]) => name)],
+    ["passed", ["coder-1", "coder-1/laws-fix", "coder-1-again", "reviewer-1", "summary"]]);
+  assert.deepEqual(asked.map(([name, title, , sessions]) => [name, title, sessions]), [["coder-1/stuck-1", "Start failed", 2]]);
+  assert.match(asked[0][2], /refuses a session with the preset coder in .*: Expected a nonempty list of tags in guide\.md/);
+  await stays.end();
 });
 
 test("a project whose sessions Engineering Principles refuses ends the run before its first session, with what the plugin said", async () => {
