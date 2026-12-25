@@ -110,10 +110,10 @@ A run removes a worktree or stashes its changes after it has read that proof.
 
 ### Worktrees of one repository
 
-Git keeps a registration for each linked worktree of a repository. `git worktree add`, `list`, and `switch` read every
+Git keeps a registration for each linked worktree of a repository. `git worktree add`, `list`, `switch`, and `fetch` read every
 registration and fail beside a change to another one. For this reason, `git/registry.mjs` puts a `flock` on the common Git
 directory. A change gets the lock alone, and commands that read share it. All runs and `check-project` take part. Use `worktreesIn` for the list and
-`gitRegistering` for every other such command.
+`gitRegistering` for every other such command. The tests refuse one without the lock.
 
 ### Proof of authorship
 
@@ -123,7 +123,7 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 | Text | A run wrote it when |
 | --- | --- |
 | Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue |
-| Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. |
+| Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
 
 `comment`, `subIssue`, and the other functions that write take the id of the run. They sign with the key from the settings
 of that run, which the store keeps until its end.
@@ -141,7 +141,7 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
 3. Claude Code reads the hook from the settings in the copy. Codex takes hooks from a person alone, so `project/reader.mjs` looks
    for the hook in each Codex profile and tries it. Without it, a run ends before its first session.
-4. The next step waits until the thread, with its helpers and background tasks, has stopped. It then removes the copy. The end of a run removes those that remain, for a cancelled run after the same check of each thread. If a session never stops in time, the next run on the checkout removes them.
+4. The next step waits until the thread, with its helpers and background tasks, has stopped. It then removes the copy. The end of a run removes those that remain, for a cancelled run after the same check of each thread. If a session still works after the last attempt of that end, a later run removes them at its own end. Each new copy also removes registrations of copies that lost their folder a day ago or more.
 
 ## State
 

@@ -93,7 +93,8 @@ These parts of `runtime.mjs` help in most tests:
 
 The doubles refuse what the real service refuses. An unknown field in an agent's result fails, and so does one in the
 store. A call to a program without an answer fails the test. Git, `tail`, and locked project commands run for real in
-the temporary folder. The tests clear T3's data directory, tokens, and personal settings from their environment.
+the temporary folder. The tests clear T3's data directory, tokens, and personal settings from their environment. A
+[Git command for worktrees](architecture.md#worktrees-of-one-repository) without its lock fails the test.
 
 When a double differs from T3 or GitHub, correct the double and the code that relied on it.
 

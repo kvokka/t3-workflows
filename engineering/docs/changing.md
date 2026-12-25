@@ -44,8 +44,9 @@ A step can run twice when T3 stops between the effect and the record of its resu
 2. Omit `retry` from a step that writes, starts a run, or cancels one.
 3. Before a write, look for the result of an earlier attempt. GitHub writes look for a marker, a branch, or a relation.
 4. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
-5. Before a command of a person takes effect, check in the same step that they may still give it. `stands` in
-   `src/commands/commands.mjs` does that. An answer from an earlier step can have aged by days.
+5. Before a command of a person takes effect, check in the same step that they may still give it. `act` in
+   `github-comment.mjs` does that. An answer from an earlier step can have aged by days. After a no, end the
+   run, since a paused one keeps what it reserved.
 6. Start a child with `child` or `launch` from `src/runs/runs.mjs`. They reserve its key first.
 
 ## Sessions
