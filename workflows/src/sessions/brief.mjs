@@ -16,21 +16,21 @@ const headerOf = ({ preset, refs }) => !preset ? "" : `[EP: ${preset}]\n${refs ?
 
 // Where Engineering Principles cannot read the laws or the pages of a repository, it refuses the first message of every
 // session there, and the client ends the turn without a word. The commit of an earlier session can be the cause. So the
-// plugin is asked before each new session.
-const ask = (returns, question) => (name, { worktree, refs, ...session }) =>
-  step.try(name, { returns, retry: READ_RETRY }, tryPromise(() => question(worktree, [session], { refs })));
+// plugin is asked before each new session, and after a commit for whoever can follow on it.
+const ask = (returns, question) => (name, { worktree, refs }, sessions) =>
+  step.try(name, { returns, retry: READ_RETRY }, tryPromise(() => question(worktree, sessions, { refs })));
 const lawsFor = ask(Schema.String, checkPresets);
 const refusalFor = ask(Schema.NullOr(Schema.String), refusalOf);
 const unstarted = (reason) => ({ outcome: "failed", reason: `the agent could not be started: ${reason}` });
 const amend = (worktree, reason) =>
-  `The plugin Engineering Principles would refuse every further session in ${worktree} at your commit, so nobody could review or continue ` +
+  `The plugin Engineering Principles would refuse further sessions in ${worktree} at your commit, so nobody could review or continue ` +
   `the work. It said:\n\n${reason}\n\nCorrect the cause, commit, and submit your whole result again as of the new commit.`;
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
-// `writes`: the session may commit. `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief
-// with less of the logs. A brief that does not fit is shortened if that helps. If not, the session gets the original in a
-// file.
-export const attempt = (runId, name, { writes, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
+// `writes`: the session may commit, and `next` are the sessions that can start on its commit, as `sessionsIn` gives them.
+// `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
+// that does not fit is shortened if that helps. If not, the session gets the original in a file.
+export const attempt = (runId, name, { writes, next, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
   if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
   const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
   const fits = (text) => header.length + text.length <= LIMIT;
@@ -41,9 +41,9 @@ export const attempt = (runId, name, { writes, reads, client, preset, refs, comp
   }
   const instance = options.model?.instanceId;
   const copy = reads && preset ? { workspace: existingWorktree(yield* openCopy(runId, name, { client, instance }, reads)), runtimeMode: MODES[client] } : {};
-  const { place = { worktree: (copy.workspace ?? options.workspace)?.worktreePath ?? options.project, client, instance, preset, refs }, ...thread } = known ?? {};
+  const { place = { worktree: (copy.workspace ?? options.workspace)?.worktreePath ?? options.project, refs, next }, ...thread } = known ?? {};
   if (preset) {
-    const laws = yield* lawsFor(`${name}/laws`, place);
+    const laws = yield* lawsFor(`${name}/laws`, place, [{ client, instance, preset }]);
     if (laws.outcome === "failed") {
       if (copy.workspace) yield* closeCopy(runId, name);
       return unstarted(laws.reason);
@@ -58,13 +58,13 @@ export const attempt = (runId, name, { writes, reads, client, preset, refs, comp
   }
   // Its own thread goes on where a new session could not. A commit that stays refused is no result: whoever reviewed it
   // would start at that commit again. What only a person can mend is left to the next session, which asks the owner.
-  if (writes && place.preset === "coder" && result.outcome === "done") {
-    const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place);
+  if (place.next && result.outcome === "done") {
+    const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place, place.next);
     if (refusal) {
       const { timeout, quiet, returns } = options;
       const again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
       yield* idle(`${name}/laws-fix`, again.thread ? again : result);
-      const { value: left } = yield* refusalFor(`${name}/laws-fixed`, place);
+      const { value: left } = yield* refusalFor(`${name}/laws-fixed`, place, place.next);
       if (left) result = { ...unstarted(left), thread: result.thread };
       else if (again.outcome === "done") result = again;
     }

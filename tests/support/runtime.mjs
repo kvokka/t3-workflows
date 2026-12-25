@@ -33,8 +33,8 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
 // value or a function giving it. A thread not named has finished its work. `on(file, args, options)` is for whatever
 // else its scenario plays or watches: undefined lets a call go on. An answer is the text printed, a value printed as
 // JSON, refused(), or a promise of one. With `sealed` set, `age` prints that many bytes in place of its envelope, and
-// fails with none.
-export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined, hooks: [] };
+// fails with none. `bare`: Codex has no plugin.
+export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined, hooks: [], bare: false };
 // The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
 export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
   command: `node '${join(import.meta.dirname, "../../workflows/bin/read-only.mjs")}'` };
@@ -53,7 +53,8 @@ export const projectCommand = (file, args) =>
 const given = (table, id, args) => typeof table[id] === "function" ? table[id](args) : table[id];
 const answer = (file, args, options) => {
   if (file === "codex" && args[0] === "app-server" && !played(file)) return { id: 2, result: { data: [{ hooks: commands.hooks }] } };
-  // Who gives Claude Code a plugin has it in Codex too, unless a script plays that one.
+  // Who gives Claude Code a plugin has it in Codex too, unless a script plays that one or `bare` says otherwise.
+  if (file === "codex" && commands.bare) return { installed: [] };
   if (file === "codex" && !played(file)) {
     const said = commands.on?.("claude", args, options);
     const plugins = typeof said === "string" ? JSON.parse(said) : said;

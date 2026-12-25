@@ -9,12 +9,14 @@ import { planningOf, programChanges } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
 import { ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
+import { sessionsIn } from "../project/principles.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { PROGRAM } from "../runs/runs.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
 import { commitsOf } from "../sessions/brief.mjs";
 import { existingWorktree, QUIET, REVIEW_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
+import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { checkGoal, finalGate, Goal, prdGoal, verifyGoal } from "./completion.mjs";
 import { completionReview, milestonePlan, milestoneResult } from "./keys.mjs";
@@ -55,7 +57,8 @@ export const architect = (c) =>
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
     const turn = architectOf(tell, "the architect of the milestone",
-      { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}` });
+      { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
+        next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;

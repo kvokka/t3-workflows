@@ -138,9 +138,18 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
 export const checkPresets = async (...args) => Object.values(await presetsIn(...args)).filter(Boolean).join(". ");
 // The same for a repository that has no worktree of the run yet, at the commit the run starts from.
 export const checkPresetsAt = ({ path, base }, ...more) => inCopy(path, base, (copy) => checkPresets(copy, ...more));
-// What the plugin itself has against such a session, null for nothing. A commit can mend that. Anything else that keeps a
-// session from its laws, such as hooks a person has to trust, is still an error.
-export const refusalOf = (...args) => presetsIn(...args).then(() => null, (cause) => {
-  if (cause instanceof Refusal) return cause.message;
-  throw cause;
-});
+// What the plugin itself has against one of these sessions, null for nothing. A commit can mend that. Anything else that
+// keeps a session from its laws, such as hooks a person has to trust, is still an error, and hides no refusal of another.
+export const refusalOf = async (worktree, sessions, ...more) => {
+  let unknown;
+  for (const instance of new Set(sessions.map((session) => session.instance))) {
+    try {
+      await presetsIn(worktree, sessions.filter((session) => session.instance === instance), ...more);
+    } catch (cause) {
+      if (cause instanceof Refusal) return cause.message;
+      unknown ??= cause;
+    }
+  }
+  if (unknown) throw unknown;
+  return null;
+};

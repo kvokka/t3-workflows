@@ -98,7 +98,7 @@ test("a session that writes counts as done only once its thread is idle, backgro
   const { given, result, steps } = await asked({ ...options, writes: true });
   assert.equal(result.outcome, "done");
   assert.equal(given.writes, undefined);
-  assert.deepEqual(steps, ["coder-1/laws", "coder-1", "coder-1/idle", "coder-1/laws-after"]);
+  assert.deepEqual(steps, ["coder-1/laws", "coder-1", "coder-1/idle"]);
 });
 
 // Engineering Principles on this machine, which reads the pages of the checkout `shop`. `turns`: what the sessions do there,
@@ -108,7 +108,7 @@ const inShop = async (t, shop, turns, options) => {
   commands.on = (file, args) => {
     if (file === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
     if (file !== "python3") return;
-    assert.deepEqual(args.slice(2), ["--project", shop, "--check-preset", options.preset ?? options.thread.place.preset, "--refs", refs]);
+    assert.deepEqual(args.slice(2), ["--project", shop, "--check-preset", options.preset ?? "coder", "--refs", refs]);
     return existsSync(join(shop, "broken")) ? refused("Expected a nonempty list of tags in broken") : { interfaceVersion: 1, split: [] };
   };
   const calls = [];
@@ -121,6 +121,8 @@ const inShop = async (t, shop, turns, options) => {
     workspace: { type: "existing_worktree", worktreePath: shop }, ...options }));
   return { calls, result };
 };
+// The sessions that can follow a writer, in the profiles they run in.
+const next = [{ client: "codex", instance: "codex", preset: "coder" }, { client: "claude", instance: "claudeAgent", preset: "coder" }];
 const paint = (shop, broken) => (broken ? writeFileSync(join(shop, "broken"), "") : rmSync(join(shop, "broken"), { force: true }));
 
 test("a session that Engineering Principles would refuse never starts, and the result says what the plugin said", async (t) => {
@@ -139,12 +141,12 @@ test("a session that commits what the plugin cannot read is asked once in its ow
     const { calls, result } = await inShop(t, shop, {
       "coder-1": () => (paint(shop, true), "first"),
       "coder-1/laws-fix": () => (paint(shop, !mended), "second"),
-    }, { preset: "coder", writes: true });
+    }, { preset: "coder", writes: true, next });
     const [[, first], [, again]] = calls;
     assert.equal(calls.length, 2);
     assert.equal(first.thread, undefined);
     assert.deepEqual([again.thread, again.timeout, again.workspace], [{ threadId: "writer" }, "2 hours", undefined]);
-    assert.match(again.brief, /would refuse every further session in .*Expected a nonempty list of tags in broken.*Correct the cause, commit, and submit/s);
+    assert.match(again.brief, /would refuse further sessions in .*Expected a nonempty list of tags in broken.*Correct the cause, commit, and submit/s);
     // Whoever reviewed a commit that stays refused would start at it again, so the writer's attempt is what failed.
     if (mended) assert.deepEqual([result.outcome, result.value], ["done", "second"]);
     else assert.deepEqual([result.outcome, result.value, result.reason.match(/^the agent could not be started: .*: (Expected .*)$/)?.[1]],
@@ -163,11 +165,25 @@ test("a writer is not asked to mend what a person has to: hooks that lost their 
   t.after(() => { commands.hooks = trusted; });
   const shop = mkdtempSync(join(home, "shop-"));
   const work = () => (commands.hooks = principlesHooks.map((hook) => ({ ...hook, trustStatus: "modified" })), "first");
-  const { calls, result } = await inShop(t, shop, { "coder-1": work }, { preset: "coder", writes: true });
+  const { calls, result } = await inShop(t, shop, { "coder-1": work }, { preset: "coder", writes: true, next });
   assert.deepEqual([calls.length, result.outcome, result.value], [1, "done", "first"]);
-  const next = await inShop(t, shop, {}, { preset: "coder", writes: true });
-  assert.deepEqual([next.calls.length, next.result.outcome], [0, "failed"]);
-  assert.match(next.result.reason, /trust them in \/hooks/);
+  const later = await inShop(t, shop, {}, { preset: "coder", writes: true, next });
+  assert.deepEqual([later.calls.length, later.result.outcome], [0, "failed"]);
+  assert.match(later.result.reason, /trust them in \/hooks/);
+  // They hide no page that the plugin refuses to another client.
+  commands.hooks = trusted;
+  const both = await inShop(t, shop, { "coder-1": () => (paint(shop, true), work()), "coder-1/laws-fix": () => (paint(shop, false), "second") },
+    { preset: "coder", writes: true, next });
+  assert.deepEqual([both.calls.length, both.result.outcome, both.result.value], [2, "done", "second"]);
+});
+
+test("a writer without the plugin mends the page that the plugin of its reviewer refuses", async (t) => {
+  t.after(() => { commands.bare = false; });
+  commands.bare = true;
+  const shop = mkdtempSync(join(home, "shop-"));
+  const { calls, result } = await inShop(t, shop, { "coder-1": () => (paint(shop, true), "first"), "coder-1/laws-fix": () => (paint(shop, false), "second") },
+    { preset: "coder", writes: true, next });
+  assert.deepEqual([calls.length, result.outcome, result.value], [2, "done", "second"]);
 });
 
 test("QA, which commits nothing, and a review are asked for before they start and not after", async (t) => {

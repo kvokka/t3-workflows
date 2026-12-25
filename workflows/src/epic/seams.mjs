@@ -2,11 +2,14 @@
 import { FAN_OUT } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
+import { PLATFORM } from "../project/platform.mjs";
+import { sessionsIn } from "../project/principles.mjs";
 import { onBranch } from "../runs/ownership.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { attempt, commitsOf, takeOver } from "../sessions/brief.mjs";
 import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
 import { checkTurn, oneShot, persist } from "../sessions/persist.mjs";
+import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { hasOpenGaps, seamReview, sideResult } from "./schema.mjs";
 import { sideText, taskFor, withProviders } from "./text.mjs";
@@ -65,6 +68,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       const start = (step, more, correction) =>
         attempt(run.id, step, {
           writes: true,
+          next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC, member: repo !== PLATFORM }),
           ...(correction ? { thread: correction } : {
             project: repos[repo].path,
             workspace: inRepo(repo),

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, validate } from "../support/runtime.mjs";
+import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, validate } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
@@ -51,7 +51,7 @@ const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, 
     return loops.has(repo) ? [{ id: repo, workflow, key, status: "completed", endedAt: "now", title: "Built" }] : [];
   });
   T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
-  T3.agent = fakeAgent(async (name, { brief: message, returns, project, model }) => {
+  const answer = async (name, { brief: message, returns, project, model }) => {
     assert.ok(!sessions.has(name), name);
     assert.ok(message.length <= 120_000, name);
     let [, preset, refs, brief] = /^\[EP: (\w+)\]\n(?:\[EP refs: (.+)\]\n)?([^]*)$/.exec(message);
@@ -92,6 +92,14 @@ const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, 
     });
     assert.equal(validate(returns, value, closed), true, name);
     return { outcome: "done", value };
+  };
+  // A session asked to mend its commit does that in its thread and gives the same result again.
+  const given = new Map();
+  T3.agent = fakeAgent(async (name, options) => {
+    const [first, mend] = name.split("/laws-");
+    if (mend) edit(name);
+    else given.set(name, await answer(name, options));
+    return given.get(first);
   });
   T3.start = fakeStart(({ name }, loop) => {
     assert.equal(name, "review-loop");
@@ -117,6 +125,33 @@ const build = async (...args) => {
   await scene.run();
   return scene;
 };
+
+test("the architect and each side of a seam mend the page that the plugin would refuse to whoever follows", async (t) => {
+  t.after(() => { commands.on = null; });
+  const page = (path) => join(path, "guide.md");
+  commands.on = (file, args) => {
+    if (file === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
+    if (file === "python3") return existsSync(page(args[args.indexOf("--project") + 1])) ? refused("Expected a nonempty list of tags") : { interfaceVersion: 1, split: [] };
+  };
+  const writers = { "plan-1": "platform", "seam-1-platform/serve": "platform", "seam-1-web/use": "web" };
+  const mended = [];
+  const scene = stage(t, "pages", { seams: [link("platform", ["web"])], jobs: ["platform", "web"], edit: (name, path) => {
+    if (Object.hasOwn(writers, name)) {
+      writeFileSync(page(path), "# Guide\n");
+      git(path, "add", "guide.md");
+      git(path, "commit", "-qm", "docs: add a guide");
+    }
+    const [writer, mend] = name.split("/laws-");
+    if (!mend) return;
+    mended.push(writer);
+    const own = scene.paths[writers[writer]];
+    git(own, "rm", "-qf", "guide.md");
+    git(own, "commit", "-qm", "docs: drop the guide");
+  } });
+  await scene.run();
+  assert.deepEqual(mended, Object.keys(writers));
+  assert.deepEqual([...scene.loops.keys()].sort(), ["platform", "web"]);
+});
 
 test("independent seams are served, then used, then reviewed two at a time, and each side gets only its own instructions", async (t) => {
   const { seams, trees, finished, peak, brief, sessions, loops } = await build(t, "simple", { paired: true });

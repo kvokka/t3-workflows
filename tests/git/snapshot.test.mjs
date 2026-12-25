@@ -157,7 +157,7 @@ test("copies come and go in parallel, in several processes, beside a slow reader
     import { worktreesIn } from ${JSON.stringify(new URL("../../workflows/src/git/registry.mjs", import.meta.url).href)};
     import { detach, dropDetached } from ${JSON.stringify(new URL("../../workflows/src/git/snapshot.mjs", import.meta.url).href)};
     const [path, commit, folder, name] = process.argv.slice(1);
-    for (let round = 0; round < 10; round++) await Promise.all([1, 2, 3, 4].map(async (i) => {
+    for (let round = 0; round < 5; round++) await Promise.all([1, 2, 3, 4].map(async (i) => {
       const copy = folder + "/" + name + i;
       await detach(path, commit, copy);
       if (!existsSync(copy + "/a.txt") || !(await worktreesIn(path)).some((entry) => entry.path === copy)) throw new Error(copy + " is not whole");

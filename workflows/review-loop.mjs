@@ -189,8 +189,9 @@ export default workflow(
       const budgetRead = yield* step.try("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
       if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
       const budgets = budgetRead.value;
+      const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });
       const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY },
-        tryPromise(() => checkPresets(setup.worktree, sessionsIn(settings, presetOf, { workflow: LOOP }), { refs: parent?.refs })));
+        tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs })));
       if (laws.outcome === "failed") return yield* end(laws.reason);
       // The run that starts another one has looked for it.
       const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY },
@@ -210,7 +211,7 @@ export default workflow(
           }) + more;
           const full = correction ? more : render(context.ciResult);
           const action = attempt(run.id, name, {
-            ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { writes: true }),
+            ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { writes: true, next: sessions }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
             }),

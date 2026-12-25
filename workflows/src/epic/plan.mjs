@@ -8,11 +8,13 @@ import { planningHints } from "../hints/hints.mjs";
 import { epicChanges } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
 import { PLATFORM } from "../project/platform.mjs";
+import { sessionsIn } from "../project/principles.mjs";
 import { onBranch } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { commitsOf, privateHandoff } from "../sessions/brief.mjs";
 import { QUIET, SESSION_TIMEOUT } from "../sessions/limits.mjs";
+import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { planErrors } from "./plan-check.mjs";
 import { planAnswersOf, planResult, PLANS } from "./schema.mjs";
@@ -38,7 +40,8 @@ export const planOf = (ctx) =>
       where: `The epic plans in the platform's worktree ${path}, on the branch ${branch}.`,
     };
     const turn = architectOf(tell, "the architect",
-      { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect` },
+      { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect`,
+        next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC }) },
       prior ? `\n\n${privateHandoff(prior)}` : "");
     const scouts = yield* scoutsOf(ctx, turn);
     if (scouts.stop) return scouts;

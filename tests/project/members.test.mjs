@@ -10,8 +10,9 @@ import { commands, fakeAgent, git, records, refused } from "../support/runtime.m
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), runs: () => Effect.succeed([]) });
 const { default: program } = await import("../../workflows/program.mjs");
 
-// A program over the platform `shop` and `members`. `refuses(repo, preset)` says why the plugin takes no such session.
-const plan = async (t, members, refuses) => {
+// A program over the platform `shop` and `members`. `refuses(repo, preset)` says why the plugin takes no such session, and
+// `session(name)` how one ends.
+const plan = async (t, members, refuses, session = () => ({ outcome: "failed", reason: "no session" })) => {
   records.clear();
   const { repo, cleanup } = sandbox("members");
   t.after(cleanup);
@@ -32,7 +33,7 @@ const plan = async (t, members, refuses) => {
     return why ? refused(why) : { interfaceVersion: 1, split: [] };
   };
   t.after(() => { commands.on = null; });
-  T3.agent = fakeAgent((name) => (sessions.push(name), { outcome: "failed", reason: "no session" }));
+  T3.agent = fakeAgent((name) => (sessions.push(name), session(name)));
   T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
   const input = { project: shop, issue: "https://github.com/o/shop/issues/1", goal: "Sell" };
   const reason = await program.body(input, { id: "parent" }).run().then(() => "", ({ message }) => message);
@@ -53,4 +54,16 @@ test("a program whose laws hold goes on to its architect, also without another r
   assert.deepEqual(sessions, ["milestone-1"]);
   // For all roles at the start, and again before the session.
   assert.deepEqual(asked, ["coder", "utility", "coder"].map((preset) => ["shop", preset, "program/parent", undefined]));
+});
+
+test("the architect of a milestone mends in its own thread what the plugin would refuse to any session after it", async (t) => {
+  let broken = false;
+  const { asked, sessions } = await plan(t, [], (_, preset) => broken && preset === "utility" && "Expected a nonempty list of tags", (name) => {
+    broken = name === "milestone-1";
+    return broken ? { outcome: "done", value: { done: false, title: "Shop", task: "Sell.", note: "" } } : { outcome: "failed", reason: "no session" };
+  });
+  assert.deepEqual(sessions.slice(0, 2), ["milestone-1", "milestone-1/laws-fix"]);
+  // At the start, before the session, and after each of its two turns.
+  const presets = asked.map(([, preset]) => preset);
+  assert.deepEqual(presets.slice(0, 7), ["coder", "utility", "coder", "coder", "utility", "coder", "utility"]);
 });
