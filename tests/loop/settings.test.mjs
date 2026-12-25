@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { fakeGitHub } from "../support/github.mjs";
+import { loseKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, records, refused, replay } from "../support/runtime.mjs";
 
@@ -38,8 +40,8 @@ const started = (id, input = {}) => {
     on = play;
     return run.run(loop.body({ project, task: "Sort the shelf", ...input }, { id }));
   };
-  const end = () => loop.onEnd({ project }, { id, outcome: "completed" }).run();
-  return { sessions, pass, end };
+  const end = (outcome = "completed") => loop.onEnd({ project, ...input }, { id, outcome }).run();
+  return { journal: run.journal, sessions, pass, end };
 };
 
 test("a settings file with a key nobody knows ends the run before its first session and names the key", async () => {
@@ -70,6 +72,32 @@ test("a run keeps the settings it started with: an edit of the file reaches the 
   });
   assert.deepEqual(next.sessions, [["coder-1", "gpt-6.3-astra"], ["reviewer-1", "haiku"], ["summary", "haiku"]]);
   await next.end();
+});
+
+test("a loop on an issue whose key cannot sign ends before it writes to the store or GitHub, and one without an issue needs no key", async (t) => {
+  settings('[commands]\nidentity = "~/.ssh/id_ed25519"\n');
+  const issue = "https://github.com/o/shop/issues/1";
+  const hub = fakeGitHub("https://github.com/o/shop");
+  hub.issue(issue);
+  const signed = started("signed", { issue });
+  assert.equal((await signed.pass()).disposition, "passed");
+  assert.match(hub.issues.get(issue).comments[0].body, /^<!-- proof \S+ -->\nReview loop `signed` started/);
+  // The word of its end is signed too, when no step of its journal can be read.
+  records.set("cancellation/signed", "idle");
+  commands.runs = { signed: { run: {}, steps: [] } };
+  await signed.end("cancelled");
+  assert.match(hub.issues.get(issue).comments.at(-1).body, /^<!-- proof \S+ -->\n## The review loop `signed` was cancelled/);
+  assert.equal(records.has("run-settings/signed"), false);
+  loseKey(t, tmp);
+  hub.calls = [];
+  records.clear();
+  const lost = started("lost", { issue });
+  await assert.rejects(lost.pass(), /ssh-keygen .* cannot read .*id_ed25519, the key of commands\.identity/);
+  assert.deepEqual([lost.sessions, hub.calls], [[], []]);
+  assert.equal(lost.journal.has("gh-start"), false);
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("records/")), []);
+  await lost.end("stopped");
+  assert.equal((await started("local").pass()).disposition, "passed");
 });
 
 test("a project whose sessions Engineering Principles refuses ends the run before its first session, with what the plugin said", async () => {

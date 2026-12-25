@@ -6,7 +6,7 @@ import { commands, records, refused } from "../support/runtime.mjs";
 
 const { markRead } = await import("../../workflows/src/github/comments.mjs");
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { digestOf } = await import("../../workflows/src/github/proof.mjs");
+const { digestOf } = await import("../../workflows/src/github/proven.mjs");
 const { milestoneIssue } = await import("../../workflows/src/program/issue.mjs");
 
 // A `gh` of a program's issue with `held` sub-issues, u1 the first, in a repository whose issue for milestone 1 is
@@ -30,7 +30,7 @@ commands.gh = (args) => {
 };
 const made = (sub, n, at = "u1") => {
   [held, found] = [sub, at];
-  return milestoneIssue(cwd, "program", marker("program", "abc", "m" + n), "t", "").run();
+  return milestoneIssue("run", cwd, "program", marker("program", "abc", "m" + n), "t", "").run();
 };
 
 test("a new milestone gets an issue only while the program's issue holds fewer sub-issues than GitHub takes", async () => {

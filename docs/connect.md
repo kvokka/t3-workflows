@@ -165,13 +165,16 @@ node ../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal P
 
 ```text
 ok   program: https://github.com/octocat/shop/issues/7 goes on, and an epic builds each milestone
-note program: the starting records of platform, api are as GitHub shows them, not proven. The run takes those that this T3 server wrote or the key of commands.identity signed
 ok   platform commit: 4f0c… in /code/shop: program/1a2b3c4d on origin, which is ahead of this clone
 ok   api commit: 90de… in /code/shop-api: the recorded start, without a branch program/1a2b3c4d yet
 ```
 
 All further lines describe these commits. The check fetches commits that your clone lacks and moves no branch. If the program
 got an existing issue and T3 no longer knows it, add `--issue` with its address.
+
+The check counts the same records on the issue as the run: those that this T3 server wrote and those that the
+[key in your settings](connect-commands.md#keep-a-signed-and-sealed-copy) signed. It fails with `wrote no record of` when
+it can prove none. Then add the key that signed them to your settings, or start a new program from the branches.
 
 ## Choose trusted users
 

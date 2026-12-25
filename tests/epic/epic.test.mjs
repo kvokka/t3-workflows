@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { loseKey } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStart, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
@@ -70,7 +71,7 @@ test("the text of an issue that trusted people wrote is the task of the epic, ke
   await assert.rejects(run("trusted", { ciCycles: 7 }), /the owner ended the run/);
   assert.deepEqual([...sessions.keys()].sort(), ["plan-1", "scout-api", "scout-platform"]);
   for (const brief of sessions.values()) assert.match(brief, /<task>\nbuild\n\nin blue\n<\/task>/);
-  assert.deepEqual(records.get(`inputs/epic/trusted/trusted ${issue}`), { task: "build\n\nin blue", planReviewers: [], ciCycles: 7 });
+  assert.deepEqual(records.get(`inputs/epic/trusted/trusted ${issue}`), { task: "build\n\nin blue", planReviewers: [], ciCycles: 7, fromIssue: true });
 });
 
 test("an issue that someone else wrote, edited or renamed starts no session, and the reason names that person", async (t) => {
@@ -105,6 +106,17 @@ test("an epic without a task, and one whose issue cannot be read, end before any
   await assert.rejects(run("unread"), /the issue .*issues\/1 cannot be read: .*offline/);
   assert.match(notice("unread"), /cannot be read/);
   assert.equal(sessions.size, 0);
+});
+
+test("an epic on an issue whose key cannot sign ends at once and says why in T3, with nothing on the issue", async (t) => {
+  const { dir, hub, run, sessions, notice, told } = stage(t);
+  mkdirSync(join(dir, ".config/t3-workflows"), { recursive: true });
+  writeFileSync(join(dir, ".config/t3-workflows/settings.toml"), '[commands]\nidentity = "~/.ssh/id_ed25519"\n');
+  loseKey(t, dir);
+  await assert.rejects(run("lost"), /ssh-keygen .* cannot read .*id_ed25519, the key of commands\.identity/);
+  assert.match(notice("lost"), /the key of commands\.identity/);
+  assert.deepEqual([sessions.size, told(), hub.calls.filter((line) => /^issue comment|mutation/.test(line))], [0, [], []]);
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("records/")), []);
 });
 
 test("laws that Engineering Principles cannot give a session end the epic before the first one", async (t) => {

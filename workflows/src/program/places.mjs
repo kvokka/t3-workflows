@@ -1,7 +1,7 @@
 // The program's branches and the worktrees its milestones are built in.
 import { tryPromise } from "../engine/step.mjs";
 import { git, tree } from "../git/tree.mjs";
-import { claimedComments, comment, ownComments } from "../github/comments.mjs";
+import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
@@ -11,7 +11,7 @@ import { writeRefs } from "../project/principles.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { LOOP } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
-import { basePair, basesFrom, requireMembers, selectProjects } from "./bases.mjs";
+import { basePair, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { leftOf } from "./left.mjs";
 
@@ -45,12 +45,8 @@ export const checkMap = ({ project }, head, setup) => tryPromise(async () => {
 });
 
 export const sourcesOf = (project, branch, issue, base, { identity, ...options }) => Effect.gen(function* () {
-  const bodies = yield* ownComments(project, issue, identity);
-  const read = (from) => Effect.try({ try: () => basesFrom(branch, from), catch: (cause) => cause });
-  const records = yield* read(bodies);
-  if (!Object.keys(records).length && Object.keys(yield* read(yield* claimedComments(project, issue))).length)
-    return yield* Effect.fail(new Error(`This T3 server wrote no record of ${branch} on ${issue} and cannot prove those it finds there. ` +
-      "Name the SSH key that signed them as commands.identity in the settings, or start a new program from the branches."));
+  const { own: bodies, claimed } = yield* accountComments(project, issue, identity);
+  const records = yield* Effect.try({ try: () => startsOf(branch, issue, bodies, claimed), catch: (cause) => cause });
   const plan = yield* tryPromise(() => selectProjects(project, branch, records, base, options));
   return { ...plan, records, bodies };
 });
@@ -75,7 +71,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
       added.push(name);
     }
     if (added.length)
-      yield* comment(project, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
+      yield* comment(id, project, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
         `Starting commits for \`${branch}\`\n\n${added.map((name) => `- ${name}=${records[name].head}`).join("\n")}`);
     const places = {};
     for (const [name, { path, base: head }] of Object.entries(projects)) {

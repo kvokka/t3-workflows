@@ -17,7 +17,6 @@ import { marker } from "./src/github/gh.mjs";
 import { abandon, sign } from "./src/github/issues.mjs";
 import { markerLine } from "./src/github/markers.mjs";
 import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
-import { signOn } from "./src/github/proof.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
@@ -44,7 +43,7 @@ import { finishWork, PROGRAM, startRun } from "./src/runs/runs.mjs";
 import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
 import { presetOf } from "./src/settings/roles.mjs";
-import { forgetSettings, handOn, settingsOf } from "./src/settings/run.mjs";
+import { forgetSettings, settingsOf } from "./src/settings/run.mjs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,14 +62,15 @@ export default workflow(
         const id = input.program ?? end.id.slice(0, 8);
         if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain?.first ?? end.id, end.id);
         yield* finishWork(end, { children: true });
-        yield* forgetSettings(end.id);
         if (end.outcome !== "cancelled") {
           forgetAddress(end.id);
-          return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
+          yield* forgetPulls(end.id);
+          yield* release(end.id);
+          return yield* forgetSettings(end.id);
         }
         // Its own stands: an `onEnd` that runs again finds none that stopped, and leaves the stand of a later run alone.
         const down = yield* stopOnCancel(end.id);
-        const issue = yield* cancelIssue(input, id);
+        const issue = yield* cancelIssue(input, id, end.id);
         const pulls = yield* cancelledPulls(input.project, end.id);
         const text = (private_) =>
           `## The program's run \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\n` +
@@ -79,8 +79,9 @@ export default workflow(
           `Cancellation leaves earlier merges in place. A new run given \`"program": "${id}"\` ` +
           (issue ? "finishes any pending close and " : "") + "plans the next unsettled milestone with the work begun." + pulls;
         if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-        if (issue) yield* comment(input.project, issue, marker("program", id, "cancelled", end.id), text(false));
+        if (issue) yield* comment(end.id, input.project, issue, marker("program", id, "cancelled", end.id), text(false));
         yield* forgetPulls(end.id);
+        yield* forgetSettings(end.id);
         forgetAddress(end.id); // last: the texts above link to it
       }),
   },
@@ -88,7 +89,6 @@ export default workflow(
     Effect.gen(function* () {
       const input = { ...request };
       const settings = yield* settingsOf(input, run);
-      yield* handOn(run, settings);
       const { identity } = settings.commands;
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
@@ -100,7 +100,7 @@ export default workflow(
       }
       const refuse = (issue, reason, notice) => Effect.gen(function* () {
         if (issue) yield* step.try("gh-refused", { returns: S.String },
-          comment(input.project, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${notice}`));
+          comment(run.id, input.project, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${notice}`));
         yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
         return yield* stop(reason);
       });
@@ -116,10 +116,9 @@ export default workflow(
       yield* T3.tags([tagOf(id)]);
       const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id, settings);
       const issue = read.url;
-      yield* step("records", { returns: S.Void }, signOn(issue, identity));
       const going = input.program && !input.chain;
       // Recovery can stop before the owner's new settings reach the issue.
-      if (going) yield* recordRestart(input.project, issue, id, run.id);
+      if (going) yield* recordRestart(run.id, input.project, issue, id, run.id);
       const headline = name?.headline ?? read.title;
       const named = read.title;
       const own = read.viewerDidAuthor && markerLine(read.body) === marker("program", id);
@@ -135,7 +134,7 @@ export default workflow(
       if (resumed?.value?.closing) {
         const { closing, confirmed, repos } = resumed.value;
         const paths = { [PLATFORM]: input.project, ...repos };
-        yield* closeAll(input.project, branch, {
+        yield* closeAll(run.id, input.project, branch, {
           ...closing, confirmed, repos: closing.repos.map((r) => ({ ...r, path: paths[r.repo] })),
         }, true, "gh-resume-close");
         // GitHub, including its closing record, decides what the next run takes over.
@@ -162,6 +161,7 @@ export default workflow(
           "gh-resumed",
           { returns: S.String },
           comment(
+            run.id,
             input.project,
             issue,
             marker("program", id, m, "resumed"),
@@ -203,6 +203,7 @@ export default workflow(
           "gh-again",
           { returns: S.Array(S.String) },
           abandon(
+            run.id,
             input.project,
             again.ticket,
             marker("program", id, m, "again"),
@@ -236,6 +237,7 @@ export default workflow(
         `gh-milestone-${n}`,
         { returns: S.NullOr(S.String) },
         milestoneIssue(
+          run.id,
           input.project,
           issue,
           marker("program", id, `m${n}`),
@@ -255,7 +257,7 @@ export default workflow(
         yield* step.try(
           `gh-after-${n}`,
           { returns: S.String },
-          comment(input.project, before.issue, marker("program", id, m, "after"), `🧩 The milestone after this one: ${ticket}`),
+          comment(run.id, input.project, before.issue, marker("program", id, m, "after"), `🧩 The milestone after this one: ${ticket}`),
         );
       // The architect's word to the owner (its answer to what they said, what the milestone is) and what it left out
       // for them to take on. It is put before them, and the program goes on without waiting. The roadmap holds where
@@ -272,6 +274,7 @@ export default workflow(
           `gh-plan-${n}`,
           { returns: S.String },
           comment(
+            run.id,
             input.project,
             issue,
             marker("program", id, m, "plan"),
@@ -366,7 +369,7 @@ export default workflow(
       yield* step.try(
         `gh-report-${n}`,
         { returns: S.String },
-        comment(input.project, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
+        comment(run.id, input.project, issue, marker("program", id, m, "report"), `## Milestone ${n} ${choice === "merge" ? "merged" : "dropped"}: ${milestone.title}\n\n${short}${pulls}${more}${spent}`),
       );
       const finish = (reason) => end(
         `"${milestone.title}"\n\n${short}${more}\n\n${reason} ${where}`,

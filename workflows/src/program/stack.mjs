@@ -224,7 +224,7 @@ export const standDown = (c, tag) =>
     const down = yield* live(name, { returns: S.NullOr(Down) }, (prints) => tryDown(c.run.id, prints));
     if (down === null || down.stopped) return;
     const head = `⚠️ The first stop of stand ${tag} failed`;
-    yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.input.project, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
+    yield* step.try(`gh-down-${tag}`, { returns: S.String }, comment(c.run.id, c.input.project, c.ticket, marker("program", c.id, c.m, `down-${tag}`), `## ${head}\n\n${publicStep(c.run.id, name, "Stand cleanup failed")}`));
     yield* live(`${name}/retry`, { returns: S.NullOr(S.String) }, (prints) => stopStands(c.run.id, prints));
     c.heads.push(`${head}. Cleanup succeeded on retry.`);
     c.shows.push(`### ${c.heads.at(-1)}\n\n${down.said}`);

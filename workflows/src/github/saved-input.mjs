@@ -1,7 +1,7 @@
 // What the owner started a run with, kept for a run that goes on from it: in T3's store, and sealed on the run's issue
 // for a T3 that lost its store. Only the identity of the settings opens a sealed copy.
 import { notify } from "../engine/notices.mjs";
-import { step } from "../engine/step.mjs";
+import { step, tryPromise } from "../engine/step.mjs";
 import { comment } from "./comments.mjs";
 import { BODY_LIMIT, marker } from "./gh.mjs";
 import { seal, unseal } from "./keys.mjs";
@@ -9,7 +9,8 @@ import { markerLine } from "./markers.mjs";
 
 const S = Schema;
 
-// The fields of `schema` a value has. Whatever else a run was given is not the owner's to change or to keep.
+// The fields of `schema` a value has. Whatever else a run was given is not the owner's to change or to keep. Beside them a
+// copy says whether the task came from the issue: whoever wrote it there has to be trusted also when a run goes on.
 const pick = (source, { fields }) => Object.fromEntries(Object.keys(fields)
   .filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
 
@@ -17,10 +18,10 @@ const aboutOf = ({ workflow, id, run, issue }) => `${workflow}/${id}/${run} ${is
 const kept = (origin) => T3.store.entry(`inputs/${aboutOf(origin)}`, S.Json);
 
 // Either the command or the program may reach GitHub first, or be the only one
-// to reach it. Serialize the marker lookup and creation across the two runs.
-export const recordRestart = (project, issue, id, run, guard = (action) => action) =>
+// to reach it. Serialize the marker lookup and creation across the two runs. `self` is the one that writes.
+export const recordRestart = (self, project, issue, id, run, guard = (action) => action) =>
   T3.within("program-restart", { limit: 1 }, step("gh-started", { returns: S.NullOr(S.String) },
-    guard(comment(project, issue, marker("program", id, "started", run),
+    guard(comment(self, project, issue, marker("program", id, "started", run),
       `▶️ The program \`${id}\` goes on: the run \`${run}\`.`))));
 
 // Even without the binding, age header and authentication tags this input cannot fit into a comment.
@@ -33,7 +34,7 @@ export const sizeAdvice = (workflow) =>
     : 'Start from T3 with a shorter `task` or a link to the full description that the agents can read.');
 export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* () {
   const reason = sizeAdvice(workflow);
-  if (issue) yield* step("gh-input-size", { returns: S.String }, comment(input.project, issue, marker("input-size", run), reason));
+  if (issue) yield* step("gh-input-size", { returns: S.String }, comment(run, input.project, issue, marker("input-size", run), reason));
   yield* notify("notify", input.thread, run, issue ? `${issue} — ${reason}` : reason);
   return yield* T3.stop(reason);
 });
@@ -42,14 +43,14 @@ export const rejectSize = (workflow, input, issue, run) => Effect.gen(function* 
 export const remember = (origin, schema, input, settings) => Effect.gen(function* () {
   const { workflow, id, run, issue } = origin;
   const { identity } = settings.commands;
-  const own = pick(input, schema);
+  const own = { ...pick(input, schema), ...(input.fromIssue && { fromIssue: true }) };
   yield* step("keep-input", { returns: S.Void }, kept(origin).set(own));
   const saved = yield* step("gh-input", { returns: S.NullOr(S.String) }, Effect.gen(function* () {
     if (tooLarge(schema, input, settings)) return null;
-    const sealed = identity ? `\n\n<!-- input ${yield* seal(identity, aboutOf(origin), own)} -->` : "";
+    const sealed = identity ? `\n\n<!-- input ${yield* tryPromise(() => seal(identity, aboutOf(origin), own))} -->` : "";
     const body = `▶️ The ${workflow} \`${id}\` keeps its settings for \`/t3 resume\`.${sealed}`;
     if (body.length > BODY_LIMIT) return null;
-    return yield* comment(input.project, issue, marker(workflow, id, "input", run), body);
+    return yield* comment(run, input.project, issue, marker(workflow, id, "input", run), body);
   }));
   if (saved === null) return yield* rejectSize(workflow, input, issue, run);
 });
@@ -61,16 +62,18 @@ export const sealedInput = (bodies, { workflow, id, started = id }) => {
   return saved ? /<!-- input ([A-Za-z0-9+/=]+) -->\s*$/.exec(saved.trimEnd().slice(0, -mark.length))?.[1] ?? null : null;
 };
 
-// The input to go on with, with the owner's `changes`; null when neither T3 nor the issue has it.
+// The input to go on with, with the owner's `changes`; null when neither T3 nor the issue has it. A new task in the
+// changes takes the place of the one from the issue.
 export const restore = ({ workflow, id, started = id }, issue, sealed, { schema, changes, check }, { commands: { identity } }) =>
   Effect.gen(function* () {
     const origin = { workflow, id, run: started, issue };
-    const own = Option.getOrNull(yield* kept(origin).get) ?? (sealed ? yield* unseal(identity, aboutOf(origin), sealed) : null);
+    const own = Option.getOrNull(yield* kept(origin).get) ?? (sealed ? yield* tryPromise(() => unseal(identity, aboutOf(origin), sealed)) : null);
     if (own === null) return null;
     const unknown = Object.keys(changes ?? {}).filter((key) => !Object.hasOwn(schema.fields, key));
     if (unknown.length) return yield* Effect.fail(new Error(`Only the owner's settings can change on resume, not ${unknown.join(", ")}`));
     const validated = yield* S.decodeEffect(schema)({ ...pick(own, schema), ...changes });
     const invalid = check(validated);
     if (invalid) return yield* Effect.fail(new Error(invalid));
-    return validated;
+    const fromIssue = own.fromIssue && !["task", "goal"].some((key) => Object.hasOwn(changes ?? {}, key));
+    return { ...validated, ...(fromIssue && { fromIssue }) };
   });

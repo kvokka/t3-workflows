@@ -23,7 +23,6 @@ import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
 import { abandon, blockedBy, readRequest, Request, sign, subIssue, untrusted } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
-import { signOn } from "./src/github/proof.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
 import { unseen } from "./src/loop/board.mjs";
@@ -38,7 +37,7 @@ import { worktreeOf } from "./src/runs/worktrees.mjs";
 import { existingWorktree } from "./src/sessions/limits.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
 import { presetOf, ROLES_OF } from "./src/settings/roles.mjs";
-import { forgetSettings, handOn, settingsOf } from "./src/settings/run.mjs";
+import { forgetSettings, settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
@@ -54,10 +53,11 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* finishWork(end, { children: true });
-        yield* forgetSettings(end.id);
         if (end.outcome !== "cancelled") {
           forgetAddress(end.id);
-          return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
+          yield* forgetPulls(end.id);
+          yield* release(end.id);
+          return yield* forgetSettings(end.id);
         }
         const stood = (yield* findRun({ workflow: "epic", status: "cancelled" }, (r) => r.id === end.id))?.title;
         const pulls = yield* cancelledPulls(input.project, end.id);
@@ -67,8 +67,9 @@ export default workflow(
           `\n\nIts work stays on the branch \`epic/${end.id.slice(0, 8)}\` of each repository; nothing of it is merged. ` +
           "Cleanup closes the issues it made for its repositories." + pulls;
         if (input.thread && !input.parent) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-        if (input.issue) yield* abandon(input.project, input.issue, marker("epic", end.id, "end", "cancelled"), end.id, text(false));
+        if (input.issue) yield* abandon(end.id, input.project, input.issue, marker("epic", end.id, "end", "cancelled"), end.id, text(false));
         yield* forgetPulls(end.id);
+        yield* forgetSettings(end.id);
         forgetAddress(end.id); // last: the texts above link to it
       }),
   },
@@ -77,7 +78,6 @@ export default workflow(
       const { parent } = input;
       if (parent) yield* awaitHandoff(parent, EPIC, run.id);
       const settings = yield* settingsOf(input, run, ROLES_OF[EPIC]);
-      yield* handOn(run, settings);
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
       const pushes = !!input.issue && input.push !== false;
@@ -88,9 +88,9 @@ export default workflow(
       const branch = `epic/${id}`;
       const read = input.issue ? yield* step.try("issue", { returns: Request, retry: READ_RETRY }, readRequest(input.project, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
-      if (issue) yield* step("records", { returns: S.Void }, signOn(issue, settings.commands.identity));
       const request = input.task ?? (issue && read.value.text) ?? "";
-      if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput, { ...input, task: request }, settings);
+      if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput,
+        { ...input, task: request, fromIssue: input.fromIssue ?? input.task === undefined }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const prompts = yield* step(
         "prompts",
@@ -128,7 +128,7 @@ export default workflow(
       const inRepo = (repo) => existingWorktree(places[repo].path, branch);
       // What the phases share, each taking what it needs. The repositories join it once their map is read, the plan
       // once it is approved.
-      const ctx = { input, run, settings, id, branch, task: request, headline, issue, prompts, log, places, last, tickets, owner, end, inRepo };
+      const ctx = { input, run, settings, id, branch, task: request, headline, issue, lacking, prompts, log, places, last, tickets, owner, end, inRepo };
 
       if (lacking) return yield* end(lacking);
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.project, input.base, parent?.heads));
@@ -191,13 +191,14 @@ export default workflow(
         yield* step(
           "gh-plan",
           { returns: S.String },
-          comment(input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`),
+          comment(run.id, input.project, issue, marker("epic", run.id, "plan"), `The plan of the epic \`${id}\`.\n\n${planning.outline}`),
         );
         for (const r of alone ? [] : plan.repos) {
           tickets[r.repo] = yield* step(
             `gh-issue-${r.repo}`,
             { returns: S.String },
             subIssue(
+              run.id,
               repos[r.repo].path,
               issue,
               marker("epic", run.id, r.repo),

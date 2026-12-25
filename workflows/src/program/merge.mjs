@@ -120,7 +120,7 @@ const homeAll = ({ input, setup, branch, stored }) =>
 const showed = (seen) => (seen ? `\n\nWhat its stand showed:\n${seen}` : "");
 
 // A retry or a new run can find a publication long after the push. Check both branches inside the close.
-export const closeAll = (project, branch, { ticket, mark, note, repos, confirmed }, merge, name = "gh-close") =>
+export const closeAll = (run, project, branch, { ticket, mark, note, repos, confirmed }, merge, name = "gh-close") =>
   Effect.gen(function* () {
     const reason = merge ? "completed" : "not planned";
     const body = (members) => merge
@@ -128,12 +128,12 @@ export const closeAll = (project, branch, { ticket, mark, note, repos, confirmed
       : note;
     yield* step(name, { returns: S.String }, Effect.gen(function* () {
       if (merge) yield* verifyHeads(branch, repos);
-      const said = confirmed ? ticket : yield* close(project, ticket, mark, body(repos), reason);
+      const said = confirmed ? ticket : yield* close(run, project, ticket, mark, body(repos), reason);
       if (merge) yield* closingOf(branch).delete;
       return said;
     }));
     for (const r of repos.filter((r) => r.issue))
-      yield* step.try(`${name}-${r.repo}`, { returns: S.String }, close(r.path, r.issue, mark, body([r]), reason));
+      yield* step.try(`${name}-${r.repo}`, { returns: S.String }, close(run, r.path, r.issue, mark, body([r]), reason));
   });
 
 const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch, run }, { script }, diffs, drafts) => ({
@@ -295,11 +295,11 @@ export const settle = (c) =>
       yield* step(`publish-${n}`, { returns: S.Void }, Effect.andThen(
         publishHeads(branch, stored.repos, setup.places), closingOf(branch).set({ n, ticket, mark, note, repos }),
       ));
-      yield* closeAll(input.project, branch, { ticket, mark, note, repos: stored.repos }, true);
+      yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, true);
     } else {
       yield* step(`home-${n}`, { returns: S.Number }, homeAll(c));
       const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
-      yield* closeAll(input.project, branch, { ticket, mark, note, repos: stored.repos }, false);
+      yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, false);
     }
     return { choice, missed, report };
   });

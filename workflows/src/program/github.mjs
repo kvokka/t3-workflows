@@ -130,6 +130,7 @@ export const reporting = (c) => {
       "gh-end",
       S.String,
       comment(
+        run.id,
         input.project,
         issue,
         marker("program", id, "end", run.id),

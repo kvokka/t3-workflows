@@ -8,9 +8,13 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
-// The doubles of the tests load two things that no call of `gh` needs here. Loading Effect takes four fifths of the time
-// of a call. The records belong to a played T3, and the trial has a real one.
-const UNUSED = { effect: "export const Schema = {};", "./records.mjs": "export const vouch = () => {};" };
+// The doubles of the tests load what no call of `gh` needs here. Loading Effect takes four fifths of the time of a call.
+// The records, with the markers they are found by, belong to a played T3, and the trial has a real one.
+const UNUSED = {
+  effect: "export const Schema = {};",
+  "./records.mjs": "export const vouch = () => {}, vouchIssue = () => {};",
+  "../../workflows/src/github/markers.mjs": "export const markerLine = () => '';",
+};
 registerHooks({ resolve: (name, context, next) =>
   Object.hasOwn(UNUSED, name) ? { url: `data:text/javascript,${UNUSED[name]}`, shortCircuit: true } : next(name, context) });
 const { fakeGitHub } = await import("../support/github.mjs");

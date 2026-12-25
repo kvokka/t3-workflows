@@ -1,15 +1,33 @@
 // What T3's store knows of the comments a run wrote, for a test that seeds the comments of an earlier run.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { records, signatureBy } from "./runtime.mjs";
 
-const { digestOf } = await import("../../workflows/src/github/proof.mjs");
+const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
-// The runs on this T3 wrote `body` on `issue`.
-export const vouch = (issue, body) => {
-  const key = `records/${encodeURIComponent(issue)}`;
-  const held = records.get(key) ?? { identity: null, digests: [] };
-  records.set(key, { ...held, digests: [...held.digests, digestOf(body.trimEnd())] });
-};
+const noted = (issue, change) => records.set(recordsKey(issue), { digests: [], ...records.get(recordsKey(issue)), ...change });
+// The runs on this T3 wrote `body` on `issue`, or made the issue itself under the marker `mark`.
+export const vouch = (issue, body) => noted(issue, { digests: [...records.get(recordsKey(issue))?.digests ?? [], digestOf(body.trimEnd())] });
+export const vouchIssue = (issue, mark) => noted(issue, { mark });
 // `body` as a run writes it on `issue` when the settings name the key `identity`. Any T3 with that key knows it.
 export const signedBody = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `${issue}\n${body.trimEnd()}`)} -->\n${body}`;
+// The body of an issue that a run made under its last line, the marker.
+export const signedIssue = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `made ${issue}\n${body.trimEnd().split("\n").at(-1)}`)} -->\n${body}`;
+// The run `run` has settings with the key `identity`, null for none, as it keeps them from its start to its end.
+export const keepSettings = (run, identity = null) => {
+  const { commands, ...settings } = settingsFrom("", "settings.toml");
+  records.set(`run-settings/${run}`, { ...settings, commands: { ...commands, identity } });
+};
+// Until the test `t` ends, `ssh-keygen` finds no key at any path.
+export const loseKey = (t, dir) => {
+  const { PATH } = process.env;
+  t.after(() => { process.env.PATH = PATH; });
+  const bin = join(dir, "no-key");
+  mkdirSync(bin, { recursive: true });
+  for (const [name, script] of [["ssh-keygen", "echo 'No such file or directory' >&2\nexit 1"], ["ssh", "echo OpenSSH_9.8p7 >&2"]])
+    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}${delimiter}${PATH}`;
+};
 // A new T3 knows nothing of the comments.
 export const loseRecords = () => { for (const key of [...records.keys()]) if (key.startsWith("records/")) records.delete(key); };

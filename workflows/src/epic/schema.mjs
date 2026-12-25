@@ -34,6 +34,7 @@ export const Payload = closed(S.Struct({
   // back on the epic's branch.
   worktrees: S.optional(S.Record(S.String, S.String)),
   begun: S.optional(Begun), // earlier work to go on with, apart from the owner's task
+  fromIssue: S.optional(S.Boolean), // set by a command: `task` is what an earlier epic took from the issue
   ...buildOptions,
   // Set by the program that starts this epic and waits for it: how it will run the milestone, and the commits it planned on.
   parent: S.optional(S.Struct({ ...Parent.fields, plan: S.String, heads: S.Record(S.String, S.String) })),

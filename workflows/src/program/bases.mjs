@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
 import { selectSource } from "../git/read.mjs";
-import { markerParts } from "../github/markers.mjs";
+import { markerLine, markerParts } from "../github/markers.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
 import { MAP, MEMBER, membersAt, PLATFORM } from "../project/platform.mjs";
 
@@ -28,6 +28,19 @@ export const basesFrom = (branch, bodies) => {
       records[name] = { head, digest };
     }
   }
+  return records;
+};
+
+// The starting records of a program on its issue `url`. `own` are the comments a run wrote there, and `claimed` those that
+// carry a marker, with that proof or without. With records among the claimed alone the program would seem to have no
+// start, and going on would begin it anew.
+export const startsOf = (branch, url, own, claimed) => {
+  const records = basesFrom(branch, own);
+  if (Object.keys(records).length) return records;
+  const start = `<!-- t3 ${branch.replace("/", " ")} bases `;
+  if (claimed.some((body) => markerLine(body).startsWith(start)))
+    throw new Error(`This T3 server wrote no record of ${branch} on ${url} and cannot prove those it finds there. ` +
+      "Name the SSH key that signed them as commands.identity in the settings, or start a new program from the branches.");
   return records;
 };
 

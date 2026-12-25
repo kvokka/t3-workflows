@@ -131,7 +131,8 @@ A choice there replaces the settings for that run and the runs it starts.
 
 ## Time of an edit
 
-A run reads the file in its first step and keeps the values. An edit during the run changes nothing in it. T3
+A run reads the file in its first step and keeps the values. An edit during the run changes nothing in it, also when a
+later run or command on the same issue has other settings. T3
 refuses a run whose input contains the field `settings`.
 
 | Run | Settings it uses |

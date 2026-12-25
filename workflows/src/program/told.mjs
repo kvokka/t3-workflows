@@ -1,9 +1,11 @@
 // GitHub owns the history of a program's milestones. A pending close in T3 is no proof of settlement.
 import { createHash } from "node:crypto";
+import { tryPromise } from "../engine/step.mjs";
 import { validPublished } from "../evidence/comparison.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
 import { partsOf } from "../github/issues.mjs";
 import { epicIssue, epicMark, markerLine, milestoneMark, unmarked } from "../github/markers.mjs";
+import { madeAs } from "../github/proof.mjs";
 import { seal, unseal } from "../github/keys.mjs";
 import { MEMBER, PLATFORM } from "../project/platform.mjs";
 import { Deferred } from "./keys.mjs";
@@ -79,8 +81,9 @@ export const milestoneLinks = (cwd, issue, id, settled, final, identity) =>
       done.push(milestone.url);
       if (!epic) continue;
       for (const part of milestone.subIssues.nodes) {
-        const task = epicIssue(part.body);
-        if (part.viewerDidAuthor && completed(part) && task?.id === epic && heads.some(({ repo }) => repo === task.repo)) done.push(part.url);
+        if (!completed(part)) continue;
+        const task = epicIssue(yield* madeAs(part.url, part, identity));
+        if (task?.id === epic && heads.some(({ repo }) => repo === task.repo)) done.push(part.url);
       }
     }
     const proof = final ? createHash("sha256").update(JSON.stringify([records, done])).digest("hex") : "";
@@ -124,13 +127,13 @@ export const settledAt = (cwd, issue, id, n, identity) =>
 const owedAt = (id, n) => T3.store.entry(`program/${id}/owed/m${n}`, Deferred);
 const aboutChecks = (id, n, ticket) => `checks/${id}/${n} ${ticket}`;
 export const keepOwed = (identity, id, n, ticket, deferred) => Effect.gen(function* () {
-  if (identity) return { sealed: yield* seal(identity, aboutChecks(id, n, ticket), deferred) };
+  if (identity) return { sealed: yield* tryPromise(() => seal(identity, aboutChecks(id, n, ticket), deferred)) };
   yield* owedAt(id, n).set(deferred);
   return { kept: true };
 });
 const owedOf = (identity, id, { n, url }, owed) => Effect.gen(function* () {
   if (!owed) return null;
-  if (owed.sealed) return yield* Schema.decodeEffect(Deferred)(yield* unseal(identity, aboutChecks(id, n, url), owed.sealed));
+  if (owed.sealed) return yield* Schema.decodeEffect(Deferred)(yield* tryPromise(() => unseal(identity, aboutChecks(id, n, url), owed.sealed)));
   const kept = Option.getOrNull(yield* owedAt(id, n).get);
   return kept ?? (yield* Effect.fail(new Error(
     `Milestone ${n} still owes stand checks, and only the T3 that merged it kept them: ${url}. Name them in a new program that starts from this one's branches.`)));

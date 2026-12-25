@@ -1,10 +1,13 @@
 // Where a run that goes on with a program would start, for a person who asks before the start. `resume.mjs` decides it in
-// the run. This is the same choice for bin/check-project.mjs, which has none of T3's globals. It fetches commits that
-// origin has and this clone lacks. It moves no ref and writes nothing on GitHub or in T3's store.
+// the run. This is the same choice for bin/check-project.mjs, which has none of T3's globals. It counts the same records
+// (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
+// moves no ref and writes nothing on GitHub or in T3's store.
+import { verifier } from "../github/keys.mjs";
 import { markerLine } from "../github/markers.mjs";
+import { accountOf, markOf, recordsKey } from "../github/proven.mjs";
 import { ghRepoOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
-import { basesFrom, selectProjects } from "./bases.mjs";
+import { selectProjects, startsOf } from "./bases.mjs";
 
 export { programId } from "./bases.mjs";
 
@@ -23,34 +26,44 @@ const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) { rep
 const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { ... on Issue {
   comments(first: 100, after: $endCursor) { nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } } }`;
 
-// The issue of the program: the one given, the one this T3 keeps for it, or the one that carries its marker. A program
-// that was given an issue left no marker in its text.
-const issueOf = async (project, id, env, given, kept) => {
+// What the store of T3 has under the keys that begin with `prefix`, by key.
+const storeOf = async (cwd, prefix) => new Map((await read("t3", ["workflow", "store", "list", prefix, "--json"], { cwd })).map(({ key, value }) => [key, value]));
+
+// The issue of the program: the one given, the one this T3 keeps for it, or the one that carries its marker, chosen as a
+// run does (`foundIssue` in src/github/issues.mjs). A program that was given an issue left no marker in its text.
+const issueOf = async (project, id, env, given, kept, verify) => {
   const repository = env.GH_REPO.split("/").slice(-2).join("/");
   const [, own] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/.exec(given ?? "") ?? [];
   if (given && own?.toLowerCase() !== repository.toLowerCase()) throw new Error(`${given} is no issue of ${repository}, the origin of ${project}`);
   if (given && kept && given !== kept) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
   if (given ?? kept) return given ?? kept;
   const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
-  const found = issues.find(({ body, viewerDidAuthor }) => viewerDidAuthor && markerLine(body) === `<!-- t3 program ${id} -->`);
-  if (!found) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
-  return found.url;
+  const mark = `<!-- t3 program ${id} -->`;
+  const claimed = issues.filter(({ body, viewerDidAuthor }) => viewerDidAuthor && markerLine(body) === mark);
+  if (!claimed.length) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
+  for (const issue of claimed) {
+    const stored = (await storeOf(project, recordsKey(issue.url))).get(recordsKey(issue.url));
+    if (await markOf(issue.url, issue, stored, verify) === mark) return issue.url;
+  }
+  return claimed.at(-1).url;
 };
 
-// The issue, the repositories with the commit each goes on from (`selectProjects`), and which of them have a starting
-// record. The records are as GitHub shows them. The run counts only those that it can prove.
-export const goesOnFrom = async (project, id, { base, goal, issue } = {}) => {
+// The issue, the repositories with the commit each goes on from (`selectProjects`), and their starting records. `identity`:
+// the key of the settings, null for none.
+export const goesOnFrom = async (project, id, { base, goal, issue, identity } = {}) => {
   const branch = `program/${id}`;
   const env = { ...process.env, GH_REPO: await ghRepoOf(project) };
+  const verify = identity && verifier(identity);
   // A run can stop after it pinned its name and starting commit, before it wrote the first record.
-  const store = await read("t3", ["workflow", "store", "list", `${branch}/`, "--json"], { cwd: project });
-  const kept = (key) => store.find((entry) => entry.key === `${branch}/${key}`)?.value;
-  const url = await issueOf(project, id, env, issue, kept("issue")?.url);
+  const store = await storeOf(project, `${branch}/`);
+  const kept = (key) => store.get(`${branch}/${key}`);
+  const url = await issueOf(project, id, env, issue, kept("issue")?.url, verify);
   const comments = await nodesOf(env, project, COMMENTS, ["-f", `url=${url}`], (data) => {
     if (!data.resource?.comments) throw new Error(`no issue at ${url}`);
     return data.resource.comments;
   });
-  const records = basesFrom(branch, comments.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map(({ body }) => body));
+  const { own, claimed } = await accountOf(url, comments, (await storeOf(project, recordsKey(url))).get(recordsKey(url)), verify);
+  const records = startsOf(branch, url, own, claimed);
   const { projects } = await selectProjects(project, branch, records, base, { goal: goal ?? kept("name")?.file, start: kept("name")?.start });
   return { issue: url, projects, records };
 };

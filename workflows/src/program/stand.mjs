@@ -110,7 +110,7 @@ const told = (c, { k, tag, found }, what, verdict, text, { suffix = "", post = s
     yield* post(
       `gh-${what.toLowerCase()}-${tag}${suffix}`,
       { returns: S.String },
-      comment(c.input.project, c.ticket, marker("program", c.id, c.m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${c.n}: ${verdict}\n\n${what === "QA" ? text : runLink(c.run.id, "Stand details in T3")}`),
+      comment(c.run.id, c.input.project, c.ticket, marker("program", c.id, c.m, `${what.toLowerCase()}-${k + 1}${suffix}`), `## ${what} ${k + 1} of milestone ${c.n}: ${verdict}\n\n${what === "QA" ? text : runLink(c.run.id, "Stand details in T3")}`),
     );
   });
 
@@ -356,6 +356,7 @@ const rebuilt = (c, r, built, build) =>
       `gh-rework-${tag}`,
       { returns: S.Array(S.String) },
       abandon(
+        c.run.id,
         input.project,
         ticket,
         marker("program", id, m, `rework-${k + 1}`),

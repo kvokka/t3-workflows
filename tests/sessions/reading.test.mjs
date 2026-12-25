@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { keepSettings } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records, replay } from "../support/runtime.mjs";
 
@@ -136,8 +137,9 @@ test("the next run on the checkout removes what a cancelled one left, whose end 
   await assert.rejects(finishWork({ id: "given-up", outcome: "cancelled" }).run(), /Agents still running/);
   assert.ok(existsSync(copy));
   steps[0].status = "completed";
+  keepSettings("given-up");
   await settled("given-up").run();
-  assert.deepEqual([existsSync(copy), trees(shop.path).length], [false, 1]);
+  assert.deepEqual([existsSync(copy), trees(shop.path).length, records.has("run-settings/given-up")], [false, 1, false]);
 });
 
 test("the end of a run leaves what others put at the place of a copy, and removes its own files beside it", async (t) => {

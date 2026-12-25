@@ -3,8 +3,11 @@ import { EpicResult } from "../epic/schema.mjs";
 import { issueComments } from "../github/comments.mjs";
 import { json } from "../github/gh.mjs";
 import { epicIssue, epicMark, markerParts } from "../github/markers.mjs";
-import { digestOf, proven } from "../github/proof.mjs";
+import { readRequest, untrusted } from "../github/issues.mjs";
+import { madeAs, proven } from "../github/proof.mjs";
+import { digestOf } from "../github/proven.mjs";
 import { sealedInput } from "../github/saved-input.mjs";
+import { trustedIn } from "../github/trust.mjs";
 import { epicsIn } from "../program/told.mjs";
 import { EPIC, findRun, LOOP, PROGRAM, readResult } from "../runs/runs.mjs";
 
@@ -42,17 +45,30 @@ export const readComment = (cwd, repo, id) => Effect.gen(function* () {
   return { id, node, digest: digestOf(c.body), url: c.url, at: c.createdAt, login: c.author?.login ?? "", body: c.body,
     issue: c.pullRequest || edited ? null : c.issue.url };
 });
-// The command still stands as it was read: nobody edited it since, or it does nothing.
-export const unedited = (cwd, repo, said) => Effect.flatMap(readComment(cwd, repo, said.id), (now) =>
-  now.issue === said.issue && now.digest === said.digest && now.login === said.login ? Effect.void
-    : Effect.fail(new Error(`${said.url} was edited after it was read. An edited command does nothing: write a new comment`)));
+// The command still stands: nobody edited it since it was read, and the project still trusts who wrote it. A pause can lie
+// between the reading and the act, so each step that acts asks again.
+export const stands = (cwd, repo, said) => Effect.gen(function* () {
+  const now = yield* readComment(cwd, repo, said.id);
+  if (now.issue !== said.issue || now.digest !== said.digest || now.login !== said.login)
+    return yield* Effect.fail(new Error(`${said.url} was edited after it was read. An edited command does nothing: write a new comment`));
+  if (!(yield* trustedIn(cwd))(said.login))
+    return yield* Effect.fail(new Error(`${said.login} is no longer on the list of trusted users, so ${said.url} does nothing. Cancel this run`));
+});
+// So does the request of its issue that gives a run its task. `text`: as it was read for this command. A run that goes on
+// keeps its task whatever became of the issue, and only who wrote there counts.
+export const requestStands = (cwd, issue, text) => Effect.gen(function* () {
+  const now = yield* readRequest(cwd, issue);
+  if (now.text === null) return yield* Effect.fail(new Error(`${untrusted(now)}. Nothing started`));
+  if (text !== undefined && now.text !== text)
+    return yield* Effect.fail(new Error(`${issue} was edited after it was read. Nothing started: write a new comment`));
+});
 
-// What was started on an issue, by the markers the runs leave: its body says it for good (an issue a run made), else
+// What was started on an issue, by the markers the runs leave: the one a run made the issue under says it for good, else
 // the newest start or saved input. A late terminal marker belongs only to its own attempt.
-const madeFor = (body) => {
-  const epic = epicIssue(body);
+const madeFor = (mark) => {
+  const epic = epicIssue(mark);
   if (epic) return { workflow: EPIC, id: epic.id, part: true };
-  const [workflow, id, part, extra] = markerParts(body);
+  const [workflow, id, part, extra] = markerParts(mark);
   return workflow === PROGRAM && /^[0-9a-f]+$/.test(id) && (!part || /^m[1-9]\d*$/.test(part)) && !extra
     ? { workflow, id, part: !!part } : null;
 };
@@ -65,9 +81,9 @@ const startOf = (body) => {
   return workflow === PROGRAM && started && /^[\w-]+$/.test(started) ? { workflow, id, started } : null;
 };
 
-// `own`: those of the comments that a run wrote.
-const foundIn = ({ viewerDidAuthor, body, comments }, own, trusted, stop) => Effect.gen(function* () {
-  const made = viewerDidAuthor ? madeFor(body) : null;
+// `mark`: the marker a run made the issue under, if one did. `own`: those of the comments that a run wrote.
+const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function* () {
+  const made = madeFor(mark);
   const starts = new Set(), commands = new Map();
   const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
   let found = made;
@@ -119,7 +135,7 @@ export const readAsked = (cwd, url, trusted, stop, identity) =>
     const issue = yield* issueComments(cwd, url);
     const own = yield* proven(url, issue.comments.nodes, identity);
     const ours = own.map((c) => c.body);
-    const { found, boundary } = yield* foundIn(issue, own, trusted, stop);
+    const { found, boundary } = yield* foundIn(issue, yield* madeAs(url, issue, identity), own, trusted, stop);
     const outcomes = new Set(ours.flatMap((body) => {
       const end = epicMark(body);
       return end?.outcome && found?.workflow === EPIC && end.id === found.id ? [end.outcome] : [];

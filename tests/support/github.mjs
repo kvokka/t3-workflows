@@ -2,8 +2,10 @@
 // its pull requests and its list of trusted users. A test seeds and reads them, and plays what its scenario adds.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { vouch } from "./records.mjs";
+import { vouch, vouchIssue } from "./records.mjs";
 import { commands } from "./runtime.mjs";
+
+const { markerLine } = await import("../../workflows/src/github/markers.mjs");
 
 // What GitHub shows of a text the owner wrote and nobody changed, and of their comment `id` on `issue` as a command is read.
 const none = { nodes: [], pageInfo: { hasNextPage: false } };
@@ -25,9 +27,9 @@ const pushed = (cwd, branch) => {
 // The repository at `url` ("https://github.com/o/<name>"), which answers `gh` from here on. An issue is known from its
 // first mention, with nothing in it. Fields of the result:
 // - `issues`: by address, each `{ id, url, title, body, viewerDidAuthor, state, stateReason, parent, comments, type,
-//   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one: by default one a run of
-//   this T3 wrote, with `forged: true` one that somebody else wrote under the same account. `written`: every comment, in
-//   order. `edits` of an issue or a comment and `renames` of an issue name who changed it, oldest first, null for
+//   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one. Under the workflow's account
+//   a run of this T3 made it by default, and with `forged: true` somebody else. `written`: every comment, in order.
+//   `edits` of an issue or a comment and `renames` of an issue name who changed it, oldest first, null for
 //   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history.
 // - `pulls`: the pull requests, as GitHub's GraphQL shows them. `statuses`: the repository's `{ id, name }`.
 // - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
@@ -38,10 +40,11 @@ export const fakeGitHub = (url) => {
   const hub = { url, issues: new Map(), pulls: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
   const at = (address) => hub.issues.get(address) ?? hub.issue(address);
   const next = () => hub.issues.size + hub.pulls.length + 1;
-  hub.issue = (address, fields) => {
+  hub.issue = (address, { forged, ...fields } = {}) => {
     const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [],
       author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], ...fields };
     hub.issues.set(address, issue);
+    if (issue.viewerDidAuthor && !forged && markerLine(issue.body)) vouchIssue(address, markerLine(issue.body));
     return issue;
   };
   hub.comment = (address, body, { forged, ...fields } = {}) => {
@@ -113,7 +116,7 @@ export const fakeGitHub = (url) => {
     return { nodes: all.slice(Number(cursor), end), pageInfo: { hasNextPage: end < all.length, endCursor: String(end) } };
   };
   const issues = ([op, address, ...rest], args) => {
-    if (op === "create") return hub.issue(`${url}/issues/${next()}`, { title: flag(args, "--title"), body: flag(args, "--body"), viewerDidAuthor: true }).url;
+    if (op === "create") return hub.issue(`${url}/issues/${next()}`, { title: flag(args, "--title"), body: flag(args, "--body"), viewerDidAuthor: true, forged: true }).url;
     const issue = at(address);
     if (op === "view") return { id: issue.id, parent: issue.parent && { url: issue.parent },
       subIssues: { nodes: parts(address).map(({ url }) => ({ url })) }, blockedBy: { nodes: (issue.blockedBy ?? []).map((url) => ({ url })) } };

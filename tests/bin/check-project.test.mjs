@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { catalogs, git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
 
+const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const TOOL = join(import.meta.dirname, "../../workflows/bin/check-project.mjs");
 const CONNECTED = 'platform = "o/shop"\nplatformPath = "../shop"\n';
@@ -28,6 +29,7 @@ const ready = (t) => {
   write(at("bin/t3"), `#!/bin/sh
 test "$*" = "thread show --help" && echo --messages --json && exit
 test "$*" = "workflow store list program/p/ --json" && exec cat '${at("store")}'
+test "$1 $2 $3 $5" = "workflow store list --json" && case "$4" in records/*) exec cat '${at("records")}';; esac
 test "$1 $2 $3 $5" = "thread list --project --json" && grep -qxF "$4" '${at("registered")}' && echo '[]' && exit
 echo "No project at $4" >&2; exit 1\n`, 0o755);
   // \`gh\` works with the repository of the origin, whichever it would choose itself.
@@ -59,6 +61,7 @@ notes = pathlib.Path(sys.argv[2], "mise.toml")
 print(sys.argv[4], notes.read_text().strip() if notes.exists() else "", file=open('${at("asked")}', "a"))
 print('{"interfaceVersion": 1, "split": []}')\n`);
   write(at("store"), "[]");
+  write(at("records"), "[]");
   write(at("registered"), `${shop}\n${api}\n`);
   write(at("repository"), '{"nameWithOwner":"o/shop","viewerPermission":"WRITE"}');
   write(at("trusted"), 'github = ["owner"]\n');
@@ -207,10 +210,13 @@ test("a program that goes on is checked at the commits its branches and records 
   const issue = "https://github.com/o/shop/issues/1";
   const started = { platform: git(shop, "rev-parse", "HEAD"), api: git(api, "rev-parse", "HEAD") };
   const mark = ["platform", "api"].map((name) => basePair(name, { head: started[name], path: name === "api" ? "../api" : "." })).join(" ");
+  const record = `Starting commits\n\n<!-- t3 program p bases ${mark} -->`;
   write(at("comments"), JSON.stringify([{ data: { resource: { comments: { nodes: [
     { body: "<!-- t3 program p bases platform=wrong -->", viewerDidAuthor: false, lastEditedAt: null },
-    { body: `Starting commits\n\n<!-- t3 program p bases ${mark} -->`, viewerDidAuthor: true, lastEditedAt: null },
+    { body: record, viewerDidAuthor: true, lastEditedAt: null },
+    { body: "<!-- t3 program p bases platform=copied -->", viewerDidAuthor: true, lastEditedAt: null },
   ] } } } }]));
+  write(at("records"), JSON.stringify([{ key: recordsKey(issue), value: { digests: [digestOf(record)] } }]));
   // Another clone finished a milestone: it dropped the stand and the reached goal. This one knows the branch at its start.
   git(shop, "branch", "program/p");
   git(at(), "clone", "-qb", "program/p", shop, at("elsewhere"));
@@ -228,8 +234,12 @@ test("a program that goes on is checked at the commits its branches and records 
   assert.deepEqual([ok["platform CI"].split(" ")[0], ok["api CI"].split(" ")[0]], ["`true`", "`true`"]);
   assert.match(ok.plan, /PRD\.md is gone at/);
   assert.match(note.stand, /no stack-up/);
-  assert.match(note.program, /starting records of platform, api are as GitHub shows them, not proven/);
+  assert.equal(note.program, undefined);
   assert.deepEqual(refs(), before);
+  // A T3 that can prove no record refuses to go on, as the run would.
+  write(at("records"), "[]");
+  assert.match(check([...args, "--issue", issue]).fail.program, /^This T3 server wrote no record of program\/p on .* Name the SSH key that signed them/);
+  write(at("records"), JSON.stringify([{ key: recordsKey(issue), value: { digests: [digestOf(record)] } }]));
   // Without the address the program is unknown here, and nothing else is claimed of it.
   const unknown = check(args);
   assert.equal(unknown.status, 1);

@@ -38,13 +38,15 @@ export const chosenIn = async (own, { roles: choices, planReviewers, seamReview 
   return { ...own, roles };
 };
 
-// The settings a run hands to the runs it starts, by its id. Only the reservation of a child proves whose they are, so an
-// input never carries them.
-const handed = (run) => T3.store.entry(`run-settings/${run}`, Settings);
-export const handOn = (run, settings) => step("settings-kept", { returns: S.Void }, handed(run.id).set(settings));
-// Its children have ended before, each with these settings in its own journal.
-export const forgetSettings = (run) => handed(run).delete;
-const handedBy = (parent) => Effect.flatMap(handed(parent).get, (kept) => Option.isSome(kept) ? Effect.succeed(kept.value)
+// The settings of a run by its id, from its start to its end. The runs it starts take them from here: only the reservation
+// of a child proves whose they are, so an input never carries them. What a run writes on GitHub is signed with their key,
+// also at its end, when its journal can no longer be read.
+const keptOf = (run) => T3.store.entry(`run-settings/${run}`, Settings);
+// The last thing a run does, after its children have ended and its last word is on GitHub.
+export const forgetSettings = (run) => keptOf(run).delete;
+// Null without a key, and for a run that was cancelled before it had its settings.
+export const identityOf = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.commands.identity ?? null);
+const handedBy = (parent) => Effect.flatMap(keptOf(parent).get, (kept) => Option.isSome(kept) ? Effect.succeed(kept.value)
   : Effect.fail(new Error(`The run ${parent} that started this one left no settings for it. Start the work again with a new run in its place`)));
 
 // The first step of a run that starts by itself. Settings that cannot be used end it before any session. A run with a
@@ -55,6 +57,7 @@ export const settingsOf = (input, run, uses = Object.keys(ROLES)) => Effect.gen(
     : tryPromise(async () => chosenIn(await loadSettings(), input, uses)));
   if (settled.outcome === "failed") return yield* T3.stop(settled.reason);
   openAt(run.id, settled.value.url);
+  yield* step("settings-kept", { returns: S.Void }, keptOf(run.id).set(settled.value));
   return settled.value;
 });
 

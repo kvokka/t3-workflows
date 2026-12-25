@@ -36,6 +36,15 @@ correcting an old one.
 To start an epic or a program, trusted users must also have written the title and the text of the issue. Every edit counts,
 also one that a trusted user corrected later. Otherwise the reply says who wrote in the text, and the run doesn't start. Copy such a request into an issue of your own after you read it.
 
+A command can wait between its steps, such as when GitHub fails to answer. Right before the workflow starts, stops, or
+resumes something, it reads the list and the comment again. If you took the writer off the list meanwhile, the
+command does nothing. Before a start it checks the writers of the issue again as well, also when a new run takes over the
+task that an earlier one got from the issue. In that case, give the task yourself: `/t3 resume {"task": "…"}` for an
+epic, or `"goal"` for a program.
+
+The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
+in another issue has no effect. You may edit the text of an issue that a run opened.
+
 ## Resume a run
 
 The effect of `/t3 resume` depends on the state of the work.

@@ -18,7 +18,7 @@ const { runLink } = await import("../../workflows/src/engine/links.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
 const { launch } = await import("../../workflows/src/runs/runs.mjs");
 const { ROLES, ROLES_OF } = await import("../../workflows/src/settings/roles.mjs");
-const { handOn, sessionOf, settingsOf } = await import("../../workflows/src/settings/run.mjs");
+const { sessionOf, settingsOf } = await import("../../workflows/src/settings/run.mjs");
 const { settingsFrom, settingsPath } = await import("../../workflows/src/settings/file.mjs");
 const workflows = await Promise.all(["review-loop", "epic", "program"].map(async (name) => (await import(`../../workflows/${name}.mjs`)).default));
 const [loop, epic, program] = workflows;
@@ -54,7 +54,7 @@ test("a run keeps the settings it started with, and a later edit reaches new run
   const run = started();
   const settings = await run.settle();
   assert.equal(settings.language, "Dutch");
-  assert.deepEqual([...run.history.journal.keys()], ["settings"]);
+  assert.deepEqual([...run.history.journal.keys()], ["settings", "settings-kept"]);
   save("[owner]", 'language = "Welsh"');
   assert.deepEqual(await run.settle(), settings);
   assert.match(runLink("run", "run"), /^\[run\]\(https:\/\/t3\.example\.org\/workflows\?run=run\)$/);
@@ -95,7 +95,7 @@ test("an invented parent ends at the reservation: its settings are not read and 
 test("a real child keeps the settings its parent started with, after an edit of the file, a restart and the end of the parent's record", async () => {
   const project = repo("child", { files: { "t3.json": GATE } });
   save("[owner]", 'language = "Dutch"', "[roles.coder]", 'model = "gpt-6-luna"');
-  await handOn({ id: "parent" }, await started({ roles: { reviewer: { model: "sonnet" } } }, "parent").settle()).run();
+  await started({ roles: { reviewer: { model: "sonnet" } } }, "parent").settle();
   await claim(project, { id: "parent" }).run();
   commands.runs = { parent: { run: { endedAt: null }, steps: [] } };
   T3.runs = () => Effect.succeed([]);

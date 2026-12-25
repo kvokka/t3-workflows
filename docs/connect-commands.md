@@ -93,7 +93,10 @@ and adds an encrypted copy of the input to one of them.
 4. Save a copy of `input-key` in your password manager. Without this file, nobody can open the sealed
    copies or prove the comments.
 
-The next run adds the copy. Anybody who gets `input-key` can read the input in these comments. To resume on a new server, give it the
+The next run adds the copy. Each run signs with the key in the settings at its start. A later change of the settings
+has no effect on a run at work. A run that writes on GitHub first tries the key and ends if it can't sign.
+
+Anybody who gets `input-key` can read the input in these comments. To resume on a new server, give it the
 same key and sign in to `gh` with the same account. An edit to the comment makes the copy useless.
 
 An input that exceeds the length of a GitHub comment ends the run or refuses the command. Commit the goal of a program
@@ -105,8 +108,8 @@ as a file and pass its path. For an epic, link the full description in a shorter
 | --- | --- |
 | The comment gets no 👀 | Check that you belong to the trusted users and wrote a new comment on an issue. Then run `connect-github.mjs` again. |
 | `t3 workflow list --status skipped` shows a run of `github-comment` | Read its reason. The settings may lack the repository, or its path may lead to a checkout of another one. |
-| `t3 workflow list --status stopped` shows a run of `github-comment` | The [settings file](settings.md#errors) contains an error. |
-| `t3 workflow list --status paused` shows a run of `github-comment` | Read the failed step with `t3 workflow show <run>`, fix the cause, and run `t3 workflow resume <run>`. |
+| `t3 workflow list --status stopped` shows a run of `github-comment` | Read its reason. The [settings file](settings.md#errors) contains an error, the server lacks a program, or the key of `commands.identity` can't sign. Fix it and write a new comment. |
+| `t3 workflow list --status paused` shows a run of `github-comment` | Read the failed step with `t3 workflow show <run>`, fix the cause, and run `t3 workflow resume <run>`. After an edit of the comment, or once its writer has left the list, cancel the run with `t3 workflow cancel <run>`. |
 
 | Message of `connect-github.mjs` | Fix |
 | --- | --- |

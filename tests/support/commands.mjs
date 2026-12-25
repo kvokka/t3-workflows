@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { unedited, writtenOn } from "./github.mjs";
-import { signedBody, vouch } from "./records.mjs";
+import { keepSettings, signedBody, signedIssue, vouch, vouchIssue } from "./records.mjs";
 import { GATE, mapOf, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, refused as failed } from "./runtime.mjs";
 
@@ -20,6 +20,8 @@ export const replies = () => stage.calls.filter(([what]) => what === "reply").ma
 export const did = () => stage.calls.map(([what]) => what);
 export const startedWith = () => stage.calls.find(([what]) => what === "start")?.[2];
 let said, editing;
+// The issue that the epic `e1` made for `api`.
+const part = { url: "part", state: "OPEN", body: "<!-- t3 epic e1 api -->", viewerDidAuthor: true };
 // T3 shows each run of the scenario, cancelled and cleaned up as the scenario left it, and wakes a paused one.
 commands.on = (file, args) => {
   if (file !== "t3") return;
@@ -37,10 +39,7 @@ commands.on = (file, args) => {
 commands.gh = (args) => {
   const line = args.join(" ");
   if (line.startsWith("issue comment")) return stage.calls.push(["reply", args.at(-1)]), "https://reply";
-  if (line.includes("subIssues(first:")) {
-    const part = { url: "part", state: "OPEN", body: "<!-- t3 epic e1 api -->", viewerDidAuthor: true };
-    return { data: { resource: { subIssues: { nodes: [part] } } } };
-  }
+  if (line.includes("subIssues(first:")) return { data: { resource: { subIssues: { nodes: [part] } } } };
   if (line.startsWith("issue close")) return stage.calls.push(["close", args[2]]), "";
   if (line.startsWith("api repos/")) return { id: said.databaseId, node_id: said.id };
   if (line.includes("node(id:")) return { data: { node: said } };
@@ -76,7 +75,7 @@ Object.assign(T3, {
 
 export const { default: command } = await import("../../workflows/github-comment.mjs");
 const { EpicInput } = await import("../../workflows/src/epic/schema.mjs");
-const { signOn } = await import("../../workflows/src/github/proof.mjs");
+const { markerLine } = await import("../../workflows/src/github/markers.mjs");
 const { remember } = await import("../../workflows/src/github/saved-input.mjs");
 const { ProgramInput } = await import("../../workflows/src/program/keys.mjs");
 const { loadSettings, settingsPath } = await import("../../workflows/src/settings/file.mjs");
@@ -85,7 +84,8 @@ export const apiRepo = repo("api", { origin: true, files: { "t3.json": GATE } })
 for (const path of [root, apiRepo]) git(path, "branch", "stable");
 
 export const URL = "https://github.com/o/shop/issues/1";
-// The scene of a test, with nothing left of another. `identity`: the settings name a key, so inputs are sealed on the
+// The scene of a test, with nothing left of another. The issue is a run's when its body ends in a marker of the workflow's
+// account, or under the marker `madeAs` of `issue`, "" for none. `identity`: the settings name a key, so inputs are sealed on the
 // issue too. Without it only T3's store keeps them.
 export const scene = (issue, runs = [], { identity = false } = {}) => {
   Object.assign(stage, { issue, runs, calls: [], trusted: ["owner"], lost: false, identity });
@@ -113,7 +113,13 @@ export const on = async (body, { truth = {}, result, planning = {}, step: played
   for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);
   stage.runs.filter((r) => r.parent).forEach(link);
-  if (!stage.lost) for (const c of stage.issue?.comments.nodes ?? []) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body);
+  if (!stage.lost) {
+    for (const c of stage.issue?.comments.nodes ?? []) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body);
+    const { madeAs, viewerDidAuthor, body } = stage.issue ?? {};
+    const mark = madeAs ?? (viewerDidAuthor && markerLine(body));
+    if (mark) vouchIssue(URL, mark);
+    vouchIssue(part.url, part.body);
+  }
   said = { ...writtenOn(URL, 7, body), ...truth };
   T3.step = played;
   editing = edited;
@@ -132,7 +138,7 @@ export const save = async (workflow, id, input, run = id) => {
   const before = stage.calls;
   stage.calls = [];
   const settings = await loadSettings();
-  await signOn(URL, settings.commands.identity).run();
+  keepSettings(run, settings.commands.identity);
   await remember({ workflow, id, run, issue: URL }, workflow === "epic" ? EpicInput : ProgramInput, { project: root, ...input }, settings).run();
   const [body] = replies();
   stage.calls = before;
@@ -143,6 +149,7 @@ export const save = async (workflow, id, input, run = id) => {
 export const signedMade = async (body) => made(await signedBody("~/.ssh/id_ed25519", URL, body));
 // A new T3, which knows the settings file and nothing of the runs before. What those wrote carries their signature.
 export const loseStore = async () => {
+  if (stage.identity && stage.issue.viewerDidAuthor && markerLine(stage.issue.body)) stage.issue.body = await signedIssue("~/.ssh/id_ed25519", URL, stage.issue.body);
   for (const c of stage.issue.comments.nodes)
     if (stage.identity && c.viewerDidAuthor && !c.body.startsWith("<!-- proof ")) Object.assign(c, await signedMade(c.body));
   records.clear();

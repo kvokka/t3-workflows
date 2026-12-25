@@ -111,19 +111,14 @@ let known = true; // whether the map, or the history of the program, could be re
 if (program !== undefined)
   known = await check("program", async () => {
     const branch = `program/${program}`;
-    const found = await goesOnFrom(project, program, { base, goal, issue });
+    const found = await goesOnFrom(project, program, { base, goal, issue, identity: settings?.commands.identity });
     const whyOf = (name, { base: head, local, tip }) => {
       if (!local && !tip) return found.records[name] ? `the recorded start, without a branch ${branch} yet` : "new to the program";
       if (head !== local) return `${branch} on origin, which ${local ? "is ahead of" : "is missing in"} this clone`;
       return `${branch} in this clone${tip === local ? "" : tip ? ", ahead of origin" : ", not on origin"}`;
     };
     projects = Object.fromEntries(Object.entries(found.projects).map(([name, source]) => [name, { ...source, why: whyOf(name, source) }]));
-    const recorded = Object.keys(found.records);
-    return [
-      `${found.issue} goes on, and ${route()}`,
-      ...(recorded.length ? [`note program: the starting records of ${recorded.join(", ")} are as GitHub shows them, not proven. ` +
-        "The run takes those that this T3 server wrote or the key of commands.identity signed"] : []),
-    ];
+    return `${found.issue} goes on, and ${route()}`;
   });
 else if (!alone)
   known = await check("repositories", async () => {

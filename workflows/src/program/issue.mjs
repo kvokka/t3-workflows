@@ -7,6 +7,7 @@ import { foundIssue, Issue, ownIssue, readIssue, subIssue, subIssues } from "../
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
 import { hostIn } from "../project/platform.mjs";
+import { identityOf } from "../settings/run.mjs";
 import { ProgramInput } from "./keys.mjs";
 import { isAbsolute } from "node:path";
 
@@ -69,7 +70,7 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
     const known = Option.getOrNull(yield* history(id).get);
     if (!known) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
     if (known.url) return yield* readIssue(project, known.url);
-    const made = yield* ownIssue(project, marker("program", id), headline, programBody(`program/${id}`));
+    const made = yield* ownIssue(run, project, marker("program", id), headline, programBody(`program/${id}`));
     if (!made.url) return yield* Effect.fail(new Error(`GitHub returned no issue URL for program ${id}`));
     const saved = yield* history(id).update((current) => {
       const held = Option.getOrNull(current);
@@ -81,11 +82,11 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
   }));
 });
 
-export const cancelIssue = ({ project, issue }, id) => Effect.gen(function* () {
+export const cancelIssue = ({ project, issue }, id, run) => Effect.gen(function* () {
   const saved = yield* history(id).get;
   if (Option.isNone(saved)) return issue ?? null;
   if (saved.value.url !== undefined) return saved.value.url;
-  return (yield* foundIssue(project, marker("program", id)))?.url ?? null;
+  return (yield* foundIssue(project, marker("program", id), yield* identityOf(run)))?.url ?? null;
 });
 
 const HELD = 100; // the sub-issues GitHub takes under one issue
@@ -93,9 +94,9 @@ const HELD = 100; // the sub-issues GitHub takes under one issue
 // The address of the milestone's issue, made or brought up to date; null when the
 // program's `issue` is full without it. That refusal is for good, so the run ends on it, and it is found before the
 // new issue is opened; any other failure is the step's, which T3 runs again.
-export const milestoneIssue = (cwd, issue, mark, title, body) =>
+export const milestoneIssue = (run, cwd, issue, mark, title, body) =>
   Effect.gen(function* () {
     const held = yield* subIssues(cwd, issue);
-    if (held.length >= HELD && !held.includes((yield* foundIssue(cwd, mark))?.url)) return null;
-    return yield* subIssue(cwd, issue, mark, title, body);
+    if (held.length >= HELD && !held.includes((yield* foundIssue(cwd, mark, yield* identityOf(run)))?.url)) return null;
+    return yield* subIssue(run, cwd, issue, mark, title, body);
   });

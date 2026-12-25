@@ -98,7 +98,7 @@ ended epic or program. Otherwise start a new run with a new key.
 
   If the line `program` asks for the issue, add `--issue` with the link to it. Add `--base` if the run gets one. The lines
   `commit` show where each repository goes on, which can differ from its checkout. Compare them and the kind of build with the
-  request of the user, and stop at a `fail`. Then pass `"program": "<id>"` with the same `project`, `goal`, `issue`, and other fields.
+  request of the user, and stop at a `fail`. The run would refuse with the same words. Then pass `"program": "<id>"` with the same `project`, `goal`, `issue`, and other fields.
 - For an epic, follow its guide.
 
 Show the user the input first. If you can't find the original one, ask for the missing values. Never force a branch or close a

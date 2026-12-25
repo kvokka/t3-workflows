@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { versions } from "../../workflows/src/engine/versions.mjs";
 import { settingsPath } from "../../workflows/src/settings/file.mjs";
 import { unedited, writtenOn } from "../support/github.mjs";
-import { vouch } from "../support/records.mjs";
+import { vouch, vouchIssue } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, records, refused, replay } from "../support/runtime.mjs";
 
@@ -23,7 +23,7 @@ let body, issue, runs, starts, fail, owner;
 const places = {}; // the issue each comment was written on
 const replies = [], cancelled = [], wakes = [], shows = [];
 commands.on = (file, args) => {
-  if (file === "gh" || file === "git") return;
+  if (["gh", "git", "tail", "flock", "timeout"].includes(file)) return;
   assert.equal(file, "t3");
   const id = args[2];
   if (args[1] === "resume") {
@@ -71,6 +71,7 @@ Object.assign(T3, {
   }),
 });
 const { default: command } = await import("../../workflows/github-comment.mjs");
+const { markerLine } = await import("../../workflows/src/github/markers.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const webhook = (id, text) => {
   const history = replay();
@@ -83,6 +84,7 @@ const webhook = (id, text) => {
     body = text;
     places[id] ??= issue.url;
     for (const c of issue.comments.nodes) if (c.viewerDidAuthor && !c.lastEditedAt) vouch(issue.url, c.body);
+    if (issue.viewerDidAuthor) vouchIssue(issue.url, markerLine(issue.body));
     T3.step = fakeStep((name, options, effect) => step(name, options,
       fail === name && name !== "reply" ? Effect.fail(new Error("offline")) :
       name === "stop" && between ? Effect.andThen(Effect.sync(between), effect) : effect));
@@ -335,7 +337,7 @@ test("a start that failed before, after or in its reply keeps the issue: a dupli
     await command.onEnd({}, { id: "command1", outcome: "completed" }).run();
     assert.deepEqual(records.get(slot), { owner: "command4", key: "github/N4", workflow: "epic" });
     await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
-    assert.deepEqual([...records].filter(([key]) => !key.startsWith("records/")), [[latest, 4]]);
+    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings)\//.test(key)), [[latest, 4]]);
   }
 });
 

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { vouch } from "../support/records.mjs";
+import { vouch, vouchIssue } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -13,7 +13,7 @@ const { folderFor, inspectPair } = await import("../../workflows/src/evidence/co
 const { publishComparisons } = await import("../../workflows/src/evidence/publish.mjs");
 const { setPulls } = await import("../../workflows/src/github/pulls.mjs");
 const { revision } = await import("../../workflows/src/github/comments.mjs");
-const { digestOf } = await import("../../workflows/src/github/proof.mjs");
+const { digestOf } = await import("../../workflows/src/github/proven.mjs");
 const { closureMark } = await import("../../workflows/src/github/record.mjs");
 const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
@@ -26,7 +26,13 @@ const png = (data) => Buffer.from(`iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVA
 const part = (n, body, repo = "shop") => ({
   url: `https://github.com/o/${repo}/issues/${n}`, state: "CLOSED", stateReason: "COMPLETED", viewerDidAuthor: true, body,
 });
-const task = (n, epic) => part(n, `<!-- t3 epic ${epic} api -->`, "api");
+// The issue an epic made for `api`, and one that only says so.
+const claim = (n, epic) => part(n, `<!-- t3 epic ${epic} api -->`, "api");
+const task = (n, epic) => {
+  const made = claim(n, epic);
+  vouchIssue(made.url, made.body);
+  return made;
+};
 const said = (id, body) => ({ id, url: issue, body, createdAt: "now", viewerDidAuthor: false, lastEditedAt: null, editor: null, author: { login: "owner" }, reactionGroups: [] });
 // A comment as a round of the architect has read it.
 const message = (c) => ({ ...c, digest: digestOf(c.body) });
@@ -46,7 +52,7 @@ const gitHub = (branch, origins) => {
     const nodes = hub.fail === "gap" ? [part(4, "<!-- t3 program demo m2 -->")] : hub.fail === "empty" ? [] : [
       { ...part(2, "<!-- t3 program demo m1 -->"),
         subIssues: { nodes: [
-          task(3, "ce01"), task(7, "ce00"), { ...task(8, "ce01"), viewerDidAuthor: false }, part(9, "Manual"),
+          task(3, "ce01"), task(7, "ce00"), { ...claim(8, "ce01"), viewerDidAuthor: false }, part(9, "Manual"), claim(14, "ce01"),
           { ...task(10, "ce01"), stateReason: "NOT_PLANNED" }, { ...task(11, "ce01"), state: "OPEN", stateReason: null },
         ] } },
       { ...part(4, "<!-- t3 program demo m2 -->"), stateReason: "NOT_PLANNED", subIssues: { nodes: [task(12, "ce01")] } },

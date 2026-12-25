@@ -58,7 +58,8 @@ test("without an identity T3's store alone keeps the input: a resume restores it
   await on("/t3 resume");
   assert.deepEqual(startedWith(), { ...again, ...owner });
   await loseStore();
-  await refused("/t3 resume", /has no settings of the program `a1b2c3d4`.*no sealed copy/);
+  // Nothing proves there which program the issue belongs to.
+  await refused("/t3 resume", /Nothing this T3 can vouch for was started on this issue/);
 });
 
 test("a sealed copy opens only with the identity of the settings", async () => {

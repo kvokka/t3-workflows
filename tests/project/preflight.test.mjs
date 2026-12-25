@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { loseRecords, signedBody } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
@@ -19,8 +20,10 @@ afterEach(() => { commands.on = null; });
 const head = (path, ref = "HEAD") => git(path, "rev-parse", ref);
 const commit = (path, message) => (git(path, "commit", "-qm", message, "--allow-empty"), head(path));
 
+const recordOf = (name, sha, path) => `Starting commits\n\n<!-- t3 program p bases ${basePair(name, { head: sha, path })} -->`;
 // The platform `o/shop` with its member `o/api`. The program's issue is on GitHub, and the command line of T3 lists what
-// the store holds. `record(name, head, path)` writes the starting commit of a repository as a run does.
+// the store holds. `record(name, head, path, fields)` writes the starting commit of a repository, by
+// default as a run does.
 const product = (t) => {
   const { dir, repo, cleanup } = sandbox("preflight");
   t.after(cleanup);
@@ -33,12 +36,12 @@ const product = (t) => {
     assert.doesNotMatch(line, /mutation|^issue (?:create|comment|edit|close)/);
     return args.includes("--slurp") ? [go()] : go();
   };
-  commands.on = (file, args) => file === "t3" && args.join(" ") === `workflow store list ${branch}/ --json`
-    ? [...records].filter(([key]) => key.startsWith(`${branch}/`)).map(([key, value]) => ({ key, value })) : undefined;
+  commands.on = (file, args) => file === "t3" && args.slice(0, 3).join(" ") === "workflow store list" && args[4] === "--json"
+    ? [...records].filter(([key]) => key.startsWith(args[3])).map(([key, value]) => ({ key, value })) : undefined;
   const refs = () => [shop, api].map((path) => git(path, "show-ref"));
   return {
     dir, shop, api, hub, refs,
-    record: (name, sha, path) => hub.comment(issue, `Starting commits\n\n<!-- t3 program p bases ${basePair(name, { head: sha, path })} -->`),
+    record: (name, sha, path, fields) => hub.comment(issue, recordOf(name, sha, path), fields),
     // What the look finds, having moved no ref and written no record.
     look: async (options) => {
       const before = [refs(), structuredClone([...records])];
@@ -92,6 +95,8 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   await assert.rejects(look(), /no issue in o\/shop names the program p as its own\. Give the address of its issue with --issue/);
   const own = "https://github.com/o/shop/issues/5";
   hub.issue(own, { body: mark("p"), viewerDidAuthor: true });
+  // A newer copy of the marker takes nothing over.
+  hub.issue("https://github.com/o/shop/issues/6", { body: mark("p"), viewerDidAuthor: true, forged: true });
   assert.equal((await look()).issue, own);
   records.set(`${branch}/issue`, { url: issue });
   assert.equal((await look()).issue, issue);
@@ -113,6 +118,33 @@ test("a history that a run would refuse is refused here with the same words", as
   await refused(/Restore the place of api in engineering\/platform\.toml/);
   hub.comment(issue, "<!-- t3 program p bases platform=wrong -->");
   await refused(/Invalid or conflicting starting records for program\/p/);
+});
+
+test("the look and the run count the same records, whatever else the account wrote: by the store, by the key without it, and with neither both refuse", async (t) => {
+  const { api, hub, look, record, refs, resume, shop } = product(t);
+  const KEY = "/keys/ours";
+  const started = { platform: head(shop), api: head(api) };
+  const later = commit(shop, "later");
+  const signed = await signedBody(KEY, issue, recordOf("platform", started.platform, "."));
+  hub.comment(issue, signed);
+  record("api", started.api, "../api"); // by a run whose settings named no key
+  // Another commit under the same account: before the run's own and after it, with a copied signature and with none.
+  for (const body of [recordOf("platform", later, "."), signed.replace(started.platform, later), await signedBody("/keys/theirs", issue, recordOf("platform", later, "."))])
+    hub.comment(issue, body, { forged: true });
+  hub.issues.get(issue).comments.unshift(hub.issues.get(issue).comments.splice(2, 1)[0]);
+  const both = async (identity) => {
+    const before = refs();
+    const [looked, ran] = await Promise.allSettled([look({ issue, identity }), resume(undefined, { identity })]);
+    assert.deepEqual(refs(), before);
+    assert.equal(looked.reason?.message, ran.reason?.message);
+    if (looked.status === "fulfilled") assert.deepEqual(looked.value.heads, ran.value.heads);
+    return looked;
+  };
+  for (const identity of [KEY, null]) assert.deepEqual((await both(identity)).value.heads, started);
+  loseRecords();
+  const known = (await both(KEY)).value;
+  assert.deepEqual([known.heads.platform, Object.keys(known.records)], [started.platform, ["platform"]]);
+  for (const identity of [null, "/keys/theirs-too"]) assert.match((await both(identity)).reason.message, /This T3 server wrote no record of program\/p on .* Name the SSH key that signed them/);
 });
 
 test("words of others and edited records count for nothing", async (t) => {

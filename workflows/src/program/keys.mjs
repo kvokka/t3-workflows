@@ -75,6 +75,7 @@ export const Payload = closed(S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   ...buildOptions,
   program: S.optional(S.String), // the id of a program to go on with: its branches are program/<id>
+  fromIssue: S.optional(S.Boolean), // set by a command: `goal` is the text of `issue`
   // What a run gives the run of the next milestone: the first run since the last explicit start and the milestone's
   // number. Also how the milestone before ended, with what GitHub does not hold of it.
   chain: S.optional(S.Struct({ first: S.String, milestone: S.Number, report: S.String })),

@@ -106,7 +106,7 @@ test("an issue of a trusted person is the goal of a new program or the task of a
   scene(at(made("Sell things.", false)));
   const [, [, name, input], [, reply]] = await on("/t3 program");
   assert.equal(name, "program");
-  assert.deepEqual(input, { project: root, issue: URL, goal: "A shop\n\nSell things." });
+  assert.deepEqual(input, { project: root, issue: URL, goal: "A shop\n\nSell things.", fromIssue: true });
   assert.match(reply, /<!-- t3 program abcdef01 started abcdef0123456789 -->/);
   assert.deepEqual((await on("/t3 epic")).slice(0, 2), [["seen"], ["start", "epic", { project: root, issue: URL }]]);
   assert.match(replies()[0], /<!-- t3 epic abcdef0123456789 started abcdef0123456789 -->/);
@@ -125,7 +125,7 @@ test("a command of a trusted person on a stranger's issue answers whose text it 
 test("a marker someone else wrote says nothing", async () => {
   scene(at(made("Sell things.", false), [made("<!-- t3 program 99999999 m1 plan -->", false), made("<!-- t3 program 99999999 started 99 -->", false)]));
   await on("/t3 program");
-  assert.deepEqual(startedWith(), { project: root, issue: URL, goal: "A shop\n\nSell things." });
+  assert.deepEqual(startedWith(), { project: root, issue: URL, goal: "A shop\n\nSell things.", fromIssue: true });
 });
 
 test("the issue of a program starts no second program or epic, and a stop with nothing running says so", async () => {
@@ -167,7 +167,7 @@ test("a stop waits for the milestone and a shouted one does not: both find the r
   for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
     await on(soft);
     assert.deepEqual(did(), ["seen", "reply"]);
-    assert.deepEqual([...records].filter(([key]) => !key.startsWith("records/")), [[`github-commands/${encodeURIComponent(URL)}`, 7],
+    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings)\//.test(key)), [[`github-commands/${encodeURIComponent(URL)}`, 7],
       ["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false, command: 7 }]]);
   }
   for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {

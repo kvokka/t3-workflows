@@ -199,4 +199,4 @@ Pass these fields as JSON to `t3 workflow start program`. Give paths in absolute
 | `roles` | [The settings](settings.md) | Another client, model, or effort by role. All builds use them too |
 | `program` | None | The ID of a program to [go on with](#go-on-with-a-program) |
 
-A program sets `chain` for the run of its next milestone. Leave it out.
+The workflows set `chain` and `fromIssue` for each other. Leave them out.

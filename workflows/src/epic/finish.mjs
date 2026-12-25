@@ -26,9 +26,10 @@ import { needs } from "./text.mjs";
 const S = Schema;
 
 // `ctx` holds the run's values as they are when it ends: without the repositories or the plan when it ends before them.
+// What this machine lacks (`lacking`) can be what a comment takes, so such an end goes on without one.
 export const finishOf = (ctx, disposition, outcome) =>
   Effect.gen(function* () {
-    const { input, run, settings, refs, id, branch, task, headline, issue, prompts, log, places, last, tickets, plan } = ctx;
+    const { input, run, settings, refs, id, branch, task, headline, issue, lacking, prompts, log, places, last, tickets, plan } = ctx;
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
     const checkout = (repo, head) => onBranch({
@@ -162,8 +163,9 @@ export const finishOf = (ctx, disposition, outcome) =>
     }
     if (issue) {
       yield* delivery(
-        !input.parent, "gh-end", S.String,
+        !input.parent && !lacking, "gh-end", S.String,
         comment(
+          run.id,
           input.project,
           issue,
           marker("epic", run.id, "end", disposition),

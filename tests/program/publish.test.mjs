@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { signedBody } from "../support/records.mjs";
+import { keepSettings, signedBody } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -13,7 +13,6 @@ const { settle } = await import("../../workflows/src/program/merge.mjs");
 const { setupOf } = await import("../../workflows/src/program/places.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
 const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
-const { signOn } = await import("../../workflows/src/github/proof.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const issue = "https://github.com/o/shop/issues/1";
@@ -42,7 +41,7 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
   const paths = { platform, [member]: api }, origins = { platform: `${platform}.git`, [member]: `${api}.git` };
   const settings = settingsFrom(sealed ? '[commands]\nidentity = "key"' : "", join(dir, "settings.toml"));
   const { identity } = settings.commands;
-  for (const url of [issue, ticket]) await signOn(url, identity).run();
+  for (const run of ["first", "abcd"]) keepSettings(run, identity);
   const initial = await setupOf(platform, branch, "main", "first", undefined, issue, { identity }).run();
   const repos = [], heads = {};
   for (const [name, path] of Object.entries(paths)) {

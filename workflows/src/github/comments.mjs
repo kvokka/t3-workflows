@@ -1,20 +1,21 @@
 // Comments on an issue: what trusted people wrote and no run has read, and what a run writes itself.
 import { inputFile } from "../engine/files.mjs";
+import { identityOf } from "../settings/run.mjs";
 import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
 import { markerLine, unmarked } from "./markers.mjs";
-import { digestOf, proven, vouchedFor } from "./proof.mjs";
+import { accountIn, proven, vouchedFor } from "./proof.mjs";
+import { digestOf } from "./proven.mjs";
 import { HISTORY, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
 
-// The comments on `issue` that a run wrote, oldest first. `identity`: `proven` in proof.mjs.
+// The comments on `issue` that a run wrote, oldest first. `identity`: the key of the settings, null for none.
 const own = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, OWN), (r) => proven(issue, r.comments.nodes, identity));
 // `known`: the first page of the comments, where the caller has it already.
 export const ownComments = (cwd, issue, identity, known) => Effect.map(
   known && !known.pageInfo.hasNextPage ? proven(issue, known.nodes, identity) : own(cwd, issue, identity), (comments) => comments.map((c) => c.body));
-// What the account of the workflows says on `issue` under a marker, proven or not: for telling, never for acting on it.
-export const claimedComments = (cwd, issue) => Effect.map(issueComments(cwd, issue, OWN), (r) =>
-  r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body)).map((c) => c.body));
+// Those, and what else the workflows' account says on `issue` (`accountOf` in proven.mjs).
+export const accountComments = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, OWN), (r) => accountIn(issue, r.comments.nodes, identity));
 // What the workflows wrote on `issues`, as a file for a session of the run `runId`. The session gets this file because
 // it must not read the issues: anyone can write there.
 export const ownRecords = (cwd, issues, runId, identity) =>
@@ -146,9 +147,9 @@ export const markRead = (cwd, batch) =>
     return made;
   });
 
-// A comment on an issue, one per marker; its address.
-export const comment = (cwd, issue, mark, body) =>
+// A comment of the run `run` on an issue, one per marker; its address.
+export const comment = (run, cwd, issue, mark, body) =>
   Effect.gen(function* () {
-    const found = (yield* own(cwd, issue)).find((c) => markerLine(c.body) === mark);
-    return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", yield* vouchedFor(issue, marked(body, mark)));
+    const found = (yield* own(cwd, issue, yield* identityOf(run))).find((c) => markerLine(c.body) === mark);
+    return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", yield* vouchedFor(run, issue, marked(body, mark)));
   });

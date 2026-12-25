@@ -1,8 +1,11 @@
-// Issues: found by their marker, made once, kept under their parent and shown at the state of their work.
+// Issues: found by their marker, made once, kept under their parent and shown at the state of their work. `run` is the id
+// of the run that writes, whose key signs it.
+import { identityOf } from "../settings/run.mjs";
 import { comment } from "./comments.mjs";
 import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLine } from "./markers.mjs";
-import { signLike } from "./proof.mjs";
+import { madeAs, vouchedIssue } from "./proof.mjs";
+import { withoutProof } from "./proven.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -16,8 +19,8 @@ const resource = (cwd, query, url) => Effect.gen(function* () {
   return data.resource?.url ? data.resource : yield* Effect.fail(new Error(`No issue at ${url}`));
 });
 export const readIssue = (cwd, url) => resource(cwd, ISSUE, url);
-// The request an issue makes, its title and body, when trusted people wrote all of both; else null, and whose text it
-// holds.
+// The request an issue makes, its title and body, when trusted people wrote all of both, by the list as it is now; else
+// null, and whose text it holds.
 export const Request = S.Struct({ url: S.String, text: S.NullOr(S.String), by: S.String });
 export const readRequest = (cwd, url) =>
   Effect.gen(function* () {
@@ -31,33 +34,54 @@ export const readRequest = (cwd, url) =>
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
-// The issue of the repository of `cwd` that carries `mark` in its body; undefined when none does. That it is absent
+// The issue of the repository of `cwd` that a run made under `mark`; undefined when there is none. That it is absent
 // allows the caller to open one, so only the whole list may say so: a search lags behind, and the newest page can be
-// full of others' issues.
+// full of others' issues. One that carries the marker without proof can be a copy, or the run's own whose creation lost
+// its reply. A copy only follows its original, so without a proven one the oldest counts.
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url title body viewerDidAuthor } pageInfo { hasNextPage endCursor } } } }`;
-export const foundIssue = (cwd, mark) =>
+export const foundIssue = (cwd, mark, identity) =>
   Effect.gen(function* () {
     const seen = new Set();
+    let claimed;
     for (let cursor; ;) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUES}`, "-F", "owner={owner}", "-F", "name={repo}",
         ...(cursor ? ["-f", `cursor=${cursor}`] : []));
       const { nodes, pageInfo } = data.repository.issues;
-      const found = nodes.find((issue) => issue.viewerDidAuthor && markerLine(issue.body) === mark);
-      if (found || !pageInfo.hasNextPage) return found;
+      for (const issue of nodes) {
+        if (!issue.viewerDidAuthor || markerLine(issue.body) !== mark) continue;
+        if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;
+        claimed = issue;
+      }
+      if (!pageInfo.hasNextPage) return claimed;
       cursor = pageInfo.endCursor;
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
       seen.add(cursor);
     }
   });
-// An issue of the repository of `cwd` that a run opens for itself, found again by its marker.
-export const ownIssue = (cwd, mark, title, body) =>
+// The issue a run made under `mark`, or a new one.
+const issueUnder = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
-    const found = yield* foundIssue(cwd, mark);
+    const found = yield* foundIssue(cwd, mark, yield* identityOf(run));
     if (found) return found;
     const text = marked(body, mark);
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text, viewerDidAuthor: true };
+  });
+// The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
+// issue gets it with an edit.
+const written = (run, cwd, held, mark, title, text) =>
+  Effect.gen(function* () {
+    const body = yield* vouchedIssue(run, held, text, mark);
+    if (held.title !== title || held.body.trim() !== body.trim()) yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
+    return { ...held, title, body };
+  });
+// An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
+// and text stays.
+export const ownIssue = (run, cwd, mark, title, body) =>
+  Effect.gen(function* () {
+    const held = yield* issueUnder(run, cwd, mark, title, body);
+    return yield* written(run, cwd, held, mark, held.title, withoutProof(held.body));
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
@@ -102,24 +126,20 @@ const ATTACH = `mutation($parent: ID!, $child: ID!) {
 }`;
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization. There is one per
 // marker, its title and body brought up to date (a milestone planned again keeps its issue). Gives its address.
-export const subIssue = (cwd, parent, mark, title, body) =>
+export const subIssue = (run, cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
-    const found = yield* foundIssue(cwd, mark);
-    const text = [title.slice(0, 200), marked(body, mark)];
-    const url = found?.url ?? (yield* gh(cwd, "issue", "create", "--title", text[0], "--body", text[1]));
-    yield* signLike(url, parent);
+    const held = yield* issueUnder(run, cwd, mark, title.slice(0, 200), body);
+    const { url } = held;
     // Creation can lose its reply before the parent is set.
-    const { id, parent: held } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
-    if (held === null) {
+    const { id, parent: over } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
+    if (over === null) {
       const target = yield* json(cwd, "issue", "view", parent, "--json", "id");
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ATTACH}`, "-f", `parent=${target.id}`, "-f", `child=${id}`);
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
-    } else if (held?.url !== parent)
+    } else if (over?.url !== parent)
       return yield* Effect.fail(new Error(`Cannot verify ${url} as a sub-issue of ${parent}. Check its parent before retrying.`));
-    if (found && (found.title !== text[0] || found.body.trim() !== text[1].trim()))
-      yield* gh(cwd, "issue", "edit", url, "--title", text[0], "--body", text[1]);
-    return url;
+    return (yield* written(run, cwd, held, mark, title.slice(0, 200), marked(body, mark))).url;
   });
 
 // `issue` is blocked by `blockers`; GitHub refuses one it holds already. How many were added.
@@ -132,22 +152,23 @@ export const blockedBy = (cwd, issue, blockers) =>
   });
 
 // An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned".
-export const close = (cwd, issue, mark, body, reason) =>
+export const close = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
-    const said = yield* comment(cwd, issue, mark, body);
+    const said = yield* comment(run, cwd, issue, mark, body);
     yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return said;
   });
 
-// Report the end of a run and close only the open tasks of its epic.
-export const abandon = (cwd, issue, mark, epic, text) =>
+// Report the end of a run and close only the open tasks that its epic made.
+export const abandon = (run, cwd, issue, mark, epic, text) =>
   Effect.gen(function* () {
-    yield* comment(cwd, issue, mark, text);
+    yield* comment(run, cwd, issue, mark, text);
+    const identity = yield* identityOf(run);
     const closed = [];
-    for (const { url, body, state, viewerDidAuthor } of yield* partsOf(cwd, issue)) {
-      if (state !== "OPEN" || !viewerDidAuthor || !epic || epicIssue(body)?.id !== epic) continue;
-      yield* close(cwd, url, mark, text, "not planned");
-      closed.push(url);
+    for (const part of yield* partsOf(cwd, issue)) {
+      if (part.state !== "OPEN" || !epic || epicIssue(yield* madeAs(part.url, part, identity))?.id !== epic) continue;
+      yield* close(run, cwd, part.url, mark, text, "not planned");
+      closed.push(part.url);
     }
     return closed;
   });

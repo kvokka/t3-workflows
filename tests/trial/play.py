@@ -37,6 +37,10 @@ def check_all():
     assert not leaked, f"Text of a stranger or a command reached {leaked}"
     unexpected = home / "unexpected-gh"
     assert not unexpected.exists(), unexpected.read_text()
+    # Every run signs with the key of its own settings, the last word of a cancelled one included.
+    unsigned = [text["body"][:200] for issue in hub()["issues"] for text in [issue, *issue["comments"]]
+                if text["viewerDidAuthor"] and not text["body"].startswith("<!-- proof ")]
+    assert not unsigned, unsigned
 
 
 def last_state():
@@ -206,12 +210,19 @@ def coders(*ids):
     return {s["model"] for s in sessions(*ids) if s["name"].startswith("coder-")}
 
 
-def github():
-    """The comments of each issue, and the pull requests."""
+def hub():
+    """What the played GitHub holds, once somebody called it."""
+    if not (home / "github.json").exists():
+        return {"issues": [], "pulls": []}
     with (home / "github.json").open() as file:
         fcntl.flock(file, fcntl.LOCK_SH)
-        hub = json.load(file)
-    return {issue["url"]: issue["comments"] for issue in hub["issues"]}, hub["pulls"]
+        return json.load(file)
+
+
+def github():
+    """The comments of each issue, and the pull requests."""
+    held = hub()
+    return {issue["url"]: issue["comments"] for issue in held["issues"]}, held["pulls"]
 
 
 def reported(branch):

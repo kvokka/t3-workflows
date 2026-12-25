@@ -16,7 +16,6 @@ import { Comparison, folderFor, inspectPair, pairText } from "./src/evidence/com
 import { Tree, tree } from "./src/git/tree.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
-import { signOn } from "./src/github/proof.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
@@ -40,7 +39,7 @@ import { CODER_TIMEOUT, existingWorktree, LOOP_QUIET, SESSION_TIMEOUT } from "./
 import { checkTurn, missingResult, persist } from "./src/sessions/persist.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
 import { presetOf, ROLES_OF } from "./src/settings/roles.mjs";
-import { sessionOf, settingsOf } from "./src/settings/run.mjs";
+import { forgetSettings, sessionOf, settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, title, subject, tags } = T3;
 const S = Schema;
@@ -62,8 +61,9 @@ export default workflow(
         else if (!input.parent) {
           const text = (private_) => `## The review loop \`${end.id}\` was cancelled\n\n${cancellation(end, private_)}\n\nIts work stays where it was made, as its last round left it.`;
           if (input.thread) yield* pendingNotice("cancelled", input.thread, end.id, text(true));
-          if (input.issue) yield* comment(input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
+          if (input.issue) yield* comment(end.id, input.project, input.issue, marker(LOOP, end.id, "cancelled"), text(false));
         }
+        yield* forgetSettings(end.id);
         // Last, so a failure here leaves the checkout free and the owner told.
         yield* finishHints(end.id);
         forgetAddress(end.id);
@@ -75,10 +75,10 @@ export default workflow(
       if (parent) yield* awaitHandoff(parent, LOOP, run.id);
       const settings = yield* settingsOf(input, run, ROLES_OF[LOOP]);
       const epic = parent?.epic;
-      const host = parent ? null : yield* step.try("host", { returns: S.String }, hostOf([input.project], { github: !!input.issue }));
+      const host = parent ? null : yield* step.try("host", { returns: S.String },
+        hostOf([input.project], { github: !!input.issue, identity: settings.commands.identity }));
       if (input.issue && host?.outcome === "done") yield* step("gh-start", { returns: S.String },
-        Effect.andThen(signOn(input.issue, settings.commands.identity),
-          comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`)));
+        comment(run.id, input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
       const { ciCycles, reviews } = loopLimits(input);
       const { client } = settings.roles.coder; // the coder's own part of its brief
       const prompts = yield* step(
