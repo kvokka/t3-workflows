@@ -7,7 +7,7 @@ tags: [review-loop, projects, first-run]
 
 # Run a first review loop
 
-Verified `2026-12-25T16:34:01Z` on commit `26b9197b14efc6e2ea77cd0853dd73cd8d9db543`.
+Verified `2026-12-25T21:36:20Z` on commit `3d0f98d3ad6d51b5a1cb1d1760dd9a7aaf85544c`.
 
 [Install the workflows](install.md) first and keep the server running. This page takes a project from its CI command to a
 reviewed commit.

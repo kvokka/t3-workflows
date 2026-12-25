@@ -24,10 +24,11 @@ Independent attacks followed on these changes. Each case they found has a fix wi
   limit.
 - A run doesn't read the records that earlier commits of this cycle left in T3's store. No release contains those commits.
 
+The [evidence](evidence.md) comes from the commit `3d0f98d`, the last one that changes code.
+
 ### Next
 
-1. Run every scenario of `PRD.md` again on the last commit of code, and write down the [evidence](evidence.md).
-2. Update the lines `Verified` in `docs/`, then hand over.
+The reviewer turn of cycle 6.
 
 ### To tell the owner
 
@@ -48,9 +49,10 @@ Independent attacks followed on these changes. Each case they found has a fix wi
    itself at the start of a session there. After an update, start one session on that instance first.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. On a runner of GitHub, `mise run check` took 143 and 198 of its 300 seconds with the new trial, and up to 240 before.
-    A scenario of the trial takes up to 8 of its 20 seconds here, and up to 15 beside other builds with a load of 19 to 42.
-    At a load of 70 on nine processors, one of eleven still ran out of time. See the
+10. On a runner of GitHub, `mise run check` took 143 to 204 of its 300 seconds with the new trial, and up to 240 before.
+    A scenario of the trial takes up to 8 of its 20 seconds here. In cycle 6, other work held this machine at a load of about
+    30 on nine processors. Under that load, the longest scenario took 17 seconds or ran out of time.
+    This happened with the code from before the last change too. See the
     [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
