@@ -5,12 +5,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { sandbox, waitsFor } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("worktrees");
 after(cleanup);
-const { worktreesIn } = await import("../../workflows/src/git/read.mjs");
+const { worktreesIn } = await import("../../workflows/src/git/registry.mjs");
 const { setupOf } = await import("../../workflows/src/program/places.mjs");
 const { removeWorktree, worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 
@@ -94,6 +94,20 @@ test("a passed epic removes its own clean worktree at the published commit, and 
   await assert.rejects(remove(git(path, "rev-parse", "HEAD")), /Cannot confirm ownership/);
   await assert.rejects(worktreeOf(project, branch, git(path, "rev-parse", "HEAD"), undefined, { id: "test" }).run(), /was not created/);
   assert.equal(git(path, "branch", "--show-current"), branch);
+});
+
+test("a worktree is made, borrowed and removed only once no other process has those of the repository in hand", async () => {
+  const { project, head, kept } = scene("held");
+  const place = { path: project, worktree: kept("epic/held"), head };
+  const branch = "epic/held";
+  const made = () => worktreeOf(project, branch, head, undefined, { id: "held" }).run();
+  await assert.rejects(waitsFor(project, made, "the new worktree"), /setup in .* exited 1/);
+  writeFileSync(join(place.worktree, "ready"), "");
+  await waitsFor(project, made, "the end of its setup");
+  await waitsFor(project, () => worktreeOf(project, "epic/lent", head, place.worktree, { id: "held" }).run(), "the switch");
+  git(place.worktree, "switch", "-q", branch);
+  await waitsFor(project, () => removeWorktree(place, branch, "held").run(), "the removal");
+  assert.equal((await worktreesIn(project)).length, 1);
 });
 
 test("an epic borrows a clean checkout onto its branch, again after a failed hook, and never sets it up", async () => {

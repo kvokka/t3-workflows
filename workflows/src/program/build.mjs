@@ -4,7 +4,7 @@
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { buildOptions, EpicResult } from "../epic/schema.mjs";
-import { git, hasBranch, tree } from "../git/tree.mjs";
+import { git, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { onBranch, verifyTree } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
@@ -36,7 +36,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       return yield* Effect.fail(new Error(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
-    yield* git(path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
+    yield* gitRegistering({ reads: true, hooks: true }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
     yield* onBranch({ worktree: path, branch: name, clean: true });
     if (exists) yield* git(path, "merge", "--no-overwrite-ignore", "--no-edit", from);
     const commits = yield* git(path, "rev-list", "--count", `${from}..${name}`);

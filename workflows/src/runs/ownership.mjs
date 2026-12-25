@@ -4,7 +4,8 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { exec } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
-import { commonDir, isAncestor, worktreesIn } from "../git/read.mjs";
+import { commonDir, isAncestor } from "../git/read.mjs";
+import { worktreesIn } from "../git/registry.mjs";
 import { tree } from "../git/tree.mjs";
 import { binding, byKey, settled, showRun } from "./runs.mjs";
 

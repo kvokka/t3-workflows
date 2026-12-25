@@ -7,14 +7,17 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];
-// `absent`: the exit code that means there is no such thing, answered with null.
-export const git = async (cwd, args, absent) => {
+// `absent`: the exit code that means there is no such thing, answered with null. `under`: a command that runs Git, such as
+// one that takes a lock first.
+export const git = async (cwd, args, absent, under = []) => {
+  const [file, ...line] = [...under, "git", ...args];
   try {
     // A transfer over the network and a checkout get more time than a local read.
     const timeout = [...NETWORK, ...CHECKOUT].includes(args[0]) ? 600_000 : 60_000;
-    return (await run("git", args, { cwd, timeout, maxBuffer: 64 << 20 })).stdout;
+    return (await run(file, line, { cwd, timeout, maxBuffer: 64 << 20 })).stdout;
   } catch (cause) {
     if (absent && cause.code === absent) return null;
+    if (cause.code === "ENOENT") throw new Error(`${file} is not on PATH, or the folder ${cwd} is gone`, { cause });
     if (NETWORK.includes(args[0]))
       throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}`, { cause });
     throw new Error(`git ${args[0]} in ${cwd}: ${cause.stderr?.trim() || cause.message}`, { cause });
@@ -71,15 +74,6 @@ export const regularPath = async (cwd, file, commit, label) => {
   return true;
 };
 
-// Git separates fields and records with NULs. Paths and lock reasons can contain newlines. The main checkout is first.
-export const worktreesIn = async (cwd) => {
-  const stdout = await git(cwd, ["worktree", "list", "--porcelain", "-z"]);
-  return stdout.split("\0\0").filter(Boolean).map((record) => {
-    const fields = record.split("\0");
-    const value = (key) => fields.find((field) => field.startsWith(key))?.slice(key.length);
-    return { path: value("worktree "), branch: value("branch refs/heads/"), lock: value("locked ") };
-  });
-};
 export const commonDir = async (cwd) => {
   const path = await realpath(cwd);
   const stdout = await git(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);

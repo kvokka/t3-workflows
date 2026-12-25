@@ -1,5 +1,5 @@
 // A paused run needs its inputs after the container's temporary directory is gone.
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { tryPromise } from "./step.mjs";
@@ -32,4 +32,9 @@ export const inputFile = (runId, text) => tryPromise(async () => {
   return path;
 });
 
-export const discardCopies = (id) => tryPromise(() => rm(scratchFolder(id), { recursive: true, force: true }));
+// `keep`: names in the folder that stay.
+export const discardCopies = async (id, keep = []) => {
+  const folder = scratchFolder(id);
+  if (!keep.length) return rm(folder, { recursive: true, force: true });
+  for (const name of await readdir(folder)) if (!keep.includes(name)) await rm(join(folder, name), { recursive: true, force: true });
+};

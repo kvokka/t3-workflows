@@ -1,4 +1,5 @@
 // The runs of another workflow: found, started, waited for, cancelled and cleaned up, and the agents' threads they leave.
+import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec } from "../engine/exec.mjs";
 import { discardCopies, readingFolder } from "../engine/files.mjs";
@@ -6,6 +7,7 @@ import { live } from "../engine/live.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { versions } from "../engine/versions.mjs";
 import { dropDetachedIn } from "../git/snapshot.mjs";
+import { forgetSettings } from "../settings/run.mjs";
 
 const S = Schema;
 export const LOOP = "review-loop";
@@ -175,8 +177,14 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   return true;
 });
 
-// The files a run made for its sessions, among them linked worktrees that Git has to forget.
-const discard = (id) => Effect.andThen(tryPromise(() => dropDetachedIn(readingFolder(id))), discardCopies(id));
+// The files a run made for its sessions, among them linked worktrees that Git has to forget. A session may read them
+// until it has stopped with its helpers. What others put in their place stays, and the log of the server names it.
+const discard = (id) => tryPromise(async () => {
+  const folder = readingFolder(id);
+  const left = await dropDetachedIn(folder);
+  if (left.length) console.warn(`The end of the workflow run ${id} left what it did not make: ${left.join(", ")}`);
+  await discardCopies(id, left.length ? [basename(folder)] : []);
+});
 
 // A program enters cleanup only after closing its successor handoff. The stand
 // remains a separate claim on the checkout until its saved stop succeeds.
@@ -184,11 +192,11 @@ export const finishWork = ({ id, outcome }, { children = false } = {}) => Effect
   const cancelled = outcome === "cancelled";
   if (cancelled) yield* cancelling(id).set("draining");
   if (children) yield* drainChildren(id);
-  yield* discard(id);
-  if (!cancelled) return;
-  if (!(yield* checkAgents((yield* showRun(id)).steps, true)))
+  // The body of any other run has seen each of its sessions stop.
+  if (cancelled && !(yield* checkAgents((yield* showRun(id)).steps, true)))
     return yield* Effect.fail(new Error(`Agents still running: t3 workflow show ${id}`));
-  yield* cancelling(id).set("idle");
+  yield* discard(id);
+  if (cancelled) yield* cancelling(id).set("idle");
 });
 
 // A background writer can outlive every onEnd attempt. T3 runs onEnd once and retries it three
@@ -225,7 +233,8 @@ export const settled = (runId, { shown } = {}) =>
       const retired = cancelled && retiredWithoutCleanup(run, end);
       const ready = !cancelled || retired || ["completed", "failed"].includes(end?.status);
       if (ready && (yield* checkAgents(steps, cancelled))) {
-        if (retired) yield* discard(runId); // its onEnd never runs
+        // Its onEnd never runs, or gave up while a session was still at work.
+        if (retired || (cancelled && end?.status === "failed")) yield* Effect.andThen(discard(runId), forgetSettings(runId));
         return;
       }
       if (n >= 60) return yield* Effect.fail(new Error(`Cleanup pending: t3 workflow show ${runId}`));

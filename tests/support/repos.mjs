@@ -1,7 +1,11 @@
 // The folder of a test and its repositories: nothing of a test is made outside it.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { git } from "./runtime.mjs";
 
 // A project whose CI passes.
@@ -9,6 +13,22 @@ export const GATE = '{"scripts":[{"name":"ci","command":"true"}]}';
 // The map of a platform whose members lie beside it, `o/<name>` each, by their short names.
 export const mapOf = (...names) => names.length === 0 ? "" :
   `repositoriesPath = "../.."\n\n[repositories]\n${names.map((name) => `${name} = "o/${name}"`).join("\n")}\n`;
+
+// `act()` while another process has the worktrees of the repository `path` in hand. It has to wait for that one to finish.
+export const waitsFor = async (path, act, what) => {
+  const other = spawn("flock", [join(path, ".git"), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] });
+  await once(other.stdout, "data");
+  let over = false;
+  const acted = act().finally(() => { over = true; });
+  try {
+    await Promise.race([acted, delay(200)]);
+    assert.equal(over, false, `${what} did not wait`);
+  } finally {
+    other.stdin.end();
+    await once(other, "exit");
+  }
+  return acted;
+};
 
 // A temporary folder `dir`, which is HOME with a git identity of its own from here on, and `cleanup()` that removes it.
 // `repo(name, options)` makes the repository `o/<name>` and gives its path. It is on `branch`, with `files` (path ->

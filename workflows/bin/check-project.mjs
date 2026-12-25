@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
-import { commitOf, git, worktreesIn } from "../src/git/read.mjs";
+import { commitOf, git } from "../src/git/read.mjs";
 import { goesOnFrom, programId } from "../src/program/preflight.mjs";
 import { budgetsIn } from "../src/project/budgets.mjs";
 import { atCommit, loopBranchIn, stateIn } from "../src/project/checkout.mjs";
@@ -68,9 +68,10 @@ const check = async (what, body) => {
 
 const { workflow, base, goal, program, issue } = options();
 const alone = workflow === "review-loop";
-// T3 knows a project by its main checkout. A loop works in this one.
-const [main, here] = await worktreesIn(process.cwd())
-  .then(async ([{ path }]) => [path, (await git(process.cwd(), ["rev-parse", "--show-toplevel"])).trim()])
+// T3 knows a project by its main checkout, which Git lists first. A loop works in this one. The list comes without the
+// lock of `worktreesIn`: a machine without `flock` is to learn that from the check of its programs.
+const [main, here] = await git(process.cwd(), ["worktree", "list", "--porcelain", "-z"])
+  .then(async (list) => [list.slice("worktree ".length, list.indexOf("\0")), (await git(process.cwd(), ["rev-parse", "--show-toplevel"])).trim()])
   .catch((error) => {
     console.error(`Run this in a Git checkout of the project. ${error.message}`);
     process.exit(1);

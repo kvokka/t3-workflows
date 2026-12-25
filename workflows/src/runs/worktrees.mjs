@@ -5,7 +5,8 @@ import { basename, join } from "node:path";
 import { exec, runScript } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { git, gitFor, hasBranch, tree } from "../git/tree.mjs";
+import { commonOf, registering } from "../git/registry.mjs";
+import { git, gitFor, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { canonical, claim, onBranch, verifyTree, worktrees } from "./ownership.mjs";
 
@@ -21,31 +22,36 @@ export const madeFor = (path, creator) => Effect.gen(function* () {
     (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === tag(path, creator));
 });
 
+// The lock of the registrations, before the folder that carries it: Git reads or changes them and then starts a hook.
+const locked = (options) => registering("", { ...options, hooks: true }).slice(0, -1).join(" ");
+
 // Git leaves a locked registration even when post-checkout fails. Record success
 // under the same flock as the add, even if the worker waiting for its reply dies.
 const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(function* () {
   yield* Effect.promise(() => mkdir(path, { recursive: true }));
+  const common = yield* tryPromise(() => commonOf(repo));
   const result = yield* exec("sh", ["-eC", "-c", `
-    git worktree add --lock --reason "$1" "$2" "$3"
+    ${locked()} "$5" git worktree add --lock --reason "$1" "$2" "$3"
     dir=$(git -C "$2" rev-parse --absolute-git-dir)
     printf %s "$4" >"$dir/t3-workflow"
-  `, "setup", setupLock, path, branch, tag(path, creator)], repo, undefined, path);
+  `, "setup", setupLock, path, branch, tag(path, creator), common], repo, undefined, path);
   if (result.code) return yield* Effect.fail(new Error(`git worktree add ${path} exited ${result.code}: ${result.out.trim()}`));
 });
 
 // A checkout hook runs after Git moves HEAD. Keep the pending flag in this
 // checkout's private directory until Git exits successfully, under the same lock.
 export const switchTo = (path, branch, from) => Effect.gen(function* () {
+  const common = yield* tryPromise(() => commonOf(path));
   const result = yield* exec("sh", ["-e", "-c", `
     pending=$(git rev-parse --absolute-git-dir)/t3-switch
     current=$(git branch --show-current)
     test "$current" = "$2" || { echo "Expected $2, found $current" >&2; exit 1; }
     if test "$current" != "$1" || test -d "$pending"; then
       mkdir -p "$pending"
-      git switch --no-overwrite-ignore "$1"
+      ${locked({ reads: true })} "$3" git switch --no-overwrite-ignore "$1"
       rmdir "$pending"
     fi
-  `, "checkout", branch, from], path, undefined, path);
+  `, "checkout", branch, from, common], path, undefined, path);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
   return yield* onBranch({ worktree: path, branch, clean: true });
 });
@@ -96,7 +102,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
         if (ran.code !== 0)
           return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
       }
-      yield* git(repo, "worktree", "unlock", path);
+      yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
     }
     if (place) yield* switchTo(path, branch, listed.branch ?? "");
     return path;
@@ -120,5 +126,5 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
       return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
     if (current.dirty || current.head !== head)
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
-    return yield* gitFor(worktree, path, "worktree", "remove", worktree);
+    return yield* gitRegistering({}, worktree, path, "worktree", "remove", worktree);
   });

@@ -6,12 +6,15 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, replay } from "../support/runtime.mjs";
+import { commands, git, records, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("reading");
 after(cleanup);
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
+const { inputFile } = await import("../../workflows/src/engine/files.mjs");
 const { withDetached } = await import("../../workflows/src/git/snapshot.mjs");
+const { finishWork, settled } = await import("../../workflows/src/runs/runs.mjs");
+const { openCopy } = await import("../../workflows/src/sessions/reading.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
 
 const head = (path) => git(path, "rev-parse", "HEAD");
@@ -30,6 +33,9 @@ const review = (history, id, { path, commit }, look, more = {}) => {
   T3.agent = history.agent((_, options) => look(options) ?? { outcome: "done", value: "fine", thread: { threadId: "reader" } });
   return history.run(attempt(id, "review", { client: "claude", preset: "coder", project: path, reads: { repo: path, commit }, brief: "Review it.", ...more }));
 };
+
+// The copy of the session `review` of the run `id`, before the session starts.
+const opened = (id, { path, commit }) => replay().run(openCopy(id, "review", { client: "claude" }, { repo: path, commit }));
 
 test("a review works in a copy of its commit, whatever happens in the checkout, and the copy goes with it", async () => {
   const shop = project();
@@ -91,6 +97,61 @@ test("the end of a run forgets the copies of the sessions that gave no result, a
   await loop.onEnd({}, { id: "ended", outcome: "completed" }).run();
   assert.deepEqual(trees(shop.path), [`worktree ${shop.path}`]);
   assert.ok(!existsSync(copy));
+});
+
+test("a cancelled run keeps what a session reads until that session and its helpers have stopped, and a retry then removes it", async (t) => {
+  t.after(() => {
+    commands.runs = {};
+    delete commands.threads.reader;
+  });
+  const shop = project();
+  let step = { name: "review", kind: "agent", threadId: "reader" };
+  commands.runs = { cut: () => ({ run: { runId: "cut", workflow: "review-loop", status: "cancelled", version: 1 }, steps: [step] }) };
+  const copy = await opened("cut", shop);
+  const brief = await inputFile("cut", "Review it.").run();
+  const there = () => [copy, brief].map((path) => existsSync(path));
+  const end = () => finishWork({ id: "cut", outcome: "cancelled" }).run();
+  // First the session itself is at work, then a helper it left behind.
+  step = { ...step, status: "running" };
+  await assert.rejects(end(), /Agents still running/);
+  assert.deepEqual(there(), [true, true]);
+  step = { ...step, status: "completed" };
+  commands.threads.reader = { threadId: "reader", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "helper" }] };
+  await assert.rejects(end(), /Agent stop unconfirmed.*reader/);
+  assert.deepEqual([...there(), trees(shop.path).length], [true, true, 2]);
+  delete commands.threads.reader.pendingBackgroundTasks;
+  await end();
+  assert.deepEqual([...there(), trees(shop.path).length], [false, false, 1]);
+});
+
+test("the next run on the checkout removes what a cancelled one left, whose end had given up while a session was at work", async (t) => {
+  t.after(() => {
+    commands.runs = {};
+    records.clear();
+  });
+  const shop = project();
+  const copy = await opened("given-up", shop);
+  const steps = [{ name: "review", kind: "agent", threadId: "reader", status: "running" }, { name: "onEnd", status: "failed", attempts: 4 }];
+  commands.runs = { "given-up": () => ({ run: { runId: "given-up", workflow: "review-loop", status: "cancelled", version: 1 }, steps }) };
+  await assert.rejects(finishWork({ id: "given-up", outcome: "cancelled" }).run(), /Agents still running/);
+  assert.ok(existsSync(copy));
+  steps[0].status = "completed";
+  await settled("given-up").run();
+  assert.deepEqual([existsSync(copy), trees(shop.path).length], [false, 1]);
+});
+
+test("the end of a run leaves what others put at the place of a copy, and removes its own files beside it", async (t) => {
+  const shop = project();
+  const copy = await opened("shared", shop);
+  const brief = await inputFile("shared", "Review it.").run();
+  git(shop.path, "worktree", "unlock", copy);
+  git(shop.path, "worktree", "remove", "--force", copy);
+  git(shop.path, "worktree", "add", "-qb", "owner", copy);
+  writeFileSync(join(copy, "notes"), "editing");
+  const said = t.mock.method(console, "warn", () => {});
+  await finishWork({ id: "shared", outcome: "completed" }).run();
+  assert.deepEqual([readFileSync(join(copy, "notes"), "utf8"), existsSync(brief), trees(shop.path).length], ["editing", false, 2]);
+  assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it did not make: .*review$/);
 });
 
 test("the copy goes also where Git links worktrees by relative paths", async () => {

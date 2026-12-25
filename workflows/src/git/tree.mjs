@@ -3,15 +3,23 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "../engine/exec.mjs";
+import { tryPromise } from "../engine/step.mjs";
 import { stateOf, TREE_STATUS } from "./read.mjs";
+import { commonOf, registering } from "./registry.mjs";
 
 const S = Schema;
 
-// Git can create or remove a different checkout than the one it runs in.
-export const gitFor = (worktree, cwd, ...args) =>
-  Effect.flatMap(exec("git", args, cwd, undefined, worktree), (r) =>
+const under = (before, worktree, cwd, args) => {
+  const [file, ...line] = [...before, "git", ...args];
+  return Effect.flatMap(exec(file, line, cwd, undefined, worktree), (r) =>
     r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`git ${args.join(" ")}: ${r.out.trim()}`)),
   );
+};
+// Git can create or remove a different checkout than the one it runs in.
+export const gitFor = (worktree, cwd, ...args) => under([], worktree, cwd, args);
+// The same for a command that changes the registrations of the linked worktrees or reads them (`registering`).
+export const gitRegistering = (options, worktree, cwd, ...args) =>
+  Effect.flatMap(tryPromise(() => commonOf(cwd)), (common) => under(registering(common, options), worktree, cwd, args));
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);

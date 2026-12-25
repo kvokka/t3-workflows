@@ -56,8 +56,9 @@ const writer = (lock, seconds, script, args, options, slots) => execute("sh", [
    ${script}`, ...args,
 ], options);
 
-// A command of the workflow itself. A transfer, a checkout and a commit with hooks get more time than a local read.
-export const execSeconds = (file, args) => file === "gh" || (file === "git" &&
+// A command of the workflow itself. A transfer, a checkout and a commit with hooks get more time than a local read, and so
+// does a wait for a lock. A shell runs a checkout under such a lock.
+export const execSeconds = (file, args) => ["gh", "flock", "sh"].includes(file) || (file === "git" &&
   ["clone", "fetch", "push", "ls-remote", "worktree", "checkout", "switch", "commit", "merge"].includes(args[0])) ? 600 : 60;
 export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
   const writes = file === "git" && (["add", "commit", "merge", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push"));

@@ -1,5 +1,6 @@
 // The files a run starts with: the checkout a person gives a review loop, and any other repository at a commit.
-import { commitOf, commonDir, git, isAncestor, stateOf, TREE_STATUS, worktreesIn } from "../git/read.mjs";
+import { commitOf, commonDir, git, isAncestor, stateOf, TREE_STATUS } from "../git/read.mjs";
+import { worktreesIn } from "../git/registry.mjs";
 import { withDetached } from "../git/snapshot.mjs";
 
 export const stateIn = async (path) => stateOf(await git(path, TREE_STATUS), path);
