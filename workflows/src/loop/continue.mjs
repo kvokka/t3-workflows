@@ -34,7 +34,7 @@ export const Inherited = S.Struct({
 
 // Whether a session or a script that changes the worktree began after the last word that the run kept.
 const cutShort = (steps) => steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1)
-  .some(({ name, kind }) => kind === "agent" ? name.startsWith("coder-") : /^(?:ci|checks)-\d+$/.test(name));
+  .some(({ name, kind }) => kind === "agent" ? name.startsWith("coder-") : /^(?:ci-\d+|check-\d+-\d+)$/.test(name));
 
 // What a run that continues the ended run `runId` takes over.
 export const inherit = (runId) =>

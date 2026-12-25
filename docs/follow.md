@@ -187,7 +187,7 @@ A passed epic with ready pull requests removes the worktrees it created. All oth
 | Path under `workflow-files/<run>/` | Content |
 | --- | --- |
 | `ci/ci-<round>-<random>/ci.log` | Full CI of a round in a review loop |
-| `ci/checks-<round>-<random>/check-<n>.log` | Checks that the coder requested |
+| `ci/check-<round>-<n>-<random>/check.log` | Checks that the coder requested |
 | `ci/<repository>/ci-final-<random>/ci.log` | Final CI of an epic or a program |
 | `comparison/<round>/` | [Before and after pictures](review-loop.md#before-and-after) |
 | `stand-<STAND_ID>/`, `state/<STAND_ID>/`, `evidence-<STAND_ID>/` | Output, state and evidence of a [stand](stand.md#find-output-and-evidence) |

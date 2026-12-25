@@ -9,7 +9,7 @@ test "$2" = show
 if test "$3" = --help; then
     echo --messages --json
 elif test -e "$HOME/writer"; then
-    printf '{"thread":{"threadId":"%s","status":"waiting","activeRunId":null,"pendingBackgroundTasks":[{"kind":"subagent","description":"writer","taskId":"writer"}]}}' "$3"
+    printf '{"thread":{"threadId":"%s","status":"waiting","activeRunId":null,"updatedAt":"%s","pendingBackgroundTasks":[{"kind":"subagent","description":"writer","taskId":"writer"}]}}' "$3" "$(date -u +%FT%TZ)"
 else
-    printf '{"thread":{"threadId":"%s","status":"completed","activeRunId":null}}' "$3"
+    printf '{"thread":{"threadId":"%s","status":"completed","activeRunId":null,"updatedAt":"%s"}}' "$3" "$(date -u +%FT%TZ)"
 fi

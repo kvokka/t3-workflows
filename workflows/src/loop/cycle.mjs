@@ -1,6 +1,6 @@
 // The CI phase of a round: the full CI of the coder's candidate or the green one it confirms, the
 // checks the coder asked for, and what the result means for the round.
-import { Checked, checksOf, Ci, ciOf, ciOfProject, failureKey, minutes } from "../ci/ci.mjs";
+import { checksOf, Ci, ciOf, ciOfProject, failureKey, minutes } from "../ci/ci.mjs";
 import { live } from "../engine/live.mjs";
 import { ciSlot } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
@@ -66,7 +66,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       yield* retitle();
       if (gate.outcome === "failed") {
         ci.error = ci.lastCi = ci.feedback = gate.reason;
-        yield* keep(`gate-${round}`);
+        yield* keep(`gate-${round}`, at);
         if (ci.tested === ciCycles) return { outcome: "exhausted", at, returned: gate.reason };
         const now = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
         const next = JSON.stringify(["gate", now.head, now.dirty, gate.reason]);
@@ -97,14 +97,10 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.feedback += "\n" + (excerpt.length <= 2000 ? excerpt : excerpt.slice(0, 500) + "\n…\n" + excerpt.slice(-1500));
     }
     // A requested check can take an hour. Even cancellation there must leave the CI result.
-    yield* keep(`ci-${round}`);
+    yield* keep(`ci-${round}`, at);
     const runs = c.checks ?? [];
     if (runs.length) {
-      const checked = yield* ciSlot(live(
-        `checks-${round}`,
-        { returns: S.Array(Checked) },
-        (prints) => checksOf(round, runs, { logs, setup, run: run.id, at, prints }),
-      ));
+      const checked = yield* ciSlot(checksOf(round, runs, { logs, setup, run: run.id, at }));
       at = checked.findLast((check) => check.left)?.left ?? at;
       ci.lastCi += checksText(round, checked, true);
       const links = checksText(round, checked, false);
@@ -120,7 +116,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.lastCi += state;
       ci.feedback += state;
     }
-    if (runs.length || changed) yield* keep(`checks-${round}`);
+    if (runs.length || changed) yield* keep(`checks-${round}`, at);
     if (ciRun.code !== 0 || ciRun.timedOut || !ciRun.stable || changed) {
       const returned = ciRun.code !== 0 || ciRun.timedOut
         ? "The full CI is red. Fix its cause before review."

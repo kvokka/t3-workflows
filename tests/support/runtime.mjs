@@ -70,7 +70,7 @@ const answer = (file, args, options) => {
   if (file !== "t3") return;
   const [what, verb, id] = args;
   if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
-    return { thread: given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null } };
+    return { thread: { updatedAt: new Date().toISOString(), ...(given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null }) } };
   if (what !== "workflow" || verb !== "show") return;
   // A run whose body goes on over its journal (`replay`) looks at its own steps.
   const shown = Object.hasOwn(commands.runs, id) && given(commands.runs, id, args);
@@ -327,15 +327,13 @@ export const beforeStep = (name, act) => {
   });
   T3.step = Object.assign(watch(step), { try: watch(step.try) });
 };
-// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started,
-// each with the time of its end.
+// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started.
 let journalled;
 export const replay = () => {
   const journal = new Map();
   const seen = new Set();
-  const sessions = new Map();
-  journalled = () => [...new Set([...journal.keys(), ...sessions.keys()])].map((name) =>
-    ({ name, status: journal.has(name) ? "completed" : "running", endedAt: sessions.get(name) ?? null }));
+  const sessions = new Set();
+  journalled = () => [...new Set([...journal.keys(), ...sessions])].map((name) => ({ name, status: journal.has(name) ? "completed" : "running" }));
   const once = (name, _, body) => effect(async () => {
     assert.ok(!seen.has(name), `duplicate step ${name}`);
     seen.add(name);
@@ -343,12 +341,7 @@ export const replay = () => {
     return structuredClone(journal.get(name));
   });
   T3.step = fakeStep(once);
-  const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(async () => {
-    if (!sessions.has(name)) sessions.set(name, null);
-    const result = await once(name, options, body).exit();
-    if (!sessions.get(name)) sessions.set(name, new Date().toISOString());
-    return result;
-  }));
+  const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(() => (sessions.add(name), once(name, options, body).exit())));
   return { agent, journal, sessions, run: (body) => { seen.clear(); return body.run(); } };
 };
 

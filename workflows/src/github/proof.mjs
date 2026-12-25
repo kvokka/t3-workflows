@@ -28,7 +28,7 @@ export const vouchedFor = (run, issue, text) => Effect.gen(function* () {
 // The creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one there. One
 // that is under way keeps its word and its place. `after`: the number of the newest issue there. `words`: the digest of the
 // title and the text of the request.
-const Beginning = S.Struct({ word: S.String, after: S.Number, words: S.optional(S.String) });
+const Beginning = S.Struct({ word: S.String, after: S.Number, words: S.String });
 export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning).get, Option.getOrNull);
 export const beginIssue = (target, mark, after, words) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning)
   .update((begun) => ({ ...(Option.getOrNull(begun) ?? { word: randomUUID(), after }), words })), Option.getOrNull);

@@ -6,7 +6,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { provenTo, sandbox } from "../support/repos.mjs";
-import { records } from "../support/runtime.mjs";
+import { records, replay } from "../support/runtime.mjs";
 
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
@@ -127,23 +127,51 @@ test("a script of a loop begins only in the worktree as the run left it, and onc
   }
 });
 
-test("a script that never began because the store failed says nothing about the files that are there later", async () => {
+test("a script that never began, as the store or its shell failed, says nothing about the files that are there later", async (t) => {
   git("switch", "-qc", program);
   commitGate([{ name: "ci", command: "echo generated > output" }]);
-  await checkedGate(worktree, program).set({ head: head(), ci: "make", log: "ci.log" }).run();
   const at = await tree(worktree).run();
-  const setup = { worktree, branch: program };
-  const { delete: remove } = records;
-  records.delete = () => { throw new Error("store unavailable"); };
-  const ci = () => ciOf(1, { ...options, setup, at, project: true }).run();
+  const ci = () => ciOf(1, { ...options, setup: { worktree, branch: program }, at, project: true }).run();
+  const { set } = records;
+  records.set = () => { throw new Error("store unavailable"); };
   try {
     await assert.rejects(ci(), /store unavailable/);
   } finally {
-    records.delete = remove;
+    delete records.set;
   }
+  assert.equal(records.set, set);
+  const refusing = join(root, "flock");
+  writeFileSync(refusing, "#!/bin/sh\necho no locks >&2\nexit 1", { mode: 0o755 });
+  t.after(() => rmSync(refusing, { force: true }));
+  await assert.rejects(ci(), /Could not run the script in .*no locks/);
+  rmSync(refusing);
   write("output", "personal");
   await assert.rejects(ci(), /Expected a clean program\/a in .*with 1 uncommitted paths/);
   assert.equal(readFileSync(join(worktree, "output"), "utf8"), "personal");
+});
+
+test("a check of a coder does not run again for the sake of a later one, which begins only in the worktree that the one before left", async () => {
+  const at = await tree(worktree).run();
+  const log = join(root, "first");
+  const asked = [`echo ran >> ${log}`, "echo generated > output"].map((command) => ({ command, why: "try" }));
+  const { step } = T3;
+  const history = replay();
+  const checks = () => history.run(checksOf(1, asked, { ...options, at }));
+  records.set = (key, value) => {
+    if (key.endsWith("check-1-2")) throw new Error("store unavailable");
+    return Map.prototype.set.call(records, key, value);
+  };
+  try {
+    await assert.rejects(checks(), /store unavailable/);
+  } finally {
+    delete records.set;
+  }
+  write("output", "personal");
+  await assert.rejects(checks(), /with 1 uncommitted paths/);
+  rmSync(join(worktree, "output"));
+  const [, second] = await checks();
+  T3.step = step;
+  assert.deepEqual([second.left.dirty, readFileSync(log, "utf8")], [1, "ran\n"]);
 });
 
 test("a requested check keeps its exit code, log and head, the fourth of a session is skipped, and one that commits is unstable", async () => {

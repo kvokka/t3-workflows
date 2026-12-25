@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
@@ -50,12 +50,21 @@ export const tree = (cwd) => Effect.gen(function* () {
   const state = stateOf(yield* git(cwd, ...TREE_STATUS), cwd);
   return state.dirty ? { ...state, work: yield* workOf(cwd) } : state;
 });
-// What of a checkout is newer than `time` in milliseconds: its commit or an uncommitted path, null for nothing.
+// What of a checkout is newer than `time` in milliseconds, null for nothing: its commit, or an uncommitted path. A commit can
+// name any date, and an archive or a move keeps that of a file. So the file that Git made for the commit tells its time, and a
+// path tells when the system saw its last change, or that of the nearest folder where it is gone.
 export const changedAfter = (cwd, time) => Effect.gen(function* () {
-  if (Number(yield* git(cwd, "log", "-1", "--format=%ct")) * 1000 > time) return "the last commit";
+  const [head, objects] = (yield* git(cwd, "rev-parse", "HEAD", "--git-path", "objects")).split("\n");
+  const object = resolve(cwd, objects, head.slice(0, 2), head.slice(2));
   const rows = yield* uncommitted(cwd);
   return yield* tryPromise(async () => {
-    for (const { path } of rows) if ((await statsOf(join(cwd, path)))?.mtimeMs > time) return path;
+    // Git packs old commits.
+    if ((await statsOf(object))?.mtimeMs > time) return "the last commit";
+    for (const { path } of rows) {
+      let at = join(cwd, path), file;
+      while (!(file = await statsOf(at))) at = dirname(at);
+      if (file.ctimeMs > time) return path;
+    }
     return null;
   });
 });

@@ -205,7 +205,7 @@ archive has it as `lost-replies.mjs`, with what it printed.
 
 GitHub gives a creation without text the same empty value as a text that somebody deleted from the history. The second one
 has the time of the deletion. An issue made for this purpose showed the first answer. Nobody deleted a text, so the
-[schema](https://docs.github.com/en/graphql/reference/objects#usercontentedit) alone supports the second.
+[schema](https://docs.github.com/en/graphql/reference/users#object-usercontentedit) alone supports the second.
 
 ## Faults of the test server
 

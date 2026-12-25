@@ -193,6 +193,16 @@ test("a loop that ends without a pass says how it left the worktree, for the one
   git(project, "revert", "--no-edit", "HEAD");
 });
 
+test("a loop that is cancelled after its CI keeps the worktree as the CI left it, for the one that goes on with it", async (t) => {
+  t.after(() => git(project, "clean", "-qf"));
+  const run = started("cancelled", { ci: "echo 1 > output; exit 1" });
+  await assert.rejects(run.pass((name) => { if (name === "coder-2") throw new Error("cancelled"); }), /cancelled/);
+  const { at } = records.get("review-loop/runs/cancelled");
+  assert.equal(at.dirty, 1);
+  assert.deepEqual(at, await tree(project).run());
+  await run.end();
+});
+
 test("a project whose sessions Engineering Principles refuses ends the run before its first session, with what the plugin said", async () => {
   const asked = [];
   const answers = (python) => (command, args) => {

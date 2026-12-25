@@ -1,4 +1,5 @@
 // The runs of another workflow: found, started, waited for, cancelled and cleaned up, and the agents' threads they leave.
+import { existsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec } from "../engine/exec.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
@@ -176,12 +177,16 @@ export const idle = (thread, id) =>
   ["completed", "failed", "interrupted", "cancelled", "rolled_back", "idle"].includes(thread.status) &&
   !thread.pendingBackgroundTasks?.length; // T3 leaves the list out of a thread that has none
 
-export const confirmStop = (id) => Effect.gen(function* () {
+// The time at which the thread of a session did something last, once nothing of it is at work. T3 also moves it on when
+// background work of the thread ends.
+export const lastWordOf = (id) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
   const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"]);
-  if (shown.code !== 0 || !idle(JSON.parse(shown.stdout).thread, id))
-    return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
+  const thread = shown.code === 0 ? JSON.parse(shown.stdout).thread : null;
+  if (!idle(thread, id)) return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));
+  return thread.updatedAt;
 });
+export const confirmStop = (id) => Effect.asVoid(lastWordOf(id));
 
 const cancelling = (id) => T3.store.entry(`cancellation/${id}`, S.Literals(["draining", "idle"]));
 const checkAgents = (steps, cancelled) => Effect.gen(function* () {
@@ -197,11 +202,14 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
 });
 
 // A step that runs a script of the run `id` can run again, and a script that was cut short leaves files behind. Once it has
-// `begun`, nobody can tell them from those of a person. The step says so (`begin`) as the last thing before the script.
+// `begun`, nobody can tell them from those of a person. Its shell makes its log right before that, after all waits for a
+// place or a lock. So the step says right before the shell where that log goes (`starting`).
 const scripts = (id) => `scripts/${id}/`;
 export const scriptOf = (id, name) => Effect.gen(function* () {
-  const entry = T3.store.entry(scripts(id) + name, S.Boolean);
-  return { begun: Option.isSome(yield* entry.get), begin: entry.set(true) };
+  const entry = T3.store.entry(scripts(id) + name, S.String);
+  const log = Option.getOrNull(yield* entry.get);
+  const begun = log !== null && (yield* tryPromise(() => existsSync(log)));
+  return { begun, starting: (path) => begun ? Effect.void : entry.set(path) };
 });
 
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the
@@ -212,7 +220,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const { key } of yield* T3.store.entries(scripts(id), S.Boolean)) yield* T3.store.entry(key, S.Boolean).delete;
+  for (const { key } of yield* T3.store.entries(scripts(id), S.String)) yield* T3.store.entry(key, S.String).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);
 });

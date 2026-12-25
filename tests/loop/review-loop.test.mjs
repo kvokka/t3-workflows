@@ -52,8 +52,8 @@ test("a fresh gate takes precedence over green feedback, and a command the input
 const requestCheck = { command: "mix", why: "blend" };
 const checkedMix = { ...requestCheck, ...clean, left: clean, code: 0, stable: true, timedOut: false, seconds: 2, log: "mix.log", excerpt: "palette trace" };
 test("a check the coder asks for runs on the checkpoint, and the confirmation names each log once", async () => {
-  await run({ ...confirm, "coder-1": { ...feedback, checks: [requestCheck] } }, { "checks-1": [checkedMix] });
-  assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "coder-2", "reviewer-2", "summary"]);
+  await run({ ...confirm, "coder-1": { ...feedback, checks: [requestCheck] } }, { "check-1-1": checkedMix });
+  assert.deepEqual(calls, ["coder-1", "ci-1", "check-1-1", "coder-2", "reviewer-2", "summary"]);
   const brief = briefs["reviewer-2"];
   assert.match(brief, /check the palette.*ready/s);
   assert.match(brief, /Round 1.*confirmed in round 2/s);
@@ -67,9 +67,9 @@ test("only a coder's request starts checks, and older results keep their revisio
   const incoming = [{ ...bug, checks: [requestCheck] }, bug];
   await run({
     "coder-1": { ...done, checks: [requestCheck] }, "reviewer-1": incoming, "coder-2": done, "reviewer-2": pass,
-  }, { "checks-1": [checkedMix], "ci-1": { ...green, log: "first.log" } });
+  }, { "check-1-1": checkedMix, "ci-1": { ...green, log: "first.log" } });
   assert.match(corrections[0], /excess property.*"checks"/s);
-  assert.deepEqual(calls, ["coder-1", "ci-1", "checks-1", "reviewer-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
+  assert.deepEqual(calls, ["coder-1", "ci-1", "check-1-1", "reviewer-1", "coder-2", "ci-2", "reviewer-2", "summary"]);
   assert.match(briefs["reviewer-2"], /Earlier cycles.*first\.log.*mix\.log/s);
   assert.doesNotMatch(briefs["reviewer-2"], /palette trace/);
   await goOn({ "coder-3": done, "reviewer-3": pass }, (await saved.get.run()).value);
@@ -109,7 +109,7 @@ test("a new run never takes credit for a previous attempt, even if the SHA is un
   assert.match(brief, /CI `check` exited 1.*at h, with 2 uncommitted paths.*failed.log.*bad brush/s);
   assert.doesNotMatch(brief, /(?:long){1000}/);
   await assert.rejects(run({ "coder-1": { ...feedback, checks: [requestCheck] } },
-    { "ci-1": red, "checks-1": new Error("cancelled during checks") }), /cancelled during checks/);
+    { "ci-1": red, "check-1-1": new Error("cancelled during checks") }), /cancelled during checks/);
   assert.match(await resume(), /exited 1.*ci.log.*bad brush/s);
   await assert.rejects(run({
     "coder-1": { ...done, report: "changed paint" },
@@ -130,7 +130,7 @@ const inherited = { task: "paint it", round: 7, ...setup, feedback: "", gaps: []
 test("a continuation holds its evidence to a size: the newest, without the stale and the long", async () => {
   const long = { command: "mix".repeat(3000), why: "blend".repeat(3000) };
   await goOn({ "coder-8": { ...done, checks: [long] }, "reviewer-8": pass }, { ...inherited, evidence: ["obsolete".repeat(990), "latest.log"] },
-    { "checks-8": [{ ...checkedMix, ...long, stable: false, unreadable: true, excerpt: "no such file" }] });
+    { "check-8-1": { ...checkedMix, ...long, stable: false, unreadable: true, excerpt: "no such file" } });
   assert.match(briefs["reviewer-8"], /At h \(tree dirty or changed\).*mix\.log.*no such file.*latest\.log/s);
   assert.doesNotMatch(briefs["reviewer-8"], /obsolete|(?:mix|blend){100}/);
   assert.ok((await saved.get.run()).value.evidence.join("\n\n").length <= 8000);

@@ -3,6 +3,7 @@
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { exec, runScript } from "../engine/exec.mjs";
+import { live } from "../engine/live.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { commitOf, STATUS } from "../git/read.mjs";
 import { tree, Tree } from "../git/tree.mjs";
@@ -53,10 +54,7 @@ const check = { command: S.String, why: S.String };
 export const Check = S.Struct(check);
 const output = { excerpt: S.String, unreadable: S.optional(S.Boolean) };
 const attempt = { code: S.Number, timedOut: S.Boolean, seconds: S.Number, log: S.String };
-export const Checked = S.Union([
-  S.Struct({ ...check, skipped: S.String }),
-  S.Struct({ ...check, ...attempt, ...output, head: S.String, stable: S.Boolean, left: Tree }),
-]);
+const Checked = S.Struct({ ...check, ...attempt, ...output, head: S.String, stable: S.Boolean, left: Tree });
 export const Ci = S.Struct({ ...attempt, ci: S.String, ...output, stable: S.Boolean, ...Tree.fields, left: Tree });
 
 // A line of a log that names a fault.
@@ -86,11 +84,11 @@ export const ciOfProject = (project, head) => tryPromise(async () => {
 const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
 
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, unless the script has begun already.
-// `begin` says that it does, right before.
+// `starting` tells the store before the script where its log goes.
 const startOf = (run, name, setup, at) => Effect.gen(function* () {
-  if (!at) return { start: yield* onBranch(setup), begin: Effect.void };
-  const { begun, begin } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? onBranch(setup) : onBranch({ ...setup, left: at }, at.head)), begin };
+  if (!at) return { start: yield* onBranch(setup), starting: () => Effect.void };
+  const { begun, starting } = yield* scriptOf(run, name);
+  return { start: yield* (begun ? onBranch(setup) : onBranch({ ...setup, left: at }, at.head)), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
@@ -99,16 +97,17 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, budgets, pr
   Effect.gen(function* () {
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const { start, begin } = yield* startOf(id, `ci-${round}`, setup, at);
+    const { start, starting } = yield* startOf(id, `ci-${round}`, setup, at);
     if (project) ci = yield* ciOfProject(worktree, start.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
-    yield* begin;
-    const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints);
+    const log = join(folder, "ci.log");
+    yield* starting(log);
+    const run = yield* logged(ci, log, worktree, budgets.ci, prints);
     const end = yield* tree(worktree);
     const stable = unchanged(start, end);
-    if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log: run.log });
-    const feedback = yield* shown(run.log, worktree, run.code || !stable ? 6000 : 0);
+    if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
+    const feedback = yield* shown(log, worktree, run.code || !stable ? 6000 : 0);
     if (!stable) {
       const changes = (yield* exec("git", [...STATUS, "--porcelain"], worktree)).out;
       feedback.excerpt += `\nCI needs a clean, unchanged HEAD. Ended on ${end.branch} at ${end.head}.\n${changes.slice(-2000)}`;
@@ -116,24 +115,28 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, budgets, pr
     return { ...run, ...start, ci, stable, left: end, ...feedback };
   });
 
-// A check can run after a failed gate or another check that changed the tree. Record its own revision. `at`: the worktree
-// as CI left it.
-export const checksOf = (round, runs, { logs, setup, run: id, at, prints }) =>
+// The checks `asked` of a coder, each in a step of its own, so none runs again for the sake of a later one. One can run after a
+// failed gate or another check that changed the tree, and has a revision of its own. `at`: the worktree as CI left it.
+export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
   Effect.gen(function* () {
     const { worktree } = setup;
-    const ran = [];
-    const folder = yield* folderOf(logs, `checks-${round}`);
-    for (const [i, k] of runs.entries()) {
+    const checked = [];
+    for (const [i, one] of asked.entries()) {
       if (i >= CHECKS) {
-        ran.push({ ...k, skipped: `the limit is ${CHECKS} runs per session` });
+        checked.push({ ...one, skipped: `the limit is ${CHECKS} runs per session` });
         continue;
       }
-      const { start, begin } = yield* startOf(id, `checks-${round}-${i + 1}`, setup, at);
-      const log = join(folder, `check-${i + 1}.log`);
-      yield* begin;
-      const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints);
-      at = yield* tree(worktree);
-      ran.push({ ...k, ...r, head: start.head, stable: unchanged(start, at), left: at, ...(yield* shown(log, worktree, r.code === 0 ? 1500 : 3000)) });
+      const name = `check-${round}-${i + 1}`;
+      const last = at;
+      checked.push(yield* live(name, { returns: Checked }, (prints) => Effect.gen(function* () {
+        const log = join(yield* folderOf(logs, name), "check.log");
+        const { start, starting } = yield* startOf(id, name, setup, last);
+        yield* starting(log);
+        const ran = yield* logged(one.command, log, worktree, CHECK_SECONDS, prints);
+        const left = yield* tree(worktree);
+        return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
+      })));
+      ({ left: at } = checked.at(-1));
     }
-    return ran;
+    return checked;
   });

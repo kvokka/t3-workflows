@@ -128,14 +128,18 @@ files. After a failed attempt, `persist` accepts more:
 
 T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
 can lie between a look at the worktree and the next step. `engine/executions.mjs` gives each execution of a body a name, and the look stores it.
-With another name and a session that T3 hasn't started yet, `attempt` looks again. After a restart, T3 also tells when the
-session ended. A commit or a file from more than five seconds later belongs to somebody else.
+With another name and a session that T3 hasn't started yet, `attempt` looks again.
 
-CI and the checks of a coder look in the step that runs them. `scriptOf` notes the start in the store right before the
-command. A step that runs again after that accepts the files of the script. The result of a loop has the
-state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The steps that read the commit of an
-architect or of a side need the commit that its session left. A changed worktree pauses the run until a person has moved the
-work away.
+After a session, `lastWordOf` waits until its thread has nothing at work and gives the time of its last activity.
+Background work of the session counts until then. A commit or a file from more than five seconds later belongs to somebody
+else. `changedAfter` asks the file system for these times, since a commit can have any date.
+
+CI and the checks of a coder look in the step that runs them, and each check has a step. The store gets the path of the log
+right before the command. Once that log exists, the script has begun, and a repeated step accepts its files.
+
+The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The
+steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
+run until a person has moved the work away.
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
@@ -242,7 +246,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
-| `scripts/<run>/<script>` | `runs` | CI or a check of a coder has begun | Until the clean-up of the run |
+| `scripts/<run>/<script>` | `runs` | The log of CI or of a check, whose file shows that the script has begun | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |

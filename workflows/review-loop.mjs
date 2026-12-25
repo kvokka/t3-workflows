@@ -116,7 +116,7 @@ export default workflow(
           ? { type: "root" }
           : existingWorktree(setup.worktree, setup.branch);
       // Save the handoff before a session can be cancelled, including the wait for review.
-      const keep = (name) => {
+      const keep = (name, left = at) => {
         // Drop whole older cycles, never a revision or a path from the current one.
         while (evidence.length > 1 && evidence.join("\n\n").length > EVIDENCE_LIMIT) evidence.shift();
         return step(
@@ -124,7 +124,7 @@ export default workflow(
           { returns: S.Number },
           Effect.map(
             T3.store.entry(keptKey(run.id), Kept).set({
-              task, ...place, at, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
+              task, ...place, at: left, history, evidence, feedback: ci.feedback, answers, gaps, round: reached,
               ...(summarized && { summarized }), ...(program && { program }), ...(begun && { begun }),
             }),
             () => reached,

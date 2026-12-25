@@ -68,7 +68,7 @@ T3.ask = () => Effect.sync(() => {
 
 let briefs, sessions, steps, calls, corrections, override;
 T3.step = fakeStep((name, options, body) => {
-  if (/^(ci|checks)-\d+$/.test(name)) {
+  if (/^(ci-\d+|check-\d+-\d+)$/.test(name)) {
     assert.equal(slot, "project-ci");
     calls.push(name);
   }
@@ -77,11 +77,9 @@ T3.step = fakeStep((name, options, body) => {
   if (name in steps) return Effect.succeed(steps[name]);
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
-  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed({ execution: "" });
+  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed("");
   if (name.endsWith("/copy-gone")) return Effect.succeed(null);
-  if (name.endsWith("/done")) return Effect.succeed({ tree: clean, execution: "" });
   if (name.endsWith("/left")) return Effect.succeed(clean);
-  if (name.endsWith("/unfinished")) return Effect.succeed({ outcome: "done", value: clean });
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });

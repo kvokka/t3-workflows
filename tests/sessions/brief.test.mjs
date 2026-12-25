@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, principlesHooks, refused, replay } from "../support/runtime.mjs";
 
@@ -250,8 +251,8 @@ test("a session goes on with what the run left in the checkout, and with nothing
 });
 
 // A run whose body begins again over its journal, as after a pause. `restart`: in a new process of the server.
-const paused = (name) => {
-  const project = repo(name);
+const paused = (name, options) => {
+  const project = repo(name, options);
   const id = `${name}-run`;
   const history = replay();
   const checkout = { project, worktree: project, branch: "main", at: { head: git(project, "rev-parse", "HEAD"), dirty: 0 } };
@@ -259,7 +260,7 @@ const paused = (name) => {
     if (restart) endExecution(id);
     return history.run(Effect.gen(function* () {
       const execution = beginExecution(id);
-      if (!execution.again && history.journal.size) for (const { name: session, ended } of yield* startedSessions(id)) execution.begun.set(session, ended);
+      if (!execution.again && history.journal.size) for (const started of yield* startedSessions(id)) execution.begun.add(started);
       return yield* attempt(id, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout });
     }));
   };
@@ -287,45 +288,60 @@ test("a pause or a restart between the look at a checkout and the start of its s
   }
 });
 
-test("a change that is newer than the end of a session belongs to nobody once a restart lies in between, and its own work goes on", async (t) => {
-  t.after(() => { commands.on = null; });
-  for (const kind of ["file", "commit"]) {
-    const { project, history, pass, file } = paused(`late-${kind}`);
+// The thread `writer` did something last at such a time that whatever changes from now on is newer than its work.
+const over = () => { commands.threads.writer = { threadId: "writer", status: "completed", activeRunId: null, updatedAt: new Date(Date.now() - 4999).toISOString() }; };
+const dated = (project, date, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args], { cwd: project, env: { ...process.env, GIT_COMMITTER_DATE: date } });
+
+test("what changes after the thread of a session did something last belongs to nobody, also once a pause or a restart lies in between, and the session's own work goes on", async (t) => {
+  t.after(() => { commands.on = null; delete commands.threads.writer; });
+  const cut = { outcome: "failed", reason: "the agent timed out", thread: { threadId: "writer" } };
+  const old = new Date("2020-01-01");
+  for (const [kind, change, undo, found, result] of [
+    ["file", ({ file }) => writeFileSync(file, "notes"), ({ file }) => rmSync(file), "personal"],
+    ["failed", ({ file }) => writeFileSync(file, "notes"), ({ file }) => rmSync(file), "personal", cut],
+    // An archive keeps the time of a file, and a commit takes any date.
+    ["restored", ({ file }) => { writeFileSync(file, "notes"); utimesSync(file, old, old); }, ({ file }) => rmSync(file), "personal"],
+    ["deleted", ({ project }) => rmSync(join(project, "kept")), ({ project }) => git(project, "restore", "kept"), "kept"],
+    ["commit", ({ project }) => dated(project, "2020-01-01T00:00:00Z", "commit", "--allow-empty", "-qm", "docs: mine"), ({ project }) => git(project, "reset", "-q", "--soft", "HEAD~1"), "the last commit"],
+  ]) {
+    const scene = paused(`late-${kind}`, { files: { kept: "x" } });
+    const { project, history, pass } = scene;
     let started = 0;
     T3.agent = history.agent(() => {
       started++;
+      // Nothing that the session says of a time counts against it.
       writeFileSync(join(project, "work"), "of the session");
+      utimesSync(join(project, "work"), new Date("2040-01-01"), new Date("2040-01-01"));
+      dated(project, "2040-01-01T00:00:00Z", "commit", "--allow-empty", "-qm", "feat: work");
+      over();
       // T3 stops before the run has seen what the session left.
       commands.on = (command, args) => command === "git" && args.includes("--porcelain=v2") ? refused("the server stopped") : undefined;
-      return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+      return result ?? { outcome: "done", value: "done", thread: { threadId: "writer" } };
     });
     await assert.rejects(pass(), /the server stopped/);
     commands.on = null;
-    const later = Date.now() / 1000 + 60;
-    if (kind === "file") {
-      writeFileSync(file, "notes");
-      utimesSync(file, later, later);
-    } else execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--allow-empty", "-qm", "docs: mine"],
-      { cwd: project, env: { ...process.env, GIT_COMMITTER_DATE: `${Math.round(later)} +0000` } });
-    await assert.rejects(pass({ restart: true }), new RegExp(`The session coder-1 ended at \\S+, and ${kind === "file" ? "personal" : "the last commit"} in \\S+ is newer.*Move that away`));
-    if (kind === "file") rmSync(file);
-    else git(project, "reset", "-q", "--soft", "HEAD~1");
-    assert.deepEqual([(await pass({ restart: true })).left.dirty, started], [1, 1]);
+    await setTimeout(20);
+    change(scene);
+    for (const restart of [true, false])
+      await assert.rejects(pass({ restart }), new RegExp(`The session coder-1 ended at \\S+, and ${found} in \\S+ is newer.*Move that away`), kind);
+    undo(scene);
+    // A file that comes back is as new as the change.
+    if (kind === "deleted") continue;
+    assert.deepEqual([(await pass({ restart: true })).left.dirty, started], [1, 1], kind);
   }
 });
 
-test("a change while the run waits for the background work of a session belongs to nobody, and a session without such a wait leaves what it made last", async (t) => {
+test("the background work of a session is its own until its thread has nothing at work any more", async (t) => {
   t.after(() => { delete commands.threads.writer; });
   const { history, pass, file } = paused("waited");
-  T3.agent = history.agent(() => {
-    writeFileSync(join(file, "../work"), "unfinished");
-    return { outcome: "done", value: "done", thread: { threadId: "writer" } };
-  });
+  T3.agent = history.agent(() => ({ outcome: "done", value: "done", thread: { threadId: "writer" } }));
   commands.threads.writer = { threadId: "writer", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "saving" }] };
   await assert.rejects(pass(), /Agent stop unconfirmed/);
-  delete commands.threads.writer;
+  writeFileSync(join(file, "../work"), "of the background");
+  over();
+  await setTimeout(20);
   writeFileSync(file, "notes");
-  await assert.rejects(pass(), /Expected main in .*with 1 uncommitted paths as they were, found main at \S+ with 2 uncommitted paths/);
+  await assert.rejects(pass(), /The session coder-1 ended at \S+, and personal in \S+ is newer/);
   rmSync(file);
   assert.equal((await pass()).left.dirty, 1);
 });

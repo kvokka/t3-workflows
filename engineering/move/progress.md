@@ -18,13 +18,16 @@ The [latest review](reviews/5.md) left seven findings open. Each one holds, so t
 | 36 | A session that writes needs the worktree as the run left it. This includes the coders of a loop and its CI |
 | 37 | `src/github/texts.mjs` sends the title and the text of an issue once, and those of a pull request too |
 
+Independent attacks followed on these changes. Each case they found has a fix with a test, apart from these:
+
+- The recovery of a program takes over all uncommitted work in its worktree. The [decisions](../docs/decisions.md) have this
+  limit.
+- A run doesn't read the records that earlier commits of this cycle left in T3's store. No release contains those commits.
+
 ### Next
 
-1. Fix what the third independent attack finds. The first two gave 30 cases. One of them stays as a limit in the
-   [decisions](../docs/decisions.md): the recovery of a program takes over all uncommitted work in its worktree. The rest
-   have a fix with a test.
-2. Run every scenario of `PRD.md` again on the last commit of code, and write down the [evidence](evidence.md).
-3. Update the lines `Verified` in `docs/`, then hand over.
+1. Run every scenario of `PRD.md` again on the last commit of code, and write down the [evidence](evidence.md).
+2. Update the lines `Verified` in `docs/`, then hand over.
 
 ### To tell the owner
 

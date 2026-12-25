@@ -136,7 +136,7 @@ test("a loop that goes on gets the worktree as the run before it left it, and no
   for (const [steps, known] of [
     [before, true], [[...before, step("coder-1/laws"), step("coder-1/checkout")], true], [[...before, step("coder-1", "agent", "failed")], false],
     [coded, true], [[...coded, step("ci-1", "step", "failed")], false], [[...coded, step("ci-1"), step("keep-ci-1"), step("reviewer-1", "agent")], true],
-    [[...coded, step("ci-1"), step("keep-ci-1"), step("checks-1", "step", "failed")], false], [[...coded, step("coder-2", "agent"), step("keep-coder-2", "step", "failed")], false],
+    [[...coded, step("ci-1"), step("keep-ci-1"), step("check-1-1", "step", "failed")], false], [[...coded, step("coder-2", "agent"), step("keep-coder-2", "step", "failed")], false],
   ]) {
     records.set(keptKey("cut"), kept);
     runs.cut = { ...cancelled([]), steps: [...steps, cleanup("completed")] };

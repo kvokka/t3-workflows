@@ -122,7 +122,7 @@ test("each session of a loop gets the hints for what came up since the one befor
 
   write("runner.sh", "no longer valid");
   again = true;
-  for (const name of briefs.keys()) saved.sessions.set(name, null);
+  for (const name of briefs.keys()) saved.sessions.add(name);
   await play();
 });
 
