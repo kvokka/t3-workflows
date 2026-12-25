@@ -33,6 +33,7 @@ import { stopOnCancel } from "./src/program/stack.mjs";
 import { checkOf } from "./src/program/stand.mjs";
 import { cancelHandoff, stopUrl, successorKey } from "./src/program/stop.mjs";
 import { goalPath, ROADMAP } from "./src/project/goal.mjs";
+import { hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
 import { checkPresets } from "./src/project/principles.mjs";
 import { release } from "./src/runs/ownership.mjs";
@@ -92,6 +93,14 @@ export default workflow(
         const asked = yield* step("handoff", { returns: S.NullOr(S.String) }, stopUrl(chain));
         if (asked) return yield* stop(`The owner stopped the program before milestone ${input.chain.milestone}. ${asked}`);
       }
+      const refuse = (issue, reason, notice) => Effect.gen(function* () {
+        if (issue) yield* step.try("gh-refused", { returns: S.String },
+          comment(input.project, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${notice}`));
+        yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
+        return yield* stop(reason);
+      });
+      const host = yield* step.try("host", { returns: S.String }, hostOf([input.project], { github: true, pushes: true, identity }));
+      if (host.outcome === "failed") return yield* refuse(input.issue, host.reason, publicStep(run.id, "host", "This machine lacks something the program needs"));
       const left = input.milestones ?? 10;
       const branch = `program/${id}`;
       const name = yield* programName(input, id);
@@ -133,13 +142,7 @@ export default workflow(
       if (resumed?.outcome === "failed") {
         // What it ended before it failed is told with the failure: no later run finds it.
         const reason = resumed.reason + (ended.length ? `\n\nThe run ended first:\n${bullets(ended)}` : "");
-        yield* step.try(
-          "gh-refused",
-          { returns: S.String },
-          comment(input.project, issue, marker("program", id, "refused", run.id), `## The program cannot go on\n\n${publicStep(run.id, recovery, "Recovery failed")}`),
-        );
-        yield* notify("notify", input.thread, run.id, `The program ${id} cannot go on: ${reason}`);
-        return yield* stop(reason);
+        return yield* refuse(issue, reason, publicStep(run.id, recovery, "Recovery failed"));
       }
       if (!input.chain) yield* remember({ workflow: PROGRAM, id, run: run.id, issue }, ProgramInput, input, settings);
       const n = resumed?.value.milestone ?? 1;

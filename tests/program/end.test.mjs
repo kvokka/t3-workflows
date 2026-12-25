@@ -41,7 +41,7 @@ const product = ({ ci = "true", plan = {}, lost, pair } = {}) => {
   p.input = { project, issue, goal: "Export", planReviewers: [] };
   p.play = (more, id = run) => p.history.run(program.body({ ...p.input, ...more }, id));
   commands.on = (file, args) => {
-    if (file === "git" && args[0] === "push") p.pushes++;
+    if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) p.pushes++;
     return file === "node" ? "Usage" : undefined;
   };
   hub.on = (args, go) => {

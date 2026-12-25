@@ -26,6 +26,7 @@ import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
 import { unseen } from "./src/loop/board.mjs";
+import { accessOf, hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
 import { checkPresets, writeRefs } from "./src/project/principles.mjs";
 import { awaitHandoff, release } from "./src/runs/ownership.mjs";
@@ -74,12 +75,16 @@ export default workflow(
       if (parent) yield* awaitHandoff(parent, EPIC, run.id);
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
+      const pushes = !!input.issue && input.push !== false;
+      const host = parent ? null : yield* step.try("host", { returns: S.String },
+        hostOf([input.project], { github: !!input.issue, pushes, identity: settings.commands.identity }));
+      const lacking = host?.outcome === "failed" ? host.reason : "";
       const id = run.id.slice(0, 8);
       const branch = `epic/${id}`;
       const read = input.issue ? yield* step.try("issue", { returns: Request, retry: READ_RETRY }, readRequest(input.project, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
       const request = input.task ?? (issue && read.value.text) ?? "";
-      if (issue && !parent && request) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput, { ...input, task: request }, settings);
+      if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput, { ...input, task: request }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
       const prompts = yield* step(
         "prompts",
@@ -119,6 +124,7 @@ export default workflow(
       // once it is approved.
       const ctx = { input, run, settings, id, branch, task: request, headline, issue, prompts, log, places, last, tickets, owner, end, inRepo };
 
+      if (lacking) return yield* end(lacking);
       const config = yield* step.try("config", { returns: Config, retry: READ_RETRY }, configOf(input.project, input.base, parent?.heads));
       if (config.outcome === "failed") return yield* end(config.reason);
       if (read?.outcome === "failed") return yield* end(`the issue ${input.issue} cannot be read: ${read.reason}`);
@@ -157,6 +163,10 @@ export default workflow(
       if (planning.stop) return yield* end(planning.stop);
       const { plan, head: planned } = planning;
       const working = plan.repos.map((r) => r.repo);
+      if (!parent) {
+        const access = yield* step.try("access", { returns: S.String }, accessOf(working.map((name) => repos[name].path), { pushes }));
+        if (access.outcome === "failed") return yield* end(access.reason);
+      }
       Object.assign(ctx, { plan, planned, working });
       ctx.refs = yield* refsAt("refs-build", Object.fromEntries(names.map((name) =>
         [name, name === PLATFORM ? planned : working.includes(name) ? branch : repos[name].base])));

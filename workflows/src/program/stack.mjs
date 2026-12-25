@@ -64,7 +64,7 @@ const ran = (stand, name, command, prints) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
-      env: stand.env, lock: stand.lock,
+      env: stand.env, lock: stand.lock, secrets: BUILD_ENV.map((name) => stand.env[name]).filter(Boolean),
       prints: prints && ((...files) => files.forEach(prints)),
       keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
     });

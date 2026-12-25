@@ -229,7 +229,7 @@ test("a product of several repositories has its milestone built by one epic in t
   let refs;
   const { on } = commands;
   commands.on = (file, args, { cwd }) => {
-    if (file === "git" && args[0] === "push") pushed.push(cwd);
+    if (file === "git" && args[0] === "push" && !args.includes("--dry-run")) pushed.push(cwd);
     return on(file, args);
   };
   const history = replay();

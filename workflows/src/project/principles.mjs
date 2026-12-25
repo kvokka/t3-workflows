@@ -59,19 +59,22 @@ export const writeRefs = (runId, name, projects, refs) => tryPromise(async () =>
 });
 
 const call = (file, args, cwd) => new Promise((done) => {
-  execFile(file, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) => done({ failed: !!error, stdout, out: stdout + stderr }));
+  execFile(file, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
+    done({ failed: !!error, absent: error?.code === "ENOENT", stdout, out: (stdout + stderr).trim() || error?.message }));
 });
 export const NOT_INSTALLED = "Engineering Principles is not installed here: sessions get no laws from it";
 // Whether the plugin would accept a session with these presets in `worktree`; what it says, or that it is not there.
 export const checkPresets = async (worktree, presets, refs) => {
   const listed = await call("claude", ["plugin", "list", "--json"]);
-  const plugin = !listed.failed && JSON.parse(listed.stdout).find(({ id, enabled }) => id.startsWith("engineering-principles@") && enabled);
+  if (listed.absent) return NOT_INSTALLED;
+  if (listed.failed) throw new Error(`Cannot tell whether Engineering Principles is installed. claude plugin list: ${listed.out}`);
+  const plugin = JSON.parse(listed.stdout).find(({ id, enabled }) => id.startsWith("engineering-principles@") && enabled);
   if (!plugin) return NOT_INSTALLED;
   const parts = new Set();
   for (const preset of presets) {
     const { failed, stdout, out } = await call("python3", ["-B", join(plugin.installPath, "hooks/session/start.py"),
       "--project", worktree, "--check-preset", preset, ...(refs ? ["--refs", refs] : [])], worktree);
-    if (failed) throw new Error(`Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${out.trim()}`);
+    if (failed) throw new Error(`Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${out}`);
     const policy = JSON.parse(stdout);
     if (policy.interfaceVersion !== 1) throw new Error(`Unknown policy version ${policy.interfaceVersion} of Engineering Principles`);
     for (const { name } of policy.split) parts.add(name);

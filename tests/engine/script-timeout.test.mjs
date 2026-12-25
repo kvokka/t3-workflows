@@ -1,8 +1,8 @@
 // How a command of a project ends: by itself, at its limit with its whole process group, or with more output than is kept.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { sandbox } from "../support/repos.mjs";
@@ -69,6 +69,46 @@ test("a folder that is missing is reported as it is, not as a timeout", async ()
   const missing = await runScript("true", join(cwd, "missing")).run();
   assert.equal(missing.timedOut, false);
   assert.match(missing.out, /ENOENT/);
+});
+
+test("a wrapper that cannot start the script fails, where a log is kept as well: that is no result of the project's CI", async () => {
+  const { PATH } = process.env;
+  const log = join(tmp, "unstarted.log");
+  try {
+    process.env.PATH = join(tmp, "bin");
+    mkdirSync(process.env.PATH, { recursive: true });
+    symlinkSync(PATH.split(delimiter).map((folder) => join(folder, "sh")).find((file) => existsSync(file)), join(tmp, "bin/sh"));
+    await assert.rejects(runScript("true", cwd, { log }).run(), /Could not run the script in .*project: .*flock/);
+  } finally {
+    process.env.PATH = PATH;
+  }
+  await assert.rejects(runScript("true", join(cwd, "missing"), { log }).run(), /Could not run the script.*its folder is gone/);
+});
+
+test("a script gets the server's environment without its credentials", async () => {
+  const given = { GITHUB_TOKEN: "synthetic", NPM_AUTH_TOKEN: "synthetic", AWS_SECRET_ACCESS_KEY: "synthetic", OPENAI_API_KEY: "synthetic", SIGNING_KEY: "synthetic",
+    DB_PASSWORD: "synthetic", SSH_AUTH_SOCK: "/agent", KEYBOARD: "us", CARGO_HOME: "/cargo" };
+  Object.assign(process.env, given);
+  try {
+    const { stdout } = await runScript("env", cwd).run();
+    assert.doesNotMatch(stdout, /synthetic/);
+    for (const line of ["SSH_AUTH_SOCK=/agent", "KEYBOARD=us", "CARGO_HOME=/cargo"]) assert.ok(stdout.includes(line), line);
+  } finally {
+    for (const name of Object.keys(given)) delete process.env[name];
+  }
+});
+
+test("a secret given to a script is gone from its result and its kept files, also where it lies across two reads of the file", async () => {
+  const secret = "synthetic-secret-value";
+  const keep = { folder: join(tmp, "kept"), name: "stack-build" };
+  const before = (64 << 10) - 10; // the size of a read, but for the start of the secret
+  const ran = await runScript(`head -c ${before} /dev/zero | tr '\\0' x; printf '%s после\\n' "$SECRET"; echo "https://x:$SECRET@host" >&2; exit 1`,
+    cwd, { env: { ...process.env, SECRET: secret }, secrets: [secret], keep }).run();
+  const files = ["out", "log"].map((end) => readFileSync(join(keep.folder, `stack-build.${end}`), "utf8"));
+  assert.equal(files[0], `${"x".repeat(before)}[secret] после\n`);
+  assert.equal(files[1], "https://x:[secret]@host\n");
+  assert.doesNotMatch(JSON.stringify(ran), new RegExp(secret));
+  assert.match(ran.out, /\[secret\] после/);
 });
 
 test("an output past the capture limit fails the script and says so", async () => {

@@ -390,6 +390,6 @@ if (import.meta.main) {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { titles: { type: "boolean" } } });
   const [runId, file = t3Path("userdata/statev2.sqlite")] = positionals;
   const db = new DatabaseSync(file, { readOnly: true });
-  const version = execFileSync("t3", ["--version"], { encoding: "utf8" }).trim();
+  const version = execFileSync("t3", ["--version"], { encoding: "utf8", timeout: 60_000 }).trim();
   console.log(reportMarkdown(usage(db, runId), version, values));
 }

@@ -27,6 +27,7 @@ import { coderEntry, handoff, reviewEntry } from "./src/loop/history.mjs";
 import { coderResult, Payload, ReviewResult, Setup } from "./src/loop/schemas.mjs";
 import { placeOf } from "./src/loop/setup.mjs";
 import { MILESTONE_KEY } from "./src/program/keys.mjs";
+import { hostOf } from "./src/project/host.mjs";
 import { checkPresets } from "./src/project/principles.mjs";
 import { awaitHandoff, onBranch, release } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
@@ -70,8 +71,9 @@ export default workflow(
       const settings = yield* settingsOf(input, run);
       const { parent } = input;
       const epic = parent?.epic;
+      const host = parent ? null : yield* step.try("host", { returns: S.String }, hostOf([input.project], { github: !!input.issue }));
       if (parent) yield* awaitHandoff(parent, LOOP, run.id);
-      else if (input.issue) yield* step("gh-start", { returns: S.String },
+      else if (input.issue && host.outcome === "done") yield* step("gh-start", { returns: S.String },
         comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
       const { ciCycles, reviews } = loopLimits(input);
       const { client } = settings.roles.coder; // the coder's own part of its brief
@@ -136,7 +138,7 @@ export default workflow(
         state: () => ({ task, program, headline, lastCi: ci.lastCi, feedback: ci.tested ? ci.feedback : ci.lastCi, score, summarized }),
       });
 
-      const invalid = invalidLimits(input);
+      const invalid = host?.outcome === "failed" ? host.reason : invalidLimits(input);
       if (invalid) return yield* end(invalid);
       let inherited = null;
       const followUps = [...(parent?.followUps ?? [])];

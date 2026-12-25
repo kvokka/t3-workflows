@@ -1,7 +1,7 @@
 // The settings of a run: read in its first step, kept in its journal, changed by its input and handed to its children.
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
 import { replay, validate } from "../support/runtime.mjs";
@@ -102,6 +102,30 @@ test("every workflow reads its settings first: unusable ones end it before a ses
     assert.deepEqual([...history.journal.keys()], ["settings"], name);
     assert.match(stops.pop(), /roles\.coder\.effort/, name);
   }
+});
+
+test("an instance T3 does not have, one of the other client and one turned off each end the run before a session, by its key", async (t) => {
+  const t3 = join(process.env.HOME, ".t3/userdata");
+  mkdirSync(t3, { recursive: true });
+  t.after(() => rmSync(t3, { recursive: true }));
+  const providerInstances = { "claude-coder": { driver: "claudeAgent" }, "codex-coder": { driver: "codex", enabled: true }, idle: { driver: "codex", enabled: false } };
+  writeFileSync(join(t3, "settings.json"), JSON.stringify({ workflowsEnabled: true, providerInstances }));
+  save("[instances]", 'claude = "claude-coder"', 'codex = "codex-coder"');
+  assert.deepEqual((await started().settle()).instances, { claude: "claude-coder", codex: "codex-coder" });
+  for (const [line, reason] of [
+    ['claude = "claude-codr"', /instances\.claude: T3 has no provider instance claude-codr\. For this client it has claudeAgent, claude-coder/],
+    ['codex = "claude-coder"', /instances\.codex: claude-coder runs claudeAgent, not codex\. Choose one of codex, codex-coder, idle/],
+    ['codex = "idle"', /instances\.codex: idle is turned off in T3/],
+  ]) {
+    save("[instances]", line);
+    assert.match(await refused(), reason);
+  }
+  // No role uses the client, so its instance does not matter.
+  save("[instances]", 'codex = "gone"', ...Object.keys(ROLES).flatMap((role) => [`[roles.${role}]`, 'client = "claude"', 'model = "opus"', 'effort = "high"']));
+  await started().settle();
+  assert.match(await refused({ planReviewers: [{ client: "codex", model: "gpt-6.3-astra" }] }), /instances\.codex/);
+  writeFileSync(join(t3, "settings.json"), "{");
+  assert.match(await refused(), /Cannot read the provider instances of T3/);
 });
 
 test("a session gets the instance, model and effort of its role, a choice of its own over them, and the preset its duty needs", () => {

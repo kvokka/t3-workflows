@@ -75,6 +75,7 @@ T3.step = fakeStep((name, options, body) => {
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name in steps) return Effect.succeed(steps[name]);
   if (name.startsWith("handoff/")) return Effect.succeed(true);
+  if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
   if (name.endsWith("/checkout")) return Effect.succeed(null);
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });

@@ -28,8 +28,8 @@ const stage = (t) => {
   const { dir, repo, cleanup } = sandbox("epic");
   t.after(cleanup);
   records.clear();
-  const platform = repo("platform", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") } });
-  const api = repo("api", { files: { "t3.json": GATE } });
+  const platform = repo("platform", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api") }, origin: true });
+  const api = repo("api", { files: { "t3.json": GATE }, origin: true });
   const hub = fakeGitHub("https://github.com/o/platform");
   hub.issue(issue, { title: "build" });
   const sessions = new Map();
@@ -107,7 +107,7 @@ test("an epic without a task, and one whose issue cannot be read, end before any
 });
 
 test("laws that Engineering Principles cannot give a session end the epic before the first one", async (t) => {
-  const { platform, run, sessions } = stage(t);
+  const { api, platform, run, sessions } = stage(t);
   const asked = [];
   t.after(() => { commands.on = null; });
   commands.on = (file, args) => {
@@ -121,6 +121,11 @@ test("laws that Engineering Principles cannot give a session end the epic before
   assert.deepEqual(asked.map((args) => args.slice(0, 5)), ["coder", "utility"].map((preset) =>
     ["/plugin/hooks/session/start.py", "--project", platform, "--check-preset", preset]));
   for (const args of asked) assert.match(args.slice(5).join(" "), /^--refs \/.*\/platform\.toml$/);
+  // A member whose own configuration is broken stops the epic before its scout.
+  commands.on = (file, args) => file !== "python3" ? file === "claude" ? [{ id: "engineering-principles@market", enabled: true, installPath: "/plugin" }] : undefined
+    : args.includes(api) ? refused("unknown key platfrom") : { interfaceVersion: 1, split: [] };
+  await assert.rejects(run("broken-member"), /refuses a session with the preset coder in .*api: unknown key platfrom/);
+  assert.equal(sessions.size, 0);
 });
 
 test("an epic that cannot set up its worktrees stops with a report on the issue and in the thread, and no summary", async (t) => {
@@ -149,7 +154,7 @@ test("an epic that cannot set up its worktrees stops with a report on the issue 
   writeFileSync(join(platform, ".git/refs/heads/epic/locked.lock"), "");
   await assert.rejects(run("locked", { base: "main" }), /cannot lock ref/);
   assert.equal(records.has("run-results/locked"), false);
-  await assert.rejects(run("nogit", { project: dir, base: "main" }), /git rev-parse in .*not a git repository/);
+  await assert.rejects(run("nogit", { project: dir, base: "main" }), /Git cannot push from .*not a git repository/);
   assert.equal(records.get("run-results/nogit").disposition, "stopped");
   assert.deepEqual(told().map(([to]) => to), [issue]);
   assert.match(notice("nogit"), /not a git repository/);

@@ -33,9 +33,9 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
 // fails with none.
 export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined };
 class Refusal {
-  constructor(stderr, stdout) { Object.assign(this, { stderr, stdout }); }
+  constructor(stderr, stdout, code) { Object.assign(this, { stderr, stdout, code }); }
 }
-export const refused = (stderr = "", stdout = "") => new Refusal(stderr, stdout);
+export const refused = (stderr = "", stdout = "") => new Refusal(stderr, stdout, 1);
 export const threadShow = (file, args) =>
   file === "t3" && args[0] === "thread" && args[1] === "show" && ["--json --messages 0", "--json --messages 20"].includes(args.slice(3).join(" "));
 export const projectCommand = (file, args) =>
@@ -45,7 +45,7 @@ const answer = (file, args, options) => {
   const own = commands.on?.(file, args, options);
   if (own !== undefined) return own;
   if (file === "gh" && commands.gh) return commands.gh(args, options);
-  if (file === "claude" && !played(file)) return refused("claude is not installed");
+  if (file === "claude" && !played(file)) return new Refusal("", "", "ENOENT");
   if (file !== "t3") return;
   const [what, verb, id] = args;
   if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
@@ -60,7 +60,7 @@ mock.method(childProcess, "execFile", (file, args, ...rest) => {
   const done = rest.pop();
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
   const reply = answer(file, args, rest[0] ?? {});
-  const send = (reply) => reply instanceof Refusal ? done({ code: 1 }, reply.stdout, reply.stderr)
+  const send = (reply) => reply instanceof Refusal ? done({ code: reply.code }, reply.stdout, reply.stderr)
     : done(null, typeof reply === "string" ? reply : JSON.stringify(reply), "");
   if (reply instanceof Promise) return void reply.then(send);
   if (reply !== undefined) return send(reply);

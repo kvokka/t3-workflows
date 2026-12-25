@@ -8,6 +8,7 @@ import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { runFiles } from "./files.mjs";
 import { CI_LIMIT } from "./slots.mjs";
+import { tryPromise } from "./step.mjs";
 
 const MAX_OUTPUT = 64 << 20;
 
@@ -67,6 +68,26 @@ export const exec = (file, args, cwd, env, lock) => Effect.promise(async () => {
   return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
 });
 
+// A script of a project gets the server's environment without its credentials. One that needs a secret loads it itself.
+// shortcut: a credential is known by the name of its variable; let the settings name more once one goes by another name.
+const CREDENTIAL = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|(?:^|_)(?:KEY|PAT)(?:_|$)/i;
+const projectEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !CREDENTIAL.test(name)));
+// The secrets a script was given, taken out of a file it wrote before anyone reads it. One can lie across two chunks.
+const withhold = async (file, secrets) => {
+  const longest = Math.max(...secrets.map((secret) => secret.length));
+  await pipeline(createReadStream(file, "latin1"), async function* (chunks) {
+    let rest = "";
+    for await (const chunk of chunks) {
+      const text = secrets.reduce((all, secret) => all.replaceAll(secret, "[secret]"), rest + chunk);
+      const end = Math.max(0, text.length - longest + 1);
+      yield Buffer.from(text.slice(0, end), "latin1");
+      rest = text.slice(end);
+    }
+    yield Buffer.from(rest, "latin1");
+  }, createWriteStream(`${file}.clean`, { mode: 0o600 }));
+  await rename(`${file}.clean`, file);
+};
+
 // A service can inherit the script's output files without keeping a pipe open.
 const SCRIPT_SECONDS = 60 * 60;
 // The end of a file: at most `most` bytes of it, none before the offset `from`. `size` is of the whole file.
@@ -93,7 +114,9 @@ const captureIn = async (keep) => {
   }
   return { folder: await mkdtemp(join(tmpdir(), "t3-script-")) };
 };
-export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, prints, lock = cwd, keep } = {}) => Effect.promise(async () => {
+// A wrapper that fails before the script starts gives no result of the script: with `log` it is thrown, or a coder would
+// be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep.
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
   const { folder, issue } = log ? {} : await captureIn(keep);
   let retained = false;
   try {
@@ -107,6 +130,9 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env, log, pr
     const { error, stderr } = await writer(lock, seconds, script, [files[0], command, ...files.slice(1)], { cwd, env }, slots);
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
+    if (secrets.length) for (const file of files) await withhold(file, secrets);
+    const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
+    if (log && unstarted) throw new Error(`Could not run the script in ${cwd}: ${unstarted}`);
     if (log) return { code, timedOut };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
     const streams = await Promise.all(files.map(async (file, i) => {

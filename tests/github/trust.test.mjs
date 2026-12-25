@@ -50,7 +50,8 @@ test("without either list nobody is trusted", async () => {
 });
 
 test("a list that cannot be read as one is an error, never an empty list", async () => {
-  for (const [bad, message] of [['github = ["owner"', /does not parse/], ['github = "owner"', /must be a list of usernames/], ['github = ["owner", 7]', /must be a list of usernames/]]) {
+  for (const [bad, message] of [['github = ["owner"', /does not parse/], ['github = "owner"', /must be a list of usernames/], ['github = ["owner", 7]', /must be a list of usernames/],
+    ['GitHub = ["owner"]', /unknown key GitHub\. The only key is github/]]) {
     await assert.rejects(lists(bad), (error) => message.test(error.message) && error.message.includes("engineering/trusted-users.toml of /repo"));
     await assert.rejects(lists(null, bad), (error) => message.test(error.message) && error.message.includes(folder));
   }

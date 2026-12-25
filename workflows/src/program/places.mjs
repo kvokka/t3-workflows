@@ -5,6 +5,7 @@ import { comment, ownComments } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
+import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/principles.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
@@ -60,6 +61,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal 
     const { records, repos, projects, paths } =
       yield* sourcesOf(project, branch, issue, base, { localOnly: true, resume, start, goal });
     yield* tryPromise(() => checkGates(projects));
+    yield* accessOf(Object.values(projects).map(({ path }) => path), { pushes: true });
     // Publish the starting records before creating branches so a replay can distinguish
     // a partial setup from a branch the program never owned.
     const added = [];

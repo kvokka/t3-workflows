@@ -101,11 +101,13 @@ test("a stop repeated after a crash before its record was deleted ends clean and
 
 test("the stack scripts get the stand's own variables and none of the server's, but for the GitHub token of the build request, which no command line shows", async (t) => {
   const { dir, start } = product(t, Object.fromEntries(["stack-build", "stack-up", "stack-e2e", "stack-down"].map((name) =>
-    [name, `env > "$HOME/${name}"${name === "stack-e2e" ? "; exit 3" : ""}`])));
+    [name, `env > "$HOME/${name}"${name === "stack-e2e" ? "; exit 3" : name === "stack-build" ? "; echo $GH_TOKEN | tee /dev/stderr" : ""}`])));
   const server = { SERVER_ONLY: "server", GH_TOKEN: "synthetic-token", PATH: process.env.PATH, HOME: dir };
   t.mock.property(process, "env", server);
   commands.on = (_file, args) => { assert.ok(!args.some((arg) => arg.includes(server.GH_TOKEN))); };
   const { stand } = await start("bare");
+  // What it prints goes to a file and to the journal, neither of which may hold the token.
+  for (const end of ["out", "log"]) assert.match(readFileSync(printedBy(dir, "bare", `stack-build.${end}`), "utf8"), /\[secret\]\n$/);
   const failed = await scriptOn(stand, "stack-e2e").run();
   assert.equal(failed.said, "exited 3: Command failed (3)");
   await stopStands("bare").run();

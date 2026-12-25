@@ -18,8 +18,9 @@ after(() => folders.forEach((cleanup) => cleanup()));
 const { step } = T3;
 const url = "https://github.com/o/shop/issues/1";
 const settings = settingsFrom("", "settings.toml");
-// Naming a program and finding its issue read the checkout, and never ask its origin.
+// Naming a program and finding its issue read the checkout, and never ask its origin. What a run needs is there.
 commands.on = (file, args) => {
+  if (args.includes("--dry-run") || args[0] === "var") return "";
   if (file === "git") assert.ok(["remote", "rev-parse", "--literal-pathspecs", "cat-file"].includes(args[0]), args.join(" "));
 };
 
@@ -68,7 +69,7 @@ test("after an outage and a lost reply to its creation, only the issue step runs
   const { step: journalled } = T3;
   T3.step = fakeStep((name, options, body) => {
     if (name === "gh-type") return Effect.fail(new Error("issue ready"));
-    assert.ok(["settings", "headline", "history", "issue"].includes(name), name);
+    assert.ok(["settings", "host", "headline", "history", "issue"].includes(name), name);
     return journalled(name, options, body);
   });
   const run = () => history.run(program.body(s.input, { id: "aa001122dead" }));

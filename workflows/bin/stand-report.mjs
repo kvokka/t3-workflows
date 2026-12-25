@@ -10,7 +10,7 @@ function list(...args) {
   const command = ["workflow", ...args, "--json"];
   try {
     const rows = JSON.parse(execFileSync("t3", command, {
-      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20,
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20, timeout: 60_000,
     }));
     if (Array.isArray(rows)) return rows;
   } catch {
@@ -22,7 +22,7 @@ function list(...args) {
 function containers(id) {
   try {
     const out = execFileSync("docker", ["ps", "--quiet", "--filter", `label=com.docker.compose.project=${id}`], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000,
     });
     return out.trim().split(/\s+/).filter(Boolean).length;
   } catch {

@@ -3,6 +3,7 @@
 import { openAt } from "../engine/links.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { chooseRoles, loadSettings } from "./file.mjs";
+import { checkInstances } from "./instances.mjs";
 import { CLIENTS, presetOf, roleErrors, ROLES } from "./roles.mjs";
 
 const S = Schema;
@@ -31,15 +32,19 @@ export const chosenIn = (own, { roles, planReviewers = [] }) => {
     chosen.errors.push(...roleErrors(`planReviewers[${i}]`, { ...chosen.roles.plan_reviewer, ...choice }));
   return { roles: chosen.roles, invalid: chosen.errors.length ? `The run's input: ${chosen.errors.join("; ")}.` : undefined };
 };
-const read = async ({ settings, ...input }) => {
+const read = async ({ settings, ...input }, sessions) => {
   const own = settings ?? await loadSettings();
   const { roles, invalid } = chosenIn(own, input);
   if (invalid) throw new Error(invalid);
+  if (sessions) {
+    const reviewers = (input.planReviewers ?? []).map((choice) => ({ ...roles.plan_reviewer, ...choice }));
+    await checkInstances(own.instances, [...Object.values(roles), ...reviewers]);
+  }
   return { ...own, roles };
 };
-// The first step of every run. Settings that cannot be used end it before any session.
-export const settingsOf = (input, run) => Effect.gen(function* () {
-  const settled = yield* step.try("settings", { returns: Settings, retry: READ_RETRY }, tryPromise(() => read(input)));
+// The first step of every run. Settings that cannot be used end it before any session. `sessions`: whether it starts one.
+export const settingsOf = (input, run, { sessions = true } = {}) => Effect.gen(function* () {
+  const settled = yield* step.try("settings", { returns: Settings, retry: READ_RETRY }, tryPromise(() => read(input, sessions)));
   if (settled.outcome === "failed") return yield* T3.stop(settled.reason);
   openAt(run.id, settled.value.url);
   return settled.value;

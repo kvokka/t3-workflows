@@ -22,8 +22,8 @@ const ready = (t) => {
     writeFileSync(path, text, { mode });
   };
   const at = (...parts) => join(dir, ...parts);
-  const shop = repo("shop", { files: { "t3.json": STAND, "engineering/platform.toml": mapOf("api"), "PRD.md": "# Shop\n" } });
-  const api = repo("api", { files: { "t3.json": GATE, ".engineering-principles.toml": CONNECTED, "mise.toml": '[env]\nCI_BUDGET_SECONDS = "90"\n' } });
+  const shop = repo("shop", { files: { "t3.json": STAND, "engineering/platform.toml": mapOf("api"), "PRD.md": "# Shop\n" }, origin: true });
+  const api = repo("api", { files: { "t3.json": GATE, ".engineering-principles.toml": CONNECTED, "mise.toml": '[env]\nCI_BUDGET_SECONDS = "90"\n' }, origin: true });
   write(at("bin/t3"), `#!/bin/sh
 test "$1 $2 $3 $5" = "thread list --project --json" && grep -qxF "$4" '${at("registered")}' && echo '[]' && exit
 echo "No project at $4" >&2; exit 1\n`, 0o755);
@@ -69,22 +69,27 @@ test("a platform that is ready passes for an epic and a program, and each line s
   assert.deepEqual([epic.ok["platform in T3"], epic.ok["api in T3"], epic.ok["api laws"]], ["registered", "registered", "connected to the platform"]);
   assert.match(epic.ok.laws, /accepts coder and utility/);
   assert.equal(epic.ok.GitHub, "o/shop, where gh may write");
+  assert.deepEqual([epic.ok["platform author"], epic.ok["api push"]], ["t <t@example.org>", "its origin lets Git push"]);
+  assert.match(epic.ok.programs, /git, t3, .*flock, timeout/);
   assert.equal(epic.ok["trusted users"], "owner, from engineering/trusted-users.toml");
   const program = check(["--workflow", "program", "--goal", "PRD.md"]);
   assert.deepEqual([program.status, program.note, program.fail], [0, {}, {}]);
   assert.deepEqual([program.ok.plan, program.ok.stand], ["the goal is PRD.md", "stack-up and stack-down"]);
 });
 
-test("a single repository passes for a review loop, which asks nothing of GitHub, also from a worktree of it", (t) => {
-  const { api, at, check } = ready(t);
+test("a review loop asks nothing of GitHub, and its check reads the checkout it is run in", (t) => {
+  const { api, at, check, commit } = ready(t);
   rmSync(at("bin/gh"));
   git(api, "worktree", "add", "-qb", "feature", at("feature"));
   for (const cwd of [api, at("feature")]) {
     const { status, ok, fail } = check([], { cwd });
     assert.deepEqual([status, fail], [0, {}]);
-    assert.ok(ok["platform commit"].endsWith(` in ${api}`));
-    assert.deepEqual(Object.keys(ok), ["settings", "platform commit", "platform CI", "platform in T3", "laws"]);
+    assert.ok(ok["platform commit"].endsWith(` in ${cwd}`));
+    assert.deepEqual(Object.keys(ok), ["settings", "programs", "platform commit", "platform CI", "platform author", "platform in T3", "laws"]);
   }
+  // The branch of the worktree has another gate than the main checkout.
+  commit(at("feature"), { "t3.json": '{"scripts":[]}' });
+  assert.deepEqual([api, at("feature")].map((cwd) => Object.keys(check([], { cwd }).fail)), [[], ["platform CI"]]);
 });
 
 test("a project that lacks things fails with a line for each and how to get it", (t) => {
@@ -92,19 +97,21 @@ test("a project that lacks things fails with a line for each and how to get it",
   commit(api, { "t3.json": '{"scripts":[]}' });
   write(at("registered"), `${shop}\n`);
   write(at("repository"), '{"nameWithOwner":"o/shop","viewerPermission":"READ"}');
-  write(at("trusted"), 'github = "owner"');
+  write(at("trusted"), 'GitHub = ["owner"]');
+  rmSync(`${api}.git`, { recursive: true });
   write(at("plugin/hooks/session/start.py"), "import sys\nsys.exit('unknown preset')\n");
   write(at(".config/t3-workflows/settings.toml"), 'language = "German"\n');
   const { status, fail, ok, note } = check(["--workflow", "epic"]);
   assert.equal(status, 1);
-  assert.deepEqual(Object.keys(fail), ["settings", "api CI", "api in T3", "laws"]);
+  assert.deepEqual(Object.keys(fail), ["settings", "api CI", "api in T3", "api laws", "laws"]);
   assert.match(fail.settings, /language belongs to owner: write it as owner\.language/);
   assert.match(fail["api CI"], /api\/t3\.json has no script named ci/);
   assert.ok(fail["api in T3"].endsWith(`register the project with: t3 project add '${api}'`));
   assert.match(fail.laws, /refuses a session with the preset coder.*unknown preset/);
   // An epic without an issue reaches no GitHub.
   assert.match(note.GitHub, /gh may not write to o\/shop.*one without does not/);
-  assert.match(note["trusted users"], /must be a list of usernames/);
+  assert.match(note["api push"], /Git cannot push from .*api to its origin: fatal: .*api\.git.*one without does not/);
+  assert.match(note["trusted users"], /unknown key GitHub/);
   assert.match(check(["--workflow", "program"]).fail.GitHub, /gh may not write to o\/shop$/);
   assert.ok(ok["platform CI"]);
 });
@@ -116,9 +123,10 @@ test("a member without a local copy, a base a repository lacks and a tool that i
   rmSync(api, { recursive: true });
   assert.match(check(["--workflow", "epic"]).fail.repositories, /Clone o\/api there/);
   mkdirSync(at("only-git"));
-  symlinkSync(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), at("only-git/git"));
+  for (const name of ["git", "sh"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(), at("only-git", name));
   const { status, fail, note } = check(["--workflow", "program"], { path: at("only-git") });
   assert.equal(status, 1);
+  assert.match(fail.programs, /^t3 is not on the PATH of the T3 server$/);
   assert.match(fail["platform in T3"], /^t3 is not on PATH/);
   assert.match(fail.GitHub, /^gh is not on PATH/);
   assert.match(note.laws, /not installed here/);

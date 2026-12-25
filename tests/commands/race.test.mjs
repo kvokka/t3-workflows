@@ -492,7 +492,8 @@ test("a stop reaches the successors dispatched while it ran, and one dispatched 
     const history = replay();
     await assert.rejects(history.run(program.body(input, { id: "next" })), /stopped the program before milestone 2/);
     assert.deepEqual([...history.journal.keys()], ["settings", "handoff"]);
-    T3.step = fakeStep((name, _, effect) => name === "headline" ? Effect.fail(Error("reached planning")) : effect);
+    T3.step = fakeStep((name, _, effect) => name === "host" ? Effect.succeed({ outcome: "done", value: "ready" })
+      : name === "headline" ? Effect.fail(Error("reached planning")) : effect);
     await assert.rejects(program.body({ ...input, chain: { ...input.chain, first: "ff22" } }, { id: "restart" }).run(), /reached planning/);
   }
 });

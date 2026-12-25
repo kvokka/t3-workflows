@@ -85,7 +85,7 @@ export default workflow(
         !isCommand(String(sent.comment.body))
       )
         return yield* skip("no command");
-      const settings = yield* settingsOf({}, run);
+      const settings = yield* settingsOf({}, run, { sessions: false });
       const project = settings.commands.repositories[String(sent.repository?.full_name).toLowerCase()];
       if (!project) return yield* skip("commands.repositories of the settings names no checkout for this repository");
       // The request only says where to look: who wrote what is GitHub's word, so a request made up by someone who has
