@@ -3,9 +3,9 @@
 import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
-import { epicIssue } from "./markers.mjs";
+import { epicIssue, markerLines } from "./markers.mjs";
 import { begunAmong, begunIssue, beginIssue, endBeginning, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
-import { beginningLine, withoutBeginning } from "./proven.mjs";
+import { beginningLine, createdText, CREATION, digestOf, newestOf, withoutBeginning } from "./proven.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -39,6 +39,7 @@ export const untrusted = ({ url, by }) =>
 // The issue of the repository of `cwd` that a run made under `mark`, by the rules of proven.mjs. T3's store knows its
 // address, also when people changed the text. Otherwise its absence allows the caller to open one, so only the whole list
 // may say so: a search lags behind, and the newest page can be full of others' issues.
+// `{ issue }`, with `created` for one whose creation lost its reply, else `{ after }` or `{ unsure }` (`pendingIssue`).
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url title body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
@@ -52,29 +53,35 @@ export const lookForIssue = (cwd, mark, identity) =>
     }
     const seen = new Set();
     const issues = [];
+    let after = 0;
     for (let cursor; ;) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUES}`, "-F", "owner={owner}", "-F", "name={repo}",
         ...(cursor ? ["-f", `cursor=${cursor}`] : []));
       const { nodes, pageInfo } = data.repository.issues;
       const issue = yield* madeAmong(nodes, mark, identity);
       if (issue) return { issue };
+      after = Math.max(after, newestOf(nodes));
       issues.push(...nodes.filter(({ viewerDidAuthor }) => viewerDidAuthor));
       if (!pageInfo.hasNextPage) break;
       cursor = pageInfo.endCursor;
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
       seen.add(cursor);
     }
-    return yield* begunAmong(issues, target, mark);
+    const read = (url) => Effect.map(resource(cwd, CREATION, url), createdText);
+    return { after, ...(yield* begunAmong(issues, target, mark, identity, read)) };
   });
-export const foundIssue = (...args) => Effect.flatMap(lookForIssue(...args), ({ issue, unsure }) => unsure ? Effect.fail(new Error(unsure)) : Effect.succeed(issue));
-// The issue a run made under `mark`, or a new one.
+const surely = (...args) => Effect.flatMap(lookForIssue(...args), (found) => found.unsure ? Effect.fail(new Error(found.unsure)) : Effect.succeed(found));
+export const foundIssue = (...args) => Effect.map(surely(...args), ({ issue }) => issue);
+// The issue a run made under `mark`, or a new one. `fresh`: it was created with this very text, by this call or by one whose
+// reply is lost, so what else it says by now comes from people.
 const issueUnder = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
-    const found = yield* foundIssue(cwd, mark, yield* identityOf(run));
-    if (found) return found;
-    const word = yield* beginIssue((yield* originOf(cwd)).target, mark);
+    const { issue, created, after } = yield* surely(cwd, mark, yield* identityOf(run));
+    if (issue && created === undefined) return issue;
+    const { word } = yield* beginIssue((yield* originOf(cwd)).target, mark, after);
     const text = marked(body, `${beginningLine(word)}\n${mark}`);
-    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), title, body: text, viewerDidAuthor: true };
+    if (issue) return { ...issue, fresh: digestOf(created.trimEnd()) === digestOf(text.trimEnd()) };
+    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), fresh: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
 // issue gets it with an edit, which also takes out the word it was created with.
@@ -86,15 +93,18 @@ const written = (run, cwd, held, mark, title, text) =>
     yield* endBeginning(held.url, mark);
     return { ...held, title, body, mark };
   });
+// The same with the title and the text that the issue at `url` has now, and with its marker again where people took it out.
+const kept = (run, cwd, url, mark) =>
+  Effect.gen(function* () {
+    const begun = yield* begunIssue((yield* originOf(cwd)).target, mark);
+    const now = yield* resource(cwd, ISSUE, url);
+    const text = begun ? withoutBeginning(now.body, begun.word) : now.body;
+    return yield* written(run, cwd, now, mark, now.title, markerLines(text).includes(mark) ? text : marked(text.trimEnd(), mark));
+  });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
 // and text stays.
 export const ownIssue = (run, cwd, mark, title, body) =>
-  Effect.gen(function* () {
-    const { url } = yield* issueUnder(run, cwd, mark, title, body);
-    const word = yield* begunIssue((yield* originOf(cwd)).target, mark);
-    const now = yield* resource(cwd, ISSUE, url);
-    return yield* written(run, cwd, now, mark, now.title, word ? withoutBeginning(now.body, word) : now.body);
-  });
+  Effect.flatMap(issueUnder(run, cwd, mark, title, body), ({ url }) => kept(run, cwd, url, mark));
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
 // `comments`: with the first page of the comments of each, which holds the records of a milestone. `links`: with the
@@ -137,7 +147,8 @@ const ATTACH = `mutation($parent: ID!, $child: ID!) {
   addSubIssue(input: {issueId: $parent, subIssueId: $child, replaceParent: false}) { issue { id } }
 }`;
 // An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization. There is one per
-// marker, its title and body brought up to date (a milestone planned again keeps its issue). Gives its address.
+// marker, its title and body brought up to date (a milestone planned again keeps its issue). What people changed in a new
+// one meanwhile stays. Gives its address.
 export const subIssue = (run, cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
     const held = yield* issueUnder(run, cwd, mark, title.slice(0, 200), body);
@@ -154,7 +165,8 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
     }
-    return (yield* written(run, cwd, held, mark, title.slice(0, 200), marked(body, mark))).url;
+    yield* held.fresh ? kept(run, cwd, url, mark) : written(run, cwd, held, mark, title.slice(0, 200), marked(body, mark));
+    return url;
   });
 
 // `issue` is blocked by `blockers`; GitHub refuses one it holds already. How many were added.
@@ -168,17 +180,27 @@ export const blockedBy = (cwd, issue, blockers) =>
 
 // An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned". A
 // repeated step closes no issue that a person opened again since the comment. An epic closes issues of other repositories.
-const STATE = `query($url: URI!) { resource(url: $url) { ... on Issue { state timelineItems(last: 100, itemTypes: [ISSUE_COMMENT, REOPENED_EVENT]) {
-  nodes { __typename ... on IssueComment { url } } } } } }`;
-const reopenedSince = ({ timelineItems: { nodes } }, comment) =>
-  nodes.slice(nodes.findIndex(({ url }) => url === comment) + 1).some(({ __typename }) => __typename === "ReopenedEvent");
+const STATE = `query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { state timelineItems(last: 100, before: $cursor, itemTypes: [ISSUE_COMMENT, REOPENED_EVENT]) {
+  nodes { __typename ... on IssueComment { url } } pageInfo { hasPreviousPage startCursor } } } } }`;
+// Whether the close after the comment `said` is still due. The events are read back from the newest one to that comment,
+// however many came since.
+const dueSince = (cwd, issue, said) =>
+  Effect.gen(function* () {
+    for (let cursor; ;) {
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`, ...(cursor ? ["-f", `cursor=${cursor}`] : []));
+      const { state, timelineItems: { nodes, pageInfo } } = data.resource;
+      if (state === "CLOSED") return false;
+      const event = nodes.findLast((node) => node?.__typename === "ReopenedEvent" || node?.url === said);
+      if (event) return event.url === said;
+      if (!pageInfo.hasPreviousPage || !pageInfo.startCursor || pageInfo.startCursor === cursor)
+        return yield* Effect.fail(new Error(`GitHub does not show ${said} in the history of ${issue}, so nobody can tell whether a person opened the issue again. It stays open. Close it if its work is done, then resume the run`));
+      cursor = pageInfo.startCursor;
+    }
+  });
 export const close = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
     const said = yield* commented(run, cwd, issue, mark);
-    if (said) {
-      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`);
-      if (data.resource.state === "CLOSED" || reopenedSince(data.resource, said)) return said;
-    }
+    if (said && !(yield* dueSince(cwd, issue, said))) return said;
     const told = said ?? (yield* comment(run, cwd, issue, mark, body));
     yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return told;

@@ -60,28 +60,95 @@ test("an issue is known as a run's by its address and its marker: a copy proves 
   await assert.rejects(foundIssue(cwd, task, null).run(), (cause) => [real, copy.url].every((address) => cause.message.includes(address)));
 });
 
-test("an issue whose creation lost its reply is known by the word sent with it, and a marker copied into an older one takes nothing", async () => {
+// `shop` with the issue 2 of somebody else and, once `start` lost the reply to its creation, the run's own issue 3. A later
+// `start` answers as GitHub does.
+const cutOff = async (open = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run()) => {
+  records.clear();
   const hub = shop();
   keepSettings("run", "/keys/ours");
   const other = hub.issue(`${hub.url}/issues/2`, { title: "Mine", body: "Untouched", viewerDidAuthor: true, forged: true });
-  const start = () => subIssue("run", cwd, url, task, "Work", "Build it").run();
+  const { on } = hub;
   hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
-  await assert.rejects(start(), /reply lost/);
-  const real = hub.issues.get(`${hub.url}/issues/3`);
-  other.body += `\n\n${real.body.split("\n").at(-1)}`;
-  const before = structuredClone([...hub.issues]);
-  hub.on = null;
-  // The one with the word could itself be a copy of the other by now, so a person has to look.
-  await assert.rejects(start(), (cause) => [real.url, other.url].every((address) => cause.message.includes(address)));
-  assert.deepEqual([...hub.issues], before);
-  other.body = "Untouched";
+  await assert.rejects(open(), /reply lost/);
+  hub.on = on;
+  return { hub, other, real: hub.issues.get(`${hub.url}/issues/3`), start: open };
+};
+const signed = (text) => new RegExp(`^<!-- proof \\S+ -->\n${text}\n\n<!-- t3 epic abc api -->$`);
+
+test("an issue whose creation lost its reply is known by the text it was created with, whatever people made of it, of others and of copies since", async () => {
+  const lines = ({ body }) => body.split("\n").slice(-2).join("\n");
+  for (const [what, change, text] of [
+    ["nothing changed", () => {}, "Build it"],
+    ["an older issue got the marker", ({ hub, other }) => hub.rewrite(other.url, `Untouched\n\n${task}`), "Build it"],
+    ["an older issue got both lines", ({ hub, other, real }) => hub.rewrite(other.url, `Untouched\n\n${lines(real)}`), "Build it"],
+    ["a copy", ({ copy }) => copy(), "Build it"],
+    ["rewritten", ({ hub, real }) => hub.rewrite(real.url, "Updated by the owner"), "Updated by the owner"],
+    ["rewritten beside a copy", ({ hub, real, copy }) => { copy(); hub.rewrite(real.url, "Updated by the owner"); }, "Updated by the owner"],
+    ["rewritten around the lines", ({ hub, real, copy }) => { copy(); hub.rewrite(real.url, `Built\n\n${lines(real)}`); }, "Built"],
+    ["the marker cut out, the lines moved to an older issue", ({ hub, other, real }) => { hub.rewrite(other.url, lines(real)); hub.rewrite(real.url, real.body.replace(`\n${task}`, "")); }, "Build it"],
+  ]) {
+    const scene = await cutOff();
+    const { hub, other, real, start } = scene;
+    const copy = () => hub.issue(`${hub.url}/issues/4`, { title: "Work", body: real.body, viewerDidAuthor: true, forged: true });
+    change({ ...scene, copy });
+    const others = () => structuredClone([...hub.issues.values()].filter((issue) => ![url, real.url].includes(issue.url)));
+    const before = others();
+    assert.equal(await start(), real.url, what);
+    assert.deepEqual([others(), real.parent, real.title], [before, url, "Work"], what);
+    assert.match(real.body, signed(text), what);
+    assert.deepEqual([...records.keys()].filter((key) => key.startsWith("issue-beginnings/")), [], what);
+    loseRecords();
+    for (const issue of hub.issues.values()) assert.equal(await madeAs(issue.url, issue, "/keys/ours").run(), issue === real ? task : "", `${what}: ${issue.url}`);
+    assert.ok(!hub.issues.has(`${hub.url}/issues/5`) && other.parent === null, what);
+  }
+});
+
+test("a program's own issue is found in the same way, and a task planned anew meanwhile gets its new text", async () => {
+  const own = await cutOff(() => ownIssue("run", cwd, task, "Work", "Body").run());
+  own.hub.issue(`${own.hub.url}/issues/4`, { body: own.real.body, viewerDidAuthor: true, forged: true });
+  own.hub.rewrite(own.real.url, "Updated by the owner");
+  assert.equal((await own.start()).url, own.real.url);
+  assert.match(own.real.body, signed("Updated by the owner"));
+  const { real, start } = await cutOff();
+  assert.equal(await start("Build another one"), real.url);
+  assert.match(real.body, signed("Build another one"));
+});
+
+test("where GitHub no longer shows the first text of an issue that could be the run's, nothing is opened or changed until a person decides", async () => {
+  const { hub, real, start } = await cutOff();
+  hub.rewrite(real.url, "Updated by the owner");
+  const text = real.created;
+  // The history of the real one lost its beginning, once alone and once beside a copy.
+  for (const copies of [0, 1]) {
+    if (copies) hub.issue(`${hub.url}/issues/4`, { body: text, viewerDidAuthor: true, forged: true });
+    for (const lost of [{ created: null }, { cut: true }]) {
+      Object.assign(real, { created: text, cut: false }, lost);
+      const before = structuredClone([...hub.issues]);
+      await assert.rejects(start(), /cannot tell whether a run made \S+\/issues\/3 under the hidden line <!-- t3 epic abc api -->.*t3 workflow store delete 'issue-beginnings\/[^' ]+'/);
+      assert.deepEqual([...hub.issues], before);
+    }
+  }
+  Object.assign(real, { created: text, cut: false });
+  // One that is newer than the run's, or of another task, can't be the one it looks for.
+  hub.issue(`${hub.url}/issues/5`, { body: "Mine", viewerDidAuthor: true, forged: true, created: null, lastEditedAt: "now" });
   assert.equal(await start(), real.url);
-  assert.deepEqual([other.title, other.body, other.parent], ["Mine", "Untouched", null]);
-  assert.deepEqual([real.parent, hub.issues.size], [url, 3]);
-  assert.match(real.body, /^<!-- proof \S+ -->\nBuild it\n\n<!-- t3 epic abc api -->$/);
-  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("issue-beginnings/")), []);
-  loseRecords();
-  assert.deepEqual([await madeAs(real.url, real, "/keys/ours").run(), await madeAs(other.url, other, "/keys/ours").run()], [task, ""]);
+  const next = await cutOff();
+  next.hub.on = (args, go) => args[1] === "create" ? refused("request lost") : go();
+  const web = marker("epic", "abc", "web");
+  const open = () => subIssue("run", cwd, url, web, "Work", "Show it").run();
+  await assert.rejects(open(), /request lost/);
+  next.hub.on = null;
+  await next.start(); // which edits its own issue
+  Object.assign(next.real, { created: null });
+  assert.equal(await open(), `${next.hub.url}/issues/4`);
+  // The command from the message lets the run open one.
+  const last = await cutOff();
+  last.hub.rewrite(last.real.url, "Mine");
+  last.real.created = null;
+  const [, key] = await last.start().then(assert.fail, ({ message }) => /delete '([^']+)'/.exec(message));
+  assert.ok(records.delete(key));
+  assert.equal(await last.start(), `${last.hub.url}/issues/4`);
+  assert.deepEqual([last.real.body, last.real.parent], ["Mine", null]);
 });
 
 test("where an issue only claims to be a run's, nothing is opened or changed until a person has looked at it", async () => {
@@ -96,54 +163,13 @@ test("where an issue only claims to be a run's, nothing is opened or changed unt
       await assert.rejects(start(), /request lost/);
       hub.on = null;
     }
-    other.body += `\n\n${task}`;
+    hub.rewrite(other.url, `Untouched\n\n${task}`);
     const before = structuredClone([...hub.issues]);
     await assert.rejects(start(), /cannot prove which issue a run made under the hidden line <!-- t3 epic abc api -->\. It stands in \S+\/issues\/2\. Nothing was opened or changed\. Take that line/);
     assert.deepEqual([...hub.issues], before);
-    other.body = "Untouched";
+    hub.rewrite(other.url, "Untouched");
     assert.equal(await start(), `${hub.url}/issues/3`);
     assert.equal(other.parent, null);
-  }
-  // A copy of the whole text, the word of the creation included, leaves both alone.
-  records.clear();
-  const hub = shop();
-  hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
-  await assert.rejects(ownIssue("run", cwd, task, "Work", "Body").run(), /reply lost/);
-  hub.on = null;
-  const real = hub.issues.get(`${hub.url}/issues/2`);
-  const copy = hub.issue(`${hub.url}/issues/3`, { body: real.body, viewerDidAuthor: true, forged: true });
-  await assert.rejects(ownIssue("run", cwd, task, "Work", "Body").run(), (cause) => [real.url, copy.url].every((address) => cause.message.includes(address)));
-  copy.body = "Mine";
-  const { url: found, body } = await ownIssue("run", cwd, task, "Work", "Body").run();
-  assert.deepEqual([found, body, real.body], [real.url, `Body\n\n${task}`, `Body\n\n${task}`]);
-});
-
-test("the word of a creation counts in the text an issue was created with alone: moved into another one, it leaves both to a person", async () => {
-  const hub = shop();
-  keepSettings("run", "/keys/ours");
-  const other = hub.issue(`${hub.url}/issues/2`, { title: "Mine", body: "Untouched", viewerDidAuthor: true, forged: true });
-  const start = () => subIssue("run", cwd, url, task, "Work", "Build it").run();
-  hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
-  await assert.rejects(start(), /reply lost/);
-  hub.on = null;
-  const real = hub.issues.get(`${hub.url}/issues/3`);
-  const [word] = real.body.match(/^<!-- begun .*$/m);
-  const edit = (issue, body) => Object.assign(issue, { body, lastEditedAt: "2025-01-01T00:00:05Z" });
-  // An issue opened with the whole text of the real one, which somebody edited then: with its lines and without them.
-  for (const ours of [`Built\n\n${word}\n${task}`, `Built\n\n${task}`]) {
-    Object.assign(other, { body: real.body, lastEditedAt: null });
-    const { body } = real;
-    edit(real, ours);
-    await assert.rejects(start(), (cause) => [real.url, other.url].every((address) => cause.message.includes(address)));
-    Object.assign(real, { body, lastEditedAt: null });
-  }
-  // The word alone, the word with the marker, and both still in the real one that somebody also edited.
-  for (const [theirs, ours] of [[word, `Build it\n\n${task}`], [`${word}\n${task}`, "Build it"], [`${word}\n${task}`, `Built\n\n${word}\n${task}`]]) {
-    edit(other, `Untouched\n\n${theirs}`);
-    edit(real, ours);
-    const before = structuredClone([...hub.issues]);
-    await assert.rejects(start(), /cannot prove which issue a run made/);
-    assert.deepEqual([[...hub.issues], records.has(recordsKey(other.url))], [before, false]);
   }
 });
 
@@ -155,12 +181,14 @@ test("what a person writes right after an issue was opened stays, also a line th
     hub.on = (args, go) => {
       const answer = go();
       const issue = hub.issues.get(answer);
-      if (args[1] === "create") Object.assign(issue, { title: "Shop, first version", body: `For the fair.\n<!-- begun example -->\n${issue.body}` });
+      if (args[1] === "create") hub.rewrite(answer, `For the fair.\n<!-- begun example -->\n${issue.body}`).title = "Shop, first version";
       return answer;
     };
     const { url: made, title } = await ownIssue("run", cwd, task, "Work", "Body").run();
+    const under = await subIssue("run", cwd, url, marker("epic", "abc", "web"), "Work", "Body").run();
     assert.equal(title, "Shop, first version");
-    assert.deepEqual([hub.issues.get(made).title, hub.issues.get(made).body.replace(/^<!-- proof \S+ -->\n/, "")], [title, `For the fair.\n<!-- begun example -->\nBody\n\n${task}`]);
+    for (const [address, mark] of [[made, task], [under, marker("epic", "abc", "web")]])
+      assert.deepEqual([hub.issues.get(address).title, hub.issues.get(address).body.replace(/^<!-- proof \S+ -->\n/, "")], [title, `For the fair.\n<!-- begun example -->\nBody\n\n${mark}`]);
   }
 });
 
@@ -185,6 +213,38 @@ test("a close repeated after a lost reply leaves an issue alone that a person ha
   hub.on = null;
   await later();
   assert.deepEqual([closes(), issue.state, issue.comments.length], [3, "CLOSED", 2]);
+});
+
+test("a close repeated after any number of later comments looks back to its own one, and closes nothing where GitHub does not show it", async () => {
+  const done = marker("epic", "abc", "end", "passed");
+  const closed = (hub) => hub.calls.filter((line) => line.startsWith("issue close")).length;
+  for (const later of [0, 98, 99, 100, 101, 250])
+    for (const lost of ["reply", "request"]) {
+      records.clear();
+      const hub = shop();
+      const { on } = hub;
+      hub.comment(url, "Before", { author: { login: "owner" }, viewerDidAuthor: false });
+      hub.on = (args, go) => args[1] === "close" ? (lost === "reply" && go(), refused("offline")) : go();
+      const finish = () => close("run", cwd, url, done, "Done", "completed").run();
+      await assert.rejects(finish(), /offline/);
+      const [, said] = hub.issues.get(url).comments;
+      if (lost === "reply") hub.reopen(url);
+      for (let n = 0; n < later; n++) hub.comment(url, `Later ${n}`, { author: { login: "owner" }, viewerDidAuthor: false });
+      // A page that cannot be read, and a history without that comment, decide nothing.
+      const pages = Math.ceil((later + 1) / 100);
+      for (const broken of lost === "reply" ? [] : [pages, "gone"]) {
+        const { events } = hub.issues.get(url);
+        let page = 0;
+        hub.on = (args, go) => args.join(" ").includes("REOPENED_EVENT") && ++page === broken ? refused("HTTP 502") : on(args, go);
+        if (broken === "gone") hub.issues.get(url).events = events.filter((event) => event.url !== said.url);
+        await assert.rejects(finish(), broken === "gone" ? /does not show \S+#issuecomment-2 in the history of .* It stays open/ : /HTTP 502/);
+        hub.issues.get(url).events = events;
+        assert.deepEqual([closed(hub), hub.issues.get(url).state], [1, "OPEN"], `${later} later, ${broken}`);
+      }
+      hub.on = on;
+      assert.equal(await finish(), said.url);
+      assert.deepEqual([closed(hub), hub.issues.get(url).state], lost === "reply" ? [1, "OPEN"] : [2, "CLOSED"], `${later} later, ${lost} lost`);
+    }
 });
 
 test("the task of an epic in another repository closes also when its first close got lost", async () => {

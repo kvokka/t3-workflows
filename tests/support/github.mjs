@@ -30,8 +30,9 @@ const pushed = (cwd, branch) => {
 //   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one. Under the workflow's account
 //   a run of this T3 made it by default, and with `forged: true` somebody else. `written`: every comment, in order.
 //   `edits` of an issue or a comment and `renames` of an issue name who changed it, oldest first, null for
-//   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history. `reopen(url)` opens a
-//   closed one again.
+//   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history. `created`: the text of an
+//   issue at first, null once GitHub no longer shows it. `rewrite(url, body)` edits its text as a person does, and
+//   `reopen(url)` opens a closed one again.
 // - `pulls`: the pull requests, as GitHub's GraphQL shows them. `statuses`: the repository's `{ id, name }`.
 // - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
 // - `calls`: every call, its arguments joined by a space.
@@ -43,7 +44,7 @@ export const fakeGitHub = (url) => {
   const next = () => hub.issues.size + hub.pulls.length + 1;
   hub.issue = (address, { forged, ...fields } = {}) => {
     const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [],
-      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], events: [], ...fields };
+      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], events: [], created: fields.body ?? "", ...fields };
     hub.issues.set(address, issue);
     if (issue.viewerDidAuthor && !forged && markerLine(issue.body)) vouchIssue(address, markerLine(issue.body));
     return issue;
@@ -58,6 +59,7 @@ export const fakeGitHub = (url) => {
     hub.written.push(comment);
     return comment;
   };
+  hub.rewrite = (address, body) => Object.assign(at(address), { body, lastEditedAt: "2025-01-01T00:00:05Z" });
   // A person opens a closed issue again.
   hub.reopen = (address) => {
     Object.assign(at(address), { state: "OPEN", stateReason: "REOPENED" }).events.push({ __typename: "ReopenedEvent" });
@@ -66,17 +68,19 @@ export const fakeGitHub = (url) => {
   const parts = (address) => [...hub.issues.values()].filter((issue) => issue.parent === address);
   const plain = ({ id, url, title, body, viewerDidAuthor, lastEditedAt, state, stateReason }) => ({ id, url, title, body, viewerDidAuthor, lastEditedAt, state, stateReason });
   const person = (login) => login && { login };
-  // As on GitHub, the history begins with the author's own text once somebody edited it.
-  const history = ({ author, lastEditedAt, edits, cut = false }) => {
+  // As on GitHub, the history gives the newest edit first and the author's own text last, once somebody edited it.
+  const history = ({ author, lastEditedAt, edits, created = null, cut = false }) => {
     const editors = edits.length ? edits : lastEditedAt ? [author?.login] : [];
-    const nodes = editors.length ? [{ editor: author }, ...editors.map((login) => ({ editor: person(login) }))] : [];
-    return { author, lastEditedAt, editor: person(editors.at(-1)) ?? null, userContentEdits: { totalCount: nodes.length, nodes: cut ? nodes.slice(-1) : nodes, pageInfo: { hasNextPage: cut } } };
+    const nodes = editors.length ? [...editors.toReversed().map((login) => ({ editor: person(login) })), { editor: author, diff: created }] : [];
+    return { author, lastEditedAt, editor: person(editors.at(-1)) ?? null, includesCreatedEdit: nodes.length > 0 && !cut,
+      userContentEdits: { totalCount: nodes.length, nodes: cut ? nodes.slice(0, 1) : nodes, pageInfo: { hasNextPage: cut } } };
   };
   const shown = ({ edits: _, cut: __, ...comment }) => comment;
   const part = (issue) => ({ ...plain(issue), subIssues: { nodes: parts(issue.url).map(plain) },
     comments: { nodes: issue.comments.slice(0, 100).map(shown), pageInfo: { hasNextPage: issue.comments.length > 100 } } });
+  const above = ({ parent }) => parent && { url: parent, parent: above(at(parent)) };
   const whole = (issue) => ({
-    ...plain(issue), ...history(issue),
+    ...plain(issue), ...history(issue), parent: above(issue),
     timelineItems: { nodes: issue.renames.map((login) => ({ actor: person(login) })), pageInfo: { hasNextPage: false } },
     issueType: issue.type ? { name: issue.type } : null, status: issue.status ? { id: issue.status } : null,
     repository: { planningStatuses: { nodes: hub.statuses } },
@@ -113,11 +117,18 @@ export const fakeGitHub = (url) => {
       return { data: { setIssueStatus: { clientMutationId: null } } };
     }
     if (query.includes("REOPENED_EVENT")) {
+      // The last 100 events, or those before the cursor.
       const { state, events } = at(variable(args, "url"));
-      return { data: { resource: { state, timelineItems: { nodes: events } } } };
+      const end = Number(variable(args, "cursor") ?? events.length);
+      const start = Math.max(0, end - 100);
+      return { data: { resource: { state, timelineItems: { nodes: events.slice(start, end), pageInfo: { hasPreviousPage: start > 0, startCursor: String(start) } } } } };
     }
     if (query.includes("issues(first:")) return { data: { repository: { issues: page(variable(args, "cursor")) } } };
-    return { data: { resource: whole(at(variable(args, "url"))) } };
+    const issue = whole(at(variable(args, "url")));
+    if (query.includes("userContentEdits(last: 1)")) issue.userContentEdits.nodes = issue.userContentEdits.nodes.slice(-1);
+    // GitHub gives the fields that a query names and no others.
+    const named = new Set(query.replaceAll(/\$\w+|\w+:/g, "").match(/\w+/g));
+    return { data: { resource: Object.fromEntries(Object.entries(issue).filter(([field]) => named.has(field))) } };
   };
   // The list of issues, the newest first and at most 100 to a page.
   const page = (cursor = "0") => {

@@ -13,7 +13,7 @@ beforeEach(() => records.clear());
 
 // A `gh` of a program's issue with `held` sub-issues, u1 the first, in a repository whose issue for milestone 1 is
 // `found`. One reaction has an error and a comment changes during the same request.
-const cwd = "/o/shop";
+const cwd = "/o/shop", fresh = "https://github.com/o/shop/issues/102";
 let held, found;
 const row = (id, body = "read") => ({ reaction: { content: "EYES" }, subject: { id, body } });
 commands.gh = (args) => {
@@ -23,8 +23,9 @@ commands.gh = (args) => {
     const nodes = [{ viewerDidAuthor: true, url: found, title: "t", body: "<!-- t3 program abc m1 -->" }];
     return { data: { repository: { issues: { nodes, pageInfo: { hasNextPage: false } } } } };
   }
-  if (a.startsWith("issue create")) return "new";
-  if (a.startsWith("issue edit new")) return "";
+  if (a.startsWith("issue create")) return fresh;
+  if (a.includes(`url=${fresh}`)) return { data: { resource: { url: fresh, title: "t", body: "" } } };
+  if (a.startsWith(`issue edit ${fresh}`)) return "";
   if (a.includes("--json parent")) return { parent: { url: "program" } };
   if (a.includes("id0=offline")) return refused("", "Bad Gateway");
   if (a.includes("addReaction")) return refused("", JSON.stringify({
@@ -38,7 +39,7 @@ const made = (sub, n, at = "u1") => {
 };
 
 test("a new milestone gets an issue only while the program's issue holds fewer sub-issues than GitHub takes", async () => {
-  assert.equal(await made(99, 2), "new");
+  assert.equal(await made(99, 2), fresh);
   assert.equal(await made(100, 2), null);
 });
 

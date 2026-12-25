@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { loseRecords, signedBody, signedIssue } from "../support/records.mjs";
+import { loseRecords, signedBody, signedIssue, vouchIssue } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
@@ -112,7 +112,7 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   await assert.rejects(look({ issue: "https://github.com/o/api/issues/1" }), /is no issue of o\/shop, the origin of/);
 });
 
-test("the look and the run find a program's issue by the same rule: by the word of a creation without a reply, and with a claim alone both refuse", async (t) => {
+test("the look and the run find a program's issue by the same rule: by the first text after a creation without a reply, and with a claim alone or a text that is gone both refuse", async (t) => {
   const { hub, look, shop } = product(t);
   const { on } = hub;
   const mark = "<!-- t3 program p -->";
@@ -128,10 +128,18 @@ test("the look and the run find a program's issue by the same rule: by the word 
   hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
   await assert.rejects(ownIssue("run", shop, mark, "Shop", "A program").run(), /reply lost/);
   hub.on = on;
-  assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/3");
-  // A second one, with the marker anywhere in its text, leaves the choice to a person.
-  claim.body = `${mark}\n\nMine`;
-  assert.match((await both()).reason.message, /It stands in \S+\/issues\/3 and \S+\/issues\/2/);
+  const own = "https://github.com/o/shop/issues/3";
+  assert.equal((await both()).value.issue, own);
+  // Also beside an older issue that got the marker since, beside a copy, and once people rewrote it.
+  hub.rewrite(claim.url, `${mark}\n\nMine`);
+  hub.issue("https://github.com/o/shop/issues/4", { body: hub.issues.get(own).body, viewerDidAuthor: true, forged: true });
+  hub.rewrite(own, "Updated by the owner");
+  assert.equal((await both()).value.issue, own);
+  hub.issues.get(own).created = null;
+  assert.match((await both()).reason.message, /cannot tell whether a run made \S+\/issues\/3 under .*t3 workflow store delete/);
+  // One that a run made under another marker is out of the question.
+  vouchIssue(own, "<!-- t3 program q -->");
+  assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/4");
 });
 
 test("a history that a run would refuse is refused here with the same words", async (t) => {

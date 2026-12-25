@@ -3,7 +3,9 @@
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
-import { accountOf, beginningAt, claiming, issueMade, markOf, pendingIssue, RECORDS, recordsKey } from "../github/proven.mjs";
+import {
+  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, pendingIssue, RECORDS, recordsKey,
+} from "../github/proven.mjs";
 import { ghRepoOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";
@@ -41,9 +43,14 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const known = issueMade(stored, env.GH_REPO, mark);
   if (known) return known;
   const issues = await nodesOf(env, project, ISSUES, ["-F", "owner={owner}", "-F", "name={repo}"], (data) => data.repository?.issues);
-  for (const issue of claiming(issues, mark)) if (await markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify) === mark) return issue.url;
+  const markIn = (issue) => markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify);
+  for (const issue of claiming(issues, mark)) if (await markIn(issue) === mark) return issue.url;
   const at = beginningAt(env.GH_REPO, mark);
-  const { issue, unsure } = pendingIssue(issues, mark, (await storeOf(project, at)).get(at));
+  const begun = (await storeOf(project, at)).get(at);
+  const first = new Map();
+  for (const issue of editedSince(issues, begun)) first.set(issue.url, await markIn(issue) ? ""
+    : createdText((await read("gh", ["api", "graphql", "-f", `query=${CREATION}`, "-f", `url=${issue.url}`], { cwd: project, env })).data.resource));
+  const { issue, unsure } = pendingIssue(issues, mark, begun, first);
   if (unsure) throw new Error(unsure);
   if (!issue) throw new Error(`no issue in ${repository} names the program ${id} as its own. Give the address of its issue with --issue`);
   return issue.url;

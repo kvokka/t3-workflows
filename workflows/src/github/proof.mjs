@@ -5,8 +5,8 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, issueClaim, issueMade, markOf, pendingIssue, proofLine, provenAmong, RECORDS,
-  recordsKey, signatureOf,
+  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issueMade, markOf, pendingIssue, proofLine,
+  provenAmong, RECORDS, recordsKey, signatureOf,
 } from "./proven.mjs";
 
 const S = Schema;
@@ -25,14 +25,16 @@ export const vouchedFor = (run, issue, text) => Effect.gen(function* () {
   yield* note(issue, (held) => held.digests.includes(digest) ? held : { ...held, digests: [...held.digests, digest] });
   return body;
 });
-// The word of the creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one.
-export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), S.String).get, Option.getOrNull);
-export const beginIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), S.String)
-  .update((word) => Option.getOrNull(word) ?? randomUUID()), Option.getOrNull);
+// The creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one there. One
+// that is under way stays as it is. `after`: the number of the newest issue there.
+const Beginning = S.Struct({ word: S.String, after: S.Number });
+export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning).get, Option.getOrNull);
+export const beginIssue = (target, mark, after) => Effect.map(T3.store.entry(beginningAt(target, mark), Beginning)
+  .update((begun) => Option.getOrNull(begun) ?? { word: randomUUID(), after }), Option.getOrNull);
 // A run made `issue` under `mark`, or found it as its own.
 export const noteIssue = (issue, mark) => note(issue, (known) => ({ ...known, mark }));
 // The word of its creation is out of its text.
-export const endBeginning = (issue, mark) => T3.store.entry(beginningOf(issue, mark), S.String).delete;
+export const endBeginning = (issue, mark) => T3.store.entry(beginningOf(issue, mark), Beginning).delete;
 // `text` as the body of that issue, whose body is `held` now. The signature there stays when it holds, or when this run has
 // no key to tell.
 export const signedIssue = (run, issue, held, text, mark) => Effect.gen(function* () {
@@ -46,9 +48,6 @@ export const signedIssue = (run, issue, held, text, mark) => Effect.gen(function
 export const madeUnder = (target, mark) => Effect.map(T3.store.entries(RECORDS, Written), (all) =>
   issueMade(all.map(({ key, value }) => [key, value]), target, mark));
 
-// `pendingIssue` by what this T3 knows.
-export const begunAmong = (issues, target, mark) => Effect.map(begunIssue(target, mark), (word) => pendingIssue(issues, mark, word));
-
 // The rule with what this T3 knows. `identity`: the key to check signatures with, null for none.
 const known = (rule) => (issue, given, identity) => Effect.flatMap(writtenOn(issue), (held) =>
   tryPromise(() => rule(issue, given, held, identity && verifier(identity))));
@@ -58,4 +57,11 @@ export const madeAs = known(markOf);
 // The issue among `issues` that a run is known to have made under `mark`, undefined without one.
 export const madeAmong = (issues, mark, identity) => Effect.gen(function* () {
   for (const issue of claiming(issues, mark)) if ((yield* madeAs(issue.url, issue, identity)) === mark) return issue;
+});
+// `pendingIssue` by what this T3 knows. `read` gives the text that the issue at an address was created with.
+export const begunAmong = (issues, target, mark, identity, read) => Effect.gen(function* () {
+  const begun = yield* begunIssue(target, mark);
+  const first = new Map();
+  for (const issue of editedSince(issues, begun)) first.set(issue.url, (yield* madeAs(issue.url, issue, identity)) ? "" : yield* read(issue.url));
+  return pendingIssue(issues, mark, begun, first);
 });

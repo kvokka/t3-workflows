@@ -19,8 +19,9 @@ export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
 // spell the name in another case than GitHub.
 const siteOf = (target) => `https://${target.split("/").length > 2 ? target : `github.com/${target}`}/issues/`.toLowerCase();
 const siteWith = (issue) => issue.slice(0, issue.lastIndexOf("/") + 1).toLowerCase();
-// Where the store keeps the random word of a creation until its issue is known. A run records it before it sends the issue
-// with that word in it, so an issue whose creation lost its reply is found again. The marker can stand in any other text.
+// Where the store keeps the creation of an issue until that issue is known: `{ word, after }`, a random word and the number
+// of the newest issue there was before. A run records both before it sends the issue with that word in it, so an issue whose
+// creation lost its reply is found again. The marker can stand in any other text.
 const beginningKey = (site, mark) => `issue-beginnings/${encodeURIComponent(`${site} ${mark}`)}`;
 export const beginningAt = (target, mark) => beginningKey(siteOf(target), mark);
 export const beginningOf = (issue, mark) => beginningKey(siteWith(issue), mark);
@@ -80,19 +81,42 @@ export const markOf = async (issue, { viewerDidAuthor, body }, { mark } = {}, ve
 };
 // The issues among `issues` that a run may have made under `mark`. The one that `markOf` gives the same marker is its own.
 export const claiming = (issues, mark) => issues.filter(({ viewerDidAuthor, body }) => viewerDidAuthor && markerLines(body).includes(mark));
-// The issue of a creation without a reply, by its word, once `issues` are all of the repository and none is proven:
-// `{ issue }`, without one where no run made it. The text of an issue that nobody edited is the one it was created with, so
-// the word there proves it. It proves nothing beside another issue with the word or the marker, which could be the original.
-// An issue that only carries the marker can be a copy, or of a T3 whose store is lost. Then nobody may open another or touch
-// that one before a person has looked, and `unsure` says so.
-export const pendingIssue = (issues, mark, word) => {
-  const begun = ({ body }) => !!word && body.split(/\r?\n/).includes(beginningLine(word));
-  const claims = issues.filter((issue) => issue.viewerDidAuthor && (begun(issue) || markerLines(issue.body).includes(mark)));
-  const [issue, ...others] = claims;
-  if (issue && !others.length && begun(issue) && !issue.lastEditedAt) return { issue };
-  return claims.length ? { unsure: `This T3 server cannot prove which issue a run made under the hidden line ${mark}. It stands in ${claims.map(({ url }) => url).join(" and ")}. ` +
+
+// GitHub numbers the issues of a repository in the order of their creation and never gives a number twice.
+const numberOf = ({ url }) => Number(url.slice(url.lastIndexOf("/") + 1));
+export const newestOf = (issues) => Math.max(0, ...issues.map(numberOf));
+// The text an issue was created with, by the answer to `CREATION`; null where GitHub no longer shows it. The history of an
+// issue that somebody edited ends with that text.
+export const CREATION = "query($url: URI!) { resource(url: $url) { ... on Issue { url body lastEditedAt includesCreatedEdit userContentEdits(last: 1) { nodes { diff } } } } }";
+export const createdText = ({ body, lastEditedAt, includesCreatedEdit, userContentEdits }) =>
+  !lastEditedAt ? body : (includesCreatedEdit && userContentEdits.nodes[0]?.diff) || null;
+// The issues among `issues` whose first text `pendingIssue` needs beside the present one.
+export const editedSince = (issues, begun) =>
+  begun ? issues.filter((issue) => issue.viewerDidAuthor && issue.lastEditedAt && numberOf(issue) > begun.after) : [];
+// The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue, created }`
+// with the text it was created with, or nothing where no run made it. `begun`: what the store has of that creation. `first`:
+// the first text of each issue of `editedSince` by its address, "" for one that a run made under another marker.
+//
+// Nobody knows the word before the issue is there, so the oldest issue created with it is the run's, whatever people made of
+// its text since. A copy follows it. An issue that only carries the marker can be a copy as well, or of a T3 whose store is
+// lost. Then nobody may open another or touch that one before a person has looked, and `unsure` says so.
+export const pendingIssue = (issues, mark, begun, first = new Map()) => {
+  const ours = issues.filter(({ viewerDidAuthor }) => viewerDidAuthor);
+  if (begun) {
+    const textOf = (issue) => issue.lastEditedAt ? first.get(issue.url) ?? null : issue.body;
+    const later = ours.filter((issue) => numberOf(issue) > begun.after).sort((a, b) => numberOf(a) - numberOf(b));
+    const at = later.findIndex((issue) => textOf(issue)?.split(/\r?\n/).includes(beginningLine(begun.word)));
+    const hidden = later.slice(0, at < 0 ? later.length : at).filter((issue) => textOf(issue) === null);
+    if (hidden.length) return { unsure: `This T3 server cannot tell whether a run made ${addresses(hidden)} under the hidden line ${mark}, since GitHub no longer shows the first text. ` +
+      "Nothing was opened or changed. If no run made it, or you delete it, let the run open an issue: " +
+      `t3 workflow store delete '${beginningOf(hidden[0].url, mark)}'` };
+    if (at >= 0) return { issue: later[at], created: textOf(later[at]) };
+  }
+  const claims = claiming(ours, mark);
+  return claims.length ? { unsure: `This T3 server cannot prove which issue a run made under the hidden line ${mark}. It stands in ${addresses(claims)}. ` +
     "Nothing was opened or changed. Take that line, and one that starts with <!-- begun, out of each issue that no run made. If a run of another T3 server made one, name the SSH key that signed it as commands.identity in the settings" } : {};
 };
+const addresses = (issues) => issues.map(({ url }) => url).join(" and ");
 // The signature in `body` that holds for `mark`, wherever it stands; undefined without one.
 export const signatureOf = async (issue, body, mark, verify) => {
   for (const signature of proofsIn(body).slice(0, FEW)) if (await verify(issueClaim(issue, mark), signature)) return signature;
