@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { after, test } from "node:test";
@@ -107,6 +107,58 @@ test("a copy that somebody moved elsewhere is theirs from then on", async () => 
   assert.equal(await removeDetached(made), false);
   assert.equal(git(moved, "rev-parse", "HEAD"), commit);
   assert.deepEqual(await listed(path), [moved]);
+});
+
+test("a copy that somebody moved to a drive stays theirs while that is away, for the removal, for a retry and for every later copy", async () => {
+  for (const relative of [false, true]) {
+    const { commit, made, copy, folder, of, path, registry } = project();
+    git(path, "config", "worktree.useRelativePaths", String(relative));
+    await detach(path, commit, made);
+    const drive = join(dir, `portable-${count}`);
+    mkdirSync(drive);
+    const moved = join(drive, "review");
+    git(path, "worktree", "move", "--force", "--force", copy, moved);
+    writeFileSync(join(moved, "a.txt"), "staged\n");
+    git(moved, "add", "a.txt");
+    writeFileSync(join(moved, "a.txt"), "edited\n");
+    renameSync(drive, `${drive}-away`);
+    const old = () => { for (const name of readdirSync(registry)) utimesSync(join(registry, name, "locked"), 0, 0); };
+    old();
+    // The removal of the copy, then another copy, then the same one once more, and its removal.
+    assert.equal(await removeDetached(made), false);
+    await withDetached(path, commit, () => {});
+    assert.equal(await detach(path, commit, made), copy);
+    old();
+    assert.equal(readFileSync(join(copy, "a.txt"), "utf8"), "reviewed\n");
+    await detach(path, commit, of(join(folder, "next")));
+    old();
+    await dropDetached(made);
+    assert.ok(!existsSync(copy));
+    renameSync(`${drive}-away`, drive);
+    assert.deepEqual([git(moved, "show", ":a.txt"), readFileSync(join(moved, "a.txt"), "utf8")], ["staged", "edited\n"], `relative: ${relative}`);
+    assert.deepEqual((await listed(path)).sort(), [join(folder, "next"), moved].sort());
+  }
+});
+
+test("a folder that somebody copied to the place of a copy, or an empty one there, is theirs", async () => {
+  const { commit, made, copy, folder, path, registry } = project();
+  await detach(path, commit, made);
+  // It has the files and the link of the copy, which lies elsewhere by now.
+  renameSync(copy, `${copy}-moved`);
+  cpSync(`${copy}-moved`, copy, { recursive: true });
+  writeFileSync(join(copy, "a.txt"), "edited\n");
+  await assert.rejects(dropDetached(made), /was not made by this workflow, so it stays/);
+  assert.equal(readFileSync(join(copy, "a.txt"), "utf8"), "edited\n");
+  for (const at of [copy, `${copy}-moved`]) rmSync(at, { recursive: true });
+  // An empty folder is in nobody's way. The registration of the copy goes, and a new copy can take the folder.
+  await detach(path, commit, made);
+  rmSync(copy, { recursive: true });
+  mkdirSync(copy);
+  assert.equal(await removeDetached(made), false);
+  assert.deepEqual([readdirSync(folder), readdirSync(copy), readdirSync(registry)], [["review"], [], []]);
+  assert.equal(await detach(path, commit, made), copy);
+  await dropDetached(made);
+  assert.deepEqual([readdirSync(folder), readdirSync(registry)], [[], []]);
 });
 
 test("a worktree whose folder is away keeps its registration while copies come and go", async () => {

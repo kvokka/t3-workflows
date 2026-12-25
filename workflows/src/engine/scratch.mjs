@@ -3,49 +3,60 @@
 // logs and the state of a stand are kept elsewhere.
 //
 // The run records each one before it makes it, and the clean-up takes what is recorded. What lies in the folder says
-// nothing: others can have put something there, under any name, also in the place of what the run made.
+// nothing: others can have put something there, under any name, also in the place of what the run made. So the record has
+// what tells it from every other file and folder. Where the server stopped before that was known, it stays as well.
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rm, rmdir, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rm, rmdir, unlink } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { readingCopy, readingFolder, scratchFolder } from "./files.mjs";
+import { identityOf, readingCopy, readingFolder, scratchFolder } from "./files.mjs";
 import { tryPromise } from "./step.mjs";
 
 const S = Schema;
 
-// `file`: one file, by the digest of its text. `folder`: a folder, by the random word in its file `OWN`. `copy`: a copy of a commit, by the folder of
-// the repository that has its registration and by its mark there (src/git/snapshot.mjs).
+// `file`: one file, by its `identityOf` and, once it is whole, the digest of its text. `folder`: a folder with all in it, by its
+// `identityOf`. Neither has one before the run made it. `copy`: a copy of a commit, by the folder of the repository that has its
+// registration and by its mark there (src/git/snapshot.mjs).
 const Made = S.Union([
-  S.Struct({ file: S.String }), S.Struct({ folder: S.String }), S.Struct({ copy: S.Struct({ common: S.String, mark: S.String }) }),
+  S.Struct({ file: S.Struct({ id: S.optional(S.String), digest: S.optional(S.String) }) }),
+  S.Struct({ folder: S.Struct({ id: S.optional(S.String) }) }),
+  S.Struct({ copy: S.Struct({ common: S.String, mark: S.String }) }),
 ]);
 const recordsOf = (run) => `scratch/${run}/`;
 const recordOf = (run, path) => T3.store.entry(recordsOf(run) + relative(scratchFolder(run), path), Made);
 const room = (run) => mkdir(scratchFolder(run), { recursive: true, mode: 0o700 });
-const OWN = ".t3-workflow";
-const digest = (text) => createHash("sha256").update(text).digest("hex");
-// For a catch: that something is not there, or is something else than expected.
-const unless = (...codes) => (cause) => { if (!["ENOENT", ...codes].includes(cause.code)) throw cause; };
+const digestOf = (text) => createHash("sha256").update(text).digest("hex");
+const statsOf = (path) => lstat(path, { bigint: true }).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
 
 // A new file of the run with this text, that nobody else can read. `name` stands at its beginning and `type` at its end.
+// No text goes into it before the run can know it again.
 export const privateFile = (run, name, type, text) => Effect.gen(function* () {
   const path = join(scratchFolder(run), `${name}-${randomUUID()}.${type}`);
-  yield* recordOf(run, path).set({ file: digest(text) });
-  yield* tryPromise(async () => {
+  const record = recordOf(run, path);
+  yield* record.set({ file: {} });
+  const file = yield* tryPromise(async () => {
     await room(run);
-    await writeFile(path, text, { mode: 0o400, flag: "wx" });
+    return open(path, "wx", 0o400);
   });
+  yield* Effect.ensuring(Effect.gen(function* () {
+    const id = yield* tryPromise(async () => identityOf(await file.stat({ bigint: true })));
+    yield* record.set({ file: { id } });
+    yield* tryPromise(() => file.writeFile(text));
+    yield* record.set({ file: { id, digest: digestOf(text) } });
+  }), Effect.promise(() => file.close()));
   return path;
 });
 export const inputFile = (run, text) => privateFile(run, "brief", "md", text);
 // A new folder of the run.
 export const workingCopy = (run, name) => Effect.gen(function* () {
   const path = join(scratchFolder(run), `${name}-${randomUUID()}`);
-  const word = randomUUID();
-  yield* recordOf(run, path).set({ folder: word });
-  yield* tryPromise(async () => {
+  const record = recordOf(run, path);
+  yield* record.set({ folder: {} });
+  const id = yield* tryPromise(async () => {
     await room(run);
     await mkdir(path, { mode: 0o700 });
-    await writeFile(join(path, OWN), word, { flag: "wx" });
+    return identityOf(await statsOf(path));
   });
+  yield* record.set({ folder: { id } });
   return path;
 });
 // The record of the copy of a commit that the session `name` reads. Its place is `readingCopy`.
@@ -56,16 +67,14 @@ export const scratchOf = (run) => Effect.map(T3.store.entries(recordsOf(run), Ma
   const path = join(scratchFolder(run), key.slice(recordsOf(run).length));
   return { path, made: value, record: recordOf(run, path) };
 }));
-// Removes a file or a folder that the run made. Another file or folder in its place stays.
+// Removes a file or a folder that the run made. Another one in its place stays, and so does a file that somebody edited.
 export const removeScratch = (path, { file, folder }) => tryPromise(async () => {
-  if (file) {
-    // One that a stop left without its text is empty.
-    const text = await readFile(path).catch(unless("EISDIR", "ENOTDIR"));
-    return text && (!text.length || digest(text) === file) ? unlink(path) : undefined;
-  }
-  if (await readFile(join(path, OWN), "utf8").catch(unless("ENOTDIR", "EISDIR")) === folder) return rm(path, { recursive: true, force: true });
-  // One that a stop left without its word is empty.
-  return rmdir(path).catch(unless("ENOTEMPTY", "ENOTDIR"));
+  const { id, digest } = file ?? folder;
+  const found = await statsOf(path);
+  if (!found || !id || identityOf(found) !== id) return;
+  if (folder) await rm(path, { recursive: true, force: true });
+  // Without a digest the server stopped while the run was writing.
+  else if (!digest || digestOf(await readFile(path)) === digest) await unlink(path);
 });
 // The same for one of them before the end of the run.
 export const discardCopy = (run, path) => Effect.gen(function* () {

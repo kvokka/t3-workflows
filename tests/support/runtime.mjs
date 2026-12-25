@@ -98,8 +98,7 @@ const checkLock = (file, args) => {
   const words = [file, ...args];
   const at = words.findIndex((word, i) => word === "git" && REGISTRATIONS.test(`git ${words[i + 1]} ${words[i + 2]}`));
   const commands = [at < 0 ? [] : [words.slice(0, at), words.slice(at).join(" ")]];
-  // What a shell runs: the script that forgets a registration, and the lines of one that makes a worktree.
-  if (file === "flock" && args.includes("sh")) commands.push([words.slice(0, words.indexOf("sh")), "a script"]);
+  // What a shell runs: the lines of a script that makes a worktree.
   for (const line of file === "sh" ? args.filter((arg) => arg.includes("\n")).join("\n").split("\n") : []) {
     const command = line.search(/\bgit (?:worktree|switch|fetch)\b/);
     if (command >= 0) commands.push([line.slice(0, command).split(" "), line.slice(command)]);

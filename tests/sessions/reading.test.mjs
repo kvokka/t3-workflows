@@ -2,8 +2,8 @@
 // and the copy goes with the session or with the run.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { keepSettings } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
@@ -316,6 +316,42 @@ test("the end of a run leaves what others put among its files, under any name, a
   // And where the run has nothing of its own left there.
   await finishWork({ id: "shared", outcome: "completed" }).run();
   assert.deepEqual(theirs.filter((path) => !existsSync(join(path, "notes"))), []);
+});
+
+test("an empty or an equal file or folder at the place of one that the run made stays, and is named", async (t) => {
+  const said = t.mock.method(console, "warn", () => {});
+  const id = "equal";
+  const text = "report";
+  const [equal, empty, edited, own] = await Promise.all([1, 2, 3, 4].map(() => inputFile(id, text).run()));
+  const [folder, kept] = await Promise.all([1, 2].map(() => workingCopy(id, "evidence").run()));
+  for (const [path, now] of [[equal, text], [empty, ""]]) {
+    renameSync(path, files(id, `moved-${now.length}`));
+    writeFileSync(path, now);
+  }
+  chmodSync(edited, 0o600);
+  writeFileSync(edited, "report of mine");
+  renameSync(folder, files(id, "moved"));
+  mkdirSync(folder);
+  // What a stop leaves of a creation: a record alone, one with an empty file, and one with a half of the text.
+  const cut = async (change) => {
+    const path = await inputFile(id, text).run();
+    const key = `scratch/${id}/${basename(path)}`;
+    const { file } = records.get(key);
+    records.set(key, { file: change(path, file) });
+    return path;
+  };
+  const absent = await cut((path) => (rmSync(path), {}));
+  const unknown = await cut((path) => { chmodSync(path, 0o600); writeFileSync(path, ""); return {}; });
+  const half = await cut((path, file) => { chmodSync(path, 0o600); writeFileSync(path, "rep"); return { id: file.id }; });
+  const replaced = await cut((path, file) => { rmSync(path); writeFileSync(path, ""); return { id: file.id }; });
+  await finishWork({ id, outcome: "completed" }).run();
+  assert.deepEqual([own, kept, half, absent].filter(existsSync), []);
+  const left = [equal, empty, edited, folder, unknown, replaced];
+  assert.deepEqual(left.filter((path) => !existsSync(path)), []);
+  assert.deepEqual([equal, empty, edited].map((path) => readFileSync(path, "utf8")), [text, "", "report of mine"]);
+  const [line] = said.mock.calls[0].arguments;
+  for (const path of left) assert.ok(line.includes(path), path);
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith(`scratch/${id}/`)), []);
 });
 
 test("a file that somebody put where the run keeps its copies stays, and the run ends all the same", async (t) => {
