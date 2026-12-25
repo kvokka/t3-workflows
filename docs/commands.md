@@ -38,13 +38,23 @@ also one that a trusted user corrected later. Otherwise the reply says who wrote
 
 A command can wait between its steps, such as when GitHub fails to answer. Right before the workflow starts, stops, or
 resumes something, it reads the list and the comment again. If you took the writer off the list meanwhile, the
-command does nothing. Before a start it checks the writers of the issue again as well, also when a new run takes over the
-task that an earlier one got from the issue. In that case, give the task yourself: `/t3 resume {"task": "…"}` for an
-epic, or `"goal"` for a program.
+command does nothing further. Before each step toward a new run it checks the writers of the issue again as well, unless
+your comment gives the task. The reply says whether the old
+epic has ended by then. Give the task yourself in that case: `/t3 resume {"task": "…"}` for an epic, or `"goal"` for a program.
 
 The workflow knows which run an issue belongs to by its own records. A copy of a marker such as `<!-- t3 program … -->`
-in another issue has no effect. You may edit the text of an issue that a run opened. Keep the two hidden lines
-`<!-- proof … -->` and `<!-- t3 … -->`, since a new server needs them.
+in another issue has no effect. Neither has the key that you give a run in T3, even one like those of the workflows. You may
+edit the text of an issue that a run opened. Keep the two hidden lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new
+server needs them.
+
+Before a run opens an issue, it looks for one with its marker. If it finds one without proof that a run opened it, the run
+pauses. The error starts with `This T3 server cannot prove which issue a run made` and gives the addresses.
+
+1. Open each issue and choose **Edit**. The line stands at the end of the text.
+2. Take the line out of each issue that a person or an agent opened. If a run of another server opened one, give this server
+   [the key](connect-commands.md#keep-a-signed-and-sealed-copy) of that server in its settings.
+3. Resume the run with `t3 workflow resume <run>`. A run keeps the settings from its start, so after a change of the
+   key start a new one.
 
 ## Resume a run
 

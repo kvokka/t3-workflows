@@ -94,7 +94,8 @@ result on a stand before it merges the milestone into its own branches. Then it 
 A reply from T3 can get lost after the start of a child. A checkout can still have a writer after its run ends.
 `runs/runs.mjs` and `runs/ownership.mjs` handle both cases:
 
-1. The parent reserves the workflow and key of the child in the store, then starts it with that key.
+1. The parent reserves the workflow and key of the child in the store, then starts it with that key. It refuses a key that
+   another run already has.
 2. A repeated start finds the same child by its key. The parent records the child's id.
 3. The child waits for that record before it reads the settings of the parent and reserves a checkout. It takes its
    place behind the parent in the chain of holders.
@@ -102,6 +103,10 @@ A reply from T3 can get lost after the start of a child. A checkout can still ha
    result says the same. A result of a cancelled run counts for nothing.
 5. A cancelled parent cancels its children and waits for their cleanup. The next holder of the checkout verifies that
    cleanup.
+
+A person can give a run any key. For this reason the store keeps, for each key a run chose, which run started the one with
+it. Commands and recovery use this record to find the builds of a program with their loops. A stop also finds the run of
+the next milestone by it. `starterOf` and `startedRuns` read the record.
 
 A pool of T3 can't replace these reservations. It frees its slot when a run pauses. Scripts and Git writes also hold a
 `flock` on the checkout, because a command can continue after its worker has stopped.
@@ -125,6 +130,10 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 | --- | --- |
 | Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue |
 | Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
+| Issue whose creation lost its reply | Its text has the random word that the store got before the creation. The run removes the word with its first edit. |
+
+An issue can have the marker and none of these proofs, as a copy or after the loss of the store. `issueAmong` then
+refuses to choose. The run leaves the issues alone, and its error names them for a person to check.
 
 `comment`, `subIssue`, and the other functions that write take the id of the run. They sign with the key from the settings
 of that run, which the store keeps until its end.
@@ -134,15 +143,17 @@ of that run, which the store keeps until its end.
 Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforces this for a session and its helpers:
 
 1. The session works in a detached worktree at the commit it judges, under `scratch/reading/` in the files of the run. The
-   checkout can move on, and no branch gets an edit made in the copy. The reason of the worktree's lock contains its path. By
-   that mark and a file beside it, `git/snapshot.mjs` removes this copy alone, also after an interruption. A worktree or
-   folder of others at that place stays.
+   checkout can move on, and no branch gets an edit made in the copy. The reason of the worktree's lock contains its path, and
+   the store has the repository from before the copy exists. By these, `git/snapshot.mjs` removes this copy alone, also
+   after an interruption. A worktree or folder of others at that place stays.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
 3. Claude Code reads the hook from the settings in the copy. Codex takes hooks from a person alone, so `project/reader.mjs` looks
    for the hook in each Codex profile and tries it. Without it, a run ends before its first session.
-4. The next step waits until the thread, with its helpers and background tasks, has stopped. It then removes the copy. The end of a run removes those that remain, for a cancelled run after the same check of each thread. If a session still works after the last attempt of that end, a later run removes them at its own end. Each new copy also removes registrations of copies that lost their folder a day ago or more.
+4. The next step waits until the thread, with its helpers and background tasks, has stopped. It then removes the copy. The
+   [end of the run](#private-files-of-a-run) removes those that remain. Each new copy also removes registrations of copies
+   that lost their folder a day ago or more.
 
 ## State
 
@@ -158,9 +169,11 @@ workflows never delete a value marked *stays*.
 | Key | Module | Value | Kept |
 | --- | --- | --- | --- |
 | `children/<workflow>/<key>` | `runs` | The reservation of a child and its run id | Until the parent has seen its end |
+| `started-by/<workflow>/<key>` | `runs` | The run that started the one with this key. That means its parent or the run of the milestone before | Stays |
+| `scratch/<run>/<name>` | `engine` | A private file or copy that a run made, with the repository of a copy | Until the clean-up has removed it |
 | `worktrees<path>` | `runs` | The chain of runs that hold a checkout | Until the last holder ends. A cancelled holder stays until the next one has checked its cleanup |
 | `cancellation/<run>` | `runs` | `draining`, then `idle` | Stays |
-| `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub | Until that run ends, after its children and its last comment |
+| `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub. Also when it began | Until that run ends, after its children and its last comment |
 | `run-results/<run>` | `runs` | The result of a loop or an epic | Stays |
 | `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over | Stays |
 | `review-loop/hints/<hash>` | `hints` | The hints of one project | Until each hint expires |
@@ -180,6 +193,7 @@ workflows never delete a value marked *stays*.
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
+| `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, from before its creation | Until the store has the issue |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |
@@ -200,6 +214,20 @@ and CI.
 
 ### Files on the server
 
-Each run has a folder `workflow-files/<run>/` in T3's data directory. `scratch/` holds long briefs and revision files.
-The run deletes it at the end. CI logs, stand logs, and evidence stay for the owner and for a continuation. [Follow a
-run](../../docs/follow.md) lists these places for the person who runs the workflows.
+Each run has a folder `workflow-files/<run>/` in T3's data directory. CI logs, stand logs, and evidence stay for the owner and
+for a continuation. [Follow a run](../../docs/follow.md) lists these places for the person who runs the workflows.
+
+#### Private files of a run
+
+`scratch/` holds long briefs, revision files, and copies of a commit. `engine/scratch.mjs` records each of them in the
+store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder, so
+whatever others put there stays.
+
+The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and
+their helpers have stopped.
+
+| The run | Who removes its files |
+| --- | --- |
+| Ended by itself | Its own end. Each of its sessions has stopped by then |
+| Ended by a cancellation | Its own end, after the runs it started and after a check of each thread |
+| Ended without a clean-up: it gave up after four attempts, or T3 retired the run | The next run that claims its checkout, or any later run at its own end. The settings that a run keeps until its end show which runs still need this |

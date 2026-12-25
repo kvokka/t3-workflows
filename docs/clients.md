@@ -67,7 +67,9 @@ in every repository it can work in, and stops if the plugin refuses one.
 
 A commit can also break a page or a law that the plugin has to read. The plugin then refuses each new session in that
 repository. The run repeats this check before each session and after each session that commits. The session that
-broke the page gets the message of the plugin and corrects it. If the correction fails too, the run asks you.
+broke the page gets the message of the plugin. It corrects the page and gives a new report. The run asks you before CI
+when the correction fails or the session gives none. It also asks when it can't read the answer of the plugin to the
+last check.
 
 1. Install the [programs the plugin requires](https://github.com/kvokka-agent/engineering-principles#requirements). Your GitHub
    account needs read access to that repository.

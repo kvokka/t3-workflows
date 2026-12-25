@@ -190,8 +190,9 @@ A passed epic with ready pull requests removes the worktrees it created. All oth
 | `ci/<repository>/ci-final-<random>/ci.log` | Final CI of an epic or a program |
 | `comparison/<round>/` | [Before and after pictures](review-loop.md#before-and-after) |
 | `stand-<STAND_ID>/`, `state/<STAND_ID>/`, `evidence-<STAND_ID>/` | Output, state and evidence of a [stand](stand.md#find-output-and-evidence) |
-| `scratch/` | Long briefs and other temporary files. They go when the run ends |
+| `scratch/` | Long briefs and other temporary files of the run. It removes them at its end, once no session can read them |
 
+The run knows its temporary files by the records under `scratch/` in the store. A file that you put into that folder stays.
 No workflow removes the other files. Delete the folder of a run once nothing continues from it.
 
 ### Store
@@ -211,8 +212,9 @@ List a prefix with `t3 workflow store list <prefix>`. Read these keys, but leave
 | `stands/<run>/<STAND_ID>` | A stand that still needs its stop |
 | `worktrees<path>` | Runs that reserve a checkout |
 
-The remaining prefixes hold data the workflows need to recover: `children/`, `cancellation/`, `ci-proof/`, `run-settings/`,
-`pulls/`, `records/`, `comment-reads/`, `program-stops/`, `github-starts/`, `github-stops/`, and `github-commands/`.
+The remaining prefixes hold data the workflows need to recover: `children/`, `started-by/`, `cancellation/`, `ci-proof/`,
+`run-settings/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `comment-reads/`, `program-stops/`,
+`github-starts/`, `github-stops/`, and `github-commands/`.
 
 ## Issues and pull requests
 

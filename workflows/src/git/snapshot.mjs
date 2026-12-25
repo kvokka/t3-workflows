@@ -1,10 +1,10 @@
 // Working copies of a commit that hold no branch: for a session that only reads, and for a look at a repository at the
 // commit a run starts from. They are linked worktrees, since the tools of a project find the main checkout from there.
 //
-// Only what was made here is removed again. The registration of a copy in its repository, `common`, proves it: it gives the
-// place of the copy as the reason of its lock, which Git writes first and keeps, and the copy links to it. So a copy cut
-// short at any moment is recognized, and another worktree or folder that took its place is not. Whoever makes a copy keeps
-// its place and its repository.
+// Only what was made here is removed again. The registration of a copy in its repository, `common`, proves it. The reason of
+// its lock, which Git writes first and keeps, gives the place of the copy, and the copy links to it. So a copy cut short at
+// any moment is recognized, and another worktree or folder that took its place is not. Whoever makes a copy keeps its place
+// and its repository.
 import { execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";

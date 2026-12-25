@@ -170,7 +170,8 @@ ok   api commit: 90de… in /code/shop-api: the recorded start, without a branch
 ```
 
 All further lines describe these commits. The check fetches commits that your clone lacks and moves no branch. If the program
-got an existing issue and T3 no longer knows it, add `--issue` with its address.
+got an existing issue and T3 no longer knows it, add `--issue` with its address. When an issue has the marker of
+the program without proof, the check fails with [the message of the run](commands.md#permission-to-command).
 
 The check counts the same records on the issue as the run: those that this T3 server wrote and those that the
 [key in your settings](connect-commands.md#keep-a-signed-and-sealed-copy) signed. It fails with `wrote no record of` when

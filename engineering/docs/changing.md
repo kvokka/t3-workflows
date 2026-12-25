@@ -43,11 +43,16 @@ A step can run twice when T3 stops between the effect and the record of its resu
 1. Add `retry: READ_RETRY` to a step that reads. T3 then makes one more attempt at once.
 2. Omit `retry` from a step that writes, starts a run, or cancels one.
 3. Before a write, look for the result of an earlier attempt. GitHub writes look for a marker, a branch, or a relation.
+   Take a marker, a key, a tag, or a file name for a hint alone. Record what you want to make in the store first, and take
+   that record as the proof.
 4. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
 5. Before a command of a person takes effect, check in the same step that they may still give it. `act` in
-   `github-comment.mjs` does that. An answer from an earlier step can have aged by days. After a no, end the
-   run, since a paused one keeps what it reserved.
-6. Start a child with `child` or `launch` from `src/runs/runs.mjs`. They reserve its key first.
+   `github-comment.mjs` does that. Give it the `request` of the issue if the step acts for a task from there. An answer from an
+   earlier step can have aged by days. After a no, end the run, since a paused one keeps what it reserved.
+6. Start a child with `child` or `launch` from `src/runs/runs.mjs`, and a run that goes on after this one with `startNext`.
+   They reserve its key first.
+7. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
+   made there in another way.
 
 ## Sessions
 
@@ -55,7 +60,8 @@ A step can run twice when T3 stops between the effect and the record of its resu
   `src/sessions/brief.mjs`. They add the preset and move a brief that exceeds T3's limit to a private file.
 - Take the model and preset from `sessionOf(settings, role)`. A new role needs its default in `src/settings/roles.mjs`
   and a row in the [settings reference](../../docs/settings.md).
-- Set `writes: true` for a session that commits. The next step then verifies that its thread stopped.
+- Pass `next` for a session that commits, with the sessions that can start on its commit. The plugin then checks the
+  commit for them.
 - Pass `returns` with a schema. T3 asks the same thread to correct a result that doesn't fit.
 - Start a new session after a long wait. The [decision on sessions](decisions.md#sessions) gives the reason.
 
@@ -63,7 +69,7 @@ A step can run twice when T3 stops between the effect and the record of its resu
 
 - Pass the id of the run that writes to `comment`, `close`, `abandon`, `ownIssue`, and `subIssue`. They sign with the key of
   its settings. Never keep the key per issue, since two runs on one issue can have different settings.
-- A marker counts after its [proof](architecture.md#proof-of-authorship) by `proven` or `madeAs` in
+- A marker counts after its [proof](architecture.md#proof-of-authorship) by `proven`, `madeAs`, or `madeAmong` in
   `src/github/proof.mjs`, whatever account wrote it.
 
 ## Results and inputs
