@@ -34,6 +34,20 @@ test("the owner's language fills its slot in a prompt and inside a shared rule, 
   for (const [name, prompt] of Object.entries(await readPrompts("review-loop", own, language).run())) assert.ok(prompt.includes(language), name);
 });
 
+test("each field the owner reads is asked for in the owner's language", async () => {
+  const fields = {
+    "epic/architect": [/^- `decisions`, in Dutch:/m, /^Write the question in Dutch:/m],
+    "epic/summary": [/Write the summary in Dutch,/],
+    "program/milestone": [/^- `note`, for the owner, in Dutch,/m, /^- `decisions`, in Dutch:/m, /^Write the question in Dutch:/m],
+    "program/qa": [/^- `report`, in Dutch,/m],
+    "review-loop/coder": [/^Write the question in Dutch:/m],
+    "review-loop/summary": [/Submit `summary`, once, in Dutch:/],
+  };
+  const prompts = Object.fromEntries((await all("Dutch")).flatMap(([folder, own]) => Object.entries(own).map(([name, prompt]) => [`${folder}/${name}`, prompt])));
+  for (const [name, expected] of Object.entries(fields)) for (const field of expected) assert.match(prompts[name], field, name);
+  assert.deepEqual(Object.keys(prompts).filter((name) => prompts[name].includes("Dutch")).sort(), Object.keys(fields));
+});
+
 test("no prompt names a shared rule that has no file, and every slot that is left is one a workflow fills", async () => {
   // The code that gives values to `fill`. The loader's own table is no such code.
   const files = readdirSync(HOME, { recursive: true }).filter((file) => /^(?:src\/.+|[\w-]+)\.mjs$/.test(file) && !file.endsWith("sessions/prompts.mjs"));

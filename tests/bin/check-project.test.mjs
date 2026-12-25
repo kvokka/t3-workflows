@@ -22,7 +22,7 @@ const ready = (t) => {
     writeFileSync(path, text, { mode });
   };
   const at = (...parts) => join(dir, ...parts);
-  const shop = repo("shop", { files: { "t3.json": STAND, "engineering/platform.toml": mapOf("api"), "PRD.md": "# Shop\n" }, origin: true });
+  const shop = repo("shop", { files: { "t3.json": STAND, "engineering/platform.toml": mapOf("api"), "engineering/docs/platform/overview.md": "The shop calls the API.", "PRD.md": "# Shop\n" }, origin: true });
   const api = repo("api", { files: { "t3.json": GATE, ".engineering-principles.toml": CONNECTED, "mise.toml": '[env]\nCI_BUDGET_SECONDS = "90"\n' }, origin: true });
   write(at("bin/t3"), `#!/bin/sh
 test "$1 $2 $3 $5" = "thread list --project --json" && grep -qxF "$4" '${at("registered")}' && echo '[]' && exit
@@ -126,7 +126,7 @@ test("a member without a local copy, a base a repository lacks and a tool that i
   for (const name of ["git", "sh"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim(), at("only-git", name));
   const { status, fail, note } = check(["--workflow", "program"], { path: at("only-git") });
   assert.equal(status, 1);
-  assert.match(fail.programs, /^t3 is not on the PATH of the T3 server$/);
+  assert.match(fail.programs, /^t3 is not on the PATH of the T3 server\. The versions that work: /);
   assert.match(fail["platform in T3"], /^t3 is not on PATH/);
   assert.match(fail.GitHub, /^gh is not on PATH/);
   assert.match(note.laws, /not installed here/);
@@ -134,6 +134,7 @@ test("a member without a local copy, a base a repository lacks and a tool that i
 
 test("what works with an effect is a note, and the run can start", (t) => {
   const { api, at, check, commit, shop, write } = ready(t);
+  git(shop, "rm", "-qr", "engineering/docs");
   commit(shop, { "t3.json": GATE });
   commit(api, { ".engineering-principles.toml": "" });
   git(api, "config", "status.showUntrackedFiles", "no");
@@ -143,7 +144,8 @@ test("what works with an effect is a note, and the run can start", (t) => {
   rmSync(at("trusted"));
   const { status, note, fail } = check(["--workflow", "program"]);
   assert.deepEqual([status, fail], [0, {}]);
-  assert.deepEqual(Object.keys(note), ["api", "laws", "stand", "GitHub", "trusted users"]);
+  assert.deepEqual(Object.keys(note), ["repositories", "api", "laws", "stand", "GitHub", "trusted users"]);
+  assert.match(note.repositories, /engineering\/docs\/platform\/ holds no page/);
   assert.match(note.api, /do not get the shared laws/);
   assert.match(note.laws, /not installed here: sessions get no laws/);
   assert.match(note.stand, /no stack-up/);

@@ -11,6 +11,7 @@ import { ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { PROGRAM } from "../runs/runs.mjs";
+import { scriptsOf } from "../runs/worktrees.mjs";
 import { commitsOf } from "../sessions/brief.mjs";
 import { existingWorktree, QUIET, REVIEW_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
@@ -43,6 +44,9 @@ export const architect = (c) =>
     const comments = () =>
       commentText(messages) || "(nothing new: what they said before is in the roadmap and the recorded decisions)";
 
+    // A milestone that needs a stand writes its scripts where there are none, so the architect is told their contract.
+    const stands = yield* step("stands", { returns: S.Boolean, retry: READ_RETRY },
+      Effect.map(scriptsOf(setup.worktree), (scripts) => scripts.some(({ name }) => name === "stack-up")));
     const session = { project: input.project, workspace: existingWorktree(setup.worktree, branch), refs };
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,
@@ -87,6 +91,7 @@ export const architect = (c) =>
               report: previous ?? "(none: this is the first milestone)",
               repos: bullets(Object.entries(setup.repos).map(([name, path]) => `\`${name}\`: \`${path}\``)) || "(none but this one)",
               built: prompts[setup.loop ? "by-loop" : "by-epic"],
+              stand: stands ? "" : prompts.stand,
               said: comments(),
               quiet: QUIET,
               commits: commitsOf(PROGRAM, run.id, issue),

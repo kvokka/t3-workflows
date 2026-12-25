@@ -2,8 +2,8 @@
 //
 //   node bin/check-project.mjs [--workflow review-loop|epic|program] [--base <ref>] [--goal <file>]
 //
-// Run it in the checkout a review loop works in, or for the other workflows in any checkout of the platform repository,
-// whose main one they start from. It reads files, Git, T3 and GitHub, and changes nothing.
+// For a review loop run it in the checkout the loop works in. For the others run it in the platform repository: they start
+// from its main checkout. It reads files, Git, T3 and GitHub, and changes nothing.
 // Each line says `ok`, `note` (it works, with this effect) or `fail` (what is missing and how to get it).
 // Exit code 0: a run can start. 1: something is missing. 2: wrong arguments.
 import { execFile } from "node:child_process";
@@ -22,6 +22,7 @@ import { checkInstances } from "../src/settings/instances.mjs";
 import { LIST, namesIn, personalNames } from "../src/settings/trusted-users.mjs";
 
 const WORKFLOWS = ["review-loop", "epic", "program"];
+const OVERVIEW = "engineering/docs/platform/"; // where the prompts of `epic` send the sessions that plan
 
 const options = () => {
   const string = { type: "string" };
@@ -93,7 +94,11 @@ if (!alone)
     const { members } = await membersAt(project, base, { required: workflow === "epic" });
     for (const [name, { path }] of Object.entries(members)) projects[name] = path;
     const names = Object.keys(members);
-    return names.length ? `${names.join(", ")} in local copies` : "only this one, so a review loop builds each milestone";
+    if (!names.length) return "only this one, so a review loop builds each milestone";
+    const lines = [`${names.join(", ")} in local copies`];
+    if (!(await git(project, ["ls-tree", "-r", "--name-only", await commitOf(project, base), "--", OVERVIEW])).trim())
+      lines.push(`note repositories: ${OVERVIEW} holds no page, so the sessions that plan know the repositories by name alone`);
+    return lines;
   });
 
 for (const [name, path] of Object.entries(projects)) {

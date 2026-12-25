@@ -39,7 +39,7 @@ test("a machine with everything passes, asks for gh and age only where a run use
   process.env.PATH = PATH;
   assert.equal(git(`${project}.git`, "for-each-ref", "--format=%(refname)"), "refs/heads/main");
   process.env.PATH = bin;
-  await assert.rejects(ready({ github: true }), /^Error: gh is not on the PATH of the T3 server$/);
+  await assert.rejects(ready({ github: true }), /^Error: gh is not on the PATH of the T3 server\. The versions that work: https:\S+install\.md#requirements$/);
   await assert.rejects(ready({ identity: "key" }), /^Error: age is not on the PATH/);
 });
 

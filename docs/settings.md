@@ -64,8 +64,8 @@ A role describes the work of a session. The client decides which instance runs i
 | `model` | For `claude`, one of `opus`, `sonnet`, `haiku`, and `fable`, or a full name that starts with `claude-`. For `codex`, the name of a Codex model. |
 | `effort` | `low`, `medium`, `high`, `xhigh`, or `max`. Codex also takes `ultra`. |
 
-T3 resolves the short names of Claude models to a release. The settings check compares the model with the
-client. It can't tell whether your account offers that model.
+T3 resolves the short names of Claude models to a release. A run compares the model with the client and looks for the
+instance in T3. It can't tell whether your account offers that model.
 
 A role keeps the default of each key you leave out. When you change its client, set `model` too.
 
@@ -120,8 +120,8 @@ A run reads the file in its first step and keeps the values. An edit during the 
 
 ## Errors
 
-An error in the file ends a run as `stopped` before its first session. The reason gives the path of the file
-and lists every wrong key. The workflows then leave commands on issues unanswered.
+An error in the file ends a run as `stopped` before its first session. An instance that T3 lacks, or that runs the other
+client, has the same effect. The reason lists every wrong key. The workflows then leave commands on issues unanswered.
 
 | Message | Fix |
 | --- | --- |

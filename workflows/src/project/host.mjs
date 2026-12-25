@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
 
+const REQUIREMENTS = "https://github.com/kvokka/t3-workflows/blob/main/docs/install.md#requirements";
 const PROBE = `
   for name; do command -v "$name" > /dev/null || { echo "$name is not on the PATH of the T3 server" >&2; exit 1; }; done
   flock --version > /dev/null && exec timeout --verbose --kill-after=1 5 true`;
@@ -12,7 +13,7 @@ const PROBE = `
 export const checkPrograms = ({ github, identity } = {}) => new Promise((done, fail) => {
   const names = ["git", "t3", "tail", "flock", "timeout", ...(github ? ["gh"] : []), ...(identity ? ["age"] : [])];
   execFile("sh", ["-c", PROBE, "sh", ...names], { timeout: 60_000 }, (error, stdout, stderr) => error
-    ? fail(new Error(stderr.trim() || `Cannot look for the programs of a run: ${error.message}`, { cause: error }))
+    ? fail(new Error(`${stderr.trim() || `Cannot look for the programs of a run: ${error.message}`}. The versions that work: ${REQUIREMENTS}`, { cause: error }))
     : done(names));
 });
 

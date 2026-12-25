@@ -68,7 +68,9 @@ A schema of T3 drops an unknown field without a message. The played T3 in the te
 
 ## Data that a later run reads
 
-These records can come from an earlier version. Keep old records readable, or convert them in the same change.
+Code, prompts, and documents serve the latest version alone. Leave out fallbacks for an older input, setting, or run.
+These records form the exception, since people need them to go on with a program. Keep old records readable, or convert
+them in the same change.
 
 | Record | Read by |
 | --- | --- |

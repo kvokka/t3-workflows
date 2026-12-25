@@ -1,6 +1,7 @@
 // T3's globals for the workflow tests. An effect runs only when yielded or when the test calls run(). Schema is that of
 // Effect, the release T3 runs on, so every reply, input, step result and store entry passes the codecs it passes there.
 // How a test file is laid out: engineering/docs/tests.md.
+import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess, { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -52,12 +53,31 @@ const answer = (file, args, options) => {
     return { thread: given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null } };
   if (what === "workflow" && verb === "show" && Object.hasOwn(commands.runs, id)) return given(commands.runs, id, args);
 };
+// T3 repeats a step with `retry` by itself, so such a step only reads. The name of the one whose body runs, if any.
+const repeated = new AsyncLocalStorage();
+const never = (what) => {
+  const name = repeated.getStore();
+  assert.ok(!name, `the step ${name} has retry and writes: ${what}`);
+};
+const WRITES = {
+  git: /^(?:(?:add|commit|merge|switch|push(?! --dry-run))(?= )|stash (?!list))/,
+  gh: /^(?:issue|pr) (?:create|comment|edit|close|reopen|ready)\b|\bmutation\b|(?:-X|--method) ?(?:POST|PATCH|PUT|DELETE)/,
+  t3: /^(?:thread send|workflow (?:start|cancel|resume))\b/,
+};
+const checkRepeat = (file, args) => {
+  // A locked command follows its shell.
+  const at = file === "sh" ? args.findIndex((arg, i) => i > 3 && ["git", "gh"].includes(arg)) : -1;
+  if (at > 0) [file, args] = [args[at], args.slice(at + 1)];
+  const line = args.join(" ");
+  if (WRITES[file]?.test(line)) never(`${file} ${line.slice(0, 80)}`);
+};
 // Any other command runs only as a script the test put on PATH, in its temporary folder: never the live `gh` or `t3`.
 const TMP = tmpdir();
 const played = (file) => process.env.PATH.split(delimiter).some((dir) => dir.startsWith(TMP) && existsSync(join(dir, file)));
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
   const done = rest.pop();
+  checkRepeat(file, args);
   if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
   const reply = answer(file, args, rest[0] ?? {});
   const send = (reply) => reply instanceof Refusal ? done({ code: reply.code }, reply.stdout, reply.stderr)
@@ -181,6 +201,7 @@ export const fakeAgent = (reply, run = (_name, _options, body) => body) => ({
 
 // A child stub sees the payload its workflow accepts, before it writes any results.
 export const fakeStart = (start) => (workflow, input, options) => effect(async () => {
+  never(`start ${workflow.name}`);
   const { default: { payload } } = await import(`../../workflows/${workflow.name}.mjs`);
   return start(workflow, Schema.decodeSync(payload)(input), options);
 });
@@ -190,9 +211,10 @@ export const fakeStart = (start) => (workflow, input, options) => effect(async (
 const settled = (body) => effect(() => body.exit().catch((cause) => {
   throw cause instanceof Failure || cause instanceof assert.AssertionError ? cause : new Failure(cause);
 }));
-export const fakeStep = (run) => Object.assign((name, options, body) => run(name, options, settled(body)), {
+const watched = (name, options, body) => effect(() => repeated.run(options?.retry && name, () => settled(body).exit()));
+export const fakeStep = (run) => Object.assign((name, options, body) => run(name, options, watched(name, options, body)), {
   try: (name, options, body) => run(name, options, caught(
-    map(settled(body), (value) => ({ outcome: "done", value })),
+    map(watched(name, options, body), (value) => ({ outcome: "done", value })),
     (error) => succeed({ outcome: "failed", reason: error.message }),
   )),
 });

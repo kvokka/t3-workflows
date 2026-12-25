@@ -17,7 +17,7 @@ const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));
-const prompts = await readPrompts("program", ["milestone", "prd", "by-epic", "completion"], "English").run();
+const prompts = await readPrompts("program", ["milestone", "prd", "by-epic", "completion", "stand"], "English").run();
 const settings = settingsFrom("", "settings.toml");
 const branch = "program/p";
 const write = (cwd, file, body) => {

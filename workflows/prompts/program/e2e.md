@@ -22,8 +22,7 @@ After your loop the workflow runs on the stand: {{run}}.
 - It drives the running system through its ways in, as a user or a caller of the whole system does, and asserts what
   they get. What an acceptance test of a repository holds it does not test again: one scenario for each thing asked,
   on the shortest path that shows it.
-- It waits for an event, under a limit, never for a fixed time. It makes the data it needs and removes it. When it
-  fails it prints what it did, what it expected and what it got: its output is all the next reader has.
+- When it fails it prints what it did, what it expected and what it got: its output is all the next reader has.
 - The script `stack-e2e` of this repository's `t3.json` runs them: the names of tests as its arguments run those,
   no argument runs all, and it exits non-zero when one fails. Reserve exit 75 for missing access, budget or a
   host tool the repository cannot supply. End stderr with the missing item, the link or command to get it and

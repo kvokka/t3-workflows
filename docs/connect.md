@@ -117,7 +117,8 @@ your approval.
 ## Check the project
 
 The check tells you whether a run can start. It reads files, Git, T3, and GitHub, and leaves them unchanged.
-Run it in the project and replace `../t3-workflows` with the path to your clone.
+Run it in the checkout where a review loop will work. For `epic` and `program`, run it in the platform repository.
+Replace `../t3-workflows` with the path to your clone.
 
 ```sh
 node ../t3-workflows/workflows/bin/check-project.mjs
@@ -164,6 +165,18 @@ TEST_BUDGET_SECONDS = 30
 
 Both need a positive whole number. A run takes a value from the environment of the T3 server when `mise.toml` has none.
 
+## Load secrets in a script
+
+The scripts of `t3.json` start with the environment of the T3 server, without its credentials. A run finds these by
+their names:
+
+| Part of the name | Examples |
+| --- | --- |
+| `TOKEN`, `SECRET`, `PASSW`, `PASSPHRASE`, `CREDENTIAL`, or `API_KEY` | `GITHUB_TOKEN`, `DB_PASSWORD` |
+| The word `KEY` or `PAT`, set off by `_` | `SIGNING_KEY` |
+
+When a script needs a secret, let the script load it. The scripts of a [stand](stand.md#variables) get fewer variables.
+
 ## Connect the repositories of a product
 
 An `epic` works across repositories. One of them, the platform repository, lists the others in a map.
@@ -197,15 +210,17 @@ In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an
    }
    ```
 
-4. Commit these files in each repository.
-5. Register every clone in T3.
+4. Describe the system for the sessions that plan: what each repository does and how they work together. Write one or more
+   Markdown pages in `engineering/docs/platform/` of `shop`.
+5. Commit these files in each repository.
+6. Register every clone in T3.
 
    ```sh
    t3 project add "$PWD/shop"
    t3 project add "$PWD/shop-api"
    ```
 
-6. Check the product in the platform repository. The line `repositories` lists each member.
+7. Check the product in the platform repository. The line `repositories` lists each member.
 
    ```sh
    cd shop
@@ -228,7 +243,15 @@ To start an epic with an issue, sign in with `gh auth login` on the server. The 
 repository. Keep the repositories under one owner, because each member gets an issue under that of the epic.
 If `gh` picks another repository than `origin`, run `gh repo set-default` in the clone.
 
-The check reports a gap on GitHub as a `note`. An epic without an issue starts all the same.
+GitHub refuses a branch that changes `.github/workflows/` when the token lacks the scope `workflow`. If your epics or
+programs touch these files, add it.
+
+```sh
+gh auth refresh --scopes workflow
+```
+
+The check reports a gap on GitHub, or a push that `origin` refuses, as a `note`. An epic without an issue starts all the
+same.
 
 ### Share laws between the repositories
 

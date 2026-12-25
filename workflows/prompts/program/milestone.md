@@ -40,8 +40,7 @@ loop.
 - One build's worth, and filled: each repository's part is {{taskSize}}. When it is far below that, take the next step of
   the roadmap into it as well, while the part still works end to end.
 - For a new product the first milestone is the skeleton: every repository the goal needs runs together on the thinnest
-  path through the whole system. When the owner wants to see milestones on a stand and the project has none, writing its
-  scripts `stack-up` and `stack-down` is part of this milestone: say so in the task.
+  path through the whole system.
 - When the milestone before did not pass, the next one closes what it left open before it adds anything.
 - A direction of the owner outweighs what this prompt would have you choose, for the work it names. No task repeats it as
   a rule of the product.
@@ -123,6 +122,8 @@ plan takes `qa`, `e2e`, `review`, `fresh` or `decisions`.
 </report>
 
 {{built}}
+
+{{stand}}
 
 ## Comments on the program's issue
 

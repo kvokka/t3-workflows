@@ -18,7 +18,7 @@ A test is named by its file under `tests/` without `.test.mjs`, or as `trial` wi
 | 7 | Lookups read every page of T3's run list | commands/commands: "a resume and a stop find the live program, its build and its paused loop behind full pages of ended runs" |
 | 8 | Waiting for children costs no tokens, polls all loops of a wave together and slows down while nothing changes | runs/child: "a wave slows only once all children wait and reads cancelled children without another wave poll" |
 | 9 | A step's result is readable on the run's page, and a long script shows what it prints once a minute | engine/live: "whole lines are shown once, from both streams, and none of the text a step of the journal already holds in its place"; engine/step: "a result that is no text is stored as indented text" |
-| 10 | Reads retry once by themselves. A step that writes, starts or cancels never does | engine/step: "the engine sees the raw failure of a read and owns the retry, and the wrapper encodes only a value that succeeded" |
+| 10 | Reads retry once by themselves. A step that writes, starts or cancels never does | engine/step: "the engine sees the raw failure of a read and owns the retry, and the wrapper encodes only a value that succeeded". `tests/support/runtime.mjs` fails every test in which a step with `retry` writes |
 
 ## Checkouts
 
@@ -43,7 +43,7 @@ A test is named by its file under `tests/` without `.test.mjs`, or as `trial` wi
 | 22 | No new writer starts before the thread of the previous one is proven idle, background tasks included | sessions/brief: "a session that writes counts as done only once its thread is idle, background tasks included"; trial `active_writer` |
 | 23 | A brief above T3's message limit first shortens logs, then goes to a private read-only file | sessions/brief: "no message exceeds what T3 takes with its header, and a brief that does not fit goes to a private file behind the same header" |
 | 24 | Provider errors, log text and local paths stay in T3. GitHub gets the class of a failure and a link to the run | github/notify: "a failed session asks the owner without another start: the issue and the notice link the run and hold nothing private, the question in T3 holds the detail" |
-| 25 | The owner's language is used only in the fields the owner reads (owner's decision). Agents write English to each other | sessions/prompts: "the owner's language fills its slot in a prompt and inside a shared rule, as it is written" |
+| 25 | The owner's language is used only in the fields the owner reads (owner's decision). Agents write English to each other | sessions/prompts: "the owner's language fills its slot in a prompt and inside a shared rule, as it is written", "each field the owner reads is asked for in the owner's language" |
 | 26 | Reviewers read only: no test, build or CI run, no change of a worktree | planning/findings and loop/review-loop, by `assertReviewBrief` on the brief of every review |
 
 ## The loop
@@ -52,7 +52,7 @@ A test is named by its file under `tests/` without `.test.mjs`, or as `trial` wi
 | --- | --- | --- |
 | 27 | Only finished work on a clean commit with green CI reaches the reviewer, and the pass is for exactly that commit | loop/review-loop: "a tree that CI moved, dirtied, left unstable or timed out on spends the cycle, and a head that moves under review ends the run" |
 | 28 | Full CI runs outside the sessions, under the project's time budget, with every process of its group stopped at the limit | loop/ci: "a timeout is told by the signal of timeout, outside the command's log, also when the duration rounds to zero"; engine/script-timeout: "the service inherits both output streams, and only a script cut short takes its service down with it" |
-| 29 | Green CI is reused only on the same clean commit, branch and command | loop/review-loop: "a confirmation at a new head runs CI again, and the reviewer sees the earlier cycle at its own head" |
+| 29 | Green CI is reused only on the same clean commit, branch and command | loop/review-loop: "a confirmation at a new head runs CI again, and the reviewer sees the earlier cycle at its own head", "a fresh gate takes precedence over green feedback, and a command the input gives stays", "a tree that CI left dirty and a head that moved after the checks are told to the next coder, and CI runs again" |
 | 30 | The same failure twice on the same candidate stops the loop as `no progress` | loop/project: "a repeated failure costs one retry: changing times, log paths and prose do not grant more" |
 | 31 | CI cycles and reviews have separate limits, checked before the first session | loop/review-loop: "red cycles never buy a review: they spend the same budget before and after one"; epic/epic: "limits that are no positive integers stop an epic and a program before any step but their settings" |
 | 32 | A coder can ask for up to three extra checks outside its session, which inform and decide nothing | loop/ci: "a requested check keeps its exit code, log and head, the fourth of a session is skipped, and one that commits is unstable" |
@@ -138,6 +138,9 @@ A test is named by its file under `tests/` without `.test.mjs`, or as `trial` wi
 | 87 | A resume wakes only the failure it saw | commands/race: "a resume whose reply was lost wakes the run once more only while its pause is the same, and reports a changed one" |
 | 88 | A replacement run gets the original input: from T3, or in a new T3 from the copy sealed on the issue | commands/saved: "a program saves its input once, with nothing of the run itself or in plain text, and the run of a later milestone does not replace it" |
 | 89 | One T3 server answers a repository's webhook, and the connection repairs itself | bin/connect-github: "the address of a server that is gone is replaced, on whatever page its webhook is, and no other one is touched" |
+| 90 | What a run lacks on its machine is found before its first session: programs, an author for commits, access to push, the provider instances, the laws of each repository | project/host: all; settings/run: "an instance T3 does not have, one of the other client and one turned off each end the run before a session, by its key"; epic/epic: "laws that Engineering Principles cannot give a session end the epic before the first one" |
+| 91 | The first milestone that needs a stand writes its scripts in the platform repository, by a contract its architect gets | program/plan: "the architect gets the contract of the stand's scripts only where the project has none" |
+| 92 | A script of the project gets no credential of the server, and nothing it prints keeps one it was given | engine/script-timeout: "a script gets the server's environment without its credentials", "a secret given to a script is gone from its result and its kept files, also where it lies across two reads of the file" |
 
 ## Dropped
 
@@ -156,4 +159,5 @@ A test is named by its file under `tests/` without `.test.mjs`, or as `trial` wi
 | The language file that chezmoi writes | `owner.language` in the settings |
 | The decisions on required reading, the coder profiles, their changes and the shared dependency caches | They concern the owner's provider instances and stay in the dotfiles |
 | `T3_WORKFLOWS_URL` in the environment | `owner.t3_url` in the settings. Without it links use the address T3 records |
+| The rule that the workflows keep nothing readable for an older version | It holds for code, prompts and inputs. The plugin's law on migrations keeps data people still need, so the records a program goes on from stay readable ([changing.md](../docs/changing.md#data-that-a-later-run-reads)) |
 | `mise env` for the budgets | The run reads `mise.toml` as data and needs no mise |

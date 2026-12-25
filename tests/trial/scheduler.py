@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -353,28 +352,25 @@ def main():
         signal.signal(name, lambda *_: sys.exit(1))
     began = time.monotonic()
     print("Trial", home, flush=True)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    isolate(port)
+    isolate()
     install()
     projects()
     try:
-        server = start(port)
+        server = start()
         for repo in (shop, api):
             run("t3", "project", "add", repo)
         parent, issue, epic = lost_reply()
         edited_settings(epic)
         missing_prerequisite(parent)
         crash(server)
-        server = start(port)
+        server = start()
         after_restart(parent, issue)
         cancel_waiting(program_command())
         epic_command()
         unknown_setting()
         active_writer()
         rid = crash_during_cancel(server)
-        start(port)
+        start()
         orphaned_ci(rid)
         leaked = [(s["run"], s["name"]) for s in sessions() if STRANGER in s["brief"] or "/t3 " in s["brief"]]
         assert not leaked, f"Text of a stranger or a command reached {leaked}"

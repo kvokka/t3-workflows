@@ -21,9 +21,10 @@ review, your report and the owner's answers. Only finished work with green CI go
   even for unfinished work.
 - An item you hold to be out of the task's scope, or uncheckable within its limits, you do not fake or force: say so in
   your report, with the reason, and the next reviewer judges it.
-- Run targeted tests only, with a filter. Never run a whole suite, full CI (`{{ci}}`), formatters or lint, yourself or
-  through a subagent, and never wait for them. Commit hooks apply mechanical fixes. Use `git add` with explicit paths
-  and a plain `git commit`. When a hook refuses, fix its cause and commit again.
+- Run targeted tests only, with a filter. Never run a whole suite, full CI (`{{ci}}`) or lint, yourself or through a
+  subagent, and never wait for them. Commit hooks apply mechanical fixes. Where the project has no such hook, run its
+  formatter on the files you changed. Use `git add` with explicit paths and a plain `git commit`. When a hook refuses,
+  fix its cause and commit again.
 - Every command you wait for runs under a limit of at most {{ciBudget}}, the limit of the full CI. For a run outside CI
   that needs longer, use `checks`. How long a test took in the last CI you read in its log.
 - A test over its limit of {{testBudget}} is a defect, and CI over its limit is red. The limits are the owner's: make

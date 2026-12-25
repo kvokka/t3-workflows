@@ -73,6 +73,17 @@ test("the architect plans on the commit selected at the start, with the goal by 
   await assert.rejects(p.run("next", { program: "custom", goal: "Sell from a cart" }), /planner reached again/);
 });
 
+test("the architect gets the contract of the stand's scripts only where the project has none", async () => {
+  const p = product();
+  const briefs = [];
+  T3.agent = fakeAgent((_, { brief }) => { briefs.push(brief); throw new Error("planned"); });
+  await assert.rejects(p.run("bare"), /planned/);
+  const scripts = ["ci", "stack-up", "stack-down"].map((name) => ({ name, command: "true" }));
+  save(p.project, "t3.json", JSON.stringify({ scripts }));
+  await assert.rejects(p.run("standing"), /planned/);
+  assert.deepEqual(briefs.map((brief) => /`STAND_STATE`/.test(brief)), [true, false]);
+});
+
 test("code a planner committed before an interruption does not become the next build's review base", async () => {
   const p = product();
   const start = git(p.project, "rev-parse", "HEAD");

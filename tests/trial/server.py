@@ -31,9 +31,10 @@ def run(*args, cwd=home, **env):
     return done.stdout.strip()
 
 
-def isolate(port):
+def isolate():
     # Landlock restricts TCP binds and connects in this process and every child. Any ruleset also refuses to rename or
-    # link between folders unless a rule allows it, and git and T3 do both.
+    # link between folders unless a rule allows it, and git and T3 do both. T3 takes a free port by itself, so the ports
+    # the kernel gives out stay open. The services of the internet and the T3 server of this machine listen below them.
     if sys.platform != "linux" or os.uname().machine not in ("x86_64", "aarch64"):
         raise RuntimeError("Run the scheduler trial on Linux x86-64 or ARM64 with Landlock TCP support.")
     libc = ctypes.CDLL(None, use_errno=True)
@@ -44,13 +45,15 @@ def isolate(port):
             raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
         return rc
 
-    tcp = 3  # LANDLOCK_ACCESS_NET_BIND_TCP | LANDLOCK_ACCESS_NET_CONNECT_TCP
+    bind, connect = 1, 2  # LANDLOCK_ACCESS_NET_BIND_TCP, LANDLOCK_ACCESS_NET_CONNECT_TCP
     refer = 1 << 13  # LANDLOCK_ACCESS_FS_REFER
-    rules = require(libc.syscall(444, pair(refer, tcp), 16, 0))  # landlock_create_ruleset
+    rules = require(libc.syscall(444, pair(refer, bind | connect), 16, 0))  # landlock_create_ruleset
     slash = os.open("/", os.O_PATH)
     require(libc.syscall(445, rules, 1, struct.pack("=Qi", refer, slash), 0))  # LANDLOCK_RULE_PATH_BENEATH
     os.close(slash)
-    require(libc.syscall(445, rules, 2, pair(tcp, port), 0))  # LANDLOCK_RULE_NET_PORT
+    first, last = map(int, Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
+    for port in (0, *range(first, last + 1)):
+        require(libc.syscall(445, rules, 2, pair(bind if port == 0 else bind | connect, port), 0))  # LANDLOCK_RULE_NET_PORT
     require(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
     require(libc.syscall(446, rules, 0))  # landlock_restrict_self
     os.close(rules)
@@ -64,7 +67,7 @@ def isolate(port):
     os.environ.update(
         HOME=str(home), T3CODE_HOME=str(base), T3CODE_WORKFLOWS=str(workflows),
         TMPDIR=str(home), PATH=f"{bin_dir}:/usr/bin:/bin", USER="trial",
-        T3CODE_HOST="127.0.0.1", T3CODE_PORT=str(port), GIT_CONFIG_NOSYSTEM="1",
+        T3CODE_HOST="127.0.0.1", GIT_CONFIG_NOSYSTEM="1",
         T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD="false",
         T3CODE_TELEMETRY_ENABLED="false", T3CODE_OTEL_SDK_DISABLED="true",
     )
@@ -162,10 +165,10 @@ def wait_for(get, ready, seconds=100):
     raise TimeoutError(str(value)[:1500])
 
 
-def start(port):
+def start():
     with (home / "server.log").open("a") as log:
         server = subprocess.Popen(
-            ["t3", "serve", "--host", "127.0.0.1", "--port", str(port), "--no-browser", str(shop)],
+            ["t3", "serve", "--host", "127.0.0.1", "--no-browser", str(shop)],
             cwd=home, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
         )
 
@@ -175,10 +178,8 @@ def start(port):
         if not runtime.exists():
             return False
         bound = json.loads(runtime.read_text())
-        if bound["pid"] != server.pid:
-            return False
-        assert (bound["host"], bound["port"]) == ("127.0.0.1", port)
-        return True
+        assert bound["pid"] != server.pid or bound["host"] == "127.0.0.1", bound
+        return bound["pid"] == server.pid
 
     wait_for(listening, bool, 20)
     return server

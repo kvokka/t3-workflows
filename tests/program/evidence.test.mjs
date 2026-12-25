@@ -1,6 +1,6 @@
 // Evidence is published exactly as it was captured: a Git hook may change the index even when it exits successfully.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -8,8 +8,9 @@ import { git } from "../support/runtime.mjs";
 
 const { commitEvidence } = await import("../../workflows/src/evidence/publish.mjs");
 const { evidence } = await import("../../workflows/src/program/qa.mjs");
-const { dir, cleanup } = sandbox("evidence");
+const { dir, repo, cleanup } = sandbox("evidence");
 after(cleanup);
+const project = repo("shop");
 const folder = join(dir, "captured");
 const hooks = join(dir, "hooks");
 mkdirSync(folder, { recursive: true });
@@ -20,6 +21,20 @@ writeFileSync(join(folder, shot), "seen\n");
 writeFileSync(join(folder, "second.txt"), "second");
 const hashes = await evidence(folder, [{ shot, bytes: 5 }, { shot: "second.txt", bytes: 6 }]).run();
 
+test("evidence is committed by the author of the project, also where Git knows none for other repositories", async () => {
+  rmSync(join(hooks, "pre-commit"), { force: true });
+  git(dir, "config", "--global", "--remove-section", "user");
+  try {
+    git(project, "config", "user.name", "Owner of the shop");
+    git(project, "config", "user.email", "owner@example.org");
+    const { path, head } = await commitEvidence("run", project, folder, hashes, "qa/demo/m1").run();
+    assert.equal(git(path, "log", "-1", "--format=%an <%ae>", head), "Owner of the shop <owner@example.org>");
+  } finally {
+    git(dir, "config", "--global", "user.name", "t");
+    git(dir, "config", "--global", "user.email", "t@example.org");
+  }
+});
+
 for (const change of [
   "echo unrelated > report.txt && git add report.txt",
   "echo edited > capture.txt && git add capture.txt",
@@ -29,7 +44,7 @@ for (const change of [
 ]) {
   test(`a commit hook that runs \`${change}\` and exits well stops the evidence commit, and the capture stays as it was`, async () => {
     writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\n" + change + "\n", { mode: 0o755 });
-    await assert.rejects(commitEvidence("run", folder, hashes, "qa/demo/m1").run(), /Git changed evidence/, change);
+    await assert.rejects(commitEvidence("run", project, folder, hashes, "qa/demo/m1").run(), /Git changed evidence/, change);
     assert.equal(readFileSync(join(folder, shot), "utf8"), "seen\n");
   });
 }

@@ -17,7 +17,7 @@ export const settingsPath = () => join(configHome(), "t3-workflows", "settings.t
 const pathFrom = (folder, value) => value === "~" || value.startsWith("~/") ? join(homedir(), value.slice(1)) : resolve(folder, value);
 
 // The keys of each group. A key outside its group is refused with the place it belongs to.
-const KEYS = {
+export const KEYS = {
   owner: ["language", "t3_url"],
   instances: Object.keys(CLIENTS),
   roles: Object.keys(ROLES),

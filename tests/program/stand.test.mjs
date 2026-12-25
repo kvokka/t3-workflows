@@ -95,7 +95,7 @@ test("a writer can add the stand, and a repair can replace both its start and it
   const { failed, blocked } = await s.check(s.milestone(1, { qa: scenarios, ...writing }));
   assert.deepEqual([failed, blocked], [false, null]);
   assert.ok(existsSync(newUp));
-  assert.match(s.started["stand-fix-1-1"].task, /`exit 1` exited 1\.[^]*First a test[^]*fails on the current commit[^]*Then the fix/);
+  assert.match(s.started["stand-fix-1-1"].task, /`exit 1` exited 1\.[^]*test that first fails as the start did[^]*starts the stand again from your commit/);
   assert.ok(!s.journal.has("e2e-1-1"));
 });
 

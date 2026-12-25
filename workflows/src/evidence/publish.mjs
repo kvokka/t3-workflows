@@ -26,12 +26,16 @@ export const original = (folder, file) => tryPromise(async () => {
 
 export const Copy = S.Struct({ path: S.String, head: S.String });
 export const discard = (path) => tryPromise(() => rm(path, { force: true, recursive: true }));
-export const commitEvidence = (runId, folder, hashes, branch) => Effect.gen(function* () {
+// `project`: the repository the evidence is about. Its commits may have an author of its own.
+export const commitEvidence = (runId, project, folder, hashes, branch) => Effect.gen(function* () {
   const path = yield* tryPromise(() => workingCopy(runId, "evidence-"));
   const files = Object.keys(hashes);
   const expected = new Set();
   return yield* Effect.catch(Effect.gen(function* () {
     yield* git(path, "init", "-q");
+    const [, name, email] = /^(.*) <(.*)> \d+ [+-]\d+$/.exec(yield* git(project, "var", "GIT_COMMITTER_IDENT"));
+    yield* git(path, "config", "user.name", name);
+    yield* git(path, "config", "user.email", email);
     for (const file of files) {
       const bytes = yield* original(folder, file);
       if (digest(bytes) !== hashes[file]) return yield* Effect.fail(new Error(`The original changed after verification: ${file}`));
@@ -71,7 +75,7 @@ export const publishComparisons = (run, branch, repos) => Effect.gen(function* (
     const copy = yield* step.try(`comparison-commit-${repo}`, { returns: Copy }, Effect.gen(function* () {
       if (!validPair(comparison) || !(yield* ancestor(path, head, accepted)))
         return yield* Effect.fail(new Error(`Comparison does not cover the accepted history of ${repo}`));
-      return yield* commitEvidence(run, folder, { [`before.${format}`]: before, [`after.${format}`]: after }, target);
+      return yield* commitEvidence(run, path, folder, { [`before.${format}`]: before, [`after.${format}`]: after }, target);
     }));
     if (copy.outcome === "failed") {
       refused.push(`\`${repo}\`: ${publicStep(run, `comparison-commit-${repo}`, "Comparison not committed")}`);

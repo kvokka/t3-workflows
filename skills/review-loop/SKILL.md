@@ -89,5 +89,9 @@ An ended run can go on with fresh limits. It keeps the task, the reports, and th
 - After a session failed, make sure that its thread has stopped. Then ask the user whether to answer `again`.
 - To stop a run, cancel it on the user's word. Wait for its step `onEnd` before you touch the folder.
 - At the end, give the user the stored summary with the open work and their next steps.
+- Show the approved pictures from before and after the change if the report links some. To publish them, take `comparison`
+  from `t3 workflow store list "run-results/<run>" --json`. Compare its `base` and `head` with the change. Run `sha256sum`
+  on the files in `folder` and compare the hashes with `before` and `after`. Stop at a difference. Commit the two files
+  outside the change, and link them at that commit with the `description`.
 - The run pushes and merges nothing. Do either when the user asks.
 - Keep local paths, logs, and reports of sessions out of GitHub.

@@ -166,7 +166,7 @@ export default workflow(
       const prompts = yield* step(
         "prompts",
         { returns: S.Record(S.String, S.String), retry: READ_RETRY },
-        readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "task", "qa", "e2e", "e2e-red", "stand-red"], settings.language),
+        readPrompts("program", ["milestone", "prd", "completion", "by-epic", "by-loop", "plan-review", "stand", "task", "qa", "e2e", "e2e-red", "stand-red"], settings.language),
       );
       const ctx = { input, run, settings, id, branch, headline, n, issue, own, named, setup: null };
       const { tell, status, publish, land, end, asking } = reporting(ctx);

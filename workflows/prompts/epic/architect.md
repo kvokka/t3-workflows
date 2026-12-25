@@ -30,8 +30,9 @@ its full CI runs them. The epic passes when each loop passes and every request b
   use it, `need` is the behaviour each consumer needs, not its shape: the provider designs that. Every repository of a
   seam has a task. List a seam that another one builds on before it, and set `afterPrevious` to true when it must wait for
   the earlier ones to finish, even if the dependency is only in behaviour. Put independent interfaces together.
-- **How the system is started is such a seam** when `platform` has the scripts that start it and the feature adds a
-  service or changes how one is started: the platform serves it, and every repository it starts uses it. It comes first.
+- **How the system is started is such a seam** when the request asks for the scripts that start it, or when they exist and
+  the feature adds a service or changes how one is started. `platform` serves it, with `stack-up` and `stack-down` in its
+  `t3.json`, and every repository it starts uses it. It comes first.
 - **Readers**. Tell each repository whose scenario changes which steps or results change and what readers need to learn.
   Assign each explanation once, and give the owner of a shared guide a task even if only the guide changes.
 - **The platform**. Read its laws and the overview in `engineering/docs/platform/` in `{{platform}}` on `{{branch}}`.

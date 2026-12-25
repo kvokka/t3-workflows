@@ -42,6 +42,12 @@ repos:
         entry: mise run structure
         files: \.mjs$
         pass_filenames: false
+      - id: unused
+        name: Find unused files, exports and packages
+        language: system
+        entry: mise run unused
+        files: (\.mjs|package\.json|knip\.jsonc)$
+        pass_filenames: false
       - id: actionlint
         name: Check the GitHub workflows
         language: system

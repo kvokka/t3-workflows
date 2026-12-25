@@ -28,7 +28,7 @@ commands.on = (file, args) => {
   if (args[0] === "rev-list") return "0";
   throw new Error(args.join(" "));
 };
-const prompts = await readPrompts("program", ["milestone", "by-loop", "by-epic", "prd", "completion", "plan-review"], "English").run();
+const prompts = await readPrompts("program", ["milestone", "by-loop", "by-epic", "prd", "completion", "plan-review", "stand"], "English").run();
 const done = { done: true, note: "Export complete", coverage: [{ criterion: "Report", repo: "platform", file: "guide", line: 1 }] };
 const build = { done: false, title: "Next", task: "Add currency", note: "Adding currency" };
 const { step: plain } = T3;

@@ -252,7 +252,8 @@ test("the result of QA holds one check per planned id, each with an evidence fil
 });
 
 test("evidence that is missing, too large or changed after it was read is not committed", async (t) => {
-  const { dir } = stand(t);
+  const s = stand(t);
+  const { dir } = s;
   const check = (shot, bytes = 15) => [{ id: "A", state: "pass", shot, bytes }];
   await assert.rejects(evidence(dir, check("missing.txt")).run(), /ENOENT/);
   writeFileSync(join(dir, "large.png"), Buffer.alloc(501 * 1024));
@@ -261,5 +262,5 @@ test("evidence that is missing, too large or changed after it was read is not co
   writeFileSync(join(dir, "a.txt"), text);
   const hashes = await evidence(dir, check("a.txt", text.length)).run();
   writeFileSync(join(dir, "a.txt"), "different");
-  await assert.rejects(commitEvidence("test", dir, hashes, "qa/p/m4").run(), /original changed/);
+  await assert.rejects(commitEvidence("test", s.root, dir, hashes, "qa/p/m4").run(), /original changed/);
 });

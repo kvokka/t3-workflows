@@ -19,7 +19,7 @@ const [platform, web] = ["platform", "web"].map((name) => repo(name));
 const heads = { platform: git(platform, "rev-parse", "HEAD") };
 fakeGitHub("https://github.com/o/shop"); // a question of the program's architect is also written on its issue
 const epicPrompts = await readPrompts("epic", ["architect", "plan-review", "scout"], "French").run();
-const programPrompts = await readPrompts("program", ["milestone", "by-loop", "plan-review"], "French").run();
+const programPrompts = await readPrompts("program", ["milestone", "by-loop", "plan-review", "stand"], "French").run();
 const settings = await settingsOf({}, { id: "findings-test" }).run();
 
 let sessions; // name of a session -> its result

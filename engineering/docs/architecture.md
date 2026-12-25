@@ -68,13 +68,15 @@ flowchart TD
 A review loop passes through the modules in this order:
 
 1. `settings` reads the settings file in the first step. A run that starts another one hands its settings on.
-2. `runs` waits until the parent has recorded the start. `loop/setup.mjs` then reserves and verifies the checkout.
-3. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
+2. `project/host.mjs` looks for the programs a run starts and for the Git name and email of its commits. It also tries a
+   push where the run will push later. A child run skips this, since its parent has looked on the same machine.
+3. `runs` waits until the parent has recorded the start. `loop/setup.mjs` then reserves and verifies the checkout.
+4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
    has it.
-4. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left.
-5. A green, clean commit goes to a new reviewer. Blocking findings start the next round.
-6. `loop/end.mjs` asks for a summary and checks the tree again. It then stores the result for the parent.
-7. `onEnd` in the entry verifies that the sessions stopped. It frees the checkout unless someone cancelled the run.
+5. For each round, `sessions` starts a new coder, and `loop/cycle.mjs` runs CI on the commit it left.
+6. A green, clean commit goes to a new reviewer. Blocking findings start the next round.
+7. `loop/end.mjs` asks for a summary and checks the tree again. It then stores the result for the parent.
+8. `onEnd` in the entry verifies that the sessions stopped. It frees the checkout unless someone cancelled the run.
 
 An epic plans first and builds the interfaces between repositories. It then starts one loop per repository in parallel
 and settles their requests of each other. After the loops pass, it delivers the branches.
