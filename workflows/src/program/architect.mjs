@@ -33,7 +33,7 @@ const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, 
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
-    const { input, run, settings, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking } = c;
+    const { input, run, settings, id, refs, n, headline, branch, issue, setup, prompts, where, previous, again, publish, land, end, asking } = c;
     const prd = prdGoal(input);
     const restore = prd ? " Restore the goal if retired and work remains." : "";
     const shown = new Set();
@@ -119,7 +119,7 @@ export const architect = (c) =>
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
         const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
-          Effect.flatMap(milestonesOf(input.project, issue, c.id), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
+          Effect.flatMap(milestonesOf(input.project, issue, id), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
         const review = yield* oneShot(run.id, `completion-${k}`, {
           ...session,
           ...sessionOf(settings, "architect"),

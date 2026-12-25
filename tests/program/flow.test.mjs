@@ -159,13 +159,17 @@ test("a project without a stand has its milestone merged with the checks not mad
   const recover = () => resumeOf("parent", branch, project, "feature", issue, [], "recovery").run();
   assert.deepEqual((await recover()).deferred, deferred);
   history.journal.clear();
+  let reviewed;
   T3.agent = history.agent((name, { brief }) => {
     if (name === "milestone-2") assert.match(brief, /Missing CSV check/);
     else assert.ok(brief.includes(JSON.stringify(deferred)), name);
     if (name === "milestone-1") return { outcome: "done", value: {
       done: true, note: "Export", coverage: [{ criterion: "Export", repo: "platform", file: "t3.json", line: 1 }],
     } };
-    if (name === "completion-1") return { outcome: "done", value: { gaps: ["Missing CSV check"] } };
+    if (name === "completion-1") {
+      reviewed = readFileSync(/The file `(.+?)` contains what the workflow wrote/.exec(brief)[1], "utf8");
+      return { outcome: "done", value: { gaps: ["Missing CSV check"] } };
+    }
     if (name.startsWith("milestone-2-review-")) return { outcome: "done", value: { findings: [] } };
     return { outcome: "done", value: {
       done: false, title: "Verify", task: "Repair the stand", note: "", ...deferred,
@@ -189,6 +193,9 @@ test("a project without a stand has its milestone merged with the checks not mad
   });
   assert.equal((await history.run(program.body(s.successor, { id: "next" }))).choice, "drop");
   assert.equal(git(project, "rev-parse", branch), checked);
+  // The completion review reads what the runs wrote on the issue of each milestone.
+  assert.match(reviewed, /^# https:\/\/github\.com\/o\/product\/issues\/\d+$/m);
+  assert.match(reviewed, /^Merged into `program\/parent`/m);
   const dropped = await recover();
   assert.deepEqual([dropped.milestone, dropped.deferred], [3, deferred]);
 });
