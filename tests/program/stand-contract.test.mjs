@@ -1,5 +1,5 @@
-// What the workflow and a project's stack scripts owe each other: the environment they get, the resources they find
-// again under the same identity after a lost reply, and where all they print is kept.
+// What the workflow and a project's stack scripts owe each other. That is the environment they get, the resources they
+// find again under the same identity after a lost reply, and where all they print is kept.
 import assert from "node:assert/strict";
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

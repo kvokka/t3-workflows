@@ -11,9 +11,9 @@ export const mapOf = (...names) => names.length === 0 ? "" :
   `repositoriesPath = "../.."\n\n[repositories]\n${names.map((name) => `${name} = "o/${name}"`).join("\n")}\n`;
 
 // A temporary folder `dir`, which is HOME with a git identity of its own from here on, and `cleanup()` that removes it.
-// `repo(name, options)` makes the repository `o/<name>` and gives its path: on `branch`, with `files` (path -> text) in
-// its first commit, and with `origin: true` a bare copy at `<path>.git` as its remote `origin`, which otherwise names a
-// repository that nothing reaches.
+// `repo(name, options)` makes the repository `o/<name>` and gives its path. It is on `branch`, with `files` (path ->
+// text) in its first commit. With `origin: true` it has a bare copy at `<path>.git` as its remote `origin`, which
+// otherwise names a repository that nothing reaches.
 export const sandbox = (name) => {
   const dir = mkdtempSync(join(tmpdir(), `${name}-`));
   process.env.HOME = dir;

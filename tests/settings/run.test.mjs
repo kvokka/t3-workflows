@@ -80,8 +80,9 @@ test("settings or an input that cannot be used stop the run, and the reason name
 });
 
 test("a role or field the input misspells is refused before the run starts, and never dropped", () => {
-  const input = { project: "/o/shop", task: "Export", goal: "Export" };
   for (const { name, payload } of workflows) {
+    const input = { project: "/o/shop", [name === "program" ? "goal" : "task"]: "Export" };
+    assert.match(validate(payload, { ...input, reviewz: 3 }), /unknown field reviewz.*reviews/s, name);
     assert.equal(validate(payload, { ...input, roles: { seam_reviewer: { effort: "low" } } }), true, name);
     assert.match(validate(payload, { ...input, roles: { seamReviewer: { effort: "low" } } }), /unknown key seamReviewer.*roles/s, name);
     assert.match(validate(payload, { ...input, roles: { reviewer: { modle: "opus" } } }), /unknown key modle.*reviewer/s, name);

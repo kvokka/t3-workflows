@@ -95,8 +95,8 @@ export const sign = (cwd, issue, { type, status }) =>
 const ATTACH = `mutation($parent: ID!, $child: ID!) {
   addSubIssue(input: {issueId: $parent, subIssueId: $child, replaceParent: false}) { issue { id } }
 }`;
-// An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization; one per marker,
-// its title and body brought up to date (a milestone planned again keeps its issue); its address.
+// An issue of the repository of `cwd` under `parent`, an issue of any repository of the organization. There is one per
+// marker, its title and body brought up to date (a milestone planned again keeps its issue). Gives its address.
 export const subIssue = (cwd, parent, mark, title, body) =>
   Effect.gen(function* () {
     const found = yield* foundIssue(cwd, mark);

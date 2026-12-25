@@ -1,7 +1,7 @@
-// epic: one feature built in several repositories at once, from the platform repository that names them: scouts, the
-// architect's plan, the seams between the repositories, a review loop per repository, and their requests of each other.
-// Nothing is merged: the run leaves the branch `epic/<id>` in the platform and in each scouted repository (with `base`,
-// in every one), a summary and its result.
+// epic: one feature built in several repositories at once, from the platform repository that names them. It runs
+// scouts, the architect's plan, the seams between the repositories, a review loop per repository, and their requests of
+// each other. Nothing is merged: the run leaves the branch `epic/<id>` in the platform and in each scouted repository
+// (with `base`, in every one), a summary and its result.
 //
 //   t3 workflow start epic --key <unique> --input '{"project":"/abs/platform","thread":"<id>","task":"..."}'
 //

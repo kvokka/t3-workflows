@@ -1,7 +1,7 @@
 // The stage of a whole review loop: scripted agents, CI results and snapshots of the tree in place of T3. `run` plays
-// one loop of the run `loop-test` and leaves what its sessions were told in `briefs`, its sessions and checks in `calls`
-// and what a session had to correct in `corrections`; `steps` holds the results the scenario gave its steps. A run that
-// stops gives its reason. Each test starts with an empty store, no thread at work and no answer of the owner.
+// one loop of the run `loop-test`. It leaves what its sessions were told in `briefs`, its sessions and checks in
+// `calls` and what a session had to correct in `corrections`. `steps` holds the results the scenario gave its steps. A
+// run that stops gives its reason. Each test starts with an empty store, no thread at work and no answer of the owner.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

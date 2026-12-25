@@ -33,7 +33,7 @@ export const roleErrors = (key, { client, model, effort }) => {
   const { efforts } = CLIENTS[client];
   return [
     (typeof model !== "string" || !model.trim()) && `${key}.model must name a model`,
-    typeof model === "string" && CLAUDE_MODEL.test(model) !== (client === "claude") &&
+    typeof model === "string" && model.trim() && CLAUDE_MODEL.test(model) !== (client === "claude") &&
       `${key}.model: ${model} does not run on the client ${client}. Name one of its models`,
     !efforts.includes(effort) && `${key}.effort must be one of ${efforts.join(", ")}`,
   ].filter(Boolean);

@@ -1,5 +1,5 @@
-// How an epic ends: its result over the platform and its members, a neighbour outside the plan among them, from the
-// architect's commits through the loops, their requests of each other and the checks before it passes.
+// How an epic ends: its result over the platform and its members, a neighbour outside the plan among them. It goes from
+// the architect's commits through the loops, their requests of each other and the checks before it passes.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -30,8 +30,8 @@ const commit = (path, file, text = "changed") => {
 const answer = (value) => ({ outcome: "done", value });
 
 // The epic `id`, with a task for each of `jobs`. `plans[name]` is what the architect does in its session of that name,
-// given its brief, `loop` what a loop does in its repository, which may differ from a passed result in the fields it
-// returns, `summary` what happens while the summary is written and `ask` the owner's answer.
+// given its brief. `loop` is what a loop does in its repository, which may differ from a passed result in the fields it
+// returns. `summary` is what happens while the summary is written, and `ask` is the owner's answer.
 const stage = (t, id, { jobs = ["api"], plans = {}, loop = ({ path }) => { commit(path, "feature"); }, summary, ask } = {}) => {
   const { repo, cleanup } = sandbox("epic-result");
   t.after(cleanup);

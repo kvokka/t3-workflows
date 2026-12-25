@@ -43,8 +43,9 @@ export const ciState = () => ({
   failure: undefined, // the last failure, to tell a repeated one
 });
 
-// One result per round: `green` with the `ciRun` the review is for, `again` when the coder goes on (`returned` says
-// why), `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it is.
+// One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
+// why). Else `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it
+// is.
 export const ciPhase = (ci, round, c, { input, setup, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
   Effect.gen(function* () {
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.

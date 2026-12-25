@@ -136,6 +136,7 @@ test("a started child gets the payload its workflow accepts, and none it refuses
   const start = fakeStart((_, payload) => launched.push(payload));
   const child = { name: "review-loop" };
   await assert.rejects(start(child, { task: "Export" }).run(), /project/);
-  await start(child, { project: "/o/app", task: "Export", ignored: true }).run();
+  await assert.rejects(start(child, { project: "/o/app", task: "Export", reviewz: 4 }).run(), /unknown field reviewz/);
+  await start(child, { project: "/o/app", task: "Export" }).run();
   assert.deepEqual(launched, [{ project: "/o/app", task: "Export" }]);
 });

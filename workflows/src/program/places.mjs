@@ -50,9 +50,9 @@ export const sourcesOf = (project, branch, issue, base, options) => Effect.gen(f
   return { ...plan, records, bodies };
 });
 
-// The program's branch in every repository of the map, and a worktree of it in each: the platform's is where the
-// architect keeps the roadmap, and every milestone is built in them, on its own branch, so one folder per repository
-// holds the builds of the whole program. All of it is made once and found again by the runs after.
+// The program's branch in every repository of the map, and a worktree of it in each. The platform's is where the
+// architect keeps the roadmap. Every milestone is built in these worktrees, on its own branch, so one folder per
+// repository holds the builds of the whole program. All of it is made once and found again by the runs after.
 // A project whose map names no other repository is the whole product: no epic plans across repositories there, and a
 // review loop builds each milestone (`loop`).
 export const setupOf = (project, branch, base, id, resume, issue, { start, goal } = {}) =>

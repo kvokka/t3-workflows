@@ -4,7 +4,7 @@
 //
 // A plain script, not imported by T3: a program runs it for its reports. It reads T3's own database, not an API, since
 // T3 offers none for these counts: the footer names the T3 version it ran on, for when an update moves the tables.
-// A run's children are those whose input names it as `parent`; a session's tokens are T3's count of each of its turns,
+// A run's children are those whose input names it as `parent`. A session's tokens are T3's count of each of its turns,
 // with the size of its context at the turn's last call. Its context is T3's record of each call, kept for a day or two.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

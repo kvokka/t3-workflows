@@ -1,5 +1,6 @@
-// A run that starts another and waits for it: the reservation made before the start, what the waiting step shows, how it
-// ends, what becomes of the started run when the one that waits is cancelled, and which result of a child counts.
+// A run that starts another and waits for it: the reservation made before the start, what the waiting step shows and
+// how it ends. Also what becomes of the started run when the one that waits is cancelled, and which result of a child
+// counts.
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { commands, fakeStart, records } from "../support/runtime.mjs";

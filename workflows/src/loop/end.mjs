@@ -92,7 +92,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
         return verdict;
       }));
       const where = setup ? ` The work is in ${result.worktree}, on ${result.branch}, at ${result.head}.` : "";
-      const message = result.outcome + "." + where;
+      const message = result.outcome.replace(/\.$/, "") + "." + where;
       const evidence = result.comparison ? `\n\n${pairText(result.comparison)}` : "";
       if (!input.parent) yield* notify("notify", input.thread, run.id, `The review-loop run ${run.id} (${headline}) has ended: ${message}\n\n${result.summary ?? ""}${evidence}`);
       if (result.disposition === "stopped") return yield* stop(message);

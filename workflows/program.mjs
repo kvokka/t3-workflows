@@ -1,7 +1,7 @@
-// program: a goal too large for one go (an MVP, a PRD), built milestone by milestone. A run is one milestone: the
-// architect plans it, an epic or a review loop builds it, a stand checks it where it has something to use or a test to
-// run, and it is merged into the program's branches `program/<id>` or dropped on the owner's word. Then the run of the
-// next one starts, unless the program ends there.
+// program: a goal too large for one go (an MVP, a PRD), built milestone by milestone. A run is one milestone. The
+// architect plans it, an epic or a review loop builds it, and a stand checks it where it has something to use or a test
+// to run. Then it is merged into the program's branches `program/<id>` or dropped on the owner's word. Then the run of
+// the next one starts, unless the program ends there.
 //
 //   t3 workflow start program --key <unique> --input '{"project":"/abs/project","thread":"<id>","goal":"PRD.md"}'
 //
@@ -237,8 +237,8 @@ export default workflow(
           comment(input.project, before.issue, marker("program", id, m, "after"), `🧩 The milestone after this one: ${ticket}`),
         );
       // The architect's word to the owner (its answer to what they said, what the milestone is) and what it left out
-      // for them to take on: put before them, and the program goes on without waiting. The roadmap holds where the
-      // program stands and what is ahead: its branch is pushed for the link to it.
+      // for them to take on. It is put before them, and the program goes on without waiting. The roadmap holds where
+      // the program stands and what is ahead: its branch is pushed for the link to it.
       const owed = milestone.decisions?.length
         ? `🙋 **Needs you**: left out of the plan, since the goal does not state them. Each is yours to take on; until ` +
           `then the program builds on what it assumes.\n\n${bullets(milestone.decisions)}`

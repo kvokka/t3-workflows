@@ -17,11 +17,12 @@ const pushed = (cwd, branch) => {
 
 // The repository at `url` ("https://github.com/o/<name>"), which answers `gh` from here on. An issue is known from its
 // first mention, with nothing in it. Fields of the result:
-// - `issues`: by address, each `{ id, url, title, body, viewerDidAuthor, state, stateReason, parent, comments, type, status }`;
-//   `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one; `written`: every comment, in order;
-// - `pulls`: the pull requests, as GitHub's GraphQL shows them; `statuses`: the repository's `{ id, name }`;
-// - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing;
-// - `calls`: every call, its arguments joined by a space;
+// - `issues`: by address, each `{ id, url, title, body, viewerDidAuthor, state, stateReason, parent, comments, type,
+//   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one. `written`: every comment,
+//   in order.
+// - `pulls`: the pull requests, as GitHub's GraphQL shows them. `statuses`: the repository's `{ id, name }`.
+// - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
+// - `calls`: every call, its arguments joined by a space.
 // - `on(args, go, options)`: set by a scenario to play a call itself. `go()` does what GitHub would and gives its
 //   answer, so `go(); return refused("reply lost")` loses a reply and `return refused("offline")` the call.
 export const fakeGitHub = (url) => {

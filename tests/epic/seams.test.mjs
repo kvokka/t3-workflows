@@ -1,5 +1,5 @@
-// The interfaces between the repositories of an epic, built and reviewed before its loops: the sessions of each side,
-// what each is told, and what the loops take over from them, over real checkouts and a fake T3.
+// The interfaces between the repositories of an epic, built and reviewed before its loops. The tests cover the sessions
+// of each side, what each is told, and what the loops take over from them, over real checkouts and a fake T3.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,9 +28,9 @@ const connect = (platform) => ({ ".engineering-principles.toml": `platform = "${
 
 // The epic `id` over five repositories with `files` of their own, a task for each of `jobs` and the plan's `seams`.
 // `answers` holds what a session gives in place of a plain result, null for a session cut short, and `edit(name, path)`
-// is what a session writes. The rest of the result is what happened: `sessions` by name, each with its preset, its model,
-// its whole brief and the text of its revision file, `loops` by repository, each its input and that text, `trees` the
-// order in which the worktrees were made, and `finished` and `peak` of the reviews.
+// is what a session writes. The rest of the result is what happened. `sessions` are by name, each with its preset, its
+// model, its whole brief and the text of its revision file. `loops` are by repository, each its input and that text.
+// `trees` is the order in which the worktrees were made, and `finished` and `peak` are of the reviews.
 const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, edit, files = {} } = {}) => {
   const { repo, cleanup } = sandbox("contracts");
   t.after(cleanup);

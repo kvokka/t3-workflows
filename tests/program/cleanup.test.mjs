@@ -1,4 +1,4 @@
-// The end of a cancelled program with a stand: while its cleanup fails or was interrupted, the checkout stays with the
+// The end of a cancelled program with a stand. While its cleanup fails or was interrupted, the checkout stays with the
 // milestone's branch, and only a stop that is proven frees it for the next run.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

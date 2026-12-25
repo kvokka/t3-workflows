@@ -1,6 +1,6 @@
 // The work of a milestone that was stopped before it was merged or dropped, or of an epic of its own that `/t3 resume`
-// goes on with: what its builds left in each repository, told to the architect of the run that goes on and to the build
-// that takes it over.
+// goes on with. It is what its builds left in each repository, told to the architect of the run that goes on and to the
+// build that takes it over.
 import { runLink } from "../engine/links.mjs";
 import { planAnswersOf } from "../epic/schema.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
@@ -33,10 +33,10 @@ const standLoops = (builds) => Effect.gen(function* () {
 });
 
 // What `epics`, the runs that built it (epics, or review loops of the only repository), newest first, left in the
-// repositories of `places` over `branch`, which the run that goes on starts from: the branches with commits it lacks, the stashes of what was uncommitted (`home` of places.mjs
-// names them after the branch), and where the last loop of each repository stood. As a private handoff, null when
-// they left no work, review or owner answer. A branch that a newer one of them holds is not named again. A stash always is: no commit says
-// whether it was taken over.
+// repositories of `places` over `branch`, which the run that goes on starts from. That is the branches with commits it
+// lacks, the stashes of what was uncommitted (`home` of places.mjs names them after the branch), and where the last
+// loop of each repository stood. As a private handoff, null when they left no work, review or owner answer. A branch
+// that a newer one of them holds is not named again. A stash always is: no commit says whether it was taken over.
 export const leftOf = (places, branch, epics, run, step) =>
   Effect.gen(function* () {
     const found = new Map();

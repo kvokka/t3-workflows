@@ -40,7 +40,7 @@ export const live = (name, options, body, every = EVERY) =>
         if (last) return null;
       }
     };
-    // The looks are no steps, only what they found is: after a restart of T3 the script runs anew, and a step of the
+    // The looks are no steps, only what they found is. After a restart of T3 the script runs anew, and a step of the
     // time before gives back its old text, so the new one goes to the next free name.
     const follow = Effect.gen(function* () {
       for (let n = 1, text; (text = yield* Effect.promise(printed)) !== null; )

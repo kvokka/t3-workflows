@@ -67,9 +67,9 @@ test("a stop at the next question leaves no commits, stashes or loops to recover
   assert.deepEqual(begun.repos, {});
 });
 
-// One epic over seven repositories, begun from earlier work, that the scenarios below look at: each call of a session
-// or of the owner in order (`calls`, by name in `seen`), the input of its loop, and the commit `b` started from. The
-// main checkouts of `b` and of the platform move while it plans.
+// One epic over seven repositories, begun from earlier work, that the scenarios below look at. It keeps each call of a
+// session or of the owner in order (`calls`, by name in `seen`), the input of its loop, and the commit `b` started
+// from. The main checkouts of `b` and of the platform move while it plans.
 const law = "engineering/laws/test.md";
 const begun = {
   common: "private owner decision", repos: { a: "private A", b: "private B", c: "private C" },

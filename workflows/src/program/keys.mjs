@@ -1,5 +1,6 @@
-// The schemas and keys of a program (program.mjs): the workflows it starts, its input, what its setup, its
-// architect and the run that builds a milestone return, and the keys its milestones are found and settled by.
+// The schemas and keys of a program (program.mjs): the workflows it starts, its input, and what its setup, its
+// architect and the run that builds a milestone return. Also the keys its milestones are found and settled by.
+import { closed } from "../engine/input.mjs";
 import { bullets } from "../engine/text.mjs";
 import { Begun, buildOptions, EpicResult } from "../epic/schema.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
@@ -12,9 +13,9 @@ import { programId } from "./bases.mjs";
 const S = Schema;
 
 export const tagOf = (id) => `program-${id}`; // every run of a program carries it
-// The key of the run that builds a milestone (an epic, or a review loop of a single repository):
-// <id>/m<n>, <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run
-// that builds it again after QA.
+// The key of the run that builds a milestone (an epic, or a review loop of a single repository). It is <id>/m<n>,
+// <id>/m<n>.<attempt> for a milestone planned again, and <id>/m<n>[.<attempt>]/qa<k> for a run that builds it again
+// after QA.
 export const MILESTONE_KEY = /\/m(\d+)(?:\.(\d+))?(?:\/qa(\d+))?$/;
 export const attemptOf = (key) => {
   const [, n, attempt, qa] = MILESTONE_KEY.exec(key);
@@ -50,7 +51,7 @@ export const Closing = S.Struct({
 export const closingOf = (branch) => T3.store.entry(`${branch}/closing`, Closing);
 
 export const LoopIntent = S.Struct({ parent: S.String, project: S.String });
-// The branch a milestone is built on, from the run that builds it: an epic names its own after its id; a review loop
+// The branch a milestone is built on, from the run that builds it. An epic names its own after its id. A review loop
 // works on the one the program makes for it, named after its key, one per attempt, which a loop that builds the
 // milestone again (`/qa<k>`) goes on with.
 export const loopBranch = (key) => `milestone/${key.replace(/\/qa\d+$/, "").replace(/[/.]/g, "-")}`;
@@ -64,7 +65,7 @@ export const completionReview = (diff) => S.Struct({
   return !diff || gaps.length > 0 || !!scope?.trim() || "Account for the PRD changes and cite the owner's authority for each withdrawn criterion in scope.";
 }));
 
-export const Payload = S.Struct({
+export const Payload = closed(S.Struct({
   project: S.String, // the main checkout of the platform repository, or of the product's only one, a T3 project
   goal: S.String, // what to build: the text, or the file of the repository that holds it (PRD.md)
   issue: S.optional(S.String), // the address of the program's issue: the program reports to it on GitHub
@@ -74,10 +75,10 @@ export const Payload = S.Struct({
   milestones: S.optional(S.Number), // at most this many milestones from this run on; default 10
   ...buildOptions,
   program: S.optional(S.String), // the id of a program to go on with: its branches are program/<id>
-  // What a run gives the run of the next milestone: the first run since the last explicit start, the milestone's number,
-  // and how the milestone before ended, with what GitHub does not hold of it.
+  // What a run gives the run of the next milestone: the first run since the last explicit start and the milestone's
+  // number. Also how the milestone before ended, with what GitHub does not hold of it.
   chain: S.optional(S.Struct({ first: S.String, milestone: S.Number, report: S.String })),
-}).check(S.makeFilter(({ program }) => program === undefined || programId.test(program) || "Invalid program id."));
+})).check(S.makeFilter(({ program }) => program === undefined || programId.test(program) || "Invalid program id."));
 // What of it is the owner's, for the run that goes on with the program.
 export const ProgramInput = S.Struct({
   goal: S.String, base: S.optional(S.String), autoMerge: S.optional(S.Boolean), milestones: S.optional(S.Number), ...buildOptions,

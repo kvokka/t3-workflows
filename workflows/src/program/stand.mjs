@@ -1,12 +1,12 @@
-// A milestone's stand: the system brought up from the program's worktrees, on the milestone's branch, by the project's
-// `stack-up`, once its build passed and the architect asked for QA or an end-to-end run. Before it comes up, its builds
-// are asked for (`stack-build`) and a loop writes the end-to-end tests the plan names; on it those tests run
-// (`stack-e2e`) and QA uses what the milestone built, the way a user does, and says whether it is what the task asks. A
-// start of the stand that fails goes first to a loop that repairs its cause.
-// Where the stand shows the task not done, the milestone is built again from where its build ended (`build`), unless an
-// epic built only part of it (`rest`): then the milestone did not fit one epic. Where the stand could not be checked (the
-// project has no script for it, a stack script lacked what no code gives, QA could not look), nothing is built again.
-// What becomes of either is merge.mjs's.
+// A milestone's stand is the system brought up from the program's worktrees, on the milestone's branch, by the
+// project's `stack-up`. It comes up once the build passed and the architect asked for QA or an end-to-end run. Before
+// that, its builds are asked for (`stack-build`) and a loop writes the end-to-end tests the plan names. On the stand
+// those tests run (`stack-e2e`), and QA uses what the milestone built, the way a user does, and says whether it is what
+// the task asks. A start of the stand that fails goes first to a loop that repairs its cause.
+// Where the stand shows the task not done, the milestone is built again from where its build ended (`build`). Not so
+// when an epic built only part of it (`rest`): then the milestone did not fit one epic. Nothing is built again where
+// the stand could not be checked: the project has no script for it, a stack script lacked what no code gives, or QA
+// could not look. What becomes of either is merge.mjs's.
 import { runLink } from "../engine/links.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
@@ -39,9 +39,9 @@ export const verdictOf = (checks) =>
 
 const platformHead = (stored) => stored.repos.find((r) => r.repo === PLATFORM)?.head;
 
-// A run of a loop of the platform, in its worktree on the milestone's branch, reviewed from where that branch stands: the
-// loop that writes or repairs the milestone's end-to-end tests, or the one that repairs the start of its stand: `about`,
-// for the title of the program's run.
+// A run of a loop of the platform, in its worktree on the milestone's branch, reviewed from where that branch stands.
+// It is the loop that writes or repairs the milestone's end-to-end tests, or the one that repairs the start of its
+// stand. `about` is for the title of the program's run.
 // `{ runId, passed, said }`, and the build's result with the platform at the commit the loop left.
 const loopOf = (c, stored, name, work, about) =>
   Effect.gen(function* () {
@@ -93,11 +93,11 @@ const loopOf = (c, stored, name, work, about) =>
 // that no review let onto a stand. Where a check leaves `shown` null instead, `settle` of merge.mjs brings
 // one up for the owner, and gets this same shape from a project without a stand.
 const NONE = { stand: null, up: null };
-// A stand of a milestone, as each phase of its check hands it to the next: the build's result as the loops left it
-// (`stored`), the loop that wrote the tests (`writer`), the stand (`stand`: null when the project has none) and what of
-// it the owner gets (`shown`), whether it showed the task not done (`failed`), and the checks it still owes
-// (`pendingWrite`, `pendingRun`, `qa`). A phase that ends the check sets `over`, and `blocked` when what stood in the
-// way was no fault of the work.
+// A stand of a milestone, as each phase of its check hands it to the next. It holds the build's result as the loops
+// left it (`stored`) and the loop that wrote the tests (`writer`). It holds the stand (`stand`: null when the project
+// has none) and what of it the owner gets (`shown`). It also holds whether it showed the task not done (`failed`), and
+// the checks it still owes (`pendingWrite`, `pendingRun`, `qa`). A phase that ends the check sets `over`, and `blocked`
+// when what stood in the way was no fault of the work.
 const over = (r, shown, blocked = null) => ({ ...r, shown, blocked, over: true });
 // Only a product repair admits new commits. A replay still checks inside each script step.
 const verify = (c, r) => standHeads(c.setup.places, r.stored);
@@ -375,22 +375,21 @@ const rebuilt = (c, r, built, build) =>
   });
 
 // What becomes of a milestone whose build passed and whose plan has `qa` or `e2e`, from the run's context `c`. The
-// builds of its stand are asked for (`ordered`), a loop writes the end-to-end tests the plan names
-// (`written`), the stand comes up (`started`), the requested tests run on it (`tested`) and QA looks at it (`seen`).
-// A start that fails goes to a new loop, which repairs its
-// cause with a test that fails first; when it passed and moved the platform, the stand comes up once more from its
-// commit. A test that fails goes to a loop on the current branch, with the stand up: a fault of the test is repaired
-// there and the tests run again. A run of that loop that did not pass left tests no review let through: they are not
-// run before another one, reviewed from where it began, has passed. While the stand shows the task not done, the
-// milestone is built again from the branch its build ended on (`build`), REWORKS times at most; not when an epic left a
-// `rest`: the milestone did not fit one epic. A stand
-// that could not be checked builds nothing again: `blocked` says what stood in the way. `next` is where a check of the
-// work goes on (`from`) once the owner repaired the cause. Retrying after exit 75 pins the commits.
+// builds of its stand are asked for (`ordered`), and a loop writes the end-to-end tests the plan names (`written`).
+// Then the stand comes up (`started`), the requested tests run on it (`tested`) and QA looks at it (`seen`).
+// A start that fails goes to a new loop, which repairs its cause with a test that fails first. When that loop passed
+// and moved the platform, the stand comes up once more from its commit. A test that fails goes to a loop on the current
+// branch, with the stand up: a fault of the test is repaired there and the tests run again. A run of that loop that did
+// not pass left tests no review let through: they are not run before another one, reviewed from where it began, has
+// passed. While the stand shows the task not done, the milestone is built again from the branch its build ended on
+// (`build`), REWORKS times at most. It is not built again when an epic left a `rest`: the milestone did not fit one
+// epic. A stand that could not be checked builds nothing again: `blocked` says what stood in the way. `next` is where a
+// check of the work goes on (`from`) once the owner repaired the cause. Retrying after exit 75 pins the commits.
 // The count of builds again is kept across retries.
-// `{ built, stored, shown, failed, blocked, next }`: the last build and its result, its stand as it was left (up for
-// the owner; null when none came up and the owner's preview may bring one, NONE when there is none to bring), and
-// whether the last one showed the task not done. What every stand showed, and each of its results in a line, joins
-// `shows` and `heads` of `c`.
+// `{ built, stored, shown, failed, blocked, next }`: the last build and its result, its stand as it was left, and
+// whether the last one showed the task not done. The stand is left up for the owner; it is null when none came up and
+// the owner's preview may bring one, NONE when there is none to bring. What every stand showed, and each of its results
+// in a line, joins `shows` and `heads` of `c`.
 export const checkOf = (c, built, stored, build, from = { k: 0, writer: null, reworks: 0 }) =>
   Effect.gen(function* () {
     const { n, milestone } = c;

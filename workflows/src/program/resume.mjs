@@ -26,10 +26,10 @@ const milestoneBuilds = (id, branch, project) =>
     return newestFirst([...runs.filter((r) => MILESTONE_KEY.test(r.key)), ...reserved.filter((r) => !runs.some((k) => k.key === r.key))]);
   });
 
-// What a run that goes on with a program ends first: a run of the program or of its milestone's build that T3 has no version of
-// any more never goes on, so it is cancelled with the run that waits for it, and what it would do itself (T3 runs none
-// of its code without the version) is done here: its loops cancelled, its stand stopped. What it ended, and why, for the
-// owner. Refused while any other run of the program is under way.
+// What a run that goes on with a program ends first. A run of the program or of its milestone's build that T3 has no
+// version of any more never goes on. So it is cancelled with the run that waits for it, and what it would do itself (T3
+// runs none of its code without the version) is done here: its loops cancelled, its stand stopped. Gives what it ended,
+// and why, for the owner. Refused while any other run of the program is under way.
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
     const pending = [];
@@ -91,10 +91,10 @@ export const endStuck = (id, self) =>
     return ended;
   });
 
-// Where a program stands, for a run that goes on with it: by GitHub. A milestone
-// that is settled is followed by the next one. One that is not (its build stopped, failed or was cancelled) is planned
-// again under its number and on its issue, by a build of the key `<id>/m<n>.<attempt>`, which goes on with the work
-// begun (`left`: left.mjs); `again` names what the attempt before left on GitHub, for the run to close.
+// Where a program stands, for a run that goes on with it: by GitHub. A milestone that is settled is followed by the
+// next one. One that is not (its build stopped, failed or was cancelled) is planned again under its number and on its
+// issue. A build of the key `<id>/m<n>.<attempt>` then goes on with the work begun (`left`: left.mjs). `again` names
+// what the attempt before left on GitHub, for the run to close.
 export const Resume = S.Struct({
   milestone: S.Number,
   attempt: S.Number,
@@ -139,8 +139,8 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, identit
     if (lastIssue.state === "CLOSED")
       return { milestone: n + 1, attempt: 1, report: previous.report, before: previous.before, deferred: previous.deferred, again: null };
 
-    // T3 has no continuation of a workflow run, so the position of the run that was cancelled cannot be taken up:
-    // the milestone is planned again, and the work that run began is handed to the new plan.
+    // T3 has no continuation of a workflow run, so the position of the run that was cancelled cannot be taken up.
+    // The milestone is planned again, and the work that run began is handed to the new plan.
     const said = yield* ownComments(project, ticket);
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.

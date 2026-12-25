@@ -1,11 +1,12 @@
-// Makes this T3 server the one that answers the webhooks of every repository in `commands.repositories` of the settings:
+// Makes this T3 server the one that answers the webhooks of every repository in `commands.repositories` of the
+// settings.
 //
 //   node bin/connect-github.mjs
 //
 // The address of the hook of github-comment.mjs lives as long as T3's data and its link to T3 Connect. The script puts
-// the present one in place of an older one, or makes the webhook, so it may run at any time and any number of times, for
-// example at each start of the server. It prints no address: whoever has it may call it. Exit code 1: a repository is
-// not connected, and the message says why.
+// the present one in place of an older one, or makes the webhook. So it may run at any time and any number of times,
+// for example at each start of the server. It prints no address: whoever has it may call it. Exit code 1: a repository
+// is not connected, and the message says why.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";

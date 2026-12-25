@@ -1,5 +1,5 @@
-// The check before a run (bin/check-project.mjs), whole, as its user runs it in a project: with a home of its own, and
-// `t3`, `gh`, `claude` and the plugin of Engineering Principles played by small scripts that refuse everything but a read.
+// The check before a run (bin/check-project.mjs), whole, as its user runs it in a project: with a home of its own.
+// Small scripts that refuse everything but a read play `t3`, `gh`, `claude` and the plugin of Engineering Principles.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -60,7 +60,7 @@ test("a platform that is ready passes for an epic and a program, and each line s
   const { api, check, shop } = ready(t);
   const epic = check(["--workflow", "epic"]);
   assert.deepEqual([epic.status, epic.stderr, epic.note, epic.fail], [0, "", {}, {}]);
-  assert.match(epic.ok.settings, /^~\/\.config\/t3-workflows\/settings\.toml, coder \S+ on codex, reviewer \S+ on claudeAgent$/);
+  assert.match(epic.ok.settings, /^the defaults, without a file at ~\/\.config\/t3-workflows\/settings\.toml, coder \S+ on codex, reviewer \S+ on claudeAgent$/);
   assert.equal(epic.ok.repositories, "api in local copies");
   assert.equal(epic.ok["platform commit"], `${git(shop, "rev-parse", "HEAD")} in ${shop}`);
   assert.equal(epic.ok["platform CI"], "`make check` within 300 seconds, one test within 20");
@@ -95,15 +95,17 @@ test("a project that lacks things fails with a line for each and how to get it",
   write(at("trusted"), 'github = "owner"');
   write(at("plugin/hooks/session/start.py"), "import sys\nsys.exit('unknown preset')\n");
   write(at(".config/t3-workflows/settings.toml"), 'language = "German"\n');
-  const { status, fail, ok } = check(["--workflow", "epic"]);
+  const { status, fail, ok, note } = check(["--workflow", "epic"]);
   assert.equal(status, 1);
-  assert.deepEqual(Object.keys(fail), ["settings", "api CI", "api in T3", "laws", "GitHub", "trusted users"]);
+  assert.deepEqual(Object.keys(fail), ["settings", "api CI", "api in T3", "laws"]);
   assert.match(fail.settings, /language belongs to owner: write it as owner\.language/);
   assert.match(fail["api CI"], /api\/t3\.json has no script named ci/);
   assert.ok(fail["api in T3"].endsWith(`register the project with: t3 project add '${api}'`));
   assert.match(fail.laws, /refuses a session with the preset coder.*unknown preset/);
-  assert.match(fail.GitHub, /gh may not write to o\/shop/);
-  assert.match(fail["trusted users"], /must be a list of usernames/);
+  // An epic without an issue reaches no GitHub.
+  assert.match(note.GitHub, /gh may not write to o\/shop.*one without does not/);
+  assert.match(note["trusted users"], /must be a list of usernames/);
+  assert.match(check(["--workflow", "program"]).fail.GitHub, /gh may not write to o\/shop$/);
   assert.ok(ok["platform CI"]);
 });
 

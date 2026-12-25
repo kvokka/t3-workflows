@@ -22,7 +22,7 @@ publication. Otherwise the work goes to a fresh coder with your review if the ru
 - After an earlier review, review what changed since it and check its items. Code it already saw is reopened only for an
   item that blocks by the rules below, never for one more edge case of something that works.
 
-The comparison, when there is one: read both files. Set `publishComparison` to true only when the same synthetic
+The comparison, when there is one: read the files. Set `publishComparison` to true only when the same synthetic
 scenario covers the stated commits, the description is accurate and the pair is safe to publish. A refusal sends the
 work back: say in your findings what the coder must replace. A missing one blocks only when the project requires it.
 

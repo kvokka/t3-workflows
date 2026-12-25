@@ -1,5 +1,5 @@
-// `T3.step` and `T3.step.try` for every workflow, with a result a person can read on the run's page: T3 prints a string
-// as it is and anything nested as one line of JSON, so a result that is no text is stored as indented text after YAML,
+// `T3.step` and `T3.step.try` for every workflow, with a result a person can read on the run's page. T3 prints a string
+// as it is and anything nested as one line of JSON. So a result that is no text is stored as indented text after YAML,
 // and read back from it on a replay. The step's row shows how it begins.
 
 // The text: a key and its value, `- ` before an item, `|` before a text of several lines, two spaces for each level.

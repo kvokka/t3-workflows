@@ -28,8 +28,8 @@ const USAGE =
   "The commands, each a comment of its own: `/t3 program`, `/t3 epic`, `/t3 stop` (a program ends after its milestone), `/t3 stop!` (what runs is cut off now), `/t3 resume` (what stopped or failed goes on).";
 
 // What the issue's comments and body say was started on it: a program by its id, else an epic or a review loop by its
-// run's; `part`: the issue is of a milestone of the program, or of a repository of the epic. `live`: its runs that have
-// not ended; `epics` and `outcome`: `readAsked`.
+// run's. `part`: the issue is of a milestone of the program, or of a repository of the epic. `live`: its runs that have
+// not ended. `epics` and `outcome`: `readAsked`.
 const Target = {
   found: S.NullOr(S.Struct({ workflow: S.String, id: S.String, part: S.Boolean, started: S.optional(S.String) })),
   live: S.Array(S.String),

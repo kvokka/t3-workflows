@@ -1,6 +1,6 @@
-// What becomes of a milestone's work once its stand was checked: the owner's look
-// at it on that stand when they are to see it, then its merge into the program's branches or its drop, and its issues
-// closed with what became of it.
+// What becomes of a milestone's work once its stand was checked. First the owner looks at it on that stand when they
+// are to see it. Then it is merged into the program's branches or dropped, and its issues are closed with what became
+// of it.
 import { exec } from "../engine/exec.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
@@ -155,13 +155,12 @@ const accessQuestion = ({ n, headline, milestone, stored, ticket, issue, branch,
 });
 
 // The decision and handoff for a milestone that ended with a build result, from the run's context `c`: "merge" or
-// "drop", and what the next milestone gets of it; a stop ends the program (`end`). `shown` is the stand
-// the checks left up, `shows` what the stands showed. Exit 75 waits for the owner on the
-// same commits. Otherwise, work that `fell` (its build passed and its
-// stand did not; `blocked`: what stood in the way of checking it) is merged unasked, for the next milestone to have
-// the code it repairs. When the milestone before it fell too, the agents had their turn and the owner decides, with
-// "again" besides: they repair what it was (a tool of the host, a commit on the milestone's branch), the work is
-// checked once more, and this is asked again as the `round` after.
+// "drop", and what the next milestone gets of it. A stop ends the program (`end`). `shown` is the stand the checks left
+// up, `shows` what the stands showed. Exit 75 waits for the owner on the same commits. Otherwise, work that `fell` (its
+// build passed and its stand did not; `blocked`: what stood in the way of checking it) is merged unasked, for the next
+// milestone to have the code it repairs. When the milestone before it fell too, the agents had their turn and the owner
+// decides, with "again" besides. With "again" they repair what it was (a tool of the host, a commit on the milestone's
+// branch), the work is checked once more, and this is asked again as the `round` after.
 export const settle = (c) =>
   Effect.gen(function* () {
     const { input, settings, id, n, m, branch, headline, issue, setup, where, milestone, ticket, stored, passed, fell, blocked, changes = [], round, shown, shows, heads, outcome, publish, status, asking, end } = c;

@@ -293,7 +293,7 @@ export default workflow(
         const board = epic ? (yield* step(`board-${round}`, { returns: Seen, retry: READ_RETRY }, seenBy(epic.id, epic.repo))).rows : [];
 
         // Each coder session after a CI cycle is a new one on purpose. A long CI outlives the prompt cache (Claude's
-        // lasts 5 minutes; Codex costs double past 272k of context), so carrying the thread across CI costs more than
+        // lasts 5 minutes; Codex costs double past 272k of context). So carrying the thread across CI costs more than
         // a new session, which also starts from a compact context.
         // Even short suites stay outside sessions because coders repeatedly ran everything when given discretion.
         const coded = yield* persist(

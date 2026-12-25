@@ -1,5 +1,5 @@
 // The comments on a program's issue: whose text reaches the architect, the reviewers of a plan and the completion
-// review, and that a direction reaches a planning turn before the goal can pass or GitHub gets a receipt for it.
+// review. Also that a direction reaches a planning turn before the goal can pass or GitHub gets a receipt for it.
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";

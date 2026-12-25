@@ -1,7 +1,7 @@
-// The stack scripts of a milestone, as its stand runs them: the stand made from the worktrees the milestone was built in,
-// brought up by the project's `stack-up`, its other scripts run on it, all they print kept on this machine, and its stop,
-// the same for a run that goes on, one that is cancelled and one that cannot go on.
-// What is looked at on the stand, and what follows, is stand.mjs.
+// The stack scripts of a milestone, as its stand runs them. This covers the stand made from the worktrees the milestone
+// was built in, brought up by the project's `stack-up`, and its other scripts run on it. It also covers all they print,
+// kept on this machine, and the stand's stop, the same for a run that goes on, one that is cancelled and one that
+// cannot go on. What is looked at on the stand, and what follows, is stand.mjs.
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { runScript } from "../engine/exec.mjs";
@@ -52,7 +52,7 @@ const standOfBuild = ({ setup, run }, built, tag, head) =>
     };
     return { head, cwd: setup.places[PLATFORM], env, up: command("stack-up"), down: command("stack-down"), build: command("stack-build") };
   });
-// Where all a stack script printed is kept, apart from the evidence, which goes to GitHub: `<script>.out` (its
+// Where all a stack script printed is kept, apart from the evidence, which goes to GitHub. That is `<script>.out` (its
 // output: of `stack-up` the addresses and the logins) and `<script>.log` (what it wrote to stderr). A session and the
 // owner get a script's status and these paths, and read the files when the status is not enough.
 const printedIn = (stand) => join(stand.env.STAND_EVIDENCE, "../..", `stand-${stand.env.STAND_ID}`, basename(stand.env.STAND_EVIDENCE));
@@ -78,8 +78,8 @@ const ran = (stand, name, command, prints) =>
 export const addresses = (stand) => stand.addresses ?? join(printedIn(stand), "stack-up.out");
 // A word of a `sh -c` line: a name the architect gave reaches the shell as one argument, whatever it holds.
 export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
-// The start of a shell line that runs a command as the stand does: in its environment and no other, so that a start
-// that fails for a variable it lacks fails in a session's shell too.
+// The start of a shell line that runs a command as the stand does: in its environment and no other. So a start that
+// fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;
 // The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
 // that writes the end-to-end tests may write the script that runs them.

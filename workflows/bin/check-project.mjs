@@ -1,4 +1,4 @@
-// Whether a run can start in a project, before it costs anything:
+// Whether a run can start in a project, before it costs anything.
 //
 //   node bin/check-project.mjs [--workflow review-loop|epic|program] [--base <ref>] [--goal <file>]
 //
@@ -6,6 +6,7 @@
 // Each line says `ok`, `note` (it works, with this effect) or `fail` (what is missing and how to get it).
 // Exit code 0: a run can start. 1: something is missing. 2: wrong arguments.
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -62,7 +63,8 @@ const [{ path: project }] = await worktreesIn(process.cwd()).catch((error) => {
 await check("settings", async () => {
   const { roles, instances } = await loadSettings();
   const file = settingsPath().replace(homedir(), "~");
-  return `${file}, coder ${roles.coder.model} on ${instances[roles.coder.client]}, reviewer ${roles.reviewer.model} on ${instances[roles.reviewer.client]}`;
+  const source = existsSync(settingsPath()) ? file : `the defaults, without a file at ${file}`;
+  return `${source}, coder ${roles.coder.model} on ${instances[roles.coder.client]}, reviewer ${roles.reviewer.model} on ${instances[roles.reviewer.client]}`;
 });
 
 const projects = { [PLATFORM]: project };
@@ -89,7 +91,7 @@ for (const [name, path] of Object.entries(projects)) {
   });
   await check(`${name} in T3`, async () => {
     await run("t3", ["thread", "list", "--project", path, "--json"], path).catch((error) => {
-      throw new Error(`${error.message}. Start the T3 server, and register the project with: t3 project add '${path}'`);
+      throw new Error(`${error.message.replace(/\.$/, "")}. Start the T3 server, and register the project with: t3 project add '${path}'`);
     });
     return "registered";
   });
@@ -115,8 +117,17 @@ if (workflow === "program") {
   await check("stand", async () => (await scriptsIn(project, await commitOf(project, base))).some(({ name }) => name === "stack-up")
     ? "stack-up and stack-down" : "note stand: t3.json has no stack-up, so a milestone that asks for QA or end-to-end tests counts as not checked until one adds it");
 }
+// An epic without an issue reaches no GitHub, so what is missing there is a note for it.
+const onGitHub = (what, body) => check(what, async () => {
+  try {
+    return await body();
+  } catch (error) {
+    if (workflow !== "epic") throw error;
+    return `note ${what}: ${error.message}. An epic with an issue needs this, one without does not`;
+  }
+});
 if (workflow !== "review-loop") {
-  await check("GitHub", async () => {
+  await onGitHub("GitHub", async () => {
     const { nameWithOwner, viewerPermission } = JSON.parse(await run("gh", ["repo", "view", "--json", "nameWithOwner,viewerPermission"], project));
     if (!["ADMIN", "MAINTAIN", "WRITE"].includes(viewerPermission)) throw new Error(`gh may not write to ${nameWithOwner}`);
     const origin = nameOf(await git(project, ["remote", "get-url", "origin"]));
@@ -125,7 +136,7 @@ if (workflow !== "review-loop") {
       lines.push(`note GitHub: the run pushes to ${origin}, its origin, and opens pull requests in ${nameWithOwner}. Choose the repository of gh with: gh repo set-default`);
     return lines;
   });
-  await check("trusted users", async () => {
+  await onGitHub("trusted users", async () => {
     // From the default branch on GitHub, as a run reads it.
     const remote = await run("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/{owner}/{repo}/contents/engineering/${TRUSTED}`], project)
       .catch((error) => { if (!error.message.includes("HTTP 404")) throw error; });

@@ -33,7 +33,7 @@ review, your report and the owner's answers. Only finished work with green CI go
   writer, give them to the agent `writer` if your client offers one, else follow the project's own rule for them.
 - {{helpers}}
 - For a change a user can see, capture the same synthetic scenario on the base and on your committed candidate, with
-  the skill `before-after:before-after` if you have it, without switching this checkout. Check both files for private
+  the skill `before-after:before-after` if you have it, without switching this checkout. Check the files for private
   data. Save them as `before.png` and `after.png` (or both `.txt` for plain output) under `{{comparison}}`, which is
   this round's own folder, each at most 500 KiB. On every `done` submit `comparison` with `base` and `head` (full
   commit SHAs), `format` (`png` or `txt`) and a public `description` of up to 180 characters: letters, digits, spaces

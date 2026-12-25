@@ -9,10 +9,11 @@ import { marker } from "./gh.mjs";
 // one label per kind for all workflows.
 export const ASKS = { question: "An agent asks", plan: "Plan to approve", work: "Work to accept", stuck: "Run is stuck" };
 
-// A question to the owner holds what they decide by, in this order: `decide`, what is to be decided, which reads on its
-// own; `why` the run does not decide it, as a sentence; `facts`, what speaks for and against each choice; and `folded`,
-// by its heading, what they may look up (a plan, a summary, folders). An empty one is left out. Of the `data` of a
-// question T3 shows `body` alone, and of a choice's description two lines, about 80 characters. `kind` is one of `ASKS`.
+// A question to the owner holds what they decide by, in this order. First `decide`, what is to be decided, which reads
+// on its own. Then `why` the run does not decide it, as a sentence, and `facts`, what speaks for and against each
+// choice. Last comes `folded`, by its heading, what they may look up (a plan, a summary, folders). An empty one is left
+// out. Of the `data` of a question T3 shows `body` alone, and of a choice's description two lines, about 80 characters.
+// `kind` is one of `ASKS`.
 // The issue and pending notice get the public question. Only the T3 ask gets `private_`, the private details.
 export const questions = (cwd, issue, runId, { thread }) => (name, { title, kind, choices, decide, why, facts = [], folded = {} }, private_ = "") =>
   Effect.gen(function* () {

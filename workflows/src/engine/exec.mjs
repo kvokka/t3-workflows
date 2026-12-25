@@ -16,7 +16,8 @@ const execute = (file, args, options) => new Promise((resolve) => {
     resolve({ error, stdout, stderr }));
 });
 const exitCode = (error) => error ? (typeof error.code === "number" ? error.code : 124) : 0;
-const failure = (error) => error ? `Command failed (${error.signal ?? error.code})` : "";
+const failure = (error) => !error ? "" : error.code === "ENOENT" && error.path ? `${error.path} is not on the PATH of the T3 server, or its folder is gone`
+  : `Command failed (${error.signal ?? error.code})`;
 
 // T3 can give a cancelled run's slot to a new CI while its command is still running.
 // Hold one of the same number of locks through the command, even across a server restart.

@@ -32,9 +32,10 @@ const answer = (name, { workspace, project, returns }) => {
   };
   if (name.startsWith("scout-")) return { involved: true, digest: repo };
   if (name === "plan-1") return {
-    title: "List", root: "", criteria: ["Orders listed"], seams: [],
-    repos: ["root", "worker"].map((repo) => ({ repo, task: "List", done: "Listed", rules: [] })),
+    title: "List", shared: "", criteria: ["Orders listed"], seams: [],
+    repos: ["platform", "api"].map((repo) => ({ repo, task: "List", done: "Listed" })),
   };
+  if (name === "plan-1-review-1") return { findings: [] };
   if (name === "coder-1") {
     const common = { observations: [], ...("requests" in returns.fields && { requests: [] }) };
     if (existsSync(path("cancel"))) return { ...common, status: "blocked", report: "", question: "Which orders?" };
@@ -46,14 +47,16 @@ const answer = (name, { workspace, project, returns }) => {
     return { ...common, status: "done", report: "Orders listed" };
   }
   if (name === "reviewer-1") return { score: 10, findings: [], review: "Listed", observations: [] };
-  if (name === "summary") return returns ? { done: "Listed", owner: [], details: "" } : "Listed";
+  if (name === "summary") return "done" in returns.fields ? { done: "Listed", owner: [], details: "" } : { summary: "Listed" };
   throw Error("Unexpected session: " + name);
 };
 
+// Each session is recorded with all it is told, one JSON line in `sessions`.
 export const agent = (run, name, options) => Effect.gen(function* () {
   const returns = options.returns ?? Schema.String;
   const value = yield* step(name, { returns }, Effect.sync(() => {
-    appendFileSync(path("calls"), run + " " + name + " " + basename(options.project) + "\n");
+    const { project, model, brief } = options;
+    appendFileSync(path("sessions"), JSON.stringify({ run, name, project, model: model?.model, brief }) + "\n");
     return Schema.decodeSync(returns)(answer(name, options), { onExcessProperty: "error" });
   }));
   return { outcome: "done", value, thread: { threadId: run + "-" + name } };

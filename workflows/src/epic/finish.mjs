@@ -1,4 +1,4 @@
-// The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub, the result
+// The end of an epic run: the summary, the branches pushed and a pull request per repository on GitHub. Then the result
 // for the run that waits for it, the worktrees it no longer needs, and the final notice.
 import { recheck } from "../ci/final.mjs";
 import { publicStep } from "../engine/links.mjs";

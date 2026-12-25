@@ -1,5 +1,6 @@
 // What a review loop runs on: its input, the results of its sessions and the place it works in.
 import { Check } from "../ci/ci.mjs";
+import { closed } from "../engine/input.mjs";
 import { Comparison, DESCRIPTION, Proposal, validPair } from "../evidence/comparison.mjs";
 import { limitFields } from "../runs/results.mjs";
 import { Parent } from "../runs/runs.mjs";
@@ -9,7 +10,7 @@ import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./board.mjs
 
 const S = Schema;
 
-export const Payload = S.Struct({
+export const Payload = closed(S.Struct({
   project: S.String, // the main checkout of a repository registered as a T3 project
   task: S.optional(S.String), // the task; with `continue`, a follow-up to it
   thread: S.optional(S.String), // the starting thread: its place is where the run works, and it holds the report
@@ -21,8 +22,8 @@ export const Payload = S.Struct({
   ...limitFields,
   roles: S.optional(Choices),
   settings: S.optional(Settings), // of the run that starts this one
-  // Set by the run that starts this one and waits for it: the branch it lends, the revision file of the sessions,
-  // private notes on earlier work, follow-ups to a `continue`, and the part in an epic.
+  // Set by the run that starts this one and waits for it. These are the branch it lends, the revision file of the
+  // sessions, private notes on earlier work, follow-ups to a `continue`, and the part in an epic.
   parent: S.optional(S.Struct({
     ...Parent.fields,
     branch: S.String,
@@ -34,7 +35,7 @@ export const Payload = S.Struct({
       id: S.String, repo: S.String, working: S.Array(S.String), platform: S.String, gaps: Gaps,
     })),
   })),
-});
+}));
 
 const Observations = S.Array(S.Struct({
   kind: S.Literals(["offer", "confirm", "withdraw"]),

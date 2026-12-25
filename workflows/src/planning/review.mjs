@@ -151,8 +151,8 @@ export const architectOf = (tell, who, opening, first = "") => {
 };
 
 // A plan through its turns. Each has a session of the architect (`draft`: its result by the turn, what stands of the
-// last review and the words it gets), the workflow's own check of the draft (`check`), a round of review for a draft
-// that asks nothing (`review`: what `reviewOf` takes of the caller) and the question to the owner (`ask`).
+// last review and the words it gets) and the workflow's own check of the draft (`check`). Then come a round of review
+// for a draft that asks nothing (`review`: what `reviewOf` takes of the caller) and the question to the owner (`ask`).
 // `check` and `ask` answer `{ stop }` to end planning, or nothing to go on. `check` answers `{ said }` to give the
 // architect another turn with those words, one more than the budget with `extra`, and `{ plan }` for what stands as
 // it is. `ask` answers `{ answer }`, the owner's and maybe none, for another turn.

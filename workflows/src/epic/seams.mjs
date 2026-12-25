@@ -60,7 +60,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
           : prompts[`seam-${phase}`].trim();
       const label = `${numbers.length === 1 ? "seam" : "seams"} ${numbers.join(", ")}`;
       const name = `seam-${numbers[0]}-${repo}/${phase}`;
-      // Each phase of a seam gets a new session, never the thread of the phase before: that thread would carry the
+      // Each phase of a seam gets a new session, never the thread of the phase before. That thread would carry the
       // earlier phases' context and outlive the prompt cache between phases, which costs more than a full brief.
       const start = (step, more, correction) =>
         attempt(run.id, step, {

@@ -1,5 +1,6 @@
 // What an epic runs with and gives back: its limits, its input, its repositories, the results its sessions return, and the
 // result it leaves for the run that waits for it.
+import { closed } from "../engine/input.mjs";
 import { Comparison } from "../evidence/comparison.mjs";
 import { limitFields } from "../runs/results.mjs";
 import { Parent } from "../runs/runs.mjs";
@@ -22,7 +23,7 @@ export const buildOptions = {
 
 export const planAnswersOf = (run) => T3.store.entry(`epic/${run}/answers`, S.String);
 export const Begun = S.Struct({ common: S.String, repos: S.Record(S.String, S.String), planAnswers: S.optional(S.String) });
-export const Payload = S.Struct({
+export const Payload = closed(S.Struct({
   project: S.String, // the main checkout of the platform repository, a T3 project with engineering/platform.toml
   task: S.optional(S.String), // the feature and the state the owner wants; default: the text of `issue`
   issue: S.optional(S.String), // the address of the epic's issue in the platform repository: the run reports to it
@@ -37,7 +38,7 @@ export const Payload = S.Struct({
   settings: S.optional(Settings), // of the program that starts this epic
   // Set by the program that starts this epic and waits for it: how it will run the milestone, and the commits it planned on.
   parent: S.optional(S.Struct({ ...Parent.fields, plan: S.String, heads: S.Record(S.String, S.String) })),
-});
+}));
 
 // What of an epic's input is the owner's, for the epic that goes on from it.
 export const EpicInput = S.Struct({ task: S.optional(S.String), base: S.optional(S.String), push: S.optional(S.Boolean), ...buildOptions });

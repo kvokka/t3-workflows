@@ -1,6 +1,6 @@
-// The run that builds a milestone, started and waited for: an epic, which plans the milestone across the repositories,
-// or, where there is only one (`loop` of the setup), a review loop, which gets the architect's task as it is, on a
-// branch the program makes for the milestone.
+// The run that builds a milestone, started and waited for. It is an epic, which plans the milestone across the
+// repositories. Where there is only one repository (`loop` of the setup), it is a review loop, which gets the
+// architect's task as it is, on a branch the program makes for the milestone.
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { buildOptions, EpicResult } from "../epic/schema.mjs";
@@ -17,7 +17,7 @@ const S = Schema;
 
 // The branch `name` of a milestone checked out in the worktree `path`: made from the program's `base`, or found
 // again as it was left. A run whose loop could not be started leaves it behind, and the owner may have worked on it
-// since: it takes in what `base` got meanwhile (the roadmap), so the milestone still joins the program's branch
+// since. It takes in what `base` got meanwhile (the roadmap), so the milestone still joins the program's branch
 // forward. What it holds over `base`, for the private handoff; empty for a branch just made.
 const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, input: { project }, run: { id: parent } }, key) =>
   Effect.gen(function* () {

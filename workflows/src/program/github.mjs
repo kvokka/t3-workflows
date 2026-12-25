@@ -1,6 +1,6 @@
-// What a run of a program tells: the owner notice, the status of an issue, the program's
-// branches with a pull request from each, the comment that ends the program, and a question to the owner. `reporting`
-// makes them for one run from its context `c`; `c.setup`, the program's places, is null until they are made.
+// What a run of a program tells. That is the owner notice, the status of an issue, the program's branches with a pull
+// request from each, the comment that ends the program, and a question to the owner. `reporting` makes them for one run
+// from its context `c`; `c.setup`, the program's places, is null until they are made.
 import { publicStep } from "../engine/links.mjs";
 import { notify } from "../engine/notices.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";

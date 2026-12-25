@@ -1,4 +1,4 @@
-// What a run tells the owner in T3. A chat message can answer an unrelated question, even after an idle check, so a
+// What a run tells the owner in T3. A chat message can answer an unrelated question, even after an idle check. So a
 // notice goes to T3's store under a stable key: a retry leaves one copy, and it starts no chat turn.
 import { step } from "./step.mjs";
 

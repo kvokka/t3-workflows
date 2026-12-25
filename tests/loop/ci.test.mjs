@@ -1,5 +1,5 @@
-// The full CI of a project and the checks a coder asks for, run for real in a temporary repository: the budgets and the
-// gate they take, the result they leave, and which one can count.
+// The full CI of a project and the checks a coder asks for, run for real in a temporary repository. The tests cover the
+// budgets and the gate they take, the result they leave, and which one can count.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";

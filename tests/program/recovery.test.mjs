@@ -1,5 +1,5 @@
-// What a program goes on from after a run that ended midway: the commits of its repositories by the records on its
-// issue, the map they are read from, and the checkouts and branches the run before left.
+// What a program goes on from after a run that ended midway. That is the commits of its repositories by the records on
+// its issue, the map they are read from, and the checkouts and branches the run before left.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -1,5 +1,6 @@
-// The architect's claim that the goal is reached, on the program's branches of two repositories: its evidence, the CI
-// of the final commits, the independent review of the goal, and the retirement of the PRD.md of a platform.
+// The architect's claim that the goal is reached, on the program's branches of two repositories. The tests cover its
+// evidence, the CI of the final commits, the independent review of the goal, and the retirement of the PRD.md of a
+// platform.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

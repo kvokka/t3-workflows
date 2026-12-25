@@ -27,7 +27,7 @@ const commentText = (messages) => bullets(messages.map(({ by, at, lastEditedAt, 
   `${by}, ${lastEditedAt ? `edited ${lastEditedAt}` : at}: ${JSON.stringify(body)}` +
   (whole ? `\n  Read this comment in full at \`${whole}\` before acting.` : "")));
 
-// The milestone the architect plans, from the run's context `c`; the program ends (`end`) when the owner ends it, by
+// The milestone the architect plans, from the run's context `c`. The program ends (`end`) when the owner ends it, by
 // an answer or by a direction on the program's issue (`stop` of the architect), or no session gives one.
 export const architect = (c) =>
   Effect.gen(function* () {
@@ -168,7 +168,7 @@ export const architect = (c) =>
         }),
       }),
       // The architect's question; or its dispute with its reviewers, or `approvePlan`, where there is only one
-      // repository: no epic puts a plan before the owner there, and the milestone's task is the plan its loop builds.
+      // repository. No epic puts a plan before the owner there, and the milestone's task is the plan its loop builds.
       ask: ({ n: k, limit, draft, open, found }) => Effect.gen(function* () {
         const task = taskOf(draft, found);
         const question = (open || setup.loop) && planQuestion({

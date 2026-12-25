@@ -1,4 +1,4 @@
-// The stand of a program's milestone, for the tests of its check (`checkOf`) and of what becomes of it (`settle`): each
+// The stand of a program's milestone, for the tests of its check (`checkOf`) and of what becomes of it (`settle`). Each
 // test gets a product of its own with its stack scripts, GitHub and T3 played, and a journal it can replay.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -26,17 +26,18 @@ export const states = (...all) => all.map((state) => ({ id: "export", expected: 
 export const UP = { "stack-up": "true", "stack-down": "true" };
 
 // The product `o/shop` with the given members, on its program's branch, which is on origin too. Fields of the result:
-// - `dir`: HOME of the test; `root`: the checkout of the platform, where its milestones are built; `repos`: those of the
-//   members; `git(...args)`, `commit(file, text)` and `scripts(all)`: Git in the platform, and its stack scripts replaced;
-// - `hub`: GitHub; `journal`: the steps that settled; `restart()`: what follows is a new pass of the run over them;
-// - `milestone(n, plan, scripts)`: the context and the build's result of milestone `n`, built with these stack scripts; it
-//   begins a run of its own;
+// - `dir`: HOME of the test. `root`: the checkout of the platform, where its milestones are built. `repos`: those of
+//   the members. `git(...args)`, `commit(file, text)` and `scripts(all)`: Git in the platform, and its stack scripts
+//   replaced.
+// - `hub`: GitHub. `journal`: the steps that settled. `restart()`: what follows is a new pass of the run over them.
+// - `milestone(n, plan, scripts)`: the context and the build's result of milestone `n`, built with these stack scripts.
+//   It begins a run of its own.
 // - `check({ c, stored }, build, from)` and `settle({ c }, end, answer, more)`: one after the other they are one pass, in
 //   which no step may have the name of another. `answer(spec, name, details)` is the owner's choice, null none.
-// A scenario sets `loops` (by the name of its step, what a review loop does; it gives whether the loop passed, or fields
-// of its result), `qa` (the checks of QA, or a function `(folder, name)` for them, which finds `export.txt` written) with
-// its `report`, and `before` and `after` (by the name of a step, what happens around its body). It reads the inputs of
-// the loops in `started` and the briefs of the sessions in `briefs`.
+// A scenario sets `loops`: by the name of its step, what a review loop does. It gives whether the loop passed, or
+// fields of its result. It also sets `qa` (the checks of QA, or a function `(folder, name)` for them, which finds
+// `export.txt` written) with its `report`. It also sets `before` and `after` (by the name of a step, what happens
+// around its body). It reads the inputs of the loops in `started` and the briefs of the sessions in `briefs`.
 export const stand = (t, { members = [] } = {}) => {
   const { dir, repo, cleanup } = sandbox("stand");
   t.after(cleanup);

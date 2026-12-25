@@ -1,8 +1,8 @@
 // GitHub through the `gh` CLI, for the workflows that report to issues and open pull requests: the engine's own
 // `issues` and `pullRequests` know no sub-issues. `gh` takes its repository from the folder it runs in, so every call
 // names a checkout or a worktree of the repository it is about.
-// A step may run twice. Each write first looks for what it would make (an issue or a comment by the marker in its body,
-// a pull request by its branch, a relation by reading it) and makes only what is missing.
+// A step may run twice. Each write first looks for what it would make and makes only what is missing. It finds an issue
+// or a comment by the marker in its body, a pull request by its branch, and a relation by reading it.
 import { exec } from "../engine/exec.mjs";
 
 export const BODY_LIMIT = 60_000; // GitHub refuses a body over 65536 characters

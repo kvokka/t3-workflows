@@ -25,11 +25,12 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
   { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
 // The one stand-in for execFile. Only git, `tail` and the workflow's locked commands run for real, in the test's
-// temporary repositories; `age` is played, and no Engineering Principles is installed. The test sets what answers the rest: `gh` (lib/test-github.mjs), a thread of
-// `t3 thread show` (one not named has finished its work) and a run of `t3 workflow show`, each as the value or a function
-// giving it, and `on(file, args, options)` for whatever else its scenario plays or watches: undefined lets a call go on.
-// An answer is the text printed, a value printed as JSON, refused(), or a promise of one. With `sealed` set, `age`
-// prints that many bytes in place of its envelope, and fails with none.
+// temporary repositories; `age` is played, and no Engineering Principles is installed. The test sets what answers the
+// rest: `gh` (tests/support/github.mjs), a thread of `t3 thread show` and a run of `t3 workflow show`, each as the
+// value or a function giving it. A thread not named has finished its work. `on(file, args, options)` is for whatever
+// else its scenario plays or watches: undefined lets a call go on. An answer is the text printed, a value printed as
+// JSON, refused(), or a promise of one. With `sealed` set, `age` prints that many bytes in place of its envelope, and
+// fails with none.
 export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined };
 class Refusal {
   constructor(stderr, stdout) { Object.assign(this, { stderr, stdout }); }

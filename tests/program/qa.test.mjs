@@ -1,5 +1,5 @@
-// QA of a milestone: its result, the evidence it leaves and the way of that evidence to GitHub, through `git commit` with
-// the hooks of the machine and `git push`, also when a capture, a push or a comment fails.
+// QA of a milestone: its result, the evidence it leaves and the way of that evidence to GitHub. That way goes through
+// `git commit` with the hooks of the machine and `git push`, also when a capture, a push or a comment fails.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
