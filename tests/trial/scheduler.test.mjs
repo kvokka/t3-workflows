@@ -230,12 +230,13 @@ def drops(): _leave(env={"PATH": "/usr/bin:/bin"})
 for (const [signal, number] of [["SIGINT", 2], ["SIGTERM", 15]])
   test(`${signal} ends the trial with every process and folder of it`, async () => {
     const { trial, said } = start(`${CHILD}
-def works():
+def _work():
     _leave()
     (shared / "ready").touch()
     time.sleep(600)
-def waits(): time.sleep(600)
-def comes_later(): time.sleep(600)
+def one(): _work()
+def two(): _work()
+def three(): _work()
 `);
     while (!existsSync(join(dir, "ready"))) {
       assert.equal(trial.exitCode, null);
@@ -249,7 +250,7 @@ def comes_later(): time.sleep(600)
     }
     const { out, code } = await said;
     assert.equal(code, 128 + number, out);
-    assert.match(out, /^Interrupted\. Not finished: (?=.*works)(?=.*waits)(?=.*comes_later)/m);
+    assert.match(out, /^Interrupted\. Not finished: (?=.*one)(?=.*two)(?=.*three)/m);
     assert.deepEqual(survivors(), []);
     assert.deepEqual(folders(), []);
   });

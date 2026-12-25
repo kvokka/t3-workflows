@@ -111,7 +111,7 @@ Run it on Linux with an x86-64 or ARM64 processor. The kernel must support Landl
 6.7. The trial stops at once on another system. The system has to supply `git`, `flock`, and `ssh-keygen` in `/usr/bin`.
 
 Each scenario has its own process, temporary home, projects, and T3 server. The trial prints the seed of its random
-order. With nine processors, three scenarios run in parallel. With fewer, two do. The kernel refuses their TCP
+order. One scenario runs at a time for every four processors. The kernel refuses their TCP
 connections to ports outside the range it gives out, so a mistake can't touch another T3 server.
 
 In `mise run check`, the trial waits for the other checks. Beside them, its longest scenarios ran out of time.

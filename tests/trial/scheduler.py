@@ -35,8 +35,9 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The part of a scenario's time after which its process is stopped. It ends by itself before that (scene.py), and the
 # rest is for the clean-up.
 KILL = 0.96
-# A scenario keeps up to three cores busy with its T3 server and the calls to it.
-AT_ONCE = max(2, os.process_cpu_count() // 3)
+# A scenario keeps up to three cores busy with its T3 server and the calls to it. On the four slow ones of a runner of
+# GitHub, the longest scenario ran out of time beside another.
+AT_ONCE = max(1, os.process_cpu_count() // 4)
 
 
 class Scene:
