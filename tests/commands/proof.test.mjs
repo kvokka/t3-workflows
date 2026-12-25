@@ -1,12 +1,15 @@
 // What a command relies on when it acts. The issue has to be the program's by proof. The project has to trust the writers of
 // the command and of the request at that moment. The key has to sign the reply.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
-import { at, did, edit, home, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL } from "../support/commands.mjs";
+import { at, did, edit, home, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL } from "../support/commands.mjs";
 import { loseKey } from "../support/records.mjs";
-import { commands, fakeStep, records, refused } from "../support/runtime.mjs";
+import { commands, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(removeFiles);
+const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 const { gh } = commands;
 afterEach(() => { commands.gh = gh; });
 const id = "a1b2c3d4";
@@ -49,6 +52,56 @@ test("an issue that a run made stays its program's whatever people make of the t
     await on("/t3 stop!");
     assert.deepEqual(acts(), expected, stage.issue.body);
   }
+});
+
+test("the key of an epic directs no command to a program: only an epic that a run of the program started stands for it", async () => {
+  // A comment of the workflow on the issue says that the epic `e1` started there. A program of the same server is at work too.
+  const own = () => at(made("Sell things.", false), [made(mark("epic", "e1", "started", "e1"))]);
+  const of = (key, more) => [run("program", "r2", { tags, status: "paused" }), run("epic", "e1", { key, status: "paused", ...more })];
+  for (const key of ["manual", `${id}/m4`, `${id}/m4-extra`, `${id}/m4/r2`]) {
+    scene(own(), of(key));
+    await on("/t3 stop!");
+    assert.deepEqual([acts(), stops()], [[["cancel", "e1"]], []], key);
+    await on("/t3 stop");
+    assert.match(replies()[0], /^The epic `e1` starts nothing after it/);
+    assert.deepEqual([acts(), stops()], [[], []], key);
+    await on("/t3 resume");
+    assert.deepEqual([acts(), stops()], [[["wake", "e1"]], []], key);
+  }
+  // The same epic as the build of milestone 4, by the command on the issue it made for its member `api`.
+  const member = () => at(made(`Sell things.\n\n${mark("epic", "e1", "api")}`));
+  scene(member(), of(`${id}/m4`, { parent: "r2" }));
+  await on("/t3 stop!");
+  assert.deepEqual([acts(), stops()], [[["cancel", "r2"], ["cancel", "e1"]], ["program-stops/r2"]]);
+  scene(member(), of(`${id}/m4`, { parent: "r2" }));
+  await on("/t3 resume");
+  assert.deepEqual(acts(), [["wake", "r2"], ["wake", "e1"]]);
+  // Its program is known also once the epic has ended and nobody waits for it.
+  scene(member(), of(`${id}/m4`, { by: "r2", endedAt: "then", status: "completed" }));
+  await on("/t3 stop");
+  assert.deepEqual([acts(), stops()], [[], ["program-stops/r2"]]);
+  assert.match(replies()[0], /^The program `a1b2c3d4` ends once its milestone/);
+  // Without that word the member's issue is of an epic alone.
+  scene(member(), of(`${id}/m4`));
+  await on("/t3 stop!");
+  assert.deepEqual([acts(), stops()], [[["cancel", "e1"]], []]);
+});
+
+test("a program that somebody gave the key of a next milestone is no run of the program: a stop and a resume leave it alone", async () => {
+  const chain = [run("program", "r2", { tags, status: "paused" }), run("program", "own", { key: `${id}/m5/r2`, status: "paused" }),
+    run("program", "next", { key: `${id}/m6/r2`, by: "r2", status: "paused" })];
+  scene(issueOf(), chain);
+  await on("/t3 stop!");
+  assert.deepEqual([acts(), stops()], [[["cancel", "r2"], ["cancel", "next"]], ["program-stops/r2"]]);
+  scene(issueOf(), chain);
+  await on("/t3 resume");
+  assert.deepEqual(acts(), [["wake", "r2"], ["wake", "next"]]);
+});
+
+test("a command takes no run for its own that somebody else started under its key", async () => {
+  scene(at(made("Sell things.", false)), [run("epic", "e9", { key: "github/N7" })]);
+  await assert.rejects(on("/t3 epic"), /stopped: Nothing started\. The run e9 has the key github\/N7 of this command/);
+  assert.deepEqual(did(), ["seen"]);
 });
 
 // The command goes on after a pause at the step `paused`, before which `change` has happened.
@@ -98,6 +151,56 @@ test("an epic whose task a stranger wrote by now ends nothing of the epic before
   await on("/t3 resume");
   assert.deepEqual(did(), ["seen", "reply"]);
   assert.match(replies()[0], /holds text of friend.*`\/t3 resume \{"task": "…"\}`/);
+});
+
+test("a new epic in place of an old one acts only while the project trusts who wrote the task, at each step", async () => {
+  // T3 has no version of the epic, whose loop `l1` still runs. The epic has uncommitted work in its worktree.
+  const retired = async (more = {}) => {
+    for (const tree of git(root, "worktree", "list", "--porcelain").match(/^worktree .+$/gm).slice(1)) git(root, "worktree", "remove", "--force", "--force", tree.slice(9));
+    for (const branch of git(root, "branch", "--format=%(refname:short)", "--list", "epic/*").split("\n").filter(Boolean)) git(root, "branch", "-qD", branch);
+    git(root, "stash", "clear");
+    scene(at({ ...made("Sell things.", false), author: { login: "friend" } }),
+      [run("epic", "e1", { version: 1, retired: true }), run("review-loop", "l1", { key: "e1/build/platform", parent: "e1" })]);
+    stage.trusted = ["owner", "friend"];
+    stage.issue.comments.nodes.push(await save("epic", "e1", { task: "A shop\n\nSell things.", fromIssue: true, ...more }), made(mark("epic", "e1", "started", "e1")));
+    const { path } = await worktreeOf(root, "epic/e1", git(root, "rev-parse", "HEAD"), undefined, { id: "e1" }).run();
+    writeFileSync(join(path, "open"), "not committed");
+    return () => [git(path, "status", "--porcelain"), git(root, "stash", "list")];
+  };
+  const lose = () => { stage.trusted = ["owner"]; };
+  const cut = [["cancel", "e1"], ["cancel", "l1"]];
+  for (const [paused, done, said] of [["cancel", [], /^`?https/], ["ended", cut, /The epic `e1` was cancelled before that/], ["begun", cut, /The epic `e1` was cancelled before that/],
+    ["start", cut, /The epic `e1` was cancelled before that/]]) {
+    const work = await retired();
+    const answered = on("/t3 resume", { step: pausedAt(paused, lose) });
+    if (paused === "start") await answered;
+    else await assert.rejects(answered, /stopped: .* holds text of friend, who is not on the list of trusted users/);
+    assert.deepEqual(acts(), done, paused);
+    assert.match(replies()[0], /holds text of friend.*Nothing started\..*write `\/t3 resume \{"task": "…"\}`/, paused);
+    assert.match(replies()[0], said, paused);
+    if (paused !== "start") assert.deepEqual(work(), ["?? open", ""], paused);
+  }
+  // A loop that the old epic started after the command had read its runs is left alone as well.
+  await retired();
+  const late = () => {
+    lose();
+    stage.runs.push(run("review-loop", "l2", { key: "e1/build/api", parent: "e1" }));
+    link(stage.runs.at(-1));
+  };
+  await assert.rejects(on("/t3 resume", { step: pausedAt("ended", late) }), /holds text of friend/);
+  assert.deepEqual(acts(), cut);
+  // A person who loses the trust while their own command waits ends it as well, and a task in the command needs nobody else's.
+  for (const paused of ["ended", "begun"]) {
+    const work = await retired();
+    await assert.rejects(on("/t3 resume", { step: pausedAt(paused, () => { stage.trusted = ["friend"]; }) }), /stopped: owner is no longer on the list/);
+    assert.deepEqual([acts(), replies(), work()], [cut, [], ["?? open", ""]], paused);
+  }
+  for (const paused of ["cancel", "ended", "begun", "start"]) {
+    await retired();
+    await on('/t3 resume {"task":"Sell tea."}', { step: pausedAt(paused, lose) });
+    assert.deepEqual([startedWith().task, startedWith().fromIssue], ["Sell tea.", undefined], paused);
+    assert.match(git(root, "stash", "list"), /left on epic\/e1/);
+  }
 });
 
 test("a new run starts only while the project trusts everyone who wrote its request, and with the text that was read", async () => {

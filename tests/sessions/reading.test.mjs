@@ -12,9 +12,10 @@ import { commands, git, records, refused, replay } from "../support/runtime.mjs"
 const { dir, repo, cleanup } = sandbox("reading");
 after(cleanup);
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
-const { inputFile } = await import("../../workflows/src/engine/files.mjs");
+const { inputFile } = await import("../../workflows/src/engine/scratch.mjs");
 const { versions } = await import("../../workflows/src/engine/versions.mjs");
 const { withDetached } = await import("../../workflows/src/git/snapshot.mjs");
+const { writeRefs } = await import("../../workflows/src/project/refs.mjs");
 const { finishWork, settled } = await import("../../workflows/src/runs/runs.mjs");
 const { openCopy } = await import("../../workflows/src/sessions/reading.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");
@@ -153,47 +154,100 @@ test("the next run on the checkout removes what a cancelled one left, whose end 
   assert.deepEqual([existsSync(copy), trees(shop.path).length, records.has("run-settings/given-up")], [false, 1, false]);
 });
 
+const files = (id, ...parts) => join(process.env.HOME, ".t3/workflow-files", id, ...parts);
+const later = () => finishWork({ id: "later", outcome: "completed" }).run();
+const ENDED = { status: "cancelled", endedAt: "then" };
+
 test("the end of a later run removes what a cancelled one left, or one that T3 retired, once its sessions and its loops have ended", async (t) => {
   t.after(() => {
     commands.runs = {};
     records.clear();
     T3.runs = undefined;
-    for (const name of ["notes.txt", "unknown"]) rmSync(join(process.env.HOME, ".t3/workflow-files", name), { recursive: true });
   });
   const shop = project();
-  const scratch = (id) => join(process.env.HOME, ".t3/workflow-files", id, "scratch");
-  const next = async () => {
-    for (const id of ["gave-up", "retired"]) if (existsSync(scratch(id))) utimesSync(scratch(id), 0, 0);
-    await finishWork({ id: "later", outcome: "completed" }).run();
-  };
   const session = { name: "review", kind: "agent", threadId: "reader", status: "running" };
   const end = { name: "onEnd", status: "failed", attempts: 3 };
-  const shown = (runId, version, steps) => () => ({ run: { runId, workflow: "epic", status: "cancelled", endedAt: "then", version }, steps });
-  commands.runs = { "gave-up": shown("gave-up", versions.epic, [session, end]), retired: shown("retired", 1, [{ ...session, status: "completed" }]) };
-  // Somebody keeps a note among the folders of the runs, and one run is unknown to T3.
-  writeFileSync(join(process.env.HOME, ".t3/workflow-files/notes.txt"), "mine");
-  mkdirSync(scratch("unknown"), { recursive: true });
-  utimesSync(scratch("unknown"), 0, 0);
-  commands.runs = { ...commands.runs, unknown: () => refused("no such run") };
+  const shown = (runId, version, steps) => () => ({ run: { runId, workflow: "epic", version, ...ENDED }, steps });
+  commands.runs = { "gave-up": shown("gave-up", versions.epic, [session, end]), retired: shown("retired", 1, [{ ...session, status: "completed" }]),
+    unknown: () => refused("no such run") };
+  for (const id of ["unknown", "gave-up", "retired"]) keepSettings(id, null, 0);
   const left = await opened("gave-up", shop);
   // Its session is at work, and then T3 still has an attempt of its end to make.
-  await next();
+  await later();
   session.status = "completed";
-  await next();
+  await later();
   assert.ok(existsSync(left));
   end.attempts = 4;
-  await next();
-  assert.deepEqual([existsSync(left), trees(shop.path).length], [false, 1]);
+  await later();
+  assert.deepEqual([existsSync(left), trees(shop.path).length, records.has("run-settings/gave-up")], [false, 1, false]);
   // T3 never ends a run whose version it no longer has, and a loop of that epic still reads its files.
   const old = await opened("retired", shop);
   records.set("children/review-loop/retired/build", { parent: "retired", workflow: "review-loop", key: "retired/build", id: "loop" });
   const loops = [{ id: "loop", workflow: "review-loop", key: "retired/build", endedAt: null }];
+  commands.runs.loop = () => ({ run: { runId: "loop", workflow: "review-loop", status: "completed", version: 1, endedAt: loops[0].endedAt }, steps: [] });
   T3.runs = () => Effect.succeed(loops);
-  await next();
+  await later();
   assert.ok(existsSync(old));
   loops[0].endedAt = "then";
-  await next();
+  // A run that began just now is at work or about to end, so nobody asks for it.
+  keepSettings("retired");
+  await later();
+  assert.ok(existsSync(old));
+  keepSettings("retired", null, 0);
+  await later();
   assert.deepEqual([existsSync(old), trees(shop.path).length], [false, 1]);
+});
+
+test("the files of a run that T3 retired stay while a loop it started, or a helper there, can read them, whoever cleans up", async (t) => {
+  t.after(() => {
+    commands.runs = {};
+    delete commands.threads.writer;
+    records.clear();
+    T3.runs = undefined;
+  });
+  const { path, commit } = project();
+  const at = { path, base: commit };
+  for (const [i, clean] of [later, () => settled("epic1").run()].entries()) {
+    const id = `epic${i}`;
+    keepSettings(id, null, 0);
+    const file = (await writeRefs(id, { platform: at, api: at }, { api: "main" }).run()).platform;
+    const key = `${id}/build`;
+    records.set(`children/review-loop/${key}`, { parent: id, workflow: "review-loop", key, id: "loop" });
+    records.set("cancellation/loop", "draining");
+    // The loop was cancelled between the result of its coder and the look at the helpers of that one, and its end gave up.
+    commands.runs = {
+      [id]: { run: { runId: id, workflow: "epic", version: 1, ...ENDED }, steps: [] },
+      loop: { run: { runId: "loop", workflow: "review-loop", version: versions["review-loop"], ...ENDED },
+        steps: [{ name: "coder-1", kind: "agent", threadId: "writer", status: "completed" }, { name: "onEnd", status: "failed", attempts: 4 }] },
+    };
+    T3.runs = () => Effect.succeed([{ id: "loop", workflow: "review-loop", key, ...ENDED }]);
+    commands.threads.writer = { threadId: "writer", status: "completed", activeRunId: null, pendingBackgroundTasks: [{ taskId: "helper" }] };
+    if (clean === later) await clean();
+    else await assert.rejects(clean(), /Agent stop unconfirmed.*writer/);
+    assert.ok(existsSync(file), id);
+    delete commands.threads.writer.pendingBackgroundTasks;
+    await clean();
+    assert.deepEqual([existsSync(file), existsSync(files(id, "scratch")), records.has(`run-settings/${id}`)], [false, false, false], id);
+  }
+});
+
+test("the end of a run leaves the files of a workflow of others whose clean-up gave up, and takes those of an epic", async (t) => {
+  t.after(() => {
+    commands.runs = {};
+    records.clear();
+    T3.runs = undefined;
+    rmSync(files("independent"), { recursive: true });
+  });
+  T3.runs = () => Effect.succeed([]);
+  const gaveUp = (runId, workflow) => ({ run: { runId, workflow, status: "completed", endedAt: "then", version: 1 }, steps: [{ name: "onEnd", status: "failed", attempts: 4 }] });
+  commands.runs = { independent: gaveUp("independent", "export"), tried: gaveUp("tried", "epic") };
+  mkdirSync(files("independent", "scratch"), { recursive: true });
+  writeFileSync(files("independent", "scratch/orders.csv"), "1,tea");
+  utimesSync(files("independent", "scratch"), 0, 0);
+  keepSettings("tried", null, 0);
+  const brief = await inputFile("tried", "Review it.").run();
+  await later();
+  assert.deepEqual([existsSync(brief), readFileSync(files("independent", "scratch/orders.csv"), "utf8")], [false, "1,tea"]);
 });
 
 test("a claim leaves the settings of a cancelled run to the attempts its end still has", async (t) => {
@@ -212,18 +266,26 @@ test("a claim leaves the settings of a cancelled run to the attempts its end sti
   assert.ok(!records.has("run-settings/retried"));
 });
 
-test("the end of a run leaves what others put at the place of a copy, and removes its own files beside it", async (t) => {
+test("the end of a run leaves what others put among its files, under any name, and removes its own", async (t) => {
   const shop = project();
   const copy = await opened("shared", shop);
   const brief = await inputFile("shared", "Review it.").run();
   git(shop.path, "worktree", "unlock", copy);
   git(shop.path, "worktree", "remove", "--force", copy);
-  git(shop.path, "worktree", "add", "-qb", "owner", copy);
-  writeFileSync(join(copy, "notes"), "editing");
+  const theirs = [copy, `${copy}~gone`, files("shared", "scratch/brief-of-mine")];
+  for (const [i, path] of theirs.entries()) {
+    git(shop.path, "worktree", "add", "-qb", `owner${i}`, path);
+    writeFileSync(join(path, "notes"), "editing");
+  }
   const said = t.mock.method(console, "warn", () => {});
   await finishWork({ id: "shared", outcome: "completed" }).run();
-  assert.deepEqual([readFileSync(join(copy, "notes"), "utf8"), existsSync(brief), trees(shop.path).length], ["editing", false, 2]);
-  assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it did not make: .*review$/);
+  assert.deepEqual([theirs.map((path) => readFileSync(join(path, "notes"), "utf8")), existsSync(brief), trees(shop.path).length], [["editing", "editing", "editing"], false, 4]);
+  assert.match(said.mock.calls[0].arguments[0], /workflow run shared left what it did not make: /);
+  for (const path of theirs) assert.ok(said.mock.calls[0].arguments[0].includes(path));
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/shared/")), []);
+  // The same where the run has nothing of its own left there.
+  await finishWork({ id: "shared", outcome: "completed" }).run();
+  assert.deepEqual(theirs.map((path) => existsSync(join(path, "notes"))), [true, true, true]);
 });
 
 test("the copy goes also where Git links worktrees by relative paths", async () => {

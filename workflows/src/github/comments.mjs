@@ -1,5 +1,5 @@
 // Comments on an issue: what trusted people wrote and no run has read, and what a run writes itself.
-import { inputFile } from "../engine/files.mjs";
+import { inputFile } from "../engine/scratch.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
 import { markerLine, unmarked } from "./markers.mjs";

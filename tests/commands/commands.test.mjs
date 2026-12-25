@@ -9,6 +9,7 @@ import {
 import { fakeStep, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
+const { runTree } = await import("../../workflows/src/commands/resume.mjs");
 const { successorKey } = await import("../../workflows/src/program/stop.mjs");
 const { settingsPath } = await import("../../workflows/src/settings/file.mjs");
 const { endStuck } = await import("../../workflows/src/program/resume.mjs");
@@ -147,8 +148,8 @@ test("the first run can still be untagged when the next command arrives", async 
 test("a stop is recorded for the chain's first run and reaches its successor: `stop!` cancels it and a resume wakes it", async () => {
   scene(issueOf(), [
     run("program", "old", { tags, endedAt: "then" }),
-    run("program", "new", { key: successorKey("a1b2c3d4", 2, "old"), status: "paused" }),
-    run("program", "other", { key: "a1b2c3d4/m2-other" }),
+    run("program", "new", { key: successorKey("a1b2c3d4", 2, "old"), by: "old", status: "paused" }),
+    run("program", "other", { key: successorKey("a1b2c3d4", 3, "old") }),
   ]);
   await on("/t3 stop");
   assert.deepEqual(records.get("program-stops/old"), { url: URL + "#issuecomment-7", hard: false, command: 7 });
@@ -200,6 +201,18 @@ test("a resume and a stop find the live program, its build and its paused loop b
   ]);
   assert.deepEqual((await on("/t3 resume")).slice(0, 2), [["seen"], ["wake", "l1"]]);
   assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "r2"], ["cancel", "e1"], ["cancel", "l1"]]);
+});
+
+test("the tree of a program's runs is read with one scan of the children for each level: a review loop is a leaf", async (t) => {
+  for (const count of [16, 64]) {
+    const loops = Array.from({ length: count }, (_, i) => run("review-loop", `loop-${i}`, { key: `e/build/${i}`, parent: "e" }));
+    scene(issueOf(), [run("epic", "e", { key: "p/m1", parent: "p" }), ...loops]);
+    stage.runs.forEach(link);
+    const children = t.mock.method(T3.store, "entries");
+    assert.deepEqual(await runTree(["p"]).run(), ["p", ...stage.runs.map((r) => r.id)]);
+    assert.equal(children.mock.callCount(), 2);
+    children.mock.restore();
+  }
 });
 
 test("a stuck program ends only once a run of it is one T3 has no version of, and then its whole tree is cancelled", async () => {

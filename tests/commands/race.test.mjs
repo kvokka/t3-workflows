@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { versions } from "../../workflows/src/engine/versions.mjs";
 import { settingsPath } from "../../workflows/src/settings/file.mjs";
 import { unedited, writtenOn } from "../support/github.mjs";
-import { vouch, vouchIssue } from "../support/records.mjs";
+import { startedBy, vouch, vouchIssue } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, records, refused, replay } from "../support/runtime.mjs";
 
@@ -100,27 +100,14 @@ const reset = () => {
   starts = cancelled.length = replies.length = wakes.length = shows.length = 0;
   owner = { endedAt: null, status: "paused" };
 };
-const { runTree } = await import("../../workflows/src/commands/resume.mjs");
+// A run of the program of the first run `first` that the one before it started for the milestone `n`.
+const successor = (first, n, run) => {
+  runs.push({ workflow: "program", key: `${first.program}/m${n}/${first.id}`, endedAt: null, ...run });
+  startedBy(first.id, runs.at(-1));
+};
 const tags = ["program-abcd1234"];
 const later = "2025-01-01T01:00:10Z";
 const failed = (name, attempts) => [{ name, attempts, status: "failed" }];
-
-test("the tree of a program's runs is read with one scan of the children for each level: a review loop is a leaf", async (t) => {
-  for (const count of [16, 64]) {
-    reset();
-    const children = t.mock.method(T3.store, "entries");
-    const add = (parent, workflow, id) => {
-      const link = { parent, workflow, id, key: parent + "/" + id };
-      records.set(`children/${workflow}/${link.key}`, link);
-      runs.push({ ...link, endedAt: null });
-    };
-    add("p", "epic", "e");
-    for (let i = 0; i < count; i++) add("e", "review-loop", "loop-" + i);
-    assert.deepEqual(await runTree(["p"]).run(), ["p", ...runs.map((r) => r.id)]);
-    assert.equal(children.mock.callCount(), 2);
-    children.mock.restore();
-  }
-});
 
 test("neither the receipt nor a reservation need exist when a later webhook runs", async () => {
   for (const failure of ["comment", "reserve"]) {
@@ -162,9 +149,9 @@ test("a delayed stop judges a chain by its first run, also after a handoff: no d
   fail = null;
   runs = [
     { workflow: "program", id: "bb", tags, key: "explicit", startedAt: later, endedAt: null },
-    { workflow: "program", id: "m2", tags, key: "abcd1234/m2/aa", startedAt: later, endedAt: null },
     { workflow: "program", id: "aa", tags, key: "first", endedAt: "then" },
   ];
+  successor({ program: "abcd1234", id: "aa" }, 2, { id: "m2", tags, startedAt: later });
   for (const run of ["aa", "bb"])
     issue.comments.nodes.push({ viewerDidAuthor: true, body: `<!-- t3 program abcd1234 started ${run} -->` });
   await delayStop();
@@ -206,7 +193,7 @@ test("a stop posted while the start's reply was in flight cuts the run only if t
       if (when === "after") runs[0].startedAt = later;
       if (name === "handoff") {
         runs[0].endedAt = "then";
-        runs.push({ workflow: "program", id: "m2", key: "beef0000/m2/beef0000", startedAt: later, endedAt: null });
+        successor({ program: "beef0000", id: "beef0000" }, 2, { id: "m2", startedAt: later });
       }
       await webhook(2, stop)();
       const due = when === "before";
@@ -390,8 +377,10 @@ test("the exact key names a chain even when the first milestone already ended", 
   await assert.rejects(webhook(1, "/t3 program")(), /after start/);
   fail = null;
   runs[0].endedAt = "then";
-  runs.push({ workflow: "program", key: "beef0000/m2/beef0000", id: "m2", endedAt: null, status: "paused" },
-    { workflow: "program", key: "beef0000/m2/other", id: "other", endedAt: null, status: "paused" });
+  successor({ program: "beef0000", id: "beef0000" }, 2, { id: "m2", status: "paused" });
+  successor({ program: "beef0000", id: "other" }, 2, { id: "restarted", status: "paused" });
+  // A person gave a program of their own the key of a successor.
+  runs.push({ workflow: "program", key: "beef0000/m3/beef0000", id: "stranger", endedAt: null, status: "paused" });
   await webhook(2, "/t3 resume")();
   await webhook(3, "/t3 stop!")();
   assert.deepEqual(wakes, ["m2"]);
@@ -482,8 +471,8 @@ test("a stop reaches the successors dispatched while it ran, and one dispatched 
     issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa11 -->" });
     runs.push({ workflow: "program", key: "github/N1", id: "aa11", endedAt: null });
     await webhook(2, hard ? "/t3 stop!" : "/t3 stop")(() => {
-      runs.push({ workflow: "program", key: "abcd1234/m2/aa11", id: "next", endedAt: null });
-      runs.push({ workflow: "program", key: "abcd1234/m2/ff22", id: "restart", endedAt: null });
+      successor({ program: "abcd1234", id: "aa11" }, 2, { id: "next" });
+      successor({ program: "abcd1234", id: "ff22" }, 2, { id: "restart" });
     });
     assert.deepEqual(cancelled, hard ? ["aa11", "next"] : []);
     assert.equal(records.get("program-stops/aa11").hard, hard);

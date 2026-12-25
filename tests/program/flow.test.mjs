@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { startedBy } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -69,7 +70,7 @@ const scenario = (status, bare = false) => {
         ...(bare ? deferred : { e2e: { write: "", run: { mode: "named", names: ["export", "owner's orders"] } } }),
       } };
     }),
-    runs: () => Effect.succeed(s.runs),
+    runs: ({ workflow, tag }) => Effect.succeed(s.runs.filter((r) => (!workflow || r.workflow === workflow) && !tag)),
     start: fakeStart(({ name }, input, { key }) => {
       if (name === "program") {
         assert.equal(key, "parent/m2/parent");
@@ -77,6 +78,7 @@ const scenario = (status, bare = false) => {
         assert.deepEqual(chain, { first: "parent", milestone: 2 });
         assert.match(report, bare ? /not checked.*stack-up/ : /exited 75[\s\S]*end-to-end tests pass/);
         s.successor = input;
+        s.runs.push({ id: "next", workflow: name, key, status: "running", endedAt: null });
         return { runId: "next" };
       }
       assert.equal(name, "review-loop");
@@ -100,7 +102,7 @@ const scenario = (status, bare = false) => {
       s.checked = git(worktree, "rev-parse", "HEAD");
       const disposition = status === "stopped" ? status : "passed";
       records.set("run-results/build", { disposition, outcome: disposition === "passed" ? "passed: CI 1/15 · review 1/3 · 10/10" : disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: s.checked, summary: "" });
-      s.runs.push({ id: "build", title: "Build", key, status, endedAt: "then" });
+      s.runs.push({ id: "build", title: "Build", workflow: name, key, status, endedAt: "then" });
       return { runId: "build" };
     }),
   });
@@ -137,7 +139,7 @@ test("a build cancelled without an accepted result is not merged, and is told on
   await assert.rejects(s.play(), /build cancelled without an accepted result.*Not merged/);
   assert.equal(git(s.project, "rev-parse", branch), git(s.project, "rev-parse", "feature"));
   assert.ok(!s.history.journal.has("next"));
-  assert.equal(s.runs.length, 1);
+  assert.deepEqual(s.runs.map((r) => r.id), ["build"]);
 });
 
 test("a build that ended on another branch than its milestone's is not merged, and the branch it left stays", async () => {
@@ -155,7 +157,6 @@ test("a milestone whose stand comes up only after the owner helped is merged onc
 test("a project without a stand has its milestone merged with the checks not made, which outlive a repair the owner drops", async () => {
   const s = await merged(true);
   const { project, history, checked } = s;
-  T3.runs = ({ workflow }) => Effect.succeed(workflow === "review-loop" ? s.runs.map((r) => ({ ...r, workflow })) : []);
   const recover = () => resumeOf("parent", branch, project, "feature", issue, [], "recovery").run();
   assert.deepEqual((await recover()).deferred, deferred);
   history.journal.clear();
@@ -188,7 +189,7 @@ test("a project without a stand has its milestone merged with the checks not mad
     git(input.worktree, "add", "repair");
     git(input.worktree, "commit", "-qm", "repair");
     records.set("run-results/repair", { ...records.get("run-results/build"), branch: input.parent.branch, head: git(input.worktree, "rev-parse", "HEAD") });
-    s.runs.push({ id: "repair", title: "Repair", key, status: "completed", endedAt: "then" });
+    s.runs.push({ id: "repair", title: "Repair", workflow: name, key, status: "completed", endedAt: "then" });
     return { runId: "repair" };
   });
   assert.equal((await history.run(program.body(s.successor, { id: "next" }))).choice, "drop");
@@ -212,7 +213,7 @@ test("a program keeps its settings for the build it waits for, and the run of th
     s.building = () => write(s.dir, "gpt-6.1-terra");
   });
   assert.equal(s.architect.model, "gpt-6-luna");
-  assert.equal(records.get(`run-settings/${s.build.parent.run}`).roles.architect.model, "gpt-6-luna");
+  assert.equal(records.get(`run-settings/${s.build.parent.run}`).settings.roles.architect.model, "gpt-6-luna");
   for (const input of [s.build, s.successor]) assert.ok(!("settings" in input));
   const next = replay();
   let planned;
@@ -256,7 +257,7 @@ test("a product of several repositories has its milestone built by one epic in t
     assert.equal(name, "epic");
     const { worktrees, parent } = input;
     assert.deepEqual([input.project, input.base, input.push, input.ciCycles], [project, branch, false, 5]);
-    assert.equal(records.get("run-settings/parent").roles.reviewer.model, "sonnet");
+    assert.equal(records.get("run-settings/parent").settings.roles.reviewer.model, "sonnet");
     assert.deepEqual([parent.run, parent.tag, parent.key, key], ["parent", "m1", key, "parent/m1"]);
     assert.match(parent.plan, /merge automatically[^]*Pick a currency/);
     task.parent = input.issue;
@@ -309,6 +310,7 @@ test("a next build cut off on its own branch is shelved, and a replacement loop 
   T3.ask = () => Effect.succeed({ value: { choice: "answer", reason: "private-csv" } });
   s.offline = true;
   await assert.rejects(loop.body({ project, worktree, task: "Export orders" }, { id: "interrupted" }).run(), /cancel after answer/);
+  startedBy("owner", { workflow: "review-loop", key: "parent/m2" });
   s.offline = false;
   // The program's run that was cut off had opened the milestone's issue.
   hub.issue(url + "/issues/3", { title: "Milestone 2: Finish", body: "<!-- t3 program parent m2 -->", viewerDidAuthor: true, parent: issue });
@@ -322,8 +324,12 @@ test("a next build cut off on its own branch is shelved, and a replacement loop 
     .map((key, i) => {
       const id = "stand" + i;
       records.set("review-loop/runs/" + id, { ...prior, history: ["stand detail"], answers: ["private-" + id] });
+      startedBy(key.split("/")[0], { workflow: "review-loop", key });
       return { key, id };
     });
+  // Somebody gave a loop of theirs the key of another repair.
+  records.set("review-loop/runs/stand5", { ...prior, history: ["stand detail"], answers: ["private-stand5"] });
+  stand.push({ key: "owner/stand-fix-2-2", id: "stand5" });
   T3.runs = ({ workflow, keyPrefix, tag }) => Effect.succeed(
     workflow === "program" && tag === "program-parent" ? [{ id: "owner", endedAt: "then" }]
       : workflow === "review-loop" && tag === "m2" ? stand
@@ -347,7 +353,7 @@ test("a next build cut off on its own branch is shelved, and a replacement loop 
     const { begun } = input.parent;
     assert.ok(begun.includes(stash));
     for (const i of [0, 1, 2]) assert.ok(begun.includes("private-stand" + i));
-    assert.doesNotMatch(begun, /private-stand[34]/);
+    assert.doesNotMatch(begun, /private-stand[345]/);
     assert.doesNotMatch(input.task, /private-/);
     next = input;
     return { runId: "replacement" };

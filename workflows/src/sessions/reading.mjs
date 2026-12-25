@@ -3,8 +3,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { readingCopy } from "../engine/files.mjs";
+import { copyRecord } from "../engine/scratch.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { regularPath } from "../git/read.mjs";
+import { commonOf } from "../git/registry.mjs";
 import { detach, dropDetached } from "../git/snapshot.mjs";
 import { checkReader, hookCommand } from "../project/reader.mjs";
 
@@ -35,10 +37,19 @@ export const readingNote = ({ commit }) =>
   `The file \`${SETTINGS}\` in the copy belongs to the workflow.\n\n`;
 
 // The copy of `reads`, `{ repo, commit }`, for the session `name` of the run on `instance`.
-export const openCopy = (runId, name, { client, instance }, { repo, commit }) => step(`${name}/copy`, { returns: Schema.String }, tryPromise(async () => {
-  const path = await detach(repo, commit, readingCopy(runId, name));
-  await prepare[client](instance, path);
-  return path;
+export const openCopy = (runId, name, { client, instance }, { repo, commit }) => step(`${name}/copy`, { returns: Schema.String }, Effect.gen(function* () {
+  yield* copyRecord(runId, name).set({ common: yield* tryPromise(() => commonOf(repo)) });
+  return yield* tryPromise(async () => {
+    const path = await detach(repo, commit, readingCopy(runId, name));
+    await prepare[client](instance, path);
+    return path;
+  });
 }));
 // A copy whose session gave no result stays for the next word in its thread. The end of the run removes those left.
-export const closeCopy = (runId, name) => step(`${name}/copy-gone`, { returns: Schema.Void }, tryPromise(() => dropDetached(readingCopy(runId, name))));
+export const closeCopy = (runId, name) => step(`${name}/copy-gone`, { returns: Schema.Void }, Effect.gen(function* () {
+  const record = copyRecord(runId, name);
+  const made = Option.getOrNull(yield* record.get);
+  if (!made) return;
+  yield* tryPromise(() => dropDetached(made.common, readingCopy(runId, name)));
+  yield* record.delete;
+}));

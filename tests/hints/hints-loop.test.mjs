@@ -5,11 +5,11 @@ import { beforeEach, test } from "node:test";
 import {
   book, commit, confirm, firstId, journal, last, learn, more, project, recall, repo, report, session, stage, task, write,
 } from "../support/hints.mjs";
+import { keepSettings } from "../support/records.mjs";
 import { commands, fakeAgent, fakeStart, git, records } from "../support/runtime.mjs";
 
 const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 
 const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
@@ -50,7 +50,7 @@ test("a hint that a loop of an epic offers is in the brief of the next loop that
   });
   commands.runs.epic = { run: { endedAt: null }, steps: [] };
   await claim(place, { id: "epic" }).run();
-  records.set("run-settings/epic", settingsFrom("", "settings.toml"));
+  keepSettings("epic");
   // The loop that the wave starts runs when the wave first looks at it.
   let child;
   T3.start = fakeStart(({ name: workflow }, input, { key }) => {

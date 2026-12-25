@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
-  at, did, loseStore, made, on, removeFiles, replies, root, run, save, scene, signedMade, stage, startedWith, URL,
+  at, did, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, signedMade, stage, startedWith, URL,
 } from "../support/commands.mjs";
 import { commands, fakeStep, records } from "../support/runtime.mjs";
 
@@ -43,8 +43,11 @@ test("a program saves its input once, with nothing of the run itself or in plain
   assert.doesNotMatch(body, /private|token|thread|worktrees|autoMerge/);
   assert.deepEqual(records.get(`inputs/program/${id}/${id}ee ${URL}`), owner);
   stage.issue.comments.nodes.push(made(body));
+  stage.runs.push(run("program", "bb", { key: `${id}/m7/${id}ee`, by: `${id}ee` }));
+  link(stage.runs[0]);
   assert.deepEqual(await begin("bb", { program: id, milestones: 2, chain: { first: `${id}ee`, milestone: 7, report: "old" } }), []);
   await loseStore();
+  stage.runs = [];
   for (const go of ["/t3 resume", "/t3 Continue"]) {
     await on(go);
     assert.deepEqual(startedWith(), { ...again, ...owner });

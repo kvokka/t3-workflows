@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
+import { keep, keepSettings } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { catalogs, commands, fakeStart, records, replay, validate } from "../support/runtime.mjs";
 
@@ -76,7 +77,7 @@ test("no workflow takes settings in its input: a snapshot is refused before the 
 test("an invented parent ends at the reservation: its settings are not read and nothing else happens", async () => {
   const project = repo("invented");
   nothingStarts();
-  records.set("run-settings/p", settingsFrom("", file));
+  keepSettings("p");
   const before = structuredClone([...records]);
   const parent = { run: "p", tag: "t", key: "p/m1" };
   for (const [{ name, body }, more] of [[loop, { branch: "main" }], [epic, { plan: "", heads: {} }]]) {
@@ -144,7 +145,7 @@ test("an epic and a program keep their settings, with the roles of their input, 
   save("[owner]", 'language = "Dutch"');
   // Limits that are refused end each run right after its settings.
   const input = { project, ciCycles: 0, roles: { reviewer: { effort: "max" } } };
-  const kept = (id) => records.get(`run-settings/${id}`);
+  const kept = (id) => records.get(`run-settings/${id}`)?.settings;
   for (const [{ body, onEnd }, more] of [[epic, { task: "Export" }], [program, { goal: "Export" }]]) {
     const history = replay();
     await assert.rejects(history.run(body({ ...input, ...more }, { id: "own" })), /stopped/);
@@ -155,7 +156,7 @@ test("an epic and a program keep their settings, with the roles of their input, 
   }
   // An epic of a program hands on what it got.
   const settings = settingsFrom('[owner]\nlanguage = "Welsh"', file);
-  records.set("run-settings/p", settings);
+  keep("p", settings);
   records.set("children/epic/p/m1", { parent: "p", workflow: "epic", key: "p/m1", id: "own" });
   await assert.rejects(replay().run(epic.body({ project, task: "Export", ciCycles: 0, parent: { run: "p", tag: "t", key: "p/m1", plan: "", heads: {} } }, { id: "own" })), /stopped/);
   assert.deepEqual(kept("own"), settings);

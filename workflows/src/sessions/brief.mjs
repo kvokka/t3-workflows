@@ -1,5 +1,5 @@
 // The message a session starts with: the preset that brings it its laws, then the whole brief, within T3's limit.
-import { inputFile } from "../engine/files.mjs";
+import { inputFile } from "../engine/scratch.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { confirmStop } from "../runs/runs.mjs";

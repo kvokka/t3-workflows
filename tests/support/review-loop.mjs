@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach } from "node:test";
+import { keepSettings } from "./records.mjs";
 import { sandbox } from "./repos.mjs";
 import { assertReviewBrief, commands, fakeAgent, fakeStep, git, records, threadShow, validate } from "./runtime.mjs";
 
@@ -130,7 +131,6 @@ commands.on = (file, args, opts) => {
 };
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { Kept, keptKey } = await import("../../workflows/src/loop/continue.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const saved = T3.store.entry(keptKey("loop-test"), Kept);
 const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git") };
 const run = (agents, results = {}, input = {}) => {
@@ -147,7 +147,7 @@ const run = (agents, results = {}, input = {}) => {
     "end-tree": clean,
     ...results,
   };
-  if (input.parent) records.set(`run-settings/${input.parent.run}`, settingsFrom("", "settings.toml"));
+  if (input.parent) keepSettings(input.parent.run);
   return loop.body({ project, task: "paint it", ...input }, { id: "loop-test" }).run()
     .catch((cause) => cause instanceof Stopped ? cause.reason : Promise.reject(cause));
 };

@@ -14,11 +14,15 @@ export const vouchIssue = (issue, mark) => noted(issue, { mark });
 export const signedBody = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `${issue}\n${body.trimEnd()}`)} -->\n${body}`;
 // The body of an issue that a run made under its last line, the marker.
 export const signedIssue = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `made ${issue}\n${body.trimEnd().split("\n").at(-1)}`)} -->\n${body}`;
-// The run `run` has settings with the key `identity`, null for none, as it keeps them from its start to its end.
-export const keepSettings = (run, identity = null) => {
+// The run `run` has the settings `settings`, as it keeps them from its start to its end. It began at `since`.
+export const keep = (run, settings, since = Date.now()) => records.set(`run-settings/${run}`, { settings, since });
+// The same with the default settings and the key `identity`, null for none.
+export const keepSettings = (run, identity = null, since) => {
   const { commands, ...settings } = settingsFrom("", "settings.toml");
-  records.set(`run-settings/${run}`, { ...settings, commands: { ...commands, identity } });
+  keep(run, { ...settings, commands: { ...commands, identity } }, since);
 };
+// The run `by` started the one with this workflow and key. Without that word the key is what somebody gave a run of theirs.
+export const startedBy = (by, { workflow, key }) => records.set(`started-by/${workflow}/${key}`, by);
 // Until the test `t` ends, `ssh-keygen` finds no key at any path.
 export const loseKey = (t, dir) => {
   const { PATH } = process.env;

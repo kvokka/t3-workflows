@@ -4,7 +4,7 @@
 //
 // GitHub calls its hook. The commands and how a repository is connected: docs/commands.md.
 import { commandOf, Comment, epicOutcome, readAsked, readComment, refusalOf, requestRefusal } from "./src/commands/commands.mjs";
-import { begunBy, runTree, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
+import { begunBy, endEpics, runTree, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
 import { Admission, admit, current, dispatch, finishCommand, pendingStart, Started, unlessStopped } from "./src/commands/start.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { versions } from "./src/engine/versions.mjs";
@@ -19,7 +19,7 @@ import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop 
 import { checkPrograms } from "./src/project/programs.mjs";
 import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
-import { EPIC, findRun, LOOP, PROGRAM } from "./src/runs/runs.mjs";
+import { EPIC, findRun, LOOP, PROGRAM, starterOf } from "./src/runs/runs.mjs";
 import { ROLES_OF } from "./src/settings/roles.mjs";
 import { chosenIn, forgetSettings, settingsOf } from "./src/settings/run.mjs";
 
@@ -49,9 +49,10 @@ const askedOf = (project, url, stop, identity) =>
     const { found } = asked;
     if (!found) return { ...asked, live: [] };
     const run = found.workflow === PROGRAM ? null : yield* findRun({ workflow: found.workflow }, (r) => r.id === found.id);
-    // An epic that builds a milestone is its program's: the command is for the program.
-    const [, program] = (found.workflow === EPIC && /^([0-9a-f]{8})\/m\d/.exec(run?.key)) || [];
-    const of = program ? { workflow: PROGRAM, id: program, part: true } : found;
+    // An epic that a run started builds a milestone, and the command is for that run's program. Its key names the program
+    // and proves nothing by itself: a person can give the key to an epic of their own.
+    const builds = found.workflow === EPIC && run && (yield* starterOf(run));
+    const of = builds ? { workflow: PROGRAM, id: run.key.split("/")[0], part: true } : found;
     if (of.workflow === EPIC && !found.part) asked.outcome = yield* epicOutcome(found.id, run, asked.outcome);
     if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null && inTime(run, boundary) ? [run.id] : [] };
     return { ...asked, found: of, ...(yield* programRuns(of, boundary)) };
@@ -130,12 +131,22 @@ export default workflow(
       const key = `github/${said.node}`;
       const going = command === "resume";
       const superseded = () => skip("superseded by another command on this issue or program");
-      // What a command does, it does as it was read and for a person the project trusts at that moment. One that no longer
-      // stands ends there, which frees the issue for the next command.
-      const act = (name, returns, action) => Effect.gen(function* () {
-        const done = yield* at(name, { returns: S.Struct({ refused: S.optional(S.String), value: S.optional(returns) }) },
-          Effect.flatMap(refusalOf(project, repo, said), (refused) => refused ? Effect.succeed({ refused }) : Effect.map(action, (value) => ({ value }))));
-        return done.refused ? yield* stop(done.refused) : done.value;
+      // What speaks against an act at that moment, null for nothing: the command no longer stands (`ended`), or the issue no
+      // longer makes the request that the act is for (`told`). `request`: `{ text }` as it was read, without a text for a run
+      // that goes on, and undefined where the writer of the command gives the task.
+      const against = (request) => Effect.gen(function* () {
+        const ended = yield* refusalOf(project, repo, said);
+        if (ended) return { ended };
+        const told = request && (yield* requestRefusal(project, said.issue, request.text));
+        return told ? { told } : null;
+      });
+      // What a command does, it does as it was read and for people the project trusts at that moment. After a no it ends, which
+      // frees the issue for the next command. `advice`: what the writer can do about the request.
+      const act = (name, returns, action, { request, advice } = {}) => Effect.gen(function* () {
+        const done = yield* at(name, { returns: S.Struct({ ended: S.optional(S.String), told: S.optional(S.String), value: S.optional(returns) }) },
+          Effect.flatMap(against(request), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
+        if (done.told) yield* reply(`${done.told} ${advice}`);
+        return done.ended ?? done.told ? yield* stop(done.ended ?? done.told) : done.value;
       });
       const apply = (name, action) => act(name, S.NullOr(S.Boolean), current(said, action));
       const admission = yield* act("reserve", Admission, admit(said, run.id, key, command));
@@ -175,7 +186,8 @@ export default workflow(
 
       const elsewhere = `This issue belongs to the ${found?.workflow} \`${found?.id}\`: \`/t3 resume\` on its own issue goes on with it.`;
       let input = {};
-      let wish; // the text of the issue that gives a new run its task
+      let wish; // the request of the issue, when it gives the run its task (`against`)
+      let advice = "";
       if (going) {
         if (!found) return yield* reply("Nothing this T3 can vouch for was started on this issue: `/t3 program` or `/t3 epic` starts it. What another T3 started counts once the settings name the SSH key it signed with.");
         const stuck = yield* at("stuck", { returns: Stuck, retry: READ_RETRY }, stuckOf(live));
@@ -211,12 +223,17 @@ export default workflow(
         if (read.value === null) return yield* reply(`This T3 has no settings of the ${found.workflow} \`${found.id}\`, and ${said.issue} holds no sealed copy it can open. Start it from T3 with its original input.`);
         input = read.value;
         if (tooLarge(OWN[found.workflow], input, settings)) return yield* reply(sizeAdvice(found.workflow));
+        if (input.fromIssue) wish = {};
+        advice = `To go on with a task of your own, write \`/t3 resume {"${found.workflow === EPIC ? "task" : "goal"}": "…"}\`.`;
         // Before anything of the old run ends: the new one could not start.
-        const unfit = input.fromIssue && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue)));
-        if (unfit) return yield* reply(`${unfit} To go on with a task of your own, write \`/t3 resume {"${found.workflow === EPIC ? "task" : "goal"}": "…"}\`.`);
+        const unfit = wish && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue)));
+        if (unfit) return yield* reply(`${unfit} ${advice}`);
         if (found.workflow === EPIC) {
-          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))));
-          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)));
+          // Each of these acts for the new epic already. The wait for the old one can take long, so it is a step of its own.
+          yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice });
+          if (live.length) advice = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work. ${advice}`;
+          yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice });
+          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice });
           if (begun) input = { ...input, begun };
         }
       }
@@ -226,22 +243,16 @@ export default workflow(
       if (!going) {
         const read = yield* at("request", { returns: Request, retry: READ_RETRY }, readRequest(project, said.issue));
         if (read.text === null) return yield* reply(`${untrusted(read)}. Nothing started.`);
-        wish = read.text;
-        input = name === PROGRAM ? { goal: wish, fromIssue: true } : {};
-        if (tooLarge(OWN[name], { task: wish, ...input }, settings)) return yield* reply(sizeAdvice(name));
+        wish = { text: read.text };
+        input = name === PROGRAM ? { goal: read.text, fromIssue: true } : {};
+        if (tooLarge(OWN[name], { task: read.text, ...input }, settings)) return yield* reply(sizeAdvice(name));
       }
       const chosen = { ...input, project, issue: said.issue, ...(ofProgram ? { program: found.id } : {}) };
-      const refusal = Effect.gen(function* () {
-        const ended = yield* refusalOf(project, repo, said);
-        if (ended) return { ended };
-        const told = wish !== undefined || input.fromIssue ? yield* requestRefusal(project, said.issue, wish) : null;
-        return told && { told };
-      });
       // A program ends first what cannot go on of it.
-      const start = yield* at("start", { returns: Started }, dispatch(run.id, name, key, chosen, refusal));
+      const start = yield* at("start", { returns: Started }, dispatch(run.id, name, key, chosen, against(wish)));
       if (!start) return;
       if (start.ended) return yield* stop(start.ended);
-      if (start.told) return yield* reply(start.told);
+      if (start.told) return yield* reply(`${start.told} ${advice}`.trim());
       const started = start.run;
       // The marker is how a later command finds the run.
       const guard = (action) => bound(unlessStopped(run.id, key, action));

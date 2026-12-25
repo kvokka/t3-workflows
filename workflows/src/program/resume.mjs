@@ -5,7 +5,7 @@ import { bullets } from "../engine/text.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
 import { milestoneMark } from "../github/markers.mjs";
 import { checkGates } from "../project/scripts.mjs";
-import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun } from "../runs/runs.mjs";
+import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun, startedRuns } from "../runs/runs.mjs";
 import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE_KEY, newestFirst, tagOf } from "./keys.mjs";
 import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
@@ -14,11 +14,11 @@ import { epicsIn, historyOf, milestonesOf, recordsIn } from "./told.mjs";
 
 const S = Schema;
 
-// The runs that built the program's milestones: epics, and the review loops of a single repository. A program may hold
-// both, when the product gained a repository on the way: newest first by their keys.
+// The runs that the program started to build its milestones: epics, and the review loops of a single repository. A program
+// may hold both, when the product gained a repository on the way: newest first by their keys.
 const milestoneBuilds = (id, branch, project) =>
   Effect.gen(function* () {
-    const runs = [...(yield* runsOf({ workflow: EPIC, keyPrefix: `${id}/m` })), ...(yield* runsOf({ workflow: LOOP, keyPrefix: `${id}/m` }))];
+    const runs = [...(yield* startedRuns(EPIC, `${id}/m`)), ...(yield* startedRuns(LOOP, `${id}/m`))];
     const prefix = `${branch}/loops/`;
     const reserved = (yield* T3.store.entries(prefix, LoopIntent))
       .filter(({ value }) => value.project === project)

@@ -30,7 +30,7 @@ import { refsOf, setupOf } from "./src/program/places.mjs";
 import { endStuck, Resume, resumeOf } from "./src/program/resume.mjs";
 import { stopOnCancel } from "./src/program/stack.mjs";
 import { checkOf } from "./src/program/stand.mjs";
-import { cancelHandoff, stopUrl, successorKey } from "./src/program/stop.mjs";
+import { cancelHandoff, chainOf, stopUrl, successorKey } from "./src/program/stop.mjs";
 import { goalPath, ROADMAP } from "./src/project/goal.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
@@ -38,7 +38,7 @@ import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
 import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
-import { finishWork, PROGRAM, startRun } from "./src/runs/runs.mjs";
+import { finishWork, PROGRAM, startNext } from "./src/runs/runs.mjs";
 import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
 import { presetOf } from "./src/settings/roles.mjs";
@@ -59,7 +59,7 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         const id = input.program ?? end.id.slice(0, 8);
-        if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain?.first ?? end.id, end.id);
+        if (end.outcome === "cancelled") yield* cancelHandoff(id, yield* chainOf(id, input.chain, end.id), end.id);
         yield* finishWork(end, { children: true });
         if (end.outcome !== "cancelled") {
           forgetAddress(end.id);
@@ -94,8 +94,13 @@ export default workflow(
       const id = input.program ?? run.id.slice(0, 8);
       const chain = input.chain?.first ?? run.id;
       if (input.chain) {
-        const asked = yield* step("handoff", { returns: S.NullOr(S.String) }, stopUrl(chain));
-        if (asked) return yield* stop(`The owner stopped the program before milestone ${input.chain.milestone}. ${asked}`);
+        const refused = yield* step("handoff", { returns: S.NullOr(S.String) }, Effect.gen(function* () {
+          const { milestone } = input.chain;
+          if ((yield* chainOf(id, input.chain, run.id)) !== chain) return `No run of the program ${id} handed milestone ${milestone} to this one. Start it without \`chain\``;
+          const asked = yield* stopUrl(chain);
+          return asked && `The owner stopped the program before milestone ${milestone}. ${asked}`;
+        }));
+        if (refused) return yield* stop(refused);
       }
       const refuse = (issue, reason, notice) => Effect.gen(function* () {
         if (issue) yield* step.try("gh-refused", { returns: S.String },
@@ -180,7 +185,7 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
-      const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx, "plan"));
+      const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx));
       const refs = plans[PLATFORM] ?? null;
       // Every repository of the product, for the milestones that follow may give any of them a session.
       const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(async () => {
@@ -382,7 +387,7 @@ export default workflow(
         Effect.flatMap(stopUrl(chain), (asked) =>
           asked
             ? Effect.succeed(null)
-            : Effect.andThen(release(run.id), startRun(PROGRAM, successorKey(id, n + 1, chain), {
+            : Effect.andThen(release(run.id), startNext(run.id, PROGRAM, successorKey(id, n + 1, chain), {
                 ...input,
                 program: id,
                 milestones: left - 1,

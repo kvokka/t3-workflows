@@ -82,6 +82,11 @@ const reserve = (issue, owner, key, going) => Effect.gen(function* () {
 export const Started = S.NullOr(S.Struct({ run: S.optional(S.String), ended: S.optional(S.String), told: S.optional(S.String) }));
 export const dispatch = (owner, workflow, key, input, refusal) => unlessStopped(owner, key, Effect.gen(function* () {
   const entry = slot(input.issue);
+  // T3 takes the same key for the same run, and a person can give theirs any. This command starts nothing before it has
+  // recorded what it starts.
+  const before = yield* reservation(input.issue);
+  const other = before?.owner === owner && !before.workflow ? yield* lookup({ workflow, key }) : null;
+  if (other) return { ended: `Nothing started. The run ${other.id} has the key ${key} of this command, and another start gave it that` };
   const held = yield* entry.update((current) => {
     const claim = Option.getOrNull(current);
     if (claim?.owner !== owner || claim.key !== key || (claim.workflow && claim.workflow !== workflow)) return claim ?? undefined;

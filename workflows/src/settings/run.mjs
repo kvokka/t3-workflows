@@ -40,13 +40,22 @@ export const chosenIn = async (own, { roles: choices, planReviewers, seamReview 
 
 // The settings of a run by its id, from its start to its end. The runs it starts take them from here: only the reservation
 // of a child proves whose they are, so an input never carries them. What a run writes on GitHub is signed with their key,
-// also at its end, when its journal can no longer be read.
-const keptOf = (run) => T3.store.entry(`run-settings/${run}`, Settings);
+// also at its end, when its journal can no longer be read. `since`: when it began, in milliseconds.
+const KEPT = "run-settings/";
+const Kept = S.Struct({ settings: Settings, since: S.Number });
+const keptOf = (run) => T3.store.entry(KEPT + run, Kept);
 // The last thing a run does, after its children have ended and its last word is on GitHub.
 export const forgetSettings = (run) => keptOf(run).delete;
 // Null without a key, and for a run that was cancelled before it had its settings.
-export const identityOf = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.commands.identity ?? null);
-const handedBy = (parent) => Effect.flatMap(keptOf(parent).get, (kept) => Option.isSome(kept) ? Effect.succeed(kept.value)
+export const identityOf = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.settings.commands.identity ?? null);
+// The runs that began an hour ago or more and whose end is still due: at work, or given up by T3. A younger one is at work
+// or about to end.
+const LATE = 60 * 60_000;
+export const unendedRuns = Effect.gen(function* () {
+  const all = yield* T3.store.entries(KEPT, Kept);
+  return all.filter(({ value: { since } }) => Date.now() - since > LATE).map(({ key }) => key.slice(KEPT.length));
+});
+const handedBy = (parent) => Effect.flatMap(keptOf(parent).get, (kept) => Option.isSome(kept) ? Effect.succeed(kept.value.settings)
   : Effect.fail(new Error(`The run ${parent} that started this one left no settings for it. Start the work again with a new run in its place`)));
 
 // The first step of a run that starts by itself. Settings that cannot be used end it before any session. A run with a
@@ -57,7 +66,9 @@ export const settingsOf = (input, run, uses = Object.keys(ROLES)) => Effect.gen(
     : tryPromise(async () => chosenIn(await loadSettings(), input, uses)));
   if (settled.outcome === "failed") return yield* T3.stop(settled.reason);
   openAt(run.id, settled.value.url);
-  yield* step("settings-kept", { returns: S.Void }, keptOf(run.id).set(settled.value));
+  yield* step("settings-kept", { returns: S.Void }, Effect.gen(function* () {
+    yield* keptOf(run.id).set({ settings: settled.value, since: Date.now() });
+  }));
   return settled.value;
 });
 

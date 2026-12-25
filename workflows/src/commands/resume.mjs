@@ -64,16 +64,20 @@ export const wake = (pause) => Effect.gen(function* () {
   return true;
 });
 
-// The work the epics `ids` of one issue, newest first, left in the repositories of `project`, by repository; null
-// when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
-// own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
-export const begunBy = (project, ids, self, base = "HEAD") =>
+// The epics `ids` with their loops, once nothing of them is at work.
+export const endEpics = (ids) =>
   Effect.gen(function* () {
     for (const id of ids) {
       const previous = yield* findRun({ workflow: EPIC }, (r) => r.id === id);
       if (previous?.endedAt === null || previous?.status === "cancelled") yield* settled(id);
       yield* drainChildren(id);
     }
+  });
+// The work those epics of one issue, newest first, left in the repositories of `project`, by repository; null
+// when they left none. Git can still identify a checkout after T3 loses the run. Only the epic's
+// own checkout may be stashed. Leave edits in a borrowed checkout for its owner.
+export const begunBy = (project, ids, self, base = "HEAD") =>
+  Effect.gen(function* () {
     const epics = ids.map((id) => ({ id, workflow: EPIC }));
     const { members } = yield* tryPromise(() => membersAt(project, base, { required: true }));
     const places = { [PLATFORM]: project, ...Object.fromEntries(Object.entries(members).map(([name, { path }]) => [name, path])) };

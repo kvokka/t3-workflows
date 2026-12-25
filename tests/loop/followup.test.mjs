@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { keepSettings } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStep, git, records, validate } from "../support/runtime.mjs";
 
@@ -32,14 +33,13 @@ T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { gapsOf } = await import("../../workflows/src/epic/text.mjs");
 const { board, declare } = await import("../../workflows/src/loop/board.mjs");
-const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const gaps = gapsOf([{ number: 3, provider: "api", consumers: ["web"], sides: new Map([["web", { gaps: ["unit", "quantity"] }]]) }], "web");
 const epic = { id: "trial", working: ["web", "api"], repo: "web", platform: "/work/platform", gaps };
 const parent = { tag: "milestone", run: "parent", key: "child", branch: "main" };
 let briefs, models;
 beforeEach(() => {
   records.clear();
-  records.set("run-settings/parent", settingsFrom("", "settings.toml"));
+  keepSettings("parent");
 });
 const run = (id, input, move = false) => {
   briefs = {};

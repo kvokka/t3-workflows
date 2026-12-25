@@ -50,7 +50,7 @@ const loopOf = (c, stored, name, work, about) =>
     const base = platformHead(stored);
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
     const refs = setup.loop ? null : (yield* step(`${name}/refs`, { returns: S.Record(S.String, S.String) },
-      refsOf(c, name, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])))))[PLATFORM];
+      refsOf(c, Object.fromEntries(stored.repos.map(({ repo }) => [repo, stored.branch])))))[PLATFORM];
     const loop = yield* child(
       { run: run.id, tag: m, parentTag: tagOf(c.id) },
       name,

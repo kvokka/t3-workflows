@@ -28,8 +28,9 @@ import { remember } from "./src/github/saved-input.mjs";
 import { unseen } from "./src/loop/board.mjs";
 import { accessOf, hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
-import { checkPresets, sessionsIn, writeRefs } from "./src/project/principles.mjs";
+import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
+import { writeRefs } from "./src/project/refs.mjs";
 import { awaitHandoff, release } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopPassed } from "./src/runs/results.mjs";
 import { EPIC, findRun, finishWork } from "./src/runs/runs.mjs";
@@ -160,7 +161,7 @@ export default workflow(
       if (input.base) yield* worktrees(names);
       // The revisions the sessions read the other repositories at: their starting commits for the plan, then the laws of
       // the approved plan and the branches the loops build on.
-      const refsAt = (name, refs) => step(name, { returns: S.Record(S.String, S.String) }, writeRefs(run.id, name, repos, refs));
+      const refsAt = (name, refs) => step(name, { returns: S.Record(S.String, S.String) }, writeRefs(run.id, repos, refs));
       ctx.refs = yield* refsAt("refs-plan", Object.fromEntries(names.map((name) => [name, name === PLATFORM ? branch : repos[name].base])));
       const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(() =>
         checkPresets(places[PLATFORM].path, sessionsIn(settings, presetOf, { ...input, workflow: EPIC }), { refs: ctx.refs[PLATFORM] })));

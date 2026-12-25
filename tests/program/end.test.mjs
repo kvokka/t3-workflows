@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { startedBy } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -127,7 +128,10 @@ for (const reply of ["given", "lost"])
     assert.ok(!p.said().some((body) => body.startsWith("## Milestone 1 planned")));
     delivered(p);
     const other = { workflow: "program", status: "running", endedAt: null };
-    p.runs.push({ ...other, id: "restart", key: successorKey(run.id, 2, "other") }, { ...other, id: run.id, key: successorKey(run.id, 1, run.id) });
+    // A restart of the program has a chain of its own. A person gave a program of theirs the key of a successor.
+    startedBy("restarted", { workflow: "program", key: successorKey(run.id, 2, "other") });
+    p.runs.push({ ...other, id: "restart", key: successorKey(run.id, 2, "other") }, { ...other, id: "stranger", key: successorKey(run.id, 3, run.id) },
+      { ...other, id: run.id, key: successorKey(run.id, 1, run.id) });
     const cancelled = [];
     T3.cancel = (id) => Effect.sync(() => {
       assert.equal(records.get("program-stops/abcd1234").hard, true);
@@ -142,7 +146,10 @@ for (const reply of ["given", "lost"])
     assert.match(p.said().at(-1), /run `abcd1234` was cancelled.*\(https:\/\/t3\.example\.org\/workflows\?run=abcd1234\)/s);
     assert.ok(!records.has("program-stops/other"));
     const late = { ...p.input, program: run.id, chain: { first: run.id, milestone: 2, report: "" } };
-    await assert.rejects(replay().run(program.body(late, { id: "late" })), /stopped the program before milestone 2/);
+    await assert.rejects(replay().run(program.body(late, { id: "next" })), /stopped the program before milestone 2/);
+    // Whoever writes such an input by hand gets no program in the middle of its chain.
+    for (const [id, chain] of [["late", late.chain], ["stranger", { ...late.chain, milestone: 3 }]])
+      await assert.rejects(replay().run(program.body({ ...late, chain }, { id })), /No run of the program abcd1234 handed milestone \d to this one\. Start it without `chain`/);
   });
 
 test("a program whose issue holds all the sub-issues GitHub takes plans its milestone, opens none and builds nothing", async () => {
@@ -203,6 +210,8 @@ test("a run started for another milestone than the one GitHub shows says so on t
     milestone: 1, attempt: 1, report: null, again: null, repos: {}, heads: {},
   } }));
   const next = { thread: "owner", program: run.id, chain: { first: run.id, milestone: 2, report: "" } };
+  p.runs.push({ id: "late", workflow: "program", key: successorKey(run.id, 2, run.id), status: "running", endedAt: null });
+  startedBy(run.id, p.runs[0]);
   await assert.rejects(p.play(next, { id: "late" }), /GitHub shows the program at milestone 1, and this run was started for milestone 2/);
   assert.match(p.said().at(-1), /^## The program cannot go on\n\nRecovery failed\. Inspect .*<!-- t3 program abcd1234 refused late -->$/s);
   assert.match(records.get("notifications/owner/late/notify"), /cannot go on: GitHub shows the program at milestone 1/);

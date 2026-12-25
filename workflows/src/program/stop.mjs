@@ -1,7 +1,7 @@
-// The first run or an explicit restart owns the chain. A successor's key identifies
-// that chain even before the run has a tag or its predecessor has a start reply.
+// The first run or an explicit restart owns the chain. The key of a successor that a run of the chain
+// started identifies that chain even before the run has a tag or its predecessor has a start reply.
 import { runLink } from "../engine/links.mjs";
-import { findRun, PROGRAM, runsOf } from "../runs/runs.mjs";
+import { byKey, findRun, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
 import { tagOf } from "./keys.mjs";
 
 const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct({
@@ -10,10 +10,17 @@ const stopOf = (chain) => T3.store.entry(`program-stops/${chain}`, Schema.Struct
 export const stopUrl = (chain) => Effect.map(stopOf(chain).get, (intent) => Option.getOrNull(intent)?.url ?? null);
 
 export const successorKey = (id, n, chain) => `${id}/m${n}/${chain}`;
-const successorChain = (id, key) => key?.startsWith(`${id}/m`)
-  ? /^\d+\/([^/]+)$/.exec(key.slice(id.length + 2))?.[1] : undefined;
-const successors = (id) => Effect.map(runsOf({ workflow: PROGRAM, keyPrefix: `${id}/m` }), (runs) =>
-  runs.filter((r) => successorChain(id, r.key)));
+const chainIn = (id, key) => /^\d+\/([^/]+)$/.exec(key.slice(`${id}/m`.length))?.[1];
+// Each with its `chain`. A run to which somebody else gave such a key is none of them.
+const successors = (id) => Effect.map(startedRuns(PROGRAM, `${id}/m`), (runs) =>
+  runs.map((r) => ({ ...r, chain: chainIn(id, r.key) })).filter((r) => r.chain));
+// The chain of the run `self`: the one its input names (`given`) if a run there handed it the milestone, else its own.
+export const chainOf = (id, given, self) => Effect.gen(function* () {
+  if (!given) return self;
+  const key = successorKey(id, given.milestone, given.first);
+  const handed = (yield* starterOf({ workflow: PROGRAM, key })) && (yield* byKey(PROGRAM, key))?.id === self;
+  return handed ? given.first : self;
+});
 
 export const inTime = (run, boundary) =>
   !boundary || (!boundary.rejected.has(run.id) &&
@@ -25,8 +32,10 @@ export const programRuns = ({ id, started }, boundary) => Effect.gen(function* (
     const first = yield* findRun({ workflow: PROGRAM }, (r) => started ? r.id === started : r.id.startsWith(id));
     if (first) runs.push(first);
   }
-  runs.push(...(yield* successors(id)));
-  const chain = (r) => successorChain(id, r.key) ?? r.id;
+  const next = yield* successors(id);
+  runs.push(...next);
+  const chains = new Map(next.map((r) => [r.id, r.chain]));
+  const chain = (r) => chains.get(r.id) ?? r.id;
   let active = runs.filter((r) => r.endedAt === null);
   if (boundary) {
     // A direct restart or a command on another issue has no entry in this
@@ -70,7 +79,7 @@ export const includeSuccessors = (id, chains, live) => Effect.gen(function* () {
   const next = yield* successors(id);
   const targets = new Set(live);
   for (const run of next)
-    if (run.endedAt === null && chains.includes(successorChain(id, run.key))) targets.add(run.id);
+    if (run.endedAt === null && chains.includes(run.chain)) targets.add(run.id);
   return [...targets];
 });
 

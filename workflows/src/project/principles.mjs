@@ -1,14 +1,12 @@
-// Engineering Principles in a project: the plugin gives each session the laws of its preset. A run tells it which
-// revisions of the other repositories a task works with, and asks it before the first session whether a launch would hold.
-import { mkdir, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+// Engineering Principles in a project: the plugin gives each session the laws of its preset. A run asks it before the first
+// session whether a launch would hold. The revisions of the other repositories that a task works with: refs.mjs.
+import { stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { parse } from "smol-toml";
-import { scratchFolder } from "../engine/files.mjs";
-import { tryPromise } from "../engine/step.mjs";
 import { git, optional, textAt } from "../git/read.mjs";
 import { inCopy } from "./checkout.mjs";
 import { codexHooks, hookRuns } from "./hooks.mjs";
-import { originOf, PLATFORM } from "./platform.mjs";
+import { originOf } from "./platform.mjs";
 import { instanceSettings, pluginIn, profileOf } from "./profiles.mjs";
 import { call } from "./programs.mjs";
 
@@ -43,23 +41,6 @@ export const sharedLaws = async (project, commit, checkout) => {
   const tree = async (ref) => (await git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}:engineering/laws`], 1))?.trim();
   return (checkout ? undefined : await tree("refs/remotes/origin/HEAD")) ?? await tree("HEAD") ?? "";
 };
-
-// The revision file of each repository of `projects` that takes one: `refs` gives the branch or commit every repository
-// stands at. The active repository is read from its own checkout. The files go with the run's working copies.
-export const writeRefs = (runId, name, projects, refs) => tryPromise(async () => {
-  const files = {};
-  for (const [repo, { path, base }] of Object.entries(projects)) {
-    if (repo !== PLATFORM && !await connectedTo(path, base, projects[PLATFORM].path)) continue;
-    const others = Object.keys(projects).filter((other) => other !== repo);
-    if (!others.length) continue;
-    const file = join(scratchFolder(runId), "refs", name, `${repo}.toml`);
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(file, `[refs]\n${others.map((other) => `${other} = ${JSON.stringify(refs[other])}`).join("\n")}\n`, { mode: 0o600 });
-    files[repo] = file;
-  }
-  return files;
-});
-
 
 // The sessions a workflow starts in one repository, each as the client, the instance and the preset it runs with. The
 // architect, the reviewers of its plan and QA work in the platform alone. `member`: another repository of the product.

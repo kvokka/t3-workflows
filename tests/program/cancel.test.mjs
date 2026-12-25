@@ -2,6 +2,7 @@
 // reservation it made first, cancelled, and cleaned up before the reservation goes. Nothing else is touched.
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
+import { keep, startedBy } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records } from "../support/runtime.mjs";
 
@@ -113,7 +114,7 @@ test("a child whose parent lost the reply to its start waits, and takes the chec
   const start = () => child({ run: parent, tag: "m1" }, "loop-1", "review-loop", key, work).run();
   lost = true;
   await claim(project, { id: parent }).run();
-  records.set(`run-settings/${parent}`, settings);
+  keep(parent, settings);
   await assert.rejects(start(), /reply lost/);
   let waits = 0;
   T3.sleep = () => Effect.promise(async () => {
@@ -136,6 +137,7 @@ test("a start by another parent is refused, and a run found under another id tha
   const slot = `children/epic/${key}`;
   active = { id: "foreign", workflow: "epic", key, endedAt: null, status: "running" };
   records.set(slot, { parent, workflow: "epic", key, id: "mine" });
+  startedBy(parent, active);
   await assert.rejects(startEpic("other"), /already belongs/);
   await assert.rejects(finish(), /Cannot verify/);
   assert.deepEqual(calls, []);

@@ -8,11 +8,11 @@ import { Kept, keptKey } from "../loop/continue.mjs";
 import { handoff } from "../loop/history.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { ancestor } from "../runs/ownership.mjs";
-import { LOOP, PROGRAM, runsOf } from "../runs/runs.mjs";
+import { LOOP, PROGRAM, runsOf, startedRuns, starterOf } from "../runs/runs.mjs";
 import { branchOf, tagOf } from "./keys.mjs";
 import { recover } from "./publish.mjs";
 
-// The stand's loops work on the build's branch. Their keys belong to the program run,
+// The stand's loops work on the build's branch. A run of the program started them under its own id,
 // while their tags identify the milestone attempt and are shared across programs.
 const standLoops = (builds) => Effect.gen(function* () {
   const attempts = builds.filter((r) => r.id && r.key);
@@ -26,7 +26,7 @@ const standLoops = (builds) => Effect.gen(function* () {
     const match = new RegExp(`^([^/]+)/(e2e-write-${n}|(?:e2e|stand)-fix-${n}-\\d+)$`);
     for (const { id, key } of yield* runsOf({ workflow: LOOP, tag })) {
       const [, parent, role] = match.exec(key) ?? [];
-      if (role && parents.has(parent)) found.push({ id, repo: PLATFORM, label: role.startsWith("stand") ? "stand repair" : "end-to-end tests" });
+      if (role && parents.has(parent) && (yield* starterOf({ workflow: LOOP, key })) === parent) found.push({ id, repo: PLATFORM, label: role.startsWith("stand") ? "stand repair" : "end-to-end tests" });
     }
   }
   return found;
@@ -75,7 +75,7 @@ export const leftOf = (places, branch, epics, run, step) =>
         const answers = Option.getOrNull(yield* planAnswersOf(epic.id).get);
         if (answers) planning.unshift(answers);
       }
-      for (const loop of epic.workflow === LOOP ? [epic] : yield* runsOf({ workflow: LOOP, keyPrefix: `${epic.id}/` })) {
+      for (const loop of epic.workflow === LOOP ? [epic] : yield* startedRuns(LOOP, `${epic.id}/`)) {
         const repo = epic.workflow === LOOP ? PLATFORM : loop.key.split("/").at(-1);
         loops.push({ id: loop.id, repo });
       }

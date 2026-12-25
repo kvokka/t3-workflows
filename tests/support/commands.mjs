@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { unedited, writtenOn } from "./github.mjs";
-import { keepSettings, signedBody, signedIssue, vouch, vouchIssue } from "./records.mjs";
+import { keepSettings, signedBody, signedIssue, startedBy, vouch, vouchIssue } from "./records.mjs";
 import { GATE, mapOf, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, refused as failed } from "./runtime.mjs";
 
@@ -101,7 +101,11 @@ export const asked = (body, { action = "created", repo = "o/shop" } = {}) => ({
   headers: { "x-github-event": "issue_comment" },
   body: JSON.stringify({ action, comment: { id: 7, body, user: { login: "owner" } }, repository: { full_name: repo } }),
 });
-export const link = ({ id, workflow, key, parent }) => records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
+// The run `parent` started this one and waits for it. `by` started it and does not wait.
+export const link = ({ id, workflow, key, parent, by = parent }) => {
+  if (parent) records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
+  if (by) startedBy(by, { workflow, key });
+};
 // What the workflow does on the comment `body`, with the engine's own steps; `truth` is what GitHub has in place of what
 // the request says. The store keeps the inputs of earlier runs and nothing of an earlier command.
 // `step`: the engine's step in place of the usual one. `edited`: what the comment has once the command got its reaction.
@@ -114,7 +118,7 @@ export const on = async (body, { truth = {}, result, planning = {}, step: played
   T3.step = step;
   for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);
-  stage.runs.filter((r) => r.parent).forEach(link);
+  stage.runs.forEach(link);
   if (!stage.lost) {
     for (const c of stage.issue?.comments.nodes ?? []) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body);
     const { madeAs, viewerDidAuthor, body } = stage.issue ?? {};

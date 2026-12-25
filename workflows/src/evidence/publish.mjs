@@ -3,8 +3,8 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { workingCopy } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
+import { workingCopy } from "../engine/scratch.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { ancestor } from "../runs/ownership.mjs";
@@ -31,7 +31,7 @@ export const Copy = S.Struct({ path: S.String, head: S.String });
 export const discard = (path) => tryPromise(() => rm(path, { force: true, recursive: true }));
 // `project`: the repository the evidence is about. Its commits may have an author of its own.
 export const commitEvidence = (runId, project, folder, hashes, branch) => Effect.gen(function* () {
-  const path = yield* tryPromise(() => workingCopy(runId, "evidence-"));
+  const path = yield* workingCopy(runId, "evidence-");
   const files = Object.keys(hashes);
   const expected = new Set();
   return yield* Effect.catch(Effect.gen(function* () {

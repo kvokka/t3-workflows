@@ -5,6 +5,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { startedBy } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, fakeStep, git, records } from "../support/runtime.mjs";
 
@@ -97,6 +98,20 @@ test("after a cancel the next run takes the checkout back from the milestone's b
   git(worktree, "switch", "-q", "milestone/local-m1");
   assert.match((await recover()).left.repos.platform, /stash/);
   assert.equal(git(worktree, "branch", "--show-current"), branch);
+});
+
+test("a run to which somebody gave the key of a milestone's build is no attempt at it: its number and its branch are not taken over", async (t) => {
+  const { hub, project } = store();
+  hub.issue(ticket, { title: "Buy", body: "<!-- t3 program local m1 -->", viewerDidAuthor: true, parent: issue });
+  const own = { id: "99999999aa", workflow: "epic", key: "local/m1.7", status: "completed", endedAt: "then" };
+  t.after(() => { T3.runs = () => Effect.succeed([]); });
+  T3.runs = ({ workflow }) => Effect.succeed(workflow === "epic" ? [own] : []);
+  const resume = () => resumeOf("local", "program/local", project, "main", issue, [], "next").run();
+  const apart = await resume();
+  assert.deepEqual([apart.attempt, apart.builds.some(({ id }) => id === own.id), apart.report.includes(own.id)], [2, false, false]);
+  startedBy("parent", own);
+  const known = await resume();
+  assert.deepEqual([known.attempt, known.builds[0].id], [8, own.id]);
 });
 
 test("a checkout that is away keeps the only copy of its staged edit through the recovery of a program and of a command", async () => {

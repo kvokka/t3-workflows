@@ -7,7 +7,7 @@ import { planningOf } from "../planning/changes.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
 import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
-import { writeRefs } from "../project/principles.mjs";
+import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
 import { LOOP } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
@@ -99,7 +99,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
 
 // Every repository with the commit the program started it from, and the revision files of the sessions in them: each
 // repository at the branch it stands on, the program's where `branches` names no other.
-export const refsOf = ({ input: { project }, setup: { repos, bases }, run, branch }, name, branches = {}) => {
+export const refsOf = ({ input: { project }, setup: { repos, bases }, run, branch }, branches = {}) => {
   const projects = Object.fromEntries(Object.entries({ [PLATFORM]: project, ...repos }).map(([repo, path]) => [repo, { path, base: bases[repo] }]));
-  return writeRefs(run.id, name, projects, Object.fromEntries(Object.keys(projects).map((repo) => [repo, branches[repo] ?? branch])));
+  return writeRefs(run.id, projects, Object.fromEntries(Object.keys(projects).map((repo) => [repo, branches[repo] ?? branch])));
 };

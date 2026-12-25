@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { startedBy } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { git, records } from "../support/runtime.mjs";
 
@@ -44,20 +45,26 @@ const store = () => {
       at("commit", "-qam", text);
       at("switch", "-q", program);
     },
-    stood: (run, history, more) => { loops.push(run); records.set(keptKey(run.id), { ...kept, history, ...more }); },
+    stood: (run, history, more) => { loops.push(run); records.set(keptKey(run.id), { ...kept, history, ...more }); if (run.by) startedBy(run.by, run); },
     left: async (attempts) => {
       const found = await leftOf({ platform: path }, program, attempts, "resume", "setup").run();
       return found && begunFor(found);
     },
   };
 };
-const loopOf = (epic, id) => ({ id, key: `${epic.id}/build/platform` });
+const loopOf = (epic, id) => ({ id, workflow: "review-loop", key: `${epic.id}/build/platform`, by: epic.id });
 
 test("attempts that left nothing are told as nothing, and a loop that changed nothing and was reviewed leaves its review", async () => {
   const s = store();
   assert.equal(await s.left([two, one]), null);
   s.stood(loopOf(one, "loop0"), ["### Round 1, review: 6/10, revise\nnothing was built"]);
   assert.match(await s.left([two, one]), /left no change in a repository[^]*6\/10/);
+});
+
+test("a loop to which somebody gave the key of an epic's loop hands nothing on: neither its reviews nor its answers", async () => {
+  const s = store();
+  s.stood({ ...loopOf(one, "loop0"), by: undefined }, ["### Round 1, review: 6/10, revise\nof other work"], { answers: ["Paint it black"] });
+  assert.equal(await s.left([two, one]), null);
 });
 
 test("an attempt stopped in the middle of a merge with a conflict keeps its checkout as it is", async () => {
