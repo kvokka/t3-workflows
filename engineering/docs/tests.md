@@ -106,12 +106,13 @@ real T3 servers and plays the agents and GitHub. It runs without an account and 
 | Run all scenarios | `mise run trial` |
 | Run some of them | `mise run trial after_restart lost_reply` |
 | Repeat an order | `mise run trial --seed 42` |
+| Run four scenarios in parallel | `mise run trial --at-once 4` |
 
 Run it on Linux with an x86-64 or ARM64 processor. The kernel must support Landlock rules for TCP, which came with Linux
 6.7. The trial stops at once on another system. The system has to supply `git`, `flock`, and `ssh-keygen` in `/usr/bin`.
 
 Each scenario has its own process, temporary home, projects, and T3 server. The trial prints the seed of its random
-order. One scenario runs at a time for every four processors. The kernel refuses their TCP
+order. By default one scenario runs at a time for every four processors. The kernel refuses their TCP
 connections to ports outside the range it gives out, so a mistake can't touch another T3 server.
 
 In `mise run check`, the trial waits for the other checks. Beside them, its longest scenarios ran out of time.
@@ -138,7 +139,7 @@ runs with their steps, a folder, and the command that repeats it.
 3. Delete the folder. The trial deletes those of passed scenarios itself.
 
 The trial stops every process it started, also after Ctrl+C. It finds them by a random mark in their environment, never
-by name. A process that lost the mark ends with the trial and fails it.
+by name. The mark of a scenario matches as a whole, so `loop` leaves `loop_again` alone. A process that lost the mark ends with the trial and fails it.
 
 It exits with 0 after a pass, 1 after a failure, and 2 for an unknown scenario or an unusable budget. After a signal it
 exits with 128 plus the number of the signal.

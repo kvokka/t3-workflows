@@ -18,12 +18,12 @@ def adopt():
 
 
 def marked(mark):
-    """The live processes whose mark begins with `mark`."""
+    """The live processes with this mark or one below it. `<trial>` finds all its scenarios, `<trial>/<scenario>` that one."""
     wanted = f"{MARK}={mark}".encode()
     found = set()
     for file in Path("/proc").glob("[0-9]*/environ"):
         try:
-            if any(entry.startswith(wanted) for entry in file.read_bytes().split(b"\0")):
+            if any(entry == wanted or entry.startswith(wanted + b"/") for entry in file.read_bytes().split(b"\0")):
                 found.add(int(file.parent.name))
         except OSError:
             continue  # it ended meanwhile, or belongs to somebody else

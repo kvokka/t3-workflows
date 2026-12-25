@@ -1,6 +1,6 @@
 """Exercise the actual T3 scheduler with local Git projects, played sessions and a played GitHub.
 
-    python3 -I tests/trial/scheduler.py [--seed <number>] [--scenarios <file>] [names...]
+    python3 -I tests/trial/scheduler.py [--seed <number>] [--at-once <number>] [--scenarios <file>] [names...]
 
 Every function of scenarios.py is a scenario, and one whose name begins with `_` helps them. Each runs in its own
 process with its own home, several at a time and in a random order. TEST_BUDGET_SECONDS limits a scenario from its entry
@@ -102,8 +102,11 @@ def arguments():
     parser = argparse.ArgumentParser(description="Run the workflows on T3's own scheduler with played agents and GitHub.")
     parser.add_argument("names", nargs="*", help="the scenarios to run, all by default")
     parser.add_argument("--seed", type=int, help="repeat the order of an earlier trial of the same scenarios")
+    parser.add_argument("--at-once", type=int, default=AT_ONCE, help="how many scenarios run at the same time, by default one for every four processors")
     parser.add_argument("--scenarios", type=Path, default=here / "scenarios.py", help="the file with the scenarios")
     given = parser.parse_args()
+    if given.at_once < 1:
+        parser.error("--at-once must be at least 1")
     if sys.platform != "linux":
         parser.error("the trial needs Linux, for /proc and Landlock")
     # The names come from the source. Only the process of a scenario runs the code.
@@ -121,7 +124,7 @@ def arguments():
     if not re.fullmatch("[0-9]+", budget) or not int(budget):
         parser.error(f"TEST_BUDGET_SECONDS must be a positive whole number of seconds, not {budget!r}")
     seed = random.randrange(2**31) if given.seed is None else given.seed
-    return sorted(set(given.names or known)), seed, given.scenarios.resolve(), int(budget)
+    return sorted(set(given.names or known)), seed, given.scenarios.resolve(), int(budget), given.at_once
 
 
 def repeat(names, seed, file, seconds):
@@ -139,10 +142,10 @@ def interrupted(number, _):
 
 
 def main():
-    names, seed, file, seconds = arguments()
+    names, seed, file, seconds, at_once = arguments()
     order = names[:]
     random.Random(seed).shuffle(order)
-    print(f"Random order with --seed {seed}, {seconds} seconds for one scenario, {AT_ONCE} at a time: {' '.join(order)}")
+    print(f"Random order with --seed {seed}, {seconds} seconds for one scenario, {at_once} at a time: {' '.join(order)}")
     began = time.monotonic()
     trial = uuid.uuid4().hex
     root = Path(tempfile.mkdtemp(prefix="trial-"))
@@ -152,7 +155,7 @@ def main():
         signal.signal(number, interrupted)
     try:
         while waiting or running:
-            while waiting and len(running) < AT_ONCE:
+            while waiting and len(running) < at_once:
                 running.append(Scene(waiting.pop(0), file, trial, root, seconds))
             soonest = min(scene.kill() for scene in running) - time.monotonic()
             select.select([scene.ended for scene in running], [], [], min(max(0, soonest), 3600))

@@ -78,6 +78,7 @@ test("an unknown name, an empty selection and an unusable budget are refused bef
   const refusals = [
     [one, ["known", "unknwon"], {}, /unknown scenario unknwon\..* has known/],
     ["def _helper(): pass\n", [], {}, /has no scenarios/],
+    [one, ["--at-once", "0"], {}, /--at-once must be at least 1/],
     [one, ["--seed", "x"], {}, /--seed/],
     ...["0", "-5", "1.5", "abc", "20s"].map((value) => [one, [], { TEST_BUDGET_SECONDS: value }, /TEST_BUDGET_SECONDS must be a positive whole number/]),
   ];
@@ -216,6 +217,25 @@ def stalls():
   assert.match(out, /^1 passed, 2 failed/m);
   assert.doesNotMatch(out, /These processes/, "a scenario left it to the end of the trial");
   assert.deepEqual(survivors(), []);
+});
+
+test("the clean-up of a scenario leaves another one alone whose name begins with its own, whichever ends first", async () => {
+  for (const [first, last] of [["loop", "loop_again"], ["loop_again", "loop"]]) {
+    const { out, code } = await run(`${CHILD}
+from limit import wait_for
+def ${first}():
+    _leave()
+    wait_for(lambda: Path("../${last}/entered").exists())
+def ${last}():
+    _leave()
+    wait_for(lambda: Path("../${first}").exists())
+    wait_for(lambda: not Path("../${first}").exists())
+`, ["--at-once", "2"]);
+    assert.equal(code, 0, out);
+    assert.match(out, new RegExp(`^passed ${first} [^]*^passed ${last} [^]*^2 passed, 0 failed`, "m"));
+    assert.doesNotMatch(out, /These processes/);
+    assert.deepEqual([survivors(), folders()], [[], []]);
+  }
 });
 
 test("a process that dropped the mark of its trial is ended too, and fails the trial", async () => {
