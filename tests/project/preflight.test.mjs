@@ -91,7 +91,7 @@ test("the issue of a program is the one given, the one T3 keeps for it, or the o
   const { hub, look } = product(t);
   const mark = (id) => `A program\n\n<!-- t3 program ${id} -->`;
   hub.issue("https://github.com/o/shop/issues/2", { body: mark("p"), viewerDidAuthor: false });
-  hub.issue("https://github.com/o/shop/issues/3", { body: `${mark("p")}\nand more`, viewerDidAuthor: true });
+  hub.issue("https://github.com/o/shop/issues/3", { body: `> ${mark("p").split("\n").at(-1)}\n\nand more`, viewerDidAuthor: true });
   hub.issue("https://github.com/o/shop/issues/4", { body: mark("q"), viewerDidAuthor: true });
   await assert.rejects(look(), /no issue in o\/shop names the program p as its own\. Give the address of its issue with --issue/);
   const own = "https://github.com/o/shop/issues/5";
@@ -128,8 +128,10 @@ test("the look and the run find a program's issue by the same rule: by the word 
   hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
   await assert.rejects(ownIssue("run", shop, mark, "Shop", "A program").run(), /reply lost/);
   hub.on = on;
-  claim.body = `Mine\n\n${mark}`;
   assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/3");
+  // A second one, with the marker anywhere in its text, leaves the choice to a person.
+  claim.body = `${mark}\n\nMine`;
+  assert.match((await both()).reason.message, /It stands in \S+\/issues\/3 and \S+\/issues\/2/);
 });
 
 test("a history that a run would refuse is refused here with the same words", async (t) => {

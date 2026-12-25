@@ -50,8 +50,9 @@ server needs them.
 Before a run opens an issue, it looks for one with its marker. If it finds one without proof that a run opened it, the run
 pauses. The error starts with `This T3 server cannot prove which issue a run made` and gives the addresses.
 
-1. Open each issue and choose **Edit**. The line stands at the end of the text.
-2. Take the line out of each issue that a person or an agent opened. If a run of another server opened one, give this server
+1. Open each issue and choose **Edit**. The line stands at the end of the text, sometimes below one that starts with
+   `<!-- begun`.
+2. Take both lines out of each issue that a person or an agent opened. If a run of another server opened one, give this server
    [the key](connect-commands.md#keep-a-signed-and-sealed-copy) of that server in its settings.
 3. Resume the run with `t3 workflow resume <run>`. A run keeps the settings from its start, so after a change of the
    key start a new one.

@@ -238,7 +238,8 @@ test("the files of a run that T3 retired stay while a loop it started, or a help
     assert.ok(existsSync(file), id);
     delete commands.threads.writer.pendingBackgroundTasks;
     await clean();
-    assert.deepEqual([existsSync(file), existsSync(files(id, "scratch")), records.has(`run-settings/${id}`)], [false, false, false], id);
+    assert.deepEqual([existsSync(file), existsSync(files(id, "scratch"))], [false, false], id);
+    assert.deepEqual([...records.keys()].filter((key) => key.includes(id) && !key.startsWith("cancellation/")), []);
   }
 });
 
@@ -302,17 +303,27 @@ test("the end of a run leaves what others put among its files, under any name, a
   await discardCopy("shared", folders[1]).run();
   assert.ok(!existsSync(folders[1]));
   assert.equal([...records.keys()].filter((key) => key.startsWith("scratch/shared/evidence-")).length, 1);
-  for (const path of [file, folders[0]]) renameSync(path, `${path}-moved`);
+  const text = await inputFile("shared", "Review it.").run();
+  for (const path of [file, folders[0], text]) renameSync(path, `${path}-moved`);
+  writeFileSync(text, "editing");
   for (const [i, path] of [file, ...folders].entries()) {
     git(shop.path, "worktree", "add", "-qb", `replaced${i}`, path);
     writeFileSync(join(path, "notes"), "editing");
     theirs.push(path);
   }
   await finishWork({ id: "shared", outcome: "completed" }).run();
-  assert.deepEqual(theirs.filter((path) => !existsSync(join(path, "notes"))), []);
+  assert.deepEqual([theirs.filter((path) => !existsSync(join(path, "notes"))), readFileSync(text, "utf8")], [[], "editing"]);
   // And where the run has nothing of its own left there.
   await finishWork({ id: "shared", outcome: "completed" }).run();
   assert.deepEqual(theirs.filter((path) => !existsSync(join(path, "notes"))), []);
+});
+
+test("a file that somebody put where the run keeps its copies stays, and the run ends all the same", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const brief = await inputFile("filed", "Review it.").run();
+  writeFileSync(files("filed", "scratch/reading"), "mine");
+  await finishWork({ id: "filed", outcome: "completed" }).run();
+  assert.deepEqual([existsSync(brief), readFileSync(files("filed", "scratch/reading"), "utf8")], [false, "mine"]);
 });
 
 test("the copy goes also where Git links worktrees by relative paths", async () => {

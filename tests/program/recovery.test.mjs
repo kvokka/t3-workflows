@@ -85,6 +85,15 @@ test("a build cancelled as its loop starts, started again, takes in a new plan o
   assert.equal(git(worktree, "rev-parse", "HEAD"), setup.planning.platform);
 });
 
+test("a build starts in the program's own worktree alone, and leaves one that somebody put in its place on its branch", async () => {
+  const { setup, worktree, branch, build } = await interrupted();
+  git(worktree, "switch", "-q", branch);
+  rmSync(join(git(worktree, "rev-parse", "--absolute-git-dir"), "t3-workflow"));
+  assert.equal(setup.worktree, worktree);
+  await assert.rejects(build(), /was not created by program\/local, so nothing in it changes/);
+  assert.equal(git(worktree, "branch", "--show-current"), branch);
+});
+
 test("after a cancel the next run takes the checkout back from the milestone's branch alone, and stashes what was uncommitted", async () => {
   const { project, worktree, branch, cancel } = await interrupted();
   await cancel();

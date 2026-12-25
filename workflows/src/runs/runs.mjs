@@ -47,6 +47,7 @@ export const byKey = (workflow, key) => findRun({ workflow, keyPrefix: key }, (r
 // Which run started the one with this key, for good (`uniqueKey`). It is recorded before the start.
 const starts = (workflow) => `started-by/${workflow}/`;
 export const starterOf = ({ workflow, key }) => Effect.map(T3.store.entry(starts(workflow) + key, S.String).get, Option.getOrNull);
+export const vouchStart = (self, workflow, key) => T3.store.entry(starts(workflow) + key, S.String).set(self);
 // The runs of `workflow` that a run started for something that begins with `prefix`, newest first, each with its plain key.
 export const startedRuns = (workflow, prefix) => Effect.gen(function* () {
   const known = new Set((yield* T3.store.entries(starts(workflow) + prefix, S.String)).map(({ key }) => key.slice(starts(workflow).length)));
@@ -61,7 +62,7 @@ const reserve = (self, workflow, key) => Effect.gen(function* () {
     return value === self ? full : yield* Effect.fail(new Error(`${workflow} ${key} already belongs to run ${value}`));
   }
   const full = uniqueKey(key);
-  yield* T3.store.entry(starts(workflow) + full, S.String).set(self);
+  yield* vouchStart(self, workflow, full);
   return full;
 });
 // Starts a run that goes on after this one has ended.
@@ -240,7 +241,10 @@ const discardLeft = (self) => Effect.catch(Effect.gen(function* () {
       const shown = yield* showRun(id);
       const end = endStep(shown);
       if (!gaveUp(end) && !(shown.run.status === "cancelled" && retiredWithoutCleanup(shown.run, end))) return;
-      if (yield* isQuiet(id, shown)) yield* Effect.andThen(discard(id), forgetSettings(id));
+      if (!(yield* isQuiet(id, shown))) return;
+      yield* discard(id);
+      for (const { link } of yield* childrenOf(id)) yield* forgetChild(id, link);
+      yield* forgetSettings(id);
     }), () => Effect.void);
   }
 }), () => Effect.void);

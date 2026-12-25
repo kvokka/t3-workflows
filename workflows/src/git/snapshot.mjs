@@ -7,7 +7,7 @@
 // a copy keeps its place, its repository and its mark.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, rmdir } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -18,13 +18,22 @@ const run = promisify(execFile);
 const text = (file) => readFile(file, "utf8").catch(optional);
 
 const COPY = "T3 workflow copy ";
+// In the registration, once Git has made it whole: the mark again. A person can give a worktree the same words for its lock.
+const SEAL = "t3-workflow";
 export const newMark = () => randomUUID();
 const reason = ({ path, mark }) => `${COPY}${mark} at ${path}`;
-// The folder of the registration made here for a copy. Git can't always name it: one cut short lists nowhere.
+// The folder of the registration made here for a copy, and whether it has the seal. Git can't always name it: one cut short
+// lists nowhere.
 const registrationOf = async (copy) => {
   const folder = join(copy.common, "worktrees");
-  for (const name of await readdir(folder).catch(optional) ?? [])
-    if ((await text(join(folder, name, "locked")))?.trimEnd() === reason(copy)) return join(folder, name);
+  let own;
+  for (const name of await readdir(folder).catch(optional) ?? []) {
+    const at = join(folder, name);
+    if ((await text(join(at, "locked")))?.trimEnd() !== reason(copy)) continue;
+    if (await text(join(at, SEAL)) === copy.mark) return { at, sealed: true };
+    own ??= { at, sealed: false };
+  }
+  return own;
 };
 // Whether something of others is at `path`: neither the worktree of the registration `own` nor a folder without files.
 // With `worktree.useRelativePaths` the link of a worktree starts at its folder.
@@ -34,7 +43,11 @@ const taken = async (path, own) => {
   if (!found.isDirectory()) return true;
   const link = await text(join(path, ".git")).catch((cause) => { if (cause.code !== "EISDIR") throw cause; });
   const to = link && /^gitdir: (.+)$/m.exec(link)?.[1];
-  return to ? resolve(await realpath(path), to) !== own : (await readdir(path)).length > 0;
+  const files = await readdir(path);
+  if (!to) return files.length > 0;
+  if (resolve(await realpath(path), to) !== own?.at) return true;
+  // The files come after the seal.
+  return files.length > 1 && !own.sealed;
 };
 // The link goes last. A folder that was half removed still proves whose it is.
 const erase = async (path) => {
@@ -49,22 +62,25 @@ const erase = async (path) => {
 // worktree remove` deletes beside the files. That command takes a path, which can lead to the worktree of others by now,
 // and `git worktree prune` also forgets the ones on a drive that is away. The marks are read under the lock, since another
 // process could give the name of a registration that is gone to a new one. A folder can also be out of this process's reach
-// while a session works in it, so only a registration of yesterday counts as left, and only when no checkout links to it.
+// while a session works in it, so only a registration of yesterday counts as left. One whose checkout lies elsewhere stays,
+// since somebody has moved it there.
 const FORGET = `
   for own in "$1"/worktrees/*; do
     test -f "$own/locked" || continue
     said=$(cat "$own/locked")
-    if test "$said" != "$2"; then
+    link=$(cat "$own/gitdir" 2>/dev/null) || link=
+    case "$link" in ""|/*) ;; *) link=$own/$link ;; esac
+    if test "$own" = "$2" && test "$said" = "$6"; then
+      test -n "$link" && test -e "$link" && ! test "$link" -ef "$5/.git" && continue
+    else
       case "$said" in "$3"*" at /"*) ;; *) continue ;; esac
-      link=$(cat "$own/gitdir" 2>/dev/null) || link=/
-      case "$link" in ""|/) link= ;; /*) ;; *) link=$own/$link ;; esac
-      test ! -e "\${said#* at }" && { test -z "$link" || test ! -e "$link"; } && test -n "$(find "$own/locked" -mmin +1440)" || continue
+      test -f "$own/$4" && test ! -e "$link" && test ! -e "\${said#* at }" && test -n "$(find "$own/locked" -mmin +1440)" || continue
     fi
     rm -rf -- "$own"
   done`;
-const forget = (copy) => {
+const forget = (copy, own) => {
   const [flock, ...lock] = registering(copy.common);
-  return run(flock, [...lock, "sh", "-c", FORGET, "sh", copy.common, reason(copy), COPY], { timeout: 600_000 });
+  return run(flock, [...lock, "sh", "-c", FORGET, "sh", copy.common, own?.at ?? "", COPY, SEAL, copy.path, reason(copy)], { timeout: 600_000 });
 };
 
 // Removes the copy `{ path, common, mark }` with its registration, whole or not. What others put at that place stays: true.
@@ -72,7 +88,7 @@ export const removeDetached = async (copy) => {
   const own = await registrationOf(copy);
   const others = await taken(copy.path, own);
   if (!others) await erase(copy.path);
-  if (own) await forget(copy);
+  if (own && (own.sealed || !others)) await forget(copy, own);
   return others;
 };
 export const dropDetached = async (copy) => {
@@ -88,6 +104,7 @@ export const detach = async (repo, commit, copy) => {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await git(repo, ["worktree", "add", "--quiet", "--detach", "--no-checkout", "--lock", "--reason", reason(copy), path, commit],
     undefined, registering(common));
+  await writeFile(join((await registrationOf(copy)).at, SEAL), copy.mark);
   await git(path, ["reset", "--quiet", "--hard", commit]);
   return path;
 };

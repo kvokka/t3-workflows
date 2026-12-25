@@ -4,7 +4,7 @@ import { identityOf } from "../settings/run.mjs";
 import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue } from "./markers.mjs";
-import { begunAmong, begunIssue, beginIssue, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
+import { begunAmong, begunIssue, beginIssue, endBeginning, madeAmong, madeAs, madeUnder, noteIssue, signedIssue } from "./proof.mjs";
 import { beginningLine, withoutBeginning } from "./proven.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
@@ -83,6 +83,7 @@ const written = (run, cwd, held, mark, title, text) =>
     yield* noteIssue(held.url, mark);
     const body = yield* signedIssue(run, held.url, held.body, text, mark);
     if (held.title !== title || held.body.trim() !== body.trim()) yield* gh(cwd, "issue", "edit", held.url, "--title", title, "--body", body);
+    yield* endBeginning(held.url, mark);
     return { ...held, title, body, mark };
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker. What people made of its title
@@ -166,14 +167,17 @@ export const blockedBy = (cwd, issue, blockers) =>
   });
 
 // An issue closed, with a comment (one per marker) that says why; `reason` is GitHub's: "completed" or "not planned". A
-// repeated step closes no issue that a person opened again since the comment.
-const STATE = "query($url: URI!) { resource(url: $url) { ... on Issue { url state stateReason } } }";
+// repeated step closes no issue that a person opened again since the comment. An epic closes issues of other repositories.
+const STATE = `query($url: URI!) { resource(url: $url) { ... on Issue { state timelineItems(last: 100, itemTypes: [ISSUE_COMMENT, REOPENED_EVENT]) {
+  nodes { __typename ... on IssueComment { url } } } } } }`;
+const reopenedSince = ({ timelineItems: { nodes } }, comment) =>
+  nodes.slice(nodes.findIndex(({ url }) => url === comment) + 1).some(({ __typename }) => __typename === "ReopenedEvent");
 export const close = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
     const said = yield* commented(run, cwd, issue, mark);
     if (said) {
-      const { state, stateReason } = yield* resource(cwd, STATE, issue);
-      if (state === "CLOSED" || stateReason === "REOPENED") return said;
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`);
+      if (data.resource.state === "CLOSED" || reopenedSince(data.resource, said)) return said;
     }
     const told = said ?? (yield* comment(run, cwd, issue, mark, body));
     yield* gh(cwd, "issue", "close", issue, "--reason", reason);

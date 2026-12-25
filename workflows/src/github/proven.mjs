@@ -81,18 +81,17 @@ export const markOf = async (issue, { viewerDidAuthor, body }, { mark } = {}, ve
 // The issues among `issues` that a run may have made under `mark`. The one that `markOf` gives the same marker is its own.
 export const claiming = (issues, mark) => issues.filter(({ viewerDidAuthor, body }) => viewerDidAuthor && markerLines(body).includes(mark));
 // The issue of a creation without a reply, by its word, once `issues` are all of the repository and none is proven:
-// `{ issue }`, without one where no run made it. The text of an issue that nobody edited is the one it was created with. To
-// put the word into another one takes an edit or a later creation. An issue that only carries the marker can be a copy, or
-// of a T3 whose store is lost. Then nobody may open another or touch that one before a person has looked, and `unsure` says so.
+// `{ issue }`, without one where no run made it. The text of an issue that nobody edited is the one it was created with, so
+// the word there proves it. It proves nothing beside another issue with the word or the marker, which could be the original.
+// An issue that only carries the marker can be a copy, or of a T3 whose store is lost. Then nobody may open another or touch
+// that one before a person has looked, and `unsure` says so.
 export const pendingIssue = (issues, mark, word) => {
-  const own = issues.filter(({ viewerDidAuthor }) => viewerDidAuthor);
-  const has = ({ body }, line) => body.split(/\r?\n/).includes(line);
-  const begun = word ? own.filter((issue) => has(issue, beginningLine(word))) : [];
-  const claims = [...new Set([...begun, ...own.filter(({ body }) => markerLine(body) === mark)])];
-  const [first, ...more] = begun.filter((issue) => !issue.lastEditedAt && markerLine(issue.body) === mark);
-  if (first && !more.length) return { issue: first };
+  const begun = ({ body }) => !!word && body.split(/\r?\n/).includes(beginningLine(word));
+  const claims = issues.filter((issue) => issue.viewerDidAuthor && (begun(issue) || markerLines(issue.body).includes(mark)));
+  const [issue, ...others] = claims;
+  if (issue && !others.length && begun(issue) && !issue.lastEditedAt) return { issue };
   return claims.length ? { unsure: `This T3 server cannot prove which issue a run made under the hidden line ${mark}. It stands in ${claims.map(({ url }) => url).join(" and ")}. ` +
-    "Nothing was opened or changed. Take the line out of each issue that no run made. If a run of another T3 server made one, name the SSH key that signed it as commands.identity in the settings" } : {};
+    "Nothing was opened or changed. Take that line, and one that starts with <!-- begun, out of each issue that no run made. If a run of another T3 server made one, name the SSH key that signed it as commands.identity in the settings" } : {};
 };
 // The signature in `body` that holds for `mark`, wherever it stands; undefined without one.
 export const signatureOf = async (issue, body, mark, verify) => {

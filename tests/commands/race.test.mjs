@@ -206,7 +206,7 @@ test("a stop posted while the start's reply was in flight cuts the run only if t
 });
 
 test("a tag lookup for an existing program honours a rejected restart marker", async () => {
-  for (const kind of ["matching", "wrong key", "edited", "stranger"]) {
+  for (const kind of ["matching", "wrong key", "own key", "edited", "stranger"]) {
     reset();
     issue.viewerDidAuthor = true;
     issue.body = "<!-- t3 program abcd1234 -->";
@@ -216,6 +216,8 @@ test("a tag lookup for an existing program honours a rejected restart marker", a
       { id: "N3", viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started beef -->" },
     ];
     runs.push({ workflow: "program", id: "beef", tags, key: kind === "wrong key" ? "github/N10" : "github/N1", endedAt: null });
+    // A person can give a run of theirs the key of a command.
+    if (kind !== "own key") startedBy("command1", runs[0]);
     await webhook(2, "/t3 stop!")();
     assert.deepEqual(cancelled, kind === "matching" ? ["beef"] : []);
   }
@@ -326,7 +328,7 @@ test("a start that failed before, after or in its reply keeps the issue: a dupli
     const held = records.get(slot);
     assert.deepEqual({ ...held, key: plainKey(held.key) }, { owner: "command4", key: "github/N4", workflow: "epic" });
     await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
-    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings)\//.test(key)), [[latest, 4]]);
+    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings|started-by)\//.test(key)), [[latest, 4]]);
   }
 });
 

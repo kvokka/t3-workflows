@@ -30,8 +30,9 @@ export const begunIssue = (target, mark) => Effect.map(T3.store.entry(beginningA
 export const beginIssue = (target, mark) => Effect.map(T3.store.entry(beginningAt(target, mark), S.String)
   .update((word) => Option.getOrNull(word) ?? randomUUID()), Option.getOrNull);
 // A run made `issue` under `mark`, or found it as its own.
-export const noteIssue = (issue, mark) => T3.store.transaction(Effect.andThen(
-  note(issue, (known) => ({ ...known, mark })), T3.store.entry(beginningOf(issue, mark), S.String).delete));
+export const noteIssue = (issue, mark) => note(issue, (known) => ({ ...known, mark }));
+// The word of its creation is out of its text.
+export const endBeginning = (issue, mark) => T3.store.entry(beginningOf(issue, mark), S.String).delete;
 // `text` as the body of that issue, whose body is `held` now. The signature there stays when it holds, or when this run has
 // no key to tell.
 export const signedIssue = (run, issue, held, text, mark) => Effect.gen(function* () {

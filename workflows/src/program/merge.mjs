@@ -95,6 +95,8 @@ const mergeOf = (input, setup, branch, epic) =>
     const pending = yield* candidates(setup.places, branch, epic, true);
     yield* checkMap(input, epic.repos.find((r) => r.repo === PLATFORM).head, setup);
     for (const { project, path, head, switched, accepted } of pending) {
+      // A checkout hook of the repository before can have changed this one.
+      yield* verifyOwn(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
       yield* switchTo(path, branch, switched ? branch : epic.branch);
       if (!accepted) yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);

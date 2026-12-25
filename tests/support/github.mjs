@@ -30,7 +30,8 @@ const pushed = (cwd, branch) => {
 //   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one. Under the workflow's account
 //   a run of this T3 made it by default, and with `forged: true` somebody else. `written`: every comment, in order.
 //   `edits` of an issue or a comment and `renames` of an issue name who changed it, oldest first, null for
-//   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history.
+//   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history. `reopen(url)` opens a
+//   closed one again.
 // - `pulls`: the pull requests, as GitHub's GraphQL shows them. `statuses`: the repository's `{ id, name }`.
 // - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
 // - `calls`: every call, its arguments joined by a space.
@@ -42,7 +43,7 @@ export const fakeGitHub = (url) => {
   const next = () => hub.issues.size + hub.pulls.length + 1;
   hub.issue = (address, { forged, ...fields } = {}) => {
     const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [],
-      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], ...fields };
+      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], events: [], ...fields };
     hub.issues.set(address, issue);
     if (issue.viewerDidAuthor && !forged && markerLine(issue.body)) vouchIssue(address, markerLine(issue.body));
     return issue;
@@ -53,8 +54,13 @@ export const fakeGitHub = (url) => {
       author: { login: "t3" }, edits: [], reactionGroups: [], ...fields };
     if (comment.viewerDidAuthor && !comment.lastEditedAt && !forged) vouch(address, body);
     at(address).comments.push(comment);
+    at(address).events?.push({ __typename: "IssueComment", url: comment.url });
     hub.written.push(comment);
     return comment;
+  };
+  // A person opens a closed issue again.
+  hub.reopen = (address) => {
+    Object.assign(at(address), { state: "OPEN", stateReason: "REOPENED" }).events.push({ __typename: "ReopenedEvent" });
   };
   const found = (id) => [...hub.issues.values()].flatMap((issue) => issue.comments).find((c) => c.id === id);
   const parts = (address) => [...hub.issues.values()].filter((issue) => issue.parent === address);
@@ -105,6 +111,10 @@ export const fakeGitHub = (url) => {
     if (query.includes("setIssueStatus(")) {
       at(variable(args, "issue")).status = variable(args, "status");
       return { data: { setIssueStatus: { clientMutationId: null } } };
+    }
+    if (query.includes("REOPENED_EVENT")) {
+      const { state, events } = at(variable(args, "url"));
+      return { data: { resource: { state, timelineItems: { nodes: events } } } };
     }
     if (query.includes("issues(first:")) return { data: { repository: { issues: page(variable(args, "cursor")) } } };
     return { data: { resource: whole(at(variable(args, "url"))) } };

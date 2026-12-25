@@ -2,44 +2,42 @@
 
 A session with a compacted context goes on from here. This page gives the newest state alone.
 
-## Cycle 3, implementer turn
+## Cycle 4, implementer turn
 
-The [latest review](reviews/2.md) left twelve findings open. Each one holds, so the review file has no objection.
+The [latest review](reviews/3.md) left seven findings open. Each one holds, so the review file has no objection.
 
 ### Done
 
-| Findings | What holds now |
+| Finding | What holds now |
 | --- | --- |
-| 2 | An issue belongs to a run by the word of T3's store or a signature for its address and marker. See `src/github/proven.mjs` |
-| 11 | Codex needs a trusted hook of the active plugin for each event in the plugin's guide |
-| 12 | A loop and a command try the key before they write. An epic without a usable key ends and doesn't pause |
-| 20 | `check-project` counts the starting records by the rule of the run and refuses with the same words |
-| 21 | Each step that acts reads the trusted list again, for the command and for the request that gives a run its task |
-| 22 | Each run keeps its settings until its end and signs with their key |
-| 23, 24, 28 | The clean-up removes a review copy by its own mark, after its last reader. A lock covers the worktrees of a repository |
-| 25 | A comparison goes out byte for byte or stays on the server with the reason |
-| 26 | The mark of a scenario in the trial matches as a whole |
-| 27 | The archive confirms 136 steps. [Evidence](evidence.md#restart) has the new runs with their own count |
+| 2 | The store shows which run started another one. A key that a workflow chooses ends in a random word. See `src/engine/keys.mjs` and `starterOf` |
+| 21 | Each step toward a new epic checks the writer of the task as well: before it cancels, waits, stashes, starts, and closes the old issues |
+| 23 | The clean-up follows what the run recorded before it made it. A copy, a file, and a folder have a random word or name from that record. See `src/engine/scratch.mjs` |
+| 24 | The files of a run stay until the runs it started and all helpers have stopped |
+| 29 | After a correction the first report never counts. A missing result or an unreadable answer of the plugin goes to the owner before CI |
+| 30 | A run sends a random word with a new issue. Beside an issue with the marker alone, it stops and names what to check. `check-project` follows the same rule |
+| 31 | The clean-up looks for runs by the settings they keep until their end and no longer through all folders |
 
-An independent agent then reviewed the changes after each round. Its findings and the live runs led to further fixes in
-the same areas. Each has a test that failed without the fix.
+An independent agent reviewed the changes and got around four of the fixes. Its findings led to the random words and to
+these further fixes, each with a test that failed without it:
 
 | Fault | What holds now |
 | --- | --- |
-| A coder committed a page that Engineering Principles can't read. The next review ended without a word, and its run waited | The check of the presets also runs before each session and after each commit. The session that broke the page corrects it. If that fails, the owner decides before the CI |
-| A milestone belonged to its program by its marker alone | It needs the same proof as an issue |
-| A command that no longer stands paused its run | It ends with the reason. `/t3 stop` works without a usable key |
-| A fetch ran beside changes of the worktrees | It uses the same lock |
-| Copies and settings stayed after a run that gave up or that T3 retired | A later run removes them once the sessions have ended |
-| On a slow runner of GitHub a scenario of the trial reached its limit | It asks T3 after the last clean-up and no longer between them |
+| A run didn't wait for the helpers of a summary | It checks them as for every other session |
+| `fromIssue: false` in the input hid the source of a task, and a blank new task ended the old epic first | An epic always records that its task came from the issue. The command refuses a task without text before it ends anything |
+| Drop and merge changed a worktree that somebody had put in place of the program's | The program checks its own mark in the step that changes the worktree |
+| The first edit of a new issue took back what a person had changed since | The run reads the issue first |
+| A lost reply kept a pull request ready, and a repeated close closed a reopened issue | The run records the change before it sends it, and reads the state before it repeats a close |
 
-All scenarios ran on `4bb2310` and passed. [Evidence](evidence.md) has the runs. The commits after it change tests and
-documents alone.
+A second agent reviewed the result and found these cases that the fixes had missed. Each has a test as well:
 
-### Next
-
-The reviewer's turn of cycle 3. This turn stopped its test servers and removed their folders. The guides and
-[Tests](../docs/tests.md#try-real-sessions) show how to start a new one.
+| Fault | What holds now |
+| --- | --- |
+| A copied lock, a moved copy, or a replaced file passed for the run's own | The registration of a copy has the random word too, and the record of a file has the digest of its content |
+| When a program started twice at once, each run opened an issue | One run at a time looks for the issue and opens it |
+| A repeated first edit of an issue failed, and a repeated close skipped an issue in another repository | The word goes after the edit alone, and the close includes the repository |
+| `/t3 epic` ended the old epic before it looked at the project's new commit | It checks that commit first |
+| A build or a merge could still change a replaced worktree between two of its steps | The program checks its mark right before each switch |
 
 ### To tell the owner
 

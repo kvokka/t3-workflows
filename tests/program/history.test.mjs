@@ -88,6 +88,23 @@ test("after an outage and a lost reply to its creation, only the issue step runs
   assert.equal(await cancelIssue(s.input, "aa001122").run(), url);
 });
 
+test("two runs of a program that both find no issue open one between them", async () => {
+  const s = shop();
+  const { within } = T3;
+  let last = Promise.resolve();
+  T3.within = (pool, { limit }, body) => {
+    assert.deepEqual([pool, limit], ["program-issue", 1]);
+    return Effect.promise(() => (last = last.then(() => body.run())));
+  };
+  try {
+    const [one, two] = await Promise.all([s.program("aa"), s.program("aa", { program: "aa" })]);
+    assert.equal(one.url, two.url);
+    assert.equal(s.hub.calls.filter((call) => call.startsWith("issue create")).length, 1);
+  } finally {
+    T3.within = within;
+  }
+});
+
 test("a program gone on with reads its pinned issue with the goal retired, and never another nor without the origin", async () => {
   const s = shop();
   const named = await programName(s.input, "aa").run();

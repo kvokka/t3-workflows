@@ -27,7 +27,7 @@ export const shelve = (path, { branch, dirty }) =>
 // The worktrees of a program are its own. A person can have put another one at the place of one since.
 export const verifyOwn = (path, branch) => Effect.gen(function* () {
   if (!(yield* madeFor(path, branch)))
-    return yield* Effect.fail(new Error(`${path} was not created by ${branch}, so nothing in it changes. Move your work elsewhere and restore the worktree of the program, then retry.`));
+    return yield* Effect.fail(new Error(`${path} was not created by ${branch}, so nothing in it changes. Put the worktree of the program back and retry. If it is gone, cancel this run, free the path and go on with the program in a new run.`));
 });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one.

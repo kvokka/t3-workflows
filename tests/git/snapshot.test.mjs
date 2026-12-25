@@ -73,6 +73,11 @@ test("a lock that only reads like that of a copy proves nothing: the worktree un
   replaced(words.replace(made.mark, newMark()), copy);
   await assert.rejects(detach(path, commit, made), /was not made by this workflow, so it stays/);
   assert.equal(await removeDetached(made), true);
+  // The very words of the copy, which Git shows to anybody, are no proof either.
+  git(path, "worktree", "unlock", copy);
+  git(path, "worktree", "lock", "--reason", words, copy);
+  await assert.rejects(detach(path, commit, made), /was not made by this workflow, so it stays/);
+  assert.equal(await removeDetached(made), true);
   // Another one has a lock that gives a place where nothing is, and is old.
   const live = join(dir, `live-${count}`);
   replaced(words.replace(copy, join(dir, "nowhere")), live);
@@ -92,6 +97,16 @@ test("what others put beside a copy stays, under whatever name", async () => {
   await detach(path, commit, made);
   await dropDetached(made);
   assert.deepEqual([readdirSync(folder), (await listed(path)).length], [beside, 3]);
+});
+
+test("a copy that somebody moved elsewhere is theirs from then on", async () => {
+  const { commit, made, copy, path } = project();
+  await detach(path, commit, made);
+  const moved = join(dir, `moved-${count}`);
+  git(path, "worktree", "move", "--force", "--force", copy, moved);
+  assert.equal(await removeDetached(made), false);
+  assert.equal(git(moved, "rev-parse", "HEAD"), commit);
+  assert.deepEqual(await listed(path), [moved]);
 });
 
 test("a worktree whose folder is away keeps its registration while copies come and go", async () => {

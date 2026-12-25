@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { childOf, keep, startedBy } from "../support/records.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records } from "../support/runtime.mjs";
 
 const { default: program } = await import("../../workflows/program.mjs");
@@ -54,6 +54,7 @@ const { start } = T3;
 // Each scenario has a program branch of its own, no run yet and an empty store.
 beforeEach(() => {
   project = repo(`product${++scenarios}`, { branch: "program/p" });
+  provenTo(project, "program/p");
   records.clear();
   calls = [];
   active = undefined;

@@ -6,6 +6,7 @@
 import { commandOf, Comment, epicOutcome, readAsked, readComment, refusalOf, requestRefusal } from "./src/commands/commands.mjs";
 import { begunBy, endEpics, runTree, Stuck, stuckOf, wake } from "./src/commands/resume.mjs";
 import { Admission, admit, current, dispatch, finishCommand, pendingStart, Started, unlessStopped } from "./src/commands/start.mjs";
+import { plainKey } from "./src/engine/keys.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { versions } from "./src/engine/versions.mjs";
 import { Begun, EpicInput } from "./src/epic/schema.mjs";
@@ -14,8 +15,9 @@ import { marker, originOf } from "./src/github/gh.mjs";
 import { closeTasks, readRequest, Request, untrusted } from "./src/github/issues.mjs";
 import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
 import { trustedIn } from "./src/github/trust.mjs";
-import { ProgramInput } from "./src/program/keys.mjs";
+import { MILESTONE_KEY, ProgramInput } from "./src/program/keys.mjs";
 import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./src/program/stop.mjs";
+import { membersAt } from "./src/project/platform.mjs";
 import { checkPrograms } from "./src/project/programs.mjs";
 import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
@@ -49,10 +51,10 @@ const askedOf = (project, url, stop, identity) =>
     const { found } = asked;
     if (!found) return { ...asked, live: [] };
     const run = found.workflow === PROGRAM ? null : yield* findRun({ workflow: found.workflow }, (r) => r.id === found.id);
-    // An epic that a run started builds a milestone, and the command is for that run's program. Its key names the program
-    // and proves nothing by itself: a person can give the key to an epic of their own.
-    const builds = found.workflow === EPIC && run && (yield* starterOf(run));
-    const of = builds ? { workflow: PROGRAM, id: run.key.split("/")[0], part: true } : found;
+    // An epic that a program started builds a milestone, and the command is for that program. Its key names the program and
+    // proves nothing by itself: a person can give an epic of their own any key.
+    const key = found.workflow === EPIC && run && (yield* starterOf(run)) ? plainKey(run.key) : "";
+    const of = MILESTONE_KEY.test(key) ? { workflow: PROGRAM, id: key.split("/")[0], part: true } : found;
     if (of.workflow === EPIC && !found.part) asked.outcome = yield* epicOutcome(found.id, run, asked.outcome);
     if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null && inTime(run, boundary) ? [run.id] : [] };
     return { ...asked, found: of, ...(yield* programRuns(of, boundary)) };
@@ -228,6 +230,8 @@ export default workflow(
         const unfit = wish && (yield* at("request", { returns: S.NullOr(S.String), retry: READ_RETRY }, requestRefusal(project, said.issue)));
         if (unfit) return yield* reply(`${unfit} ${advice}`);
         if (found.workflow === EPIC) {
+          const from = yield* at.try("base", { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(tryPromise(() => membersAt(project, input.base ?? "HEAD", { required: true }))));
+          if (from.outcome === "failed") return yield* reply(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
           // Each of these acts for the new epic already. The wait for the old one can take long, so it is a step of its own.
           yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice });
           if (live.length) advice = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work. ${advice}`;

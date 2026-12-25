@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
-import { at, did, edit, home, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL } from "../support/commands.mjs";
+import { at, command, did, edit, home, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL } from "../support/commands.mjs";
 import { loseKey } from "../support/records.mjs";
 import { commands, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
@@ -159,6 +159,8 @@ test("a command that no longer stands ends and leaves the issue to the next one"
   for (const change of [() => { stage.trusted = ["someone"]; }, () => edit({ body: "/t3 program" }), () => edit({ deleted: true })]) {
     scene(at(made("Sell things.", false)));
     await assert.rejects(on("/t3 epic", { step: pausedAt("start", change) }), /stopped: /);
+    await command.onEnd({}, { id: "run", outcome: "stopped" }).run();
+    assert.deepEqual([...records.keys()].filter((key) => key.startsWith("github-starts/")), []);
     stage.trusted = ["owner"];
     await on("/t3 epic", { after: "stopped" });
     assert.deepEqual(did(), ["seen", "start", "reply"]);
@@ -202,6 +204,13 @@ test("a new epic in place of an old one acts only while the project trusts who w
     assert.match(replies()[0], /holds text of friend.*Nothing started\..*write `\/t3 resume \{"task": "…"\}`/, paused);
     assert.match(replies()[0], said, paused);
     if (paused !== "start") assert.deepEqual(work(), ["?? open", ""], paused);
+  }
+  // A base that is gone, or one without a map, is found before anything ends.
+  for (const base of ["gone", "HEAD~"]) {
+    await retired();
+    await on(`/t3 resume {"base":${JSON.stringify(base)}}`);
+    assert.deepEqual([did(), acts()], [["seen", "reply"], []], base);
+    assert.match(replies()[0], /^No epic can start from the base `(?:gone|HEAD~)`\. Nothing started\./);
   }
   // A loop that the old epic started after the command had read its runs is left alone as well.
   await retired();

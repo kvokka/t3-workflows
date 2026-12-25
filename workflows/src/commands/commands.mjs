@@ -10,7 +10,7 @@ import { digestOf } from "../github/proven.mjs";
 import { sealedInput } from "../github/saved-input.mjs";
 import { trustedIn } from "../github/trust.mjs";
 import { epicsIn } from "../program/told.mjs";
-import { EPIC, findRun, LOOP, PROGRAM, readResult } from "../runs/runs.mjs";
+import { EPIC, findRun, LOOP, PROGRAM, readResult, starterOf } from "../runs/runs.mjs";
 
 const S = Schema;
 
@@ -106,9 +106,9 @@ const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function*
     starts.add(id);
     if (late) {
       // A queued stop can precede the start reply on GitHub. A later marker
-      // needs T3's earlier timestamp and an exact key from this issue.
+      // needs T3's earlier timestamp and a start by a command on this issue.
       const run = yield* findRun({ workflow: start.workflow, keyPrefix: "github/" }, (r) => r.id === id);
-      if (!run || !(Date.parse(run.startedAt) < boundary.at) ||
+      if (!run || !(Date.parse(run.startedAt) < boundary.at) || !(yield* starterOf(run)) ||
           ![start.workflow, "resume"].includes(commands.get(plainKey(run.key)))) {
         // A lookup by program tag may see this same restart again.
         boundary.rejected.add(id);

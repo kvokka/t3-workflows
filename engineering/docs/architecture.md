@@ -144,8 +144,9 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
 
 1. The session works in a detached worktree at the commit it judges, under `scratch/reading/` in the files of the run. The
    checkout can move on, and no branch gets an edit made in the copy. The reason of the worktree's lock contains its path and a
-   random word. The store has both and the repository from before the copy exists. By these, `git/snapshot.mjs` removes this
-   copy alone, also after an interruption. A worktree or folder of others at that place stays.
+   random word. The file `t3-workflow` in Git's registration has the same word. The store has the path, the word, and the
+   repository from before the copy exists. By these, `git/snapshot.mjs` removes this copy alone, also after an interruption.
+   A worktree or folder of others at that place stays, and so does a copy that somebody moved.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
@@ -208,6 +209,7 @@ A hint has its own [lifetime](../../docs/review-loop.md).
 | Pool `project-ci`, 2 | CI steps of all loops on a server |
 | Lock files in `workflow-files/project-ci/`, 2 | Every logged CI command, including one still at work after its run ended |
 | Pool `program-restart`, 1 | The comment that announces a restarted program |
+| Pool `program-issue`, 1 | The search for the issue of a program and its creation |
 
 A run gives its slot back before it asks the owner or waits for a child. `engine/slots.mjs` sets the limits for sessions
 and CI.
@@ -221,8 +223,8 @@ for a continuation. [Follow a run](../../docs/follow.md) lists these places for 
 
 `scratch/` holds long briefs, revision files, and copies of a commit. `engine/scratch.mjs` records each of them in the
 store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
-Whatever others put there stays, also in the place of something the run made. The record of a folder has its number in the
-file system for this purpose.
+Whatever others put there stays, also in the place of something the run made. For this purpose, the record of a file has
+the digest of its content, and a folder contains a file with a random word from its record.
 
 The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and
 their helpers have stopped.

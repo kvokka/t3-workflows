@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { uniqueKey } from "../engine/keys.mjs";
 import { includeSuccessors } from "../program/stop.mjs";
-import { findRun, retiredWithoutCleanup, showRun, startRun } from "../runs/runs.mjs";
+import { findRun, retiredWithoutCleanup, showRun, startRun, vouchStart } from "../runs/runs.mjs";
 
 const S = Schema;
 const Claim = S.Struct({
@@ -94,7 +94,12 @@ export const dispatch = (owner, workflow, key, input, refusal) => unlessStopped(
   const prior = yield* lookup(held.value);
   if (prior) return { run: prior.id };
   const refused = yield* refusal;
-  if (refused) return refused;
+  if (refused) {
+    // Nothing was asked of T3, so nothing can still arrive.
+    yield* entry.set({ owner, key });
+    return refused;
+  }
+  yield* vouchStart(owner, workflow, key);
   return { run: yield* Effect.ensuring(startRun(workflow, key, input), Effect.orDie(cancelStopped(held.value))) };
 }));
 

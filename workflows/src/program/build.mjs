@@ -11,6 +11,7 @@ import { loopLimits } from "../runs/results.mjs";
 import { child, EPIC, LOOP } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
 import { builtOf, loopBranch, LoopIntent, milestonePlan, tagOf } from "./keys.mjs";
+import { verifyOwn } from "./places.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -23,6 +24,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
   Effect.gen(function* () {
     const name = loopBranch(key);
     yield* verifyTree(project, path);
+    yield* verifyOwn(path, base);
     const intent = T3.store.entry(`${base}/loops/${m}`, LoopIntent);
     const owner = Option.getOrNull(yield* intent.get);
     const exists = yield* hasBranch(path, name);
@@ -63,6 +65,8 @@ export const buildOf = (c) => (suffix, more, before) =>
     const here = setup.loop && !before ? yield* step(`${name}/branch`, {
       returns: S.Struct({ from: S.String, begun: S.String }),
     }, branchFor(c, key)) : null;
+    if (!setup.loop) yield* step(`${name}/places`, { returns: S.Void, retry: READ_RETRY },
+      Effect.asVoid(Effect.all(Object.values(setup.places).map((path) => verifyOwn(path, branch)))));
     const left = !milestone.fresh && setup.left;
     const begun = setup.loop ? [begunFor(left, [PLATFORM]), here?.begun].filter(Boolean).join("\n\n") : left;
     const task = [milestone.task, more].filter(Boolean).join("\n\n");

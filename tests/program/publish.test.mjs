@@ -150,6 +150,15 @@ test("a hook that leaves an edit at the switch stops the merge there, and one at
   assert.ok(!s.published("platform"));
 });
 
+test("a worktree replaced while the one before it is switched stays on its branch", async () => {
+  const s = await shop();
+  const { platform, api } = s.paths;
+  git(platform, "config", "core.hooksPath", join(platform, ".git", "hooks"));
+  writeFileSync(join(platform, ".git", "hooks", "post-checkout"), `#!/bin/sh\nrm -f '${api}/.git/t3-workflow'\n`, { mode: 0o755 });
+  await assert.rejects(s.settle(), /api was not created by program\/aaaa, so nothing in it changes/);
+  assert.equal(git(api, "branch", "--show-current"), "epic/bbbb");
+});
+
 test("a switch between branches at one commit needs its checkout hook to pass, at each retry", async () => {
   const s = await shop();
   const { api } = s.paths;

@@ -65,8 +65,9 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
     return yield* rejectSize("program", input, url, run);
   if (supplied) return supplied;
   if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url, settings.commands.identity));
-  // The step may have saved the URL but lost its journal result.
-  return yield* step("issue", { returns: Issue }, Effect.gen(function* () {
+  // The step may have saved the URL but lost its journal result. A second run of the program can get here before it learns
+  // that this one works, so one run at a time looks for the issue and opens it.
+  return yield* T3.within("program-issue", { limit: 1 }, step("issue", { returns: Issue }, Effect.gen(function* () {
     const known = Option.getOrNull(yield* history(id).get);
     if (!known) return yield* Effect.fail(new Error(`Missing GitHub history for program ${id}`));
     if (known.url) return yield* readIssue(project, known.url, settings.commands.identity);
@@ -79,7 +80,7 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
     if (saved.value.url !== made.url)
       return yield* Effect.fail(new Error(`Program ${id} already reports to ${saved.value.url}`));
     return made;
-  }));
+  })));
 });
 
 export const cancelIssue = ({ project, issue }, id, run) => Effect.gen(function* () {
