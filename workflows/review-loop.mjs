@@ -211,7 +211,7 @@ export default workflow(
           }) + more;
           const full = correction ? more : render(context.ciResult);
           const action = attempt(run.id, name, {
-            ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { writes: true, next: sessions }),
+            ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { next: sessions }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
             }),

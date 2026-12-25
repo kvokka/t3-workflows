@@ -24,14 +24,15 @@ beforeEach(() => {
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 
-// One run over several passes, as T3 plays it again after a restart. `on` answers a session in place of its result.
+// One run over several passes, as T3 plays it again after a restart. `on` sees each session and may answer in its place.
 const started = (id, input = {}) => {
   const sessions = [];
   const run = replay();
   let on;
   T3.agent = run.agent((name, options) => {
     sessions.push([name, options.model?.model]);
-    on?.(name, options);
+    const answer = on?.(name, options);
+    if (answer?.outcome) return answer;
     const value = name.startsWith("coder") ? { status: "done", report: "ready", observations: [] }
       : name.startsWith("reviewer") ? { score: 9, findings: [], review: "", observations: [] } : { summary: "done" };
     return { outcome: "done", value };
@@ -122,6 +123,34 @@ test("a page that the plugin cannot read is mended by the coder who wrote it, an
   });
   assert.deepEqual([result.disposition, mended.sessions.map(([name]) => name)], ["passed", ["coder-1", "coder-1/laws-fix", "reviewer-1", "summary"]]);
   await mended.end();
+  // The correction leaves a commit the plugin takes, but no result. The report of the first commit is not used for it.
+  const silent = started("silent");
+  let questions = 0;
+  T3.ask = (name, { title }) => {
+    questions++;
+    assert.deepEqual([name, title], ["coder-1/stuck-1", "Result missing or invalid"]);
+    assert.ok(![...silent.journal.keys()].some((step) => step.startsWith("ci-1")));
+    return Effect.succeed({ value: { choice: "again" } });
+  };
+  const again = await silent.pass((name, { brief, thread }) => {
+    if (name === "coder-1") {
+      write();
+      return { outcome: "done", value: { status: "done", report: "Added the guide.", observations: [] } };
+    }
+    if (name === "coder-1/laws-fix") {
+      commit("rm", "-qf", "guide.md");
+      return { outcome: "failed", thread, reason: "the agent did not return a result: its turn ended with none accepted" };
+    }
+    if (name === "coder-1-again") {
+      assert.equal(thread.threadId, "coder-1");
+      return { outcome: "done", value: { status: "done", report: "Took the guide out again.", observations: [] } };
+    }
+    assert.doesNotMatch(brief, /Added the guide/, name);
+    if (name === "reviewer-1") assert.match(brief, /Took the guide out again/);
+  });
+  assert.deepEqual([again.disposition, questions, silent.sessions.map(([name]) => name)],
+    ["passed", 1, ["coder-1", "coder-1/laws-fix", "coder-1-again", "reviewer-1", "summary"]]);
+  await silent.end();
   const asked = [];
   const stays = started("stays");
   T3.ask = (name, { title, data }) => {

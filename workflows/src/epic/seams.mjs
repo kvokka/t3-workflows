@@ -67,7 +67,6 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       // earlier phases' context and outlive the prompt cache between phases, which costs more than a full brief.
       const start = (step, more, correction) =>
         attempt(run.id, step, {
-          writes: true,
           next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC, member: repo !== PLATFORM }),
           ...(correction ? { thread: correction } : {
             project: repos[repo].path,

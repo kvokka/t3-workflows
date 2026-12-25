@@ -137,7 +137,6 @@ export const architectOf = (tell, who, { next, ...opening }, first = "") => {
     const session = yield* persist(
       tag,
       (name, more, correction) => attempt(tell.runId, name, {
-        writes: true,
         next,
         ...(correction || thread ? { thread: correction ?? thread } : opening),
         timeout: SESSION_TIMEOUT,

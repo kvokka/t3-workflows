@@ -74,7 +74,6 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
     const folder = yield* step(`qa-start-${label}`, { returns: S.String, retry: previous ? undefined : READ_RETRY },
       Effect.andThen(verify(), previous ? tryPromise(() => mkdtemp(`${base}-recapture-`)) : Effect.succeed(base)));
     const checked = yield* oneShot(c.run.id, `qa-${label}`, {
-      writes: true,
       project: input.project,
       workspace: existingWorktree(stand.cwd, stored.branch),
       ...sessionOf(settings, "qa"),

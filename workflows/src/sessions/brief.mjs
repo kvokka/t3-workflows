@@ -27,10 +27,10 @@ const amend = (worktree, reason) =>
   `the work. It said:\n\n${reason}\n\nCorrect the cause, commit, and submit your whole result again as of the new commit.`;
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
-// `writes`: the session may commit, and `next` are the sessions that can start on its commit, as `sessionsIn` gives them.
+// `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.
 // `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
 // that does not fit is shortened if that helps. If not, the session gets the original in a file.
-export const attempt = (runId, name, { writes, next, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
+export const attempt = (runId, name, { next, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
   if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
   const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
   const fits = (text) => header.length + text.length <= LIMIT;
@@ -51,22 +51,25 @@ export const attempt = (runId, name, { writes, next, reads, client, preset, refs
   }
   const idle = (at, { thread: ended }) => step(`${at}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(ended?.threadId));
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
-  // An accepted result ends the turn even with background work left in its thread.
-  if ((writes || reads) && result.outcome === "done") {
+  // An accepted result ends the turn even with background work left in its thread. That work can change the checkout, and it
+  // can read a brief or a revision file, which go with the run.
+  if (result.outcome === "done") {
     yield* idle(name, result);
     if (copy.workspace) yield* closeCopy(runId, name);
   }
-  // Its own thread goes on where a new session could not. A commit that stays refused is no result: whoever reviewed it
-  // would start at that commit again. What only a person can mend is left to the next session, which asks the owner.
+  // Its own thread goes on where a new session could not. What only a person can mend is left to the next session, which
+  // asks the owner.
   if (place.next && result.outcome === "done") {
     const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place, place.next);
     if (refusal) {
       const { timeout, quiet, returns } = options;
       const again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
       yield* idle(`${name}/laws-fix`, again.thread ? again : result);
-      const { value: left } = yield* refusalFor(`${name}/laws-fixed`, place, place.next);
-      if (left) result = { ...unstarted(left), thread: result.thread };
-      else if (again.outcome === "done") result = again;
+      const left = yield* refusalFor(`${name}/laws-fixed`, place, place.next);
+      // From here on the first result is of a commit that nobody could review. So the attempt has failed unless the new
+      // one fits and the plugin is known to take the new commit. A page still refused says more than a missing result.
+      const why = left.outcome === "failed" ? left.reason : left.value;
+      result = { ...(why && (left.value || again.outcome === "done") ? unstarted(why) : again), thread: again.thread ?? result.thread };
     }
   }
   return result.thread ? { ...result, thread: { ...result.thread, place } } : result;
