@@ -77,6 +77,10 @@ test("a start repeated after a lost reply finds its resource again, and the stan
 
 test("an unavailable log directory neither skips the cleanup nor makes a successful stop look failed", async (t) => {
   const { dir, start } = product(t, RESOURCES);
+  // The output that has no place in the log directory stays in the temporary one.
+  const { TMPDIR } = process.env;
+  t.after(() => TMPDIR === undefined ? delete process.env.TMPDIR : process.env.TMPDIR = TMPDIR);
+  process.env.TMPDIR = dir;
   const [ready] = await Promise.all([start("ready"), start("partial")]);
   const logs = dirname(printedBy(dir, "partial", "stack-down.out"));
   renameSync(logs, `${logs}.saved`);
