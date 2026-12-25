@@ -333,8 +333,11 @@ test("a side reports each of its seams once, gaps only as a consumer, and a reas
   const repair = sideResult(new Map([[2, ["currency", "tax"]]]), false);
   const response = (resolved) => validate(repair, { contracts: [{ ...row(2, "money", ["tax"]), resolved }] });
   assert.match(response([]), /currency/);
-  assert.match(response([{ gap: "currency", reason: " " }]), /explain/);
-  assert.match(response([{ gap: "tax", reason: "included" }]), /explain/);
+  assert.match(response([{ gap: "currency", reason: " " }]), /reason.*: currency$/);
+  assert.match(response([{ gap: "tax", reason: "included" }]), /both.*: tax$/);
+  // An agent that changed the words sees which text fits nothing, and what is still open.
+  assert.match(response([{ gap: "Currency", reason: "included" }]), /none of the open gaps.*: Currency\n.*\n- currency\n- tax$/s);
+  assert.match(response(["currency", "currency"].map((gap) => ({ gap, reason: "included" }))), /twice: currency\n.*\n- tax$/s);
   assert.equal(response([{ gap: "currency", reason: "included" }]), true);
 });
 

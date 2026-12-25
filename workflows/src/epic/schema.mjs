@@ -83,8 +83,12 @@ export const sideResult = (previous, serves) => {
         if (!open) continue;
         const remaining = new Set(previous.get(seam));
         for (const { gap, reason } of resolved ?? []) {
-          if (!remaining.delete(gap) || gaps.includes(gap) || !reason.trim())
-            return `Seam ${seam}: explain each closed gap once using its original text and omit it from gaps.`;
+          if (gaps.includes(gap)) return `Seam ${seam}: this gap is in both gaps and resolved, keep one: ${gap}`;
+          if (!reason.trim()) return `Seam ${seam}: give the reason in resolved for this gap: ${gap}`;
+          if (!remaining.delete(gap)) {
+            return `Seam ${seam}: resolved has a text that is none of the open gaps, or has it twice: ${gap}\n` +
+              `Copy the text of a gap exactly, or leave the entry out. Still open are:\n${[...remaining].map((g) => `- ${g}`).join("\n") || "(none)"}`;
+          }
         }
         for (const gap of remaining) {
           if (!gaps.includes(gap)) return `Seam ${seam}: repeat this gap unchanged or explain it in resolved: ${gap}`;
