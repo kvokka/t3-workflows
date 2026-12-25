@@ -48,6 +48,10 @@ CI on slow runners failed twice for the tests themselves:
 
 After the last change of code, every scenario of `PRD.md` passed with real agents. See the [evidence](evidence.md).
 
+### Next
+
+The review of cycle 4 at the commit in [status.toml](status.toml).
+
 ### To tell the owner
 
 1. Engineering Principles has a private repository. This public one can't use its Git hooks or its Actions in
