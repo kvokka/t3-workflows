@@ -1,5 +1,6 @@
-// Evidence is published exactly as it was captured: a Git hook may change the index even when it exits successfully.
+// Evidence is published as it was captured: a Git hook may change the index even when it exits successfully.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -33,6 +34,17 @@ test("evidence is committed by the author of the project, also where Git knows n
     git(dir, "config", "--global", "user.name", "t");
     git(dir, "config", "--global", "user.email", "t@example.org");
   }
+});
+
+test("a comparison of texts passes the hooks that tidy up a text, and the capture stays as it was", async () => {
+  writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nsed -i -e 's/[[:space:]]*$//' -e :a -e '/^\\n*$/{$d;N;ba' -e '}' before.txt && git add before.txt\n", { mode: 0o755 });
+  const text = "id  total\t\n\n 1  12.50 \r\n}\n\n";
+  writeFileSync(join(folder, "before.txt"), text);
+  const pair = await evidence(folder, [{ shot: "before.txt", bytes: text.length }]).run();
+  await assert.rejects(commitEvidence("run", project, folder, pair, "shots/demo").run(), /Git changed evidence/);
+  const { path, head } = await commitEvidence("run", project, folder, pair, "shots/demo", { tidy: true }).run();
+  assert.equal(execFileSync("git", ["-C", path, "show", `${head}:before.txt`], { encoding: "utf8" }), "id  total\n\n 1  12.50\n}\n");
+  assert.equal(readFileSync(join(folder, "before.txt"), "utf8"), text);
 });
 
 for (const change of [

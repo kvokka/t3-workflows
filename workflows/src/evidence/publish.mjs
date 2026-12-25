@@ -1,5 +1,6 @@
-// Evidence files on GitHub: committed as they were captured, checked after the Git hooks, and pushed to a branch of
-// their own. Only named files may be published. Git hooks run on a disposable copy.
+// Evidence files on GitHub: committed as they were captured, except for the empty ends of lines in a comparison, checked
+// after the Git hooks, and pushed to a branch of their own. Only named files may be published. Git hooks run on a
+// disposable copy.
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -24,10 +25,15 @@ export const original = (folder, file) => tryPromise(async () => {
   return readFile(path);
 });
 
+// Common Git hooks cut spaces at the end of a line and leave one newline at the end of a file. A text that has it so
+// already passes them unchanged, and a reader sees the same.
+const tidied = (bytes) => Buffer.from(`${bytes.toString().replace(/[^\S\n]+$/gm, "").trimEnd()}\n`);
+
 export const Copy = S.Struct({ path: S.String, head: S.String });
 export const discard = (path) => tryPromise(() => rm(path, { force: true, recursive: true }));
-// `project`: the repository the evidence is about. Its commits may have an author of its own.
-export const commitEvidence = (runId, project, folder, hashes, branch) => Effect.gen(function* () {
+// `project`: the repository the evidence is about. Its commits may have an author of its own. `tidy`: the files are texts
+// that nobody can capture again when a hook would change them.
+export const commitEvidence = (runId, project, folder, hashes, branch, { tidy = false } = {}) => Effect.gen(function* () {
   const path = yield* tryPromise(() => workingCopy(runId, "evidence-"));
   const files = Object.keys(hashes);
   const expected = new Set();
@@ -42,7 +48,7 @@ export const commitEvidence = (runId, project, folder, hashes, branch) => Effect
       const target = join(path, file);
       yield* tryPromise(async () => {
         await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, bytes, { flag: "wx" });
+        await writeFile(target, tidy ? tidied(bytes) : bytes, { flag: "wx" });
       });
       const hash = yield* git(path, "hash-object", "--no-filters", "--", file);
       expected.add(`100644 blob ${hash}\t${file}`);
@@ -75,7 +81,7 @@ export const publishComparisons = (run, branch, repos) => Effect.gen(function* (
     const copy = yield* step.try(`comparison-commit-${repo}`, { returns: Copy }, Effect.gen(function* () {
       if (!validPair(comparison) || !(yield* ancestor(path, head, accepted)))
         return yield* Effect.fail(new Error(`Comparison does not cover the accepted history of ${repo}`));
-      return yield* commitEvidence(run, path, folder, { [`before.${format}`]: before, [`after.${format}`]: after }, target);
+      return yield* commitEvidence(run, path, folder, { [`before.${format}`]: before, [`after.${format}`]: after }, target, { tidy: format === "txt" });
     }));
     if (copy.outcome === "failed") {
       refused.push(`\`${repo}\`: ${publicStep(run, `comparison-commit-${repo}`, "Comparison not committed")}`);
