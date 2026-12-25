@@ -7,7 +7,7 @@ tags: [installation, claude-code, codex, skills, laws]
 
 # Prepare Claude Code and Codex
 
-Verified `2026-12-25T12:49:29Z` on commit `994f2da6f7a34a495aff7d7a7b503894e2bcb8f3`.
+Verified `2026-12-25T16:35:14Z` on commit `26b9197b14efc6e2ea77cd0853dd73cd8d9db543`.
 
 A first review loop runs without these steps. An `epic` and a `program` need the first one unless you give their reviews to
 Claude. [Install the workflows](install.md) before you start.
