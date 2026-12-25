@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { Schema as real } from "effect";
 
 // Nothing of the person who runs the tests reaches them: not T3's data, their settings, their trusted users or a budget.
-for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CI_BUDGET_SECONDS", "TEST_BUDGET_SECONDS", "GITHUB_TOKEN", "GH_TOKEN"]) delete process.env[name];
+for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CI_BUDGET_SECONDS", "TEST_BUDGET_SECONDS", "GITHUB_TOKEN", "GH_TOKEN"]) delete process.env[name];
 process.env.XDG_CONFIG_HOME = join(tmpdir(), "no-settings-of-a-person");
 
 export const assertReviewBrief = (brief) => {
@@ -38,7 +38,8 @@ export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: und
 // The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
 export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
   command: `node '${join(import.meta.dirname, "../../workflows/bin/read-only.mjs")}'` };
-commands.hooks = [readOnlyHook];
+export const principlesHook = { eventName: "sessionStart", enabled: true, trustStatus: "trusted", pluginId: "engineering-principles@o" };
+commands.hooks = [readOnlyHook, principlesHook];
 class Refusal {
   constructor(stderr, stdout, code) { Object.assign(this, { stderr, stdout, code }); }
 }

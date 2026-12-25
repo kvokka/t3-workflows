@@ -7,8 +7,9 @@ import { scratchFolder } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git, optional, textAt } from "../git/read.mjs";
 import { inCopy } from "./checkout.mjs";
+import { codexHooks, hookRuns } from "./hooks.mjs";
 import { originOf, PLATFORM } from "./platform.mjs";
-import { instanceSettings, pluginIn } from "./profiles.mjs";
+import { instanceSettings, isPrinciples, pluginIn, profileOf } from "./profiles.mjs";
 import { call } from "./programs.mjs";
 
 const SETTINGS = ".engineering-principles.toml";
@@ -78,6 +79,17 @@ export const sessionsIn = ({ roles, instances }, presetOf, { workflow, member, a
   }));
 };
 
+// Without its hooks the plugin gives a session nothing. Codex leaves them out until the person trusts them, and again
+// after each update of the plugin.
+const checkTrust = async (instance, worktree, instances) => {
+  const hooks = await codexHooks(profileOf("codex", instance, instances[instance]), instance, worktree);
+  const own = hooks.filter(({ pluginId }) => isPrinciples(pluginId));
+  if (!own.length || !own.every(hookRuns)) {
+    throw new Error(`On the instance ${instance}, Codex leaves out the hooks of Engineering Principles, since they are new, changed or turned off. ` +
+      "Its sessions would get no laws. Start codex with the home of this instance and trust them in /hooks");
+  }
+};
+
 export const NOT_INSTALLED = "Engineering Principles is not installed here: sessions get no laws from it";
 // Whether the plugin would take these sessions in `worktree`, each asked in the profile it runs in: `said`, null where no
 // profile has the plugin, and `note`, what a person should know. A refusal is an error.
@@ -95,6 +107,7 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
   for (const { client, instance, presets } of profiles.values()) {
     const root = await pluginIn(client, instance, worktree, instances);
     if (!root) lacking.push(instance);
+    else if (client === "codex") await checkTrust(instance, worktree, instances);
     for (const preset of root ? presets : []) {
       accepted.add(preset);
       if (asked.has(`${root} ${preset}`)) continue;

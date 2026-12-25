@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, refused } from "../support/runtime.mjs";
+import { commands, git, principlesHook, refused } from "../support/runtime.mjs";
 
 const { checkPresetsAt, NOT_INSTALLED, presetsIn, sessionsIn } = await import("../../workflows/src/project/principles.mjs");
 const { TESTED } = await import("../../workflows/src/project/programs.mjs");
@@ -23,7 +23,8 @@ const sessions = (toml = "", what = LOOP) => sessionsIn(settingsFrom(toml, "sett
 
 // A machine whose clients list what is in the file `plugins` of their home: Claude Code and Codex each in its format.
 // `install(home)` puts the plugin of a home in place. Its hook notes the preset and the checkout it is asked about, and
-// refuses what `refuse(home, preset, why)` names. `t3(instances)` writes the settings of T3.
+// refuses what `refuse(home, preset, why)` names. `trust(home, hooks)`: the hooks that Codex reports there, by default
+// those of the plugin as a person trusted them. `t3(instances)` writes the settings of T3.
 const machine = (t) => {
   const { dir, repo, cleanup } = sandbox("principles");
   t.after(cleanup);
@@ -35,6 +36,7 @@ const machine = (t) => {
   const client = (path, home) => write(path, `#!/bin/sh
 echo "$(basename "$0") $* in $(basename "$PWD")" >> '${at("calls")}'
 test "$1" = --version && echo "client 9.8.7" && exit
+test "$1" = app-server && while read -r line; do case "$line" in *hooks/list*) cat "${home}/hooks"; echo;; esac; done && exit
 cat "${home}/plugins"\n`, 0o755);
   client(at("bin/claude"), "${CLAUDE_CONFIG_DIR:-$HOME/.claude}");
   client(at("bin/codex"), "${CODEX_HOME:-$HOME/.codex}");
@@ -47,14 +49,19 @@ where, preset = sys.argv[2], sys.argv[4]
 open('${at("asked")}', 'a').write(f'${home} {preset} {os.path.basename(where)}\\n')
 if preset == '${preset}': sys.exit('${why}')
 print('{"interfaceVersion": 1, "split": [{"name": "laws/' + preset + '.md"}]}')\n`);
-  const install = (home, { codex = false, enabled = true } = {}) => (list(home, codex, enabled), refuse(home, "none", ""));
+  const trust = (home, ...hooks) => write(at(home, "hooks"), JSON.stringify({ id: 2, result: { data: [{ hooks }] } }));
+  const install = (home, { codex = false, enabled = true } = {}) => {
+    list(home, codex, enabled);
+    if (codex) trust(home, principlesHook);
+    refuse(home, "none", "");
+  };
   const read = (name) => existsSync(at(name)) ? readFileSync(at(name), "utf8").split("\n").filter(Boolean) : [];
   process.env.PATH = `${at("bin")}:${PATH}`;
   process.env.T3CODE_HOME = at("t3");
   return {
-    at, client, dir, install, refuse, repo, write, shop: repo("shop"),
+    at, client, dir, install, refuse, repo, trust, write, shop: repo("shop"),
     t3: (providerInstances) => write(at("t3/userdata/settings.json"), JSON.stringify({ providerInstances })),
-    asked: () => read("asked"), calls: () => read("calls"),
+    asked: () => read("asked"), calls: () => read("calls").filter((call) => !call.includes("app-server")),
   };
 };
 
@@ -164,6 +171,20 @@ test("a refusal names the profile, the preset and the repository, and python3 is
   assert.equal((await presetsIn(shop, sessions())).note, null);
   commands.on = (file) => file === "python3" ? Object.assign(refused(), { code: "ENOENT" }) : undefined;
   await assert.rejects(presetsIn(shop, sessions()), /On the instance codex, Engineering Principles needs python3, which is not on the PATH/);
+});
+
+test("a plugin whose hooks Codex leaves out would give no laws, so it stops the run and the reason says what to do", async (t) => {
+  const { install, shop, trust } = machine(t);
+  install(".codex", { codex: true });
+  const other = { eventName: "stop", enabled: true, isManaged: false, trustStatus: "untrusted", pluginId: "cards@o" };
+  trust(".codex", principlesHook, other);
+  assert.match((await presetsIn(shop, sessions())).said, /accepts coder/);
+  trust(".codex", { ...principlesHook, isManaged: true, trustStatus: "managed" });
+  assert.match((await presetsIn(shop, sessions())).said, /accepts coder/);
+  for (const hooks of [[principlesHook, { ...principlesHook, trustStatus: "modified" }], [{ ...principlesHook, trustStatus: "untrusted" }], [{ ...principlesHook, enabled: false }], [other], []]) {
+    trust(".codex", ...hooks);
+    await assert.rejects(presetsIn(shop, sessions()), /^Error: On the instance codex, Codex leaves out the hooks of Engineering Principles, .* trust them in \/hooks$/);
+  }
 });
 
 test("a plugin that answers in another format is named with its instance and what to update", async (t) => {

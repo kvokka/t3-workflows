@@ -75,6 +75,14 @@ test("a hook that is missing, not trusted, turned off, for some tools alone or w
   await assert.rejects(checkReader("codex", "codex-coder", dir), /The instance codex-coder has no Codex/);
 });
 
+test("a Codex that T3 installed itself is asked where the instance names a program that is not there", async () => {
+  const tools = join(process.env.HOME, ".t3/tools/codex");
+  codex(join(tools, "1.2.3/bin/codex"), [readOnlyHook]);
+  writeFileSync(join(tools, "active.json"), '{"version":"1.2.3"}');
+  instance({ binaryPath: join(dir, "absent/codex"), setupMode: "managed" });
+  await checkReader("codex", "codex-coder", dir);
+});
+
 test("only the instances that the reading roles of a workflow run on are asked", async () => {
   commands.hooks = [];
   const settings = (text) => settingsFrom(text, "settings.toml");

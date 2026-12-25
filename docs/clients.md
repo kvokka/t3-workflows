@@ -84,6 +84,9 @@ in every repository it can work in, and stops if the plugin refuses one.
 4. [Check a project](connect.md#check-the-project). The line `platform laws` says
    `Engineering Principles accepts coder and utility`.
 
+After each update of the plugin, Codex leaves its hooks out until you trust them again. Its sessions would then work
+without laws, so the project check fails and each run stops with the name of the instance.
+
 A run looks for the plugin in the profile of each provider instance that its roles use. It starts `claude plugin list` or
 `codex plugin list` with the program, the home directory, and the variables from the settings of the instance in T3. For Claude Code it
 adds `--settings` and `--plugin-dir` from the launch arguments.

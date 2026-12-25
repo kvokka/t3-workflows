@@ -72,6 +72,12 @@ const managedCodex = async () => {
   const source = await readFile(t3Path("tools/codex/active.json"), "utf8").catch(optional);
   return source && t3Path("tools/codex", JSON.parse(source).version, "bin/codex");
 };
+// What the client of a `profile` (`profileOf`) gives to `ask(program)`: an answer with a `code`, as of `call`.
+export const askClient = async ({ file, managed }, ask) => {
+  const answer = await ask(file);
+  const other = answer.code === "ENOENT" && managed && await managedCodex();
+  return other ? ask(other) : answer;
+};
 
 // How to ask the client of an instance. T3 hands a session the environment of its instance. A value that is kept as a
 // secret is not in the settings, and an inherited one of that name must not stand in for it.
@@ -98,16 +104,14 @@ export const profileOf = (client, instance, own = {}) => {
     args, env, hidden: hidden.filter((value) => value.trim()).sort((a, b) => b.length - a.length), managed: config("setupMode") === "managed" };
 };
 
+// The plugin, whatever the marketplace it came from.
+export const isPrinciples = (id) => Boolean(id?.startsWith("engineering-principles@"));
 // The folder of the plugin as a session of the instance in `cwd` has it, since a project can turn a plugin off. Null
 // where it has none. A client that does not answer says nothing about its plugins, so that is an error.
 export const pluginIn = async (client, instance, cwd, instances) => {
-  const { file, args, env, hidden, managed } = profileOf(client, instance, instances[instance]);
-  const ask = (program) => call(program, [...args, "plugin", "list", "--json", ...CLIENTS[client].quick], { cwd, env });
-  let answer = await ask(file);
-  if (answer.code === "ENOENT" && managed) {
-    const other = await managedCodex();
-    if (other) answer = await ask(other);
-  }
+  const profile = profileOf(client, instance, instances[instance]);
+  const { file, args, env, hidden } = profile;
+  const answer = await askClient(profile, (program) => call(program, [...args, "plugin", "list", "--json", ...CLIENTS[client].quick], { cwd, env }));
   if (answer.code === "ENOENT") return null;
   // Nothing the settings gave the client may show in what it says.
   const shown = (text) => hidden.reduce((all, value) => all.replaceAll(value, "[withheld]"), text);
@@ -121,7 +125,7 @@ export const pluginIn = async (client, instance, cwd, instances) => {
   } catch {
     await failed("`plugin list --json` gave another answer than expected");
   }
-  const found = plugins.find(({ id, enabled }) => id?.startsWith("engineering-principles@") && enabled);
+  const found = plugins.find(({ id, enabled }) => isPrinciples(id) && enabled);
   if (found && !found.root) await failed("it names no folder for Engineering Principles");
   return found?.root ?? null;
 };
