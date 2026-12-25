@@ -124,19 +124,19 @@ const unseen = (issues, begun, found) => {
   return numbers;
 };
 // Asks which of these numbers belong to something else than an issue: gives one query after the other, takes the data of each
-// answer, and returns those numbers. GitHub finds a pull request also by the address of an issue. A discussion has no such
-// address, so the list of them is read back to the first number in question.
+// answer, and returns those numbers. Asked for the address of an issue, GitHub calls a pull request an issue too. A
+// discussion has no address that it takes, so the list of them is read back to the first number in question.
 const AT_ONCE = 100;
 export const othersBefore = function* (issues, begun, first) {
   const { found } = begun ? begunAt(issues, begun, first) : {};
   const left = new Set(found ? unseen(issues, begun, found) : []);
   const others = [];
   const take = (numbers) => { for (const n of numbers) if (left.delete(n)) others.push(n); };
-  const site = found?.url.slice(0, found.url.lastIndexOf("/") + 1);
+  const pulls = found?.url.replace(/\/issues\/\d+$/, "/pull/");
   const numbers = [...left];
   for (let i = 0; i < numbers.length; i += AT_ONCE) {
     const some = numbers.slice(i, i + AT_ONCE);
-    const at = yield `query { ${some.map((n) => `n${n}: resource(url: ${JSON.stringify(site + n)}) { __typename }`).join(" ")} }`;
+    const at = yield `query { ${some.map((n) => `n${n}: resource(url: ${JSON.stringify(pulls + n)}) { __typename }`).join(" ")} }`;
     take(some.filter((n) => at[`n${n}`]?.__typename === "PullRequest"));
   }
   for (let cursor; left.size; ) {

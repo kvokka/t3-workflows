@@ -126,8 +126,10 @@ export const fakeGitHub = (url) => {
     }
     // Which kind of thing has each number, and the discussions, the newest first and at most 100 to a page.
     if (/\bn\d+: resource\(/.test(query)) return { data: Object.fromEntries(Array.from(query.matchAll(/(n\d+): resource\(url: "([^"]+)"\)/g), ([, name, address]) => {
-      const type = hub.issues.has(address) ? "Issue" : hub.pulls.some((p) => p.url === address.replace("/issues/", "/pull/")) ? "PullRequest" : null;
-      return [name, type && { __typename: type }];
+      // By the address of an issue GitHub calls a pull request an issue too, and an issue has no address of a pull request.
+      const pull = hub.pulls.some((p) => p.url === address.replace("/issues/", "/pull/"));
+      const type = address.includes("/issues/") ? (pull || hub.issues.has(address)) && "Issue" : pull && "PullRequest";
+      return [name, type ? { __typename: type } : null];
     })) };
     if (query.includes("discussions(first:")) {
       const from = Number(/after: "(\d+)"/.exec(query)?.[1] ?? 0);
