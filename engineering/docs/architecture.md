@@ -112,7 +112,13 @@ A pool of T3 can't replace these reservations. It frees its slot when a run paus
 `flock` on the checkout, because a command can continue after its worker has stopped.
 
 A worktree that a workflow creates has a `t3-workflow` file in its private Git directory with the creator and path.
-A run removes a worktree or stashes its changes after it has read that proof.
+Before a run changes such a worktree or starts a session that writes there, it reads that proof. The child of a run gets
+the name of the creator as `lender` and checks the same proof. A worktree that a person lent has no such file, and the run
+checks its branch alone.
+
+The short id of a program, and with it the tag, can occur twice. `reportsTo` in `program/issue.mjs` compares the issue of
+a command, its parent, and the parent of that one with the issue in the store. A run gets the tag once it has passed the
+same comparison.
 
 ### Worktrees of one repository
 
@@ -130,10 +136,14 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 | --- | --- |
 | Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue |
 | Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
-| Issue whose creation lost its reply | Its text has the random word that the store got before the creation, and nobody edited it since. The run removes the word with its first edit. |
+| Issue whose creation lost its reply | No older issue began with the random word that the store got before the creation. GitHub keeps the text of the creation in the history of an edited issue. The run removes the word with its first edit and leaves what people changed. |
 
-An issue can have the marker and none of these proofs, as a copy or after the loss of the store. `pendingIssue` then
-refuses to choose. The run leaves the issues alone, and its error names them for a person to check.
+Nobody can know the word before the issue appears, so each copy has a higher number. Beside the word, the store keeps the
+highest number from before the creation. The run reads the first text of edited issues with a higher number alone.
+
+An issue can have the marker and none of these proofs, as a copy or after the loss of the store. GitHub can also have lost
+the first text, when somebody deleted it from the history. `pendingIssue` then refuses to choose. The run leaves the issues
+alone, and its error names them for a person to check.
 
 `comment`, `subIssue`, and the other functions that write take the id of the run. They sign with the key from the settings
 of that run, which the store keeps until its end.
@@ -144,9 +154,10 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
 
 1. The session works in a detached worktree at the commit it judges, under `scratch/reading/` in the files of the run. The
    checkout can move on, and no branch gets an edit made in the copy. The reason of the worktree's lock contains its path and a
-   random word. The file `t3-workflow` in Git's registration has the same word. The store has the path, the word, and the
-   repository from before the copy exists. By these, `git/snapshot.mjs` removes this copy alone, also after an interruption.
-   A worktree or folder of others at that place stays, and so does a copy that somebody moved.
+   random word. The file `t3-workflow` in Git's registration has the same word and the identity of the folder. The store has
+   the path, the word, and the repository from before the copy exists. By these, `git/snapshot.mjs` removes this copy alone,
+   also after an interruption. A worktree or folder of others at that place stays, and so does a copy that somebody moved.
+   Git writes the new place into the registration, where the run finds it also without the drive.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
@@ -194,7 +205,7 @@ workflows never delete a value marked *stays*.
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
-| `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, from before its creation | Until the store has the issue |
+| `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue and the number of the newest issue, from before its creation | Until the store has the issue |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |
@@ -223,8 +234,10 @@ for a continuation. [Follow a run](../../docs/follow.md) lists these places for 
 
 `scratch/` holds long briefs, revision files, and copies of a commit. `engine/scratch.mjs` records each of them in the
 store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
-Whatever others put there stays, also in the place of something the run made. For this purpose, the record of a file has
-the digest of its content, and a folder contains a file with a random word from its record.
+Whatever others put there stays, also in the place of something the run made. For this purpose, the record has the identity
+of the file or folder: its inode number and the time of its creation. A file also has the digest of its content, so an edit
+by a person stays as well. If the server stops before the record has the identity, the clean-up leaves the file, which has
+no text yet. The server's log lists what the clean-up left.
 
 The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and
 their helpers have stopped.

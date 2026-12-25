@@ -37,8 +37,9 @@ To start an epic or a program, trusted users must also have written the title an
 also one that a trusted user corrected later. Otherwise the reply says who wrote in the text, and the run doesn't start. Copy such a request into an issue of your own after you read it.
 
 A command can wait between its steps, such as when GitHub fails to answer. Right before the workflow starts, stops, or
-resumes something, it reads the list and the comment again. If you took the writer off the list meanwhile, the
-command does nothing further. Before each step toward a new run it checks the writers of the issue again as well, unless
+resumes something, and before it reacts or answers on the issue, it reads the list and the comment again. If you took the
+writer off the list meanwhile, the command does nothing further. The report of what it had already done still
+appears. Before each step toward a new run it checks the writers of the issue again as well, unless
 your comment gives the task. The reply says whether the old
 epic has ended by then. Give the task yourself in that case: `/t3 resume {"task": "…"}` for an epic, or `"goal"` for a program.
 
@@ -47,8 +48,17 @@ in another issue has no effect. Neither has the key that you give a run in T3. Y
 edit the text of an issue that a run opened. Keep the two hidden lines `<!-- proof … -->` and `<!-- t3 … -->`, since a new
 server needs them.
 
-Before a run opens an issue, it looks for one with its marker. If it finds one without proof that a run opened it, the run
-pauses. The error starts with `This T3 server cannot prove which issue a run made` and gives the addresses.
+A command finds a program by the issue that this server keeps for it. Write it there, on the issue of a milestone, or on the
+issue of a member. If you detach an issue from its milestone or its program, a command there has no effect on the
+program. If another program on this server has the same ID, `/t3 resume` starts nothing and says so.
+
+### Check an issue without proof
+
+Before a run opens an issue, it looks for one from an earlier attempt. GitHub keeps the first text of each issue, and by
+that text the run finds its own, also after you rewrote it. If the search has no clear result, the run pauses with an
+error that gives the addresses to check.
+
+`This T3 server cannot prove which issue a run made` means that an issue has the marker of the run and no proof.
 
 1. Open each issue and choose **Edit**. The line stands at the end of the text, sometimes below one that starts with
    `<!-- begun`.
@@ -56,6 +66,13 @@ pauses. The error starts with `This T3 server cannot prove which issue a run mad
    [the key](connect-commands.md#keep-a-signed-and-sealed-copy) of that server in its settings.
 3. Resume the run with `t3 workflow resume <run>`. A run keeps the settings from its start, so after a change of the
    key start a new one.
+
+`This T3 server cannot tell whether a run made` means that somebody deleted the first text from the history of an edited
+issue.
+
+1. Open the issue. If a run opened it, delete it or keep it as a note of your own.
+2. Run the command from the error. It starts with `t3 workflow store delete`. The run then opens a new issue.
+3. Resume the run with `t3 workflow resume <run>`.
 
 ## Resume a run
 
