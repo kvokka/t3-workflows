@@ -95,6 +95,10 @@ echo "Sign in as octocat with the password demo"
   `STAND_STATE`. Reuse what the first start created.
 - **Leave the worktrees clean.** Write to `STAND_STATE`, to `STAND_EVIDENCE` or to a path Git ignores.
 
+QA opens a web page in the browser of T3 on the server. When QA reports a browser that fails to start, set that browser up as
+T3's guide on [remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) says. A container
+often needs `T3CODE_SERVER_BROWSER_SANDBOX=0` in the environment of the server.
+
 When `stack-up` fails, the program stops the stand and starts a review loop in the platform repository. That loop
 writes a test that reproduces the failure, then repairs the cause. The program starts the stand once more from the
 repaired commit. If that start fails too, it [builds the milestone again](program.md#check-a-milestone).
