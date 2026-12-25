@@ -1,0 +1,259 @@
+---
+type: Guide
+title: Follow a run
+description: Start a run, answer its questions, act on its state and find the work it leaves.
+tags: [runs, questions, cancel, storage, limits]
+---
+
+# Follow a run
+
+Use this guide for every workflow. The pages about [review loops](review-loop.md), [epics](epic.md), and
+[programs](program.md) explain what each does and list its input. You can also start and stop runs from
+[a GitHub issue](commands.md).
+
+## Start a run
+
+Run these steps on the T3 server, in the main checkout of a [connected project](connect.md).
+
+1. Write the task to a file outside the checkout. A new file inside it makes a review loop refuse to start.
+
+2. Create a key for the run and keep it.
+
+   ```sh
+   key=$(node -p 'crypto.randomUUID()') && echo "$key"
+   ```
+
+3. Start the workflow with its input as JSON.
+
+   ```sh
+   t3 workflow start review-loop --key "$key" \
+     --input "$(jq -n --arg project "$PWD" --rawfile task ../task.md '{$project, $task}')"
+   ```
+
+   T3 prints the ID of the run, its state and its title:
+
+   ```text
+   dbc2cdcb3c64b7a919b3298a0921d371  running    review-loop  review-loop c0d3375e-c0a1-449f-8562-880cd548b098
+   ```
+
+If the reply gets lost, repeat the command with the same key and input. T3 returns the first run instead
+of starting a second one. Create a new key for every other run.
+
+In a T3 session, add the thread to the input: `--arg thread "$T3CODE_THREAD_ID"` and `$thread`. T3 then keeps
+[the reports](#read-the-reports) under that thread.
+
+T3 refuses an input without a required field or with a field the workflow doesn't know. Look for the field in the error.
+
+## Look at runs
+
+Open **Workflows** in T3. **Needs you** lists the questions. **All runs** shows the steps of each run and the thread of
+each session. In a terminal, use these commands:
+
+| To see | Run |
+| --- | --- |
+| The latest runs | `t3 workflow list` |
+| One run with its steps | `t3 workflow show <run>` |
+| Results of the steps and more fields | `t3 workflow show <run> --json` |
+| Questions that wait for you | `t3 workflow questions` |
+| An epic and its loops | `t3 workflow list --tag epic/<id>` |
+| The runs of a program | `t3 workflow list --tag program-<id>` |
+| The build of milestone 3 with its loops | `t3 workflow list --tag m3`, or `m3.2` for its second attempt |
+| Runs that a thread started | `t3 workflow list --subject <thread>` |
+
+`<id>` stands for the first eight characters of a run ID: of the epic, or of the program's first run.
+
+While a script runs for minutes, T3 adds what it prints once a minute as `<step>/out-<n>`.
+
+## States
+
+| State | Meaning | What to do |
+| --- | --- | --- |
+| `running` | The run works | Wait |
+| `waiting` | The run needs your answer, or a run it started still works | Look for a [question](#answer-a-question) |
+| `paused` | A step failed. `t3 workflow show <run>` names it and its error | Fix the cause, then run `t3 workflow resume <run>`. T3 also repeats the step by itself, three times: after 5, 20, and 80 minutes |
+| `completed` | A review loop passed, a milestone ended, or an epic finished. Read the [result](#read-the-reports) of an epic: it can say `failed` | Merge, or go on from the result |
+| `stopped` | The run ended before it reached its goal. The list shows the reason | See the next table |
+| `cancelled` | Somebody [cancelled](#cancel-a-run) it. It can't resume | Start a new run that goes on with the work |
+
+Never cancel a paused run to make it go on. Resume it.
+
+| What you see | Cause | What to do |
+| --- | --- | --- |
+| `<checkout> has 1 uncommitted paths: commit or stash them first.` | A review loop needs a clean checkout | Commit or stash, then start again with a new key |
+| `<checkout> belongs to run <run> (waiting)` | Another run works in this checkout | Let that run end, or use another worktree |
+| `not passed: CI limit reached`, `review limit reached`, or `no progress` | The loop used up its limit or failed twice in the same way | [Continue the loop](review-loop.md#continue-a-run) |
+| An epic ended `failed`, `stopped` or `cancelled` | The result or the reason names it | [Go on after an epic](epic.md#go-on-after-an-epic) |
+| `The run's limit of milestones is reached.` | The program reached `milestones` from its input | [Go on with the program](program.md#go-on-with-a-program) |
+| `"retired": true` in the JSON output, or `No workflow named program@61 is registered.` | The server restarted with a newer version of the workflow. This run can never go on | Start a new run that goes on with the work. Cancel a retired review loop first |
+
+## Answer a question
+
+A question tells you what to decide, why, and what each choice does. The run and the runs that started it wait
+for your answer without a deadline.
+
+1. List the open questions. Each entry gives the run, the name of the question, and its text.
+
+   ```sh
+   t3 workflow questions
+   ```
+
+2. Answer in T3, or send the choice from a terminal. Some choices need a reason.
+
+   ```sh
+   t3 workflow signal --run <run> --wait <name> '{"choice":"answer","reason":"Use CSV with a header."}'
+   ```
+
+   T3 answers `Delivered.`
+
+To leave a question unanswered, withdraw it: `t3 workflow withdraw --run <run> --wait <name>`.
+
+| Question | Its name | After you withdraw it |
+| --- | --- | --- |
+| The coder of a loop needs a decision | `owner-coder-<round>` | The next coder decides and reports the choice |
+| An architect needs a decision | `owner-<n>` in an epic, `owner-milestone-<n>` in a program | The architect decides and reports the choice |
+| A plan needs approval, or the architect and the reviewers disagree | `owner-<n>` in an epic, `owner-plan-<n>` in a program | The run builds the plan |
+| Loops of an epic failed | `owner-<n>` | The epic goes on with the work so far |
+| A milestone waits for your decision | `owner-merge-<n>` | The program ends without the merge |
+| A session failed or gave no result | `<step>/stuck-<n>` | The run stops |
+
+A question on a GitHub issue links to T3. A comment there answers nothing.
+
+### A session failed
+
+The question has the failure as its title, such as `Start failed` or `Session stopped`. Read the details in T3.
+After a confirmed interruption the session starts once more without a question.
+
+1. Open the thread of the failed step and check that it no longer works. A second session in the same checkout
+   can damage the work of the first.
+2. Fix the cause, such as a provider without a valid sign-in.
+3. Answer `again`. For the title `Result missing or invalid` the same thread submits its result
+   once more. In every other case a new session goes on with the work.
+
+## Read the reports
+
+Reports never enter your chat. T3 keeps the reports of a run with a `thread` in its store, and the result of
+every review loop and epic beside them.
+
+```sh
+t3 workflow store list "notifications/<thread>/"
+t3 workflow store list "run-results/<run>"
+```
+
+## Cancel a run
+
+Cancel the run that started the others. Its reason goes into the reports.
+
+```sh
+t3 workflow cancel <run> --reason "Wrong task"
+```
+
+T3 ends the sessions and every run it started. Leave the checkouts alone until the step `onEnd` of the run
+says `completed`.
+
+| Cancelled | What remains |
+| --- | --- |
+| Review loop | All its commits and uncommitted changes in the checkout |
+| Epic | The branches `epic/<id>` and the pull requests. The epic closes the issues it made for its repositories as not planned |
+| Program | All merged milestones and the branch of the current one. The program stops its stand |
+
+When you cancel the build of a milestone alone, its program ends too.
+
+## Find the work
+
+The paths in this section start in T3's data directory: the value of `T3CODE_HOME`, or `.t3` in your home directory.
+
+### Branches
+
+| Work | Branch | Checkout |
+| --- | --- | --- |
+| Review loop | The branch you started it on | The checkout you started it in |
+| Epic | `epic/<id>` in the platform and in each repository it works with | `worktrees/<repository>/epic-<id>` |
+| Program | `program/<id>` in every repository | `worktrees/<repository>/program-<id>` |
+| Milestone of a program with one repository | `milestone/<id>-m<n>`, with `-2` for the second attempt | The worktree of the program |
+| Before and after pictures | `shots/<branch>/<run>` on GitHub | None |
+| Evidence of QA | `qa/<id>/m<n>-<k>` on GitHub, in the platform repository | None |
+
+When a run takes over an interrupted checkout, uncommitted work goes to a stash named `left on <branch>`. Apply it
+with `git stash apply --index <stash>`.
+
+Leave a checkout alone while its run still works, waits, or pauses. Other runs have to wait for its end too.
+A passed epic with ready pull requests removes the worktrees it created. All other worktrees remain.
+
+### Files
+
+| Path under `workflow-files/<run>/` | Content |
+| --- | --- |
+| `ci/ci-<round>-<random>/ci.log` | Full CI of a round in a review loop |
+| `ci/checks-<round>-<random>/check-<n>.log` | Checks that the coder requested |
+| `ci/<repository>/ci-final-<random>/ci.log` | Final CI of an epic or a program |
+| `comparison/<round>/` | [Before and after pictures](review-loop.md#before-and-after) |
+| `stand-<STAND_ID>/`, `state/<STAND_ID>/`, `evidence-<STAND_ID>/` | Output, state and evidence of a [stand](stand.md#find-output-and-evidence) |
+| `scratch/` | Long briefs and other temporary files. They go when the run ends |
+
+No workflow removes the other files. Delete the folder of a run once nothing continues from it.
+
+### Store
+
+List a prefix with `t3 workflow store list <prefix>`. Read these keys, but leave changes to the workflows.
+
+| Key | Content |
+| --- | --- |
+| `run-results/<run>` | Result of a review loop or an epic |
+| `notifications/<thread>/<run>/<step>` | Reports and copies of questions |
+| `review-loop/runs/<run>` | What another run needs to continue a loop |
+| `review-loop/hints/<hash>` | [Hints](review-loop.md#hints-between-runs) of a project |
+| `epic/<id>/board` | Requests between the repositories of an epic |
+| `epic/<run>/answers` | Your answers while the epic planned |
+| `program/<id>/` | Name, issue and unfinished steps of a program |
+| `inputs/<workflow>/<id>/<run> <issue>` | Input for `/t3 resume` |
+| `stands/<run>/<STAND_ID>` | A stand that still needs its stop |
+| `worktrees<path>` | Runs that reserve a checkout |
+
+The remaining prefixes hold data the workflows need to recover: `children/`, `cancellation/`, `ci-proof/`,
+`pulls/`, `comment-edits/`, `program-stops/`, `github-starts/`, `github-stops/` and `github-commands/`.
+
+## Issues and pull requests
+
+Give `issue` as a full address, such as `https://github.com/octocat/shop/issues/12`. `gh` works with the
+account that ran `gh auth login` on the server.
+
+- **Comments.** Each run marks its issues and comments with a hidden line. A repeated step finds them by that line and
+  skips what exists. Leave these comments unedited: a run ignores an edited one.
+- **Commits.** Every commit message of a session ends with `T3-Run: <workflow> <run>` and, for a run with an
+  issue, `Refs: <issue>`.
+- **Privacy.** Logs, local paths, and provider errors stay in T3. GitHub gets the kind of failure and a link to the run.
+- **Failures.** When GitHub refuses a required push, comment or pull request, the run pauses at that step. A resume
+  adds what still lacks. Without support for statuses or issue types in the repository, the run skips them.
+
+## Limits
+
+| Session or script | Time | Then |
+| --- | --- | --- |
+| Coder | 2 hours | The run [asks you](#a-session-failed) |
+| Reviewer of a loop, architect, builder of an interface | 1 hour | The run asks you |
+| Reviewer of a plan | 30 minutes | The run goes on if another reviewer answered, else asks you |
+| Scout, reviewer of an interface | 30 minutes | The epic goes on and reports the gap |
+| Reviewer of a completed goal | 30 minutes | The program stops with draft pull requests |
+| QA | 1 hour | The milestone counts as not checked |
+| Summary | 20 minutes | The report goes out without it |
+| Full CI | [`CI_BUDGET_SECONDS`](connect.md) | CI counts as red |
+| Check that a coder requested | 1 hour | The next coder sees it as timed out |
+| Script of a stand or of a new worktree | 1 hour | See [the limits of a stand](stand.md#limits). A failed worktree script pauses the run |
+
+A session that ends its turn without a result gets a reminder after 30 minutes in a review loop and
+after 10 minutes elsewhere.
+
+| Count | Most | Set it with |
+| --- | --- | --- |
+| Full CI runs of a loop | 15 | `ciCycles` |
+| Reviews of a loop | 3 | `reviews` |
+| Milestones from one start of a program | 10 | `milestones` |
+| Reviews of a plan | 2 | |
+| Turns of an epic's architect for a plan | 4, or 6 with plan reviews | |
+| Turns of a program's architect for a milestone | 3, or 5 with plan reviews | |
+| Rounds in which an epic settles open requests | 3 | |
+| New builds of a milestone after its stand | 2 | |
+| Milestones on the issue of a program | 100, the limit of GitHub for sub-issues | |
+| Sessions of review loops on one server | 4 at a time | |
+| CI runs on one server | 2 at a time | |
+| Scouts, plan reviewers, or builders of interfaces in one epic | 4 at a time | |

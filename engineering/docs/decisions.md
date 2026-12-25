@@ -1,52 +1,230 @@
-# Before reviewing or changing workflows and project-bootstrap
+---
+type: Reference
+title: Decisions
+description: Look up what the owner decided about the workflows, why it holds, and what would reopen it, before you propose a change.
+tags: [decisions, review, architecture]
+---
 
-Read the applicable entries first: the owner's decisions, then the engineering findings and their evidence.
+# Decisions
 
-## Owner decisions
+Read the entries of your area before you change or review a workflow.
 
-The owner chose each of these and gave the reason. A review takes them as given: it proposes neither the
-removal nor the rejected alternative, and asks no question the reason already answers. Only the condition
-in the row or the owner's word reopens one. When the owner explains a behaviour or chooses an option,
-add the row here and the reason in the README of the part it concerns, in the same change.
+## Decisions by the owner
 
-| Decision | What stays and why | Reopen when |
-|---|---|---|
-| Required reading | Engineering Principles checks direct edits so that rules delivered at session start count toward the project's reading requirements. | The hooks cannot verify delivery for a required file. |
-| Sessions | Protect the prompt cache and keep each session's context small. A session that waits longer than its provider keeps the cache pays for its whole context again. Claude drops the cache after 5 minutes. The price of a Codex coder doubles above 272k tokens of context. A fresh session with a short brief costs less than either and starts compact. Continuing one thread through CI or another long wait is rejected as the more expensive option. | A provider keeps the cache through a full CI run and charges the same for a long context. |
-| Coder | A new coder session follows every CI cycle, by design. Full CI outlasts the cache, see Sessions. Returning the result to the same coder thread is rejected. Code: review-loop.mjs. | As for Sessions. |
-| Seams | Every seam phase runs in a new session, see Sessions. Reusing a thread per repository is rejected. The default seam session is `SEAM` in the session defaults, Opus at high effort. `coder` in `epic.json` and `seam` in the input override it. Code: lib/epic-seams.mjs. | As for Sessions. |
-| Hints | Temporary hints stay. They are the agents' memory between runs, so that one mistake is not repeated run after run. The owner needs them. An empty store is no evidence against them. Code: lib/lessons.mjs. | Live runs show that sessions do not use the hints. |
-| Unconfirmed hints | An offer outlives its run and reaches other runs unconfirmed, for its 48 hours, 6 if transient. The memory must really reach the next run, and a confirmation by another session of the same run is rare. The hint stays untrusted data that the session checks before use. Removing a run's unconfirmed offers at its end, and showing a hint to other runs only once confirmed, are rejected. | Live runs show sessions misled by hints nobody confirmed. |
-| Hint lifetime | A confirmation in the hint's own run gives it 7 days, as one in another run does, for the same reason. Leaving it at 48 hours from the offer is rejected. | As for Unconfirmed hints. |
-| Hint scope | A hint reaches only the descendants of its commit, so a squash or a rebase ends it. Pull requests land as merge commits, which carry it. Dropping the ancestry check and relying on the file stamps is rejected. | Pull requests are squashed or rebased on merge. |
-| Answers wave | A loop that goes on for a neighbour's answer runs its whole round, with CI and review, even at an unchanged HEAD. The review is the only check that the coder took the answer into account. Passing such a loop without CI and review is rejected. Code: lib/epic-loops.mjs. | Another check of the answer exists. |
-| Summarizer | Outside an epic every run that added a report gets a summarizer. The summary goes into the notification and onto GitHub, and a coder's raw report must reach neither. Giving a standalone run's short report as it is is rejected. Code: lib/review-loop-end.mjs. | The owner asks for it. |
-| Commands | Commands on an issue keep their reservations, ordering and pauses. GitHub can deliver one comment twice, and a command is carried out once. Code: github-comment.mjs, lib/commands.mjs, lib/commands-start.mjs, lib/commands-resume.mjs. | GitHub guarantees a single delivery. |
-| Program issue | A program always works with an issue: the one it is given or one it opens. A mode without an issue is rejected. Code: program.mjs. | The owner asks for it. |
-| Continuation | Going on with a cancelled program plans the open milestone again, even when its build had passed. T3 cannot continue a workflow run. That is on T3's roadmap, and the owner wants no replacement written here. Code: lib/program-resume.mjs. | T3 ships continuing a run. |
-| Score | The review score stays. The owner reads it to see quickly where the work stands. Blocking findings decide a pass. The score has no part in it. Removing the score is not to be proposed. Prompt: reviewer.md. | The owner asks for it. |
-| Procedure | The loop's brief holds the procedure of a round, because a loop also runs in a project that was never bootstrapped. The templates of project-bootstrap hold the project's facts. Prompt: coder.md. | The owner asks for it. |
-| Coder profiles | The coder profiles hold the owner's choice for the sessions the workflows run on: the context limits of the `context-budget` plugin stay as they are. The reasons are there. | The owner asks for it. |
-| Profile changes | Check both coder profiles in the same change. The same operation can go through a shell on one provider and a native tool on the other. Verify the outcome through each route. | The workflows use only one provider or the owner changes the scope. |
-| Shared dependency caches | Sandboxed commands and workflow steps share dependency caches. The owner accepts reuse of agent-written packages so agents can prepare builds autonomously. The inner sandbox guards against accidental changes to the container's tools and settings. Cargo publishing credentials stay with the workflow outside nono. | Untrusted code enters the environment or cache sharing disrupts builds. |
-| Language | What the owner reads is in the owner's language, the rest in English. Agents work best in English. An instruction to write another language spreads to everything a session passes on and makes the work worse. The language is set once for the environment, not in one provider's settings. A language for a provider, a profile or a role is rejected, and so is asking every agent to write the owner's language. Prompts: question.md, submission.md. Code: lib/shell.mjs. | The owner asks for it. |
+👑 marks the choice of the owner. Take it as given in a review. Propose neither its removal nor an alternative that the
+entry rejects, and don't ask a question that its reason answers. The condition under **Reopen** or a word of the owner
+reopens it. Where an entry has no condition, ask the owner. 🧩 marks a reason that an agent supplied.
+
+Record a new decision here in the change that applies it.
+
+### Settings and defaults
+
+👑 The workflows run on their own defaults. One declarative settings file can change them, and nobody has to write it.
+
+A new user needs T3 and nothing from another machine. With every choice of a person in one file, a tool can supply it
+whole. Time limits, prompts, and schemas stay in the code.
+
+- **Place:** [src/settings/file.mjs](../../workflows/src/settings/file.mjs), described in
+  [Settings](../../docs/settings.md).
+
+### Default instances
+
+👑 The defaults use `claudeAgent` and `codex`, the provider instances that T3 brings along. The settings can replace them
+with other instances.
+
+🧩 Any other name would fail on a new T3 server. Profiles, with their context limits, sandboxes, and caches, belong to
+the person who configures T3.
+
+- **Place:** [src/settings/roles.mjs](../../workflows/src/settings/roles.mjs).
+
+### Default models
+
+👑 The defaults use the short names `opus` and `sonnet` for Claude.
+
+T3 resolves these names to the current release through its model catalog. The catalog has no such names for Codex. The
+defaults for Codex give an exact release and need an edit for a new one.
+
+- **Place:** [src/settings/roles.mjs](../../workflows/src/settings/roles.mjs).
+
+### Trusted people
+
+👑 An agent sees the text of trusted people alone from GitHub, and they alone give `/t3` commands. The project's
+`engineering/trusted-users.toml` on the default branch lists them. A project without that file uses the personal list of
+the person who runs the workflows. Without either list, trust nobody.
+
+This departs from the law that trusts nobody without a project list. The owner approved the exception. Keep the account
+that the agents write with out of the lists. 🧩 Otherwise a text by one agent could command another.
+
+- **Place:** [src/github/trust.mjs](../../workflows/src/github/trust.mjs).
+
+### Commands on issues
+
+👑 The `/t3` commands stay. The settings link each repository to one local checkout. A command reserves its
+issue, also through a pause. Of all commands on an issue, the newest counts, even when an older one arrives later.
+
+GitHub can deliver one comment twice, and a command must take effect once.
+
+- **Place:** [github-comment.mjs](../../workflows/github-comment.mjs) and
+  [src/commands/](../../workflows/src/commands/start.mjs), described in [Commands](../../docs/commands.md).
+- **Reopen:** GitHub guarantees that it delivers a comment once.
+
+### One home for each subject
+
+👑 Engineering Principles contains the rules of development and the setup of projects. This repository contains what
+belongs to the T3 workflows and leaves general rules out.
+
+A copied rule and its original drift apart. Leave a rule that the plugin gives a session out of the prompts, and link to
+the plugin where a reader needs it.
+
+### Language
+
+👑 Texts that the owner reads as an agent wrote them use the owner's language. Everything else uses English.
+
+Agents work best in English. An instruction to write another language spreads to everything a session passes on and
+lowers the quality of the work. The settings give the language once for all roles.
+
+- **Rejected:** a language per provider, profile, or role. Also a request to every agent to write the owner's language.
+- **Place:** `owner.language` in the settings, the slot `{{ownerLanguage}}`,
+  [question.md](../../workflows/prompts/shared/question.md), and
+  [submission.md](../../workflows/prompts/shared/submission.md).
+
+### Sessions
+
+👑 A session doesn't wait through a long step such as full CI. The work continues in a new session with a short brief.
+
+A session that waits longer than its provider keeps the prompt cache pays for its whole context again. Claude drops the
+cache after five minutes. The price of a Codex coder doubles past 272,000 tokens of context. A new session costs less
+than either and starts with a small context.
+
+- **Rejected:** one thread that continues through CI or another long wait.
+- **Reopen:** a provider keeps the cache through a full CI run and charges the same for a long context.
+
+### New coder in each round
+
+👑 A new coder session follows every CI cycle, for the reason under [Sessions](#sessions): the cache ends before full CI
+does.
+
+- **Rejected:** a return of the CI result to the same thread.
+- **Place:** [review-loop.mjs](../../workflows/review-loop.mjs).
+- **Reopen:** as for Sessions.
+
+### Interfaces between repositories
+
+👑 The role `seam` builds an interface between repositories. Each phase of that work gets a new session, for the reason
+under [Sessions](#sessions). The role defaults to `opus` at high effort, and the settings or the input can replace it.
+
+- **Rejected:** one thread per repository.
+- **Place:** [src/epic/seams.mjs](../../workflows/src/epic/seams.mjs).
+- **Reopen:** as for Sessions.
+
+### Hints
+
+👑 Temporary hints stay. They let one run warn the next, so that agents don't repeat a mistake run after run. The owner
+needs them. Keep them also when the store turns out empty.
+
+- **Place:** [src/hints/hints.mjs](../../workflows/src/hints/hints.mjs).
+- **Reopen:** live runs show that sessions ignore the hints.
+
+### Unconfirmed hints
+
+👑 Other runs receive an offered hint before anyone confirms it, also after its own run ended. It lasts 48 hours, or 6
+for a passing condition.
+
+The next run must get the warning, and sessions of the same run seldom confirm one. A session treats a hint as untrusted
+data and checks it before use.
+
+- **Rejected:** removal of unconfirmed offers at the end of a run. Also a rule that hides a hint from other runs until
+  someone confirms it.
+- **Reopen:** live runs show that unconfirmed hints mislead sessions.
+
+### Lifetime of a hint
+
+👑 A confirmation in the hint's own run gives it seven days, the same as one in another run, for the reason under
+[Unconfirmed hints](#unconfirmed-hints).
+
+- **Rejected:** 48 hours from the offer despite the confirmation.
+- **Reopen:** as for Unconfirmed hints.
+
+### Scope of a hint
+
+👑 A hint applies to descendants of its commit. A squash or a rebase ends it. Pull requests end in merge commits, which
+keep the ancestry.
+
+- **Rejected:** hashes of the cited files alone, without the check of ancestry.
+- **Reopen:** the owner merges pull requests by squash or rebase.
+
+### Answers between repositories
+
+👑 A loop that continues for a neighbour's answer runs its whole round, with CI and review, even at an unchanged commit.
+
+The review alone checks that the coder took the answer into account.
+
+- **Rejected:** a pass for such a loop without CI and review.
+- **Place:** `reconcile` in [src/epic/loops.mjs](../../workflows/src/epic/loops.mjs).
+- **Reopen:** another check of the answer exists.
+
+### Summaries
+
+👑 Outside an epic, every run that added a report gets a summary by a summarizer.
+
+The summary goes into the notice for the owner and onto GitHub. A coder's raw report must appear in neither.
+
+- **Rejected:** the short report of a standalone run in place of a summary.
+- **Place:** [src/loop/end.mjs](../../workflows/src/loop/end.mjs).
+
+### Score of a review
+
+👑 The score stays. The owner reads it to see at a glance where the work stands. Blocking findings decide a pass, and the
+score has no part in it.
+
+- **Place:** [reviewer.md](../../workflows/prompts/review-loop/reviewer.md).
+
+### Procedure of a round
+
+👑 The brief of a loop contains the procedure of a round. A project's own documents contain its facts.
+
+A loop also runs in a project that nobody prepared for it.
+
+- **Place:** [coder.md](../../workflows/prompts/review-loop/coder.md).
+
+### Issue of a program
+
+👑 A program always works with an issue: the one it gets or one it opens.
+
+- **Rejected:** a mode without an issue.
+- **Place:** [src/program/issue.mjs](../../workflows/src/program/issue.mjs).
+
+### Continuation of a program
+
+👑 A program that goes on after a cancellation plans the open milestone again, even when its build had passed.
+
+T3 can't continue a cancelled run. Its roadmap includes that ability. Don't write a replacement for it here.
+
+- **Place:** [src/program/resume.mjs](../../workflows/src/program/resume.mjs).
+- **Reopen:** T3 can continue a cancelled run.
 
 ## Engineering findings
 
-Reopen one only with a new failing case, a changed requirement or evidence that invalidates the reason.
-Cite it and update the entry. Fix new regressions. Unfinished work stays open.
+Agents checked these points. Reopen one with a new failing case, a changed goal, or evidence that disproves its reason.
+Cite it and update the entry.
 
-| Outcome | What was checked and why it stays | Reopen when |
-|---|---|---|
-| Trade-off | Dirty milestone. Keep the committed diff for drop or stop on the verified branch. Uncommitted changes block merge. A foreign checkout blocks publication too. | A comparison exposes unaccepted work or the owner changes the recovery choices. |
-| Trade-off | [Replacing claims with pool slots](https://github.com/kvokka/dotfiles/pull/184) loses ownership on pause. Crash replay also needs the command lock after worker death. | The scheduler holds both lifetimes through cleanup. |
-| Disproved | A locked registration proves checkout succeeded. A failed hook leaves the same lock. Require the creator mark before reuse. A switch can also fail after moving HEAD. Check the pending switch even at the accepted SHA. | Git provides durable proof of hook success. |
-| Trade-off | Bootstrap compares working inputs to the selected commit to catch local-only files. Launch reads committed files. A new base and a continuation select different member revisions. | Both operations need the same inputs and revision policy. |
-| Disproved | Pushing root first pins hosted CI. A queued job can read a later tip. Keep both SHAs as job inputs. | The host guarantees an immutable pair. |
-| Trade-off | Overview edits keep plan approval. All rule topics bind the build. The overview is informational. | The overview becomes normative. |
-| Trade-off | [Shared profiles](https://github.com/kvokka/dotfiles/pull/201) sent coder duties to reviewers. Scope instructions by role and provider in the brief. | Clients can scope those instructions to the same recipients, including native children. |
-| Disproved | [Full codec runs](https://github.com/kvokka/dotfiles/pull/196) alone missed invalid replies. Default decoding silently dropped premature replies and reviewer checks. Reject excess fields before journalling agent output in the test runtime and scheduler trial, and in the store of the test runtime, where T3 drops them unseen. Child inputs use the workflow payload codec. | T3 changes which schemas are closed or the test engine enforces the same boundaries itself. |
-| Trade-off | A queued CI command can succeed after waiting longer than its execution budget. Show total time including locks and use the command's timeout signal. Separate timers would need a start signal from inside the locked shell. | A scheduling decision needs queue time or the runner reports it directly. |
-| Trade-off | The stand has separate states for the owner's preview: none yet, so the preview may bring one up; none to be started, after the checks stopped it or found no `stack-up`; and the stand shown. Folding the first two lets a preview restart a stand the checks stopped on purpose. | The preview no longer starts a stand of its own. |
-| Trade-off | Tree checks that look repeated stay. `diff-<at>` and `preview-<at>` are separate steps that a pause can part, and only the preview needs a clean tree. `mergeOf` checks each tree again before its switch, since the switches before it ran hooks. The check after a switch is the only one after HEAD moved, and the one of `worktreeOf` the only one of a worktree that was set up before. | Git reports the tree's state with the command that moves it. |
-| Trade-off | Push and pull request of an epic and of a program share `delivery`, `pullRequest` and `setPulls` of lib/github.mjs. What is left differs: an epic pushes the reviewed commit root first with the root pinned, a program skips commits a merge already published and checks unread comments before marking ready. One function for both would take a flag per difference. | Both push the same commits in the same order. |
+### Checkouts and publication
+
+| Finding | Reason | Reopen when |
+| --- | --- | --- |
+| A pool of T3 can't replace the reservation of a checkout | The pool frees its slot when a run pauses. After the death of a worker, its command also needs the lock on the checkout, as [script-replay](../../tests/engine/script-replay.test.mjs) shows | The scheduler keeps both through cleanup |
+| A registered worktree doesn't prove its checkout | A failed `post-checkout` hook leaves the same locked registration. Require the creator's mark. A switch can also fail after it moved `HEAD`, so check for an unfinished switch even [at the accepted commit](../../tests/program/publish.test.mjs) | Git gives lasting proof that the hook passed |
+| Checks of a tree that look repeated stay | A pause can separate the steps `diff-<round>` and `preview-<round>`, and the preview alone needs a clean tree. `mergeOf` in [merge.mjs](../../workflows/src/program/merge.mjs) checks each tree before its switch, since hooks ran in the earlier ones. The check in `switchTo` of [worktrees.mjs](../../workflows/src/runs/worktrees.mjs) follows the move of `HEAD` | Git reports the state of the tree with the command that moves it |
+| A milestone with uncommitted changes can't merge | The owner still sees its committed diff and can drop it or stop. A checkout on another branch [blocks publication too](../../tests/program/preview.test.mjs) | A comparison shows work that nobody accepted, or the owner changes the choices |
+| A platform pushed first doesn't pin what hosted CI reads | A queued job can read a later commit. The order makes the commit available. A member's CI must still request the platform's commit by its hash | The host guarantees both commits as a pair |
+| Epics and programs deliver through separate code | They share `delivery`, `pullRequest`, and `setPulls` of [pulls.mjs](../../workflows/src/github/pulls.mjs). An epic pushes the reviewed commits with the platform first. After its merges, a program skips published commits and reads new comments before it marks pull requests as ready. One function would need a flag per difference | Both push the same commits in the same order |
+
+### Plans, sessions, and stands
+
+| Finding | Reason | Reopen when |
+| --- | --- | --- |
+| Laws, presets, and the map bind a build. Other documents don't | An edit of the platform's overview keeps the approval of a plan, and a [changed law ends it](../../tests/epic/result.test.mjs) | Another document sets rules |
+| Instructions for one role belong in its brief | Shared profiles sent the duties of a coder to reviewers. The brief adds the [part for a client](../../tests/loop/followup.test.mjs) to the coder alone | Clients can limit instructions to one role, native children included |
+| The codecs of T3 alone miss invalid replies | They drop unknown fields, so a premature reply or an extra field passed unseen. The [test runtime](../../tests/support/runtime.mjs) and the [trial](../../tests/trial/fakes.mjs) refuse such a reply before the journal gets it. The store of the test runtime does the same | T3 refuses unknown fields itself |
+| The time of a CI run includes the wait for locks | A queued command can pass after a longer time than its budget. The report shows the total, and the signal of `timeout` decides whether the command [reached its limit](../../tests/loop/ci.test.mjs) | A decision needs the time in the queue, or the runner reports it |
+| The preview for the owner has three states of a stand | No stand yet, so the preview may start one. None to start, after the checks stopped it or found no `stack-up`. The running stand. With the first two as one, a preview could restart a stand that the checks [stopped on purpose](../../tests/program/stand-owner.test.mjs) | The preview no longer starts a stand itself |

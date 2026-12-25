@@ -1,0 +1,125 @@
+---
+type: Guide
+title: Change a workflow
+description: Change steps, results, prompts, or stored data without breaking an unfinished run.
+tags: [workflows, steps, versions, prompts]
+---
+
+# Change a workflow
+
+A run can wait for days while you edit the code it continues with. Read the [owner's decisions](decisions.md) first and
+find the module in the [architecture](architecture.md). Tested with T3 Code 0.1.17.
+
+## Choose a place for the behaviour
+
+1. Look for a feature of T3 first. Then look for an existing step or session whose result can answer the need.
+2. Put routing, counting, deduplication, and expiry in code. Ask an agent for judgement.
+3. Put a value that a person chooses in the settings or the run's input. Keep time limits, prompts, and schemas in the
+   code.
+
+## Steps
+
+T3 stores the result of a step under its name. After a restart it runs the body of the workflow again and returns the
+stored results. The code between the steps runs once more after each pause and restart.
+
+- Create a step with `step` or `step.try` from `src/engine/step.mjs`. They store a result as indented text that a person
+  can read on the run's page. A direct `T3.step` shows one line of JSON.
+- Give each step a name that no other step of the run has. Include the round, repository, or attempt.
+- Read clocks, random values, files, Git, and services inside a step.
+- Derive each value between steps from the input and from stored results.
+- Put the field a reader needs first. T3 shows the start of a result in the row of its step.
+- Keep credentials and the output of `stack-up` out of results.
+- Run a script that takes minutes through `live`. It adds what the script prints to the run's page once a minute.
+
+| You need | Use | On failure |
+| --- | --- | --- |
+| A result that the run can't continue without | `step` | The run pauses. T3 tries again after 5, 20, and 80 minutes, or when someone resumes it |
+| A result whose failure the run handles or reports | `step.try` | The step returns `{ outcome: "failed", reason }` |
+
+## Retries
+
+A step can run twice when T3 stops between the effect and the record of its result.
+
+1. Add `retry: READ_RETRY` to a step that reads. T3 then makes one more attempt at once.
+2. Omit `retry` from a step that writes, starts a run, or cancels one.
+3. Before a write, look for the result of an earlier attempt. GitHub writes look for a marker, a branch, or a relation.
+4. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
+5. Start a child with `child` or `launch` from `src/runs/runs.mjs`. They reserve its key first.
+
+## Sessions
+
+- Start a session through `persist` or `oneShot` in `src/sessions/persist.mjs`, or through `attempt` in
+  `src/sessions/brief.mjs`. They add the preset and move a brief that exceeds T3's limit to a private file.
+- Take the model and preset from `sessionOf(settings, role)`. A new role needs its default in `src/settings/roles.mjs`
+  and a row in the [settings reference](../../docs/settings.md).
+- Set `writes: true` for a session that commits. The next step then verifies that its thread stopped.
+- Pass `returns` with a schema. T3 asks the same thread to correct a result that doesn't fit.
+- Start a new session after a long wait. The [decision on sessions](decisions.md#sessions) gives the reason.
+
+## Results and inputs
+
+A schema of T3 drops an unknown field without a message. The played T3 in the tests rejects it.
+
+1. Refuse an unknown key where a person writes the value, as `Choices` in `src/settings/run.mjs` does.
+2. Change a parent and its child together. The `parent` field of an input contains what a run hands to the child it
+   starts.
+3. Check limits and combinations before the first session. Use the key in the error.
+4. Update the input table in the workflow's guide in `docs/`.
+
+## Data that a later run reads
+
+These records can come from an earlier version. Keep old records readable, or convert them in the same change.
+
+| Record | Read by |
+| --- | --- |
+| Keys that [stay in the store](architecture.md#keys-in-the-store-of-t3) | `continue`, `/t3 resume`, and a program that goes on |
+| Markers such as `<!-- t3 program … -->` in issues and comments | Every later command and run on that issue |
+| The closing record of a milestone | Every later run of the program |
+| Branch names and stash messages | A run that takes over unfinished work |
+
+Add a field as optional. Test it with a record that lacks it.
+
+## Prompts
+
+- One of the first steps of a run stores the text of its prompts. An edit applies to later runs.
+- `{{name}}` marks a slot. The workflow passes its value to `fill`, which fails without a value.
+- `src/sessions/prompts.mjs` lists the slots that insert a rule from `prompts/shared/`. Add a rule there when more than
+  one prompt needs it.
+- State the task, the allowed actions, the evidence, and the result format. Engineering Principles gives a session its
+  laws, so leave them out. A round needs its procedure in the brief even [without the
+  plugin](decisions.md#procedure-of-a-round).
+- Use `{{ownerLanguage}}` for the fields that the owner reads. Ask for English in all others.
+- Don't assume a named subagent, skill, or tool. Give the instruction that applies when the client lacks it.
+
+## Public text
+
+Everyone with access to the repository can read its issues. Report the class of a failure and a link to the run with
+`publicStep` or `publicFailure`. Keep provider errors, log text, and local paths in T3. Publish
+the summary of a coder's report and leave the raw report in T3.
+
+## Versions and unfinished runs
+
+T3 runs each run on the `version` it started with. `src/engine/versions.mjs` holds the versions of all workflows.
+
+Raise the version when the change adds, renames, or reorders steps, or changes the schema of a stored result. Raise it
+for each workflow that uses the changed module. A changed message or a fix inside a step can keep the version.
+
+| Your action during an unfinished run | T3 |
+| --- | --- |
+| Edit a file and keep the version | Reloads the file. The unfinished run continues with the new code |
+| Edit a file and raise the version | Keeps the old code and logs `Some workflow definition changes were not taken`. It takes the new version when the last old run ends |
+| Raise the version and restart the server | Takes the new version and retires the old runs. They show `"retired": true` and never continue |
+
+T3 never calls `onEnd` of a retired run, even after you cancel it. Its children, stands, and checkouts wait for the run
+that continues the work. `/t3 resume` and a new run with the same `program` id clean them up first.
+
+Before you restart a server with a raised version, list its unfinished runs with `t3 workflow list --status running`.
+Repeat the command with `waiting` and `paused`. Let these runs end first.
+
+## Finish the change
+
+1. Write the test first for a defect, and see it fail. The [test guide](tests.md) shows where it belongs.
+2. Run the tests of the area with `mise run test 'tests/<area>/*.test.mjs'`.
+3. Run `mise run trial` after a change to child runs, cancellation, ownership, or restarts.
+4. Update the guide that describes the behaviour.
+5. Run `mise run check`. It reports the failures of all checks together.
