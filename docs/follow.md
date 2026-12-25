@@ -81,6 +81,7 @@ Never cancel a paused run to make it go on. Resume it.
 | --- | --- | --- |
 | `<checkout> has 1 uncommitted paths: commit or stash them first.` | A review loop needs a clean checkout | Commit or stash, then start again with a new key |
 | `<checkout> belongs to run <run> (waiting)` | Another run works in this checkout | Let that run end, or use another worktree |
+| A review runs for long, and its thread in T3 asks you to approve calls | In the profile of that Claude Code, the hook that permits reading didn't start. The review can't write meanwhile, and it ends after an hour | Read the error of the hook in the thread. Repair the profile, such as its shell or sandbox, cancel the run, and start again |
 | `not passed: CI limit reached`, `review limit reached`, or `no progress` | The loop used up its limit or failed twice in the same way | [Continue the loop](review-loop.md#continue-a-run) |
 | An epic ended `failed`, `stopped` or `cancelled` | The result or the reason names it | [Go on after an epic](epic.md#go-on-after-an-epic) |
 | `The run's limit of milestones is reached.` | The program reached `milestones` from its input | [Go on with the program](program.md#go-on-with-a-program) |
