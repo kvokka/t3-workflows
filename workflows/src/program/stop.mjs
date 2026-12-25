@@ -22,18 +22,22 @@ export const chainOf = (id, given, self) => Effect.gen(function* () {
   return handed ? given.first : self;
 });
 
+// The first run gives the program its id, and has its tag soon after. One with a tag is of the program that the tag names.
+export const untagged = (id) => findRun({ workflow: PROGRAM }, (r) => r.id.slice(0, 8) === id && !r.tags?.length);
+
 export const inTime = (run, boundary) =>
   !boundary || (!boundary.rejected.has(run.id) &&
     Date.parse(run.startedAt) < boundary.at + (run.id === boundary.marked ? 1000 : 0));
 
-export const programRuns = ({ id, started }, boundary) => Effect.gen(function* () {
-  const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
-  if (started ? !runs.some((r) => r.id === started) : !runs.length) {
-    // The first run gives the program its id, and its tag soon after. One with a tag is of the program that the tag names.
-    const first = yield* findRun({ workflow: PROGRAM }, (r) => started ? r.id === started : r.id.slice(0, 8) === id && !r.tags?.length);
+// The runs of the program `id` that a command on an issue is for. `known`: that the program of this T3 with that id reports to
+// the issue (`reportsTo`). Without it only the run `started` counts, which the issue names as started there, with its successors.
+export const programRuns = ({ id, started }, boundary, known) => Effect.gen(function* () {
+  const runs = known ? yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) }) : [];
+  if (started ? !runs.some((r) => r.id === started) : known && !runs.length) {
+    const first = yield* started ? findRun({ workflow: PROGRAM }, (r) => r.id === started) : untagged(id);
     if (first) runs.push(first);
   }
-  const next = yield* successors(id);
+  const next = (yield* successors(id)).filter((r) => known || r.chain === started);
   runs.push(...next);
   const chains = new Map(next.map((r) => [r.id, r.chain]));
   const chain = (r) => chains.get(r.id) ?? r.id;

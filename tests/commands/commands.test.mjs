@@ -141,7 +141,8 @@ test("the issue of a program starts no second program or epic, and a stop with n
 });
 
 test("the first run can still be untagged when the next command arrives", async () => {
-  scene(issueOf(), [run("program", "a1b2c3d4ee")]);
+  // It opened its issue already, and the record of the program has no address yet.
+  scene(issueOf(), [run("program", "a1b2c3d4ee")], { homes: { a1b2c3d4: {} } });
   assert.deepEqual(await on("/t3 stop!"), [["seen"], ["cancel", "a1b2c3d4ee"]]);
 });
 
@@ -168,7 +169,7 @@ test("a stop waits for the milestone and a shouted one does not: both find the r
   for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
     await on(soft);
     assert.deepEqual(did(), ["seen", "reply"]);
-    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings)\//.test(key)), [[`github-commands/${encodeURIComponent(URL)}`, 7],
+    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings|program)\//.test(key)), [[`github-commands/${encodeURIComponent(URL)}`, 7],
       ["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false, command: 7 }]]);
   }
   for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {
@@ -223,6 +224,9 @@ test("a stuck program ends only once a run of it is one T3 has no version of, an
   Object.assign(byId("e1"), { version: 7, retired: true });
   assert.match((await endStuck("a1b2c3d4", "new").run())[0], /epic@7/);
   assert.deepEqual(stage.calls, [["cancel", "e1"], ["cancel", "l1"], ["cancel", "r2"]]);
+  // The first run gives the program its id and gets the tag only once it knows its issue.
+  scene(issueOf(), [run("program", "a1b2c3d4ee"), run("program", "a1b2c3d4ff", { tags: ["program-other"] })]);
+  await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way: program a1b2c3d4ee/);
 });
 
 test("cancellation status alone does not authorize a restart: a failed cleanup stays visible, and the next attempt still finds a dependent loop after its parent was marked cancelled", async () => {

@@ -86,9 +86,10 @@ for (const path of [root, apiRepo]) git(path, "branch", "stable");
 export const URL = "https://github.com/o/shop/issues/1";
 // The scene of a test, with nothing left of another. The issue is a run's when its body ends in a marker of the workflow's
 // account, or under the marker `madeAs` of `issue`, "" for none. `identity`: the settings name a key, so inputs are sealed on the
-// issue too. Without it only T3's store keeps them.
-export const scene = (issue, runs = [], { identity = false } = {}) => {
-  Object.assign(stage, { issue, runs, calls: [], trusted: ["owner"], lost: false, identity });
+// issue too. Without it only T3's store keeps them. `homes`: by the id of a program, what T3 keeps of the issue it reports to.
+// A program whose tag a run has reports to the issue of the scene unless `homes` says otherwise, null for nothing kept.
+export const scene = (issue, runs = [], { identity = false, homes = {} } = {}) => {
+  Object.assign(stage, { issue, runs, calls: [], trusted: ["owner"], lost: false, identity, homes });
   cancelled.clear();
   cleanup.clear();
   records.clear();
@@ -109,8 +110,8 @@ export const link = ({ id, workflow, key, parent, by = parent }) => {
 // What the workflow does on the comment `body`, with the engine's own steps; `truth` is what GitHub has in place of what
 // the request says. The store keeps the inputs of earlier runs and nothing of an earlier command.
 // `step`: the engine's step in place of the usual one. `edited`: what the comment has once the command got its reaction.
-// `after`: how the run of the command before this one ended, whose store this one finds.
-export const on = async (body, { truth = {}, result, planning = {}, step: played = step, edited, after, ...request } = {}) => {
+// `after`: how the run of the command before this one ended, whose store this one finds. `seed`: more that the store has.
+export const on = async (body, { truth = {}, result, planning = {}, step: played = step, edited, after, seed = {}, ...request } = {}) => {
   stage.calls = [];
   cancelled.clear();
   if (after) await command.onEnd({}, { id: "run", outcome: after }).run();
@@ -118,7 +119,10 @@ export const on = async (body, { truth = {}, result, planning = {}, step: played
   T3.step = step;
   for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);
+  for (const [key, value] of Object.entries(seed)) records.set(key, value);
   stage.runs.forEach(link);
+  const tagged = stage.runs.flatMap(({ tags }) => tags).filter((tag) => tag.startsWith("program-")).map((tag) => [tag.slice("program-".length), { url: URL }]);
+  for (const [id, home] of Object.entries({ ...Object.fromEntries(tagged), ...stage.homes })) if (home) records.set(`program/${id}/issue`, home);
   if (!stage.lost) {
     for (const c of stage.issue?.comments.nodes ?? []) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body);
     const { madeAs, viewerDidAuthor, body } = stage.issue ?? {};

@@ -24,7 +24,7 @@ import { buildOf } from "./src/program/build.mjs";
 import { verifyGoal } from "./src/program/completion.mjs";
 import { reporting } from "./src/program/github.mjs";
 import { cancelIssue, milestoneIssue, programIssue, programName } from "./src/program/issue.mjs";
-import { Payload, ProgramInput, Setup, tagOf } from "./src/program/keys.mjs";
+import { Payload, ProgramInput, Setup } from "./src/program/keys.mjs";
 import { closeAll, settle } from "./src/program/merge.mjs";
 import { refsOf, setupOf } from "./src/program/places.mjs";
 import { endStuck, Resume, resumeOf } from "./src/program/resume.mjs";
@@ -117,7 +117,6 @@ export default workflow(
       else if (isAbsolute(input.goal.trim())) input.goal = goalPath(input.project, input.goal) ?? input.goal;
       const source = { start: name?.start, goal: input.goal, identity };
       if (input.thread) yield* subject({ threadId: input.thread });
-      yield* T3.tags([tagOf(id)]);
       const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id, settings);
       const issue = read.url;
       const going = input.program && !input.chain;

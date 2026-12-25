@@ -105,6 +105,10 @@ const kept = (run, cwd, url, mark) =>
 // and text stays.
 export const ownIssue = (run, cwd, mark, title, body) =>
   Effect.flatMap(issueUnder(run, cwd, mark, title, body), ({ url }) => kept(run, cwd, url, mark));
+// The address of an issue and of those above it: the milestone and the program of a member's issue, at most.
+const ABOVE = "query($url: URI!) { resource(url: $url) { ... on Issue { url parent { url parent { url } } } } }";
+export const upFrom = (cwd, url) => Effect.map(resource(cwd, ABOVE, url), (issue) =>
+  [issue.url, issue.parent?.url, issue.parent?.parent?.url].filter(Boolean));
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
 // `comments`: with the first page of the comments of each, which holds the records of a milestone. `links`: with the

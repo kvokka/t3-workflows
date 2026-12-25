@@ -54,6 +54,44 @@ test("an issue that a run made stays its program's whatever people make of the t
   }
 });
 
+test("a command reaches the program that reports to its issue or to one above it, and none of the same id that reports elsewhere or has no issue yet", async () => {
+  // Another server made the issue and signed it. On this one somebody started a program under the same id.
+  const other = "https://github.com/o/api/issues/12";
+  const program = "https://github.com/o/shop/issues/9";
+  const own = mark("program", id), milestone = mark("program", id, "m4");
+  const cases = [
+    [own, null, { url: URL }, true], [own, null, { url: other }, false], [own, null, null, false],
+    [own, { url: other }, { url: other }, true], // somebody put the whole program under another one's issue
+    [milestone, { url: program }, { url: program }, true], [milestone, { url: program }, { url: other }, false],
+    [milestone, { url: program, parent: { url: other } }, { url: other }, true], [milestone, null, { url: program }, false],
+    [milestone, { url: program }, null, false], [milestone, { url: program }, {}, false],
+  ];
+  for (const [body, parent, home, reached] of cases) {
+    const signed = async () => {
+      scene(at({ ...made(`Sell things.\n\n${body}`), parent }), live(), { ...sealed, homes: { [id]: home } });
+      await loseStore();
+    };
+    const what = JSON.stringify([body, parent, home]);
+    const kept = { hard: true, url: "https://stop.example.org" };
+    for (const [command, done] of [["/t3 stop!", [["cancel", "r2"], ["cancel", "e1"]]], ["/t3 stop", []], ["/t3 resume", [["wake", "e1"]]]]) {
+      await signed();
+      await on(command, { seed: reached ? {} : { "program-stops/r2": kept } });
+      assert.deepEqual(acts(), reached ? done : [], `${command} at ${what}`);
+      if (reached) assert.deepEqual(stops(), ["program-stops/r2"], what);
+      else assert.deepEqual([stops(), records.get("program-stops/r2")], [["program-stops/r2"], kept], what);
+      if (!reached) assert.match(replies()[0], command !== "/t3 resume" ? /Nothing runs on this issue/ : home?.url ? /another program with the id `a1b2c3d4`.*Nothing started/ : /has no settings of the program|belongs to the program/);
+      assert.doesNotMatch(replies().join(), /o\/api|issues\/9/);
+    }
+  }
+  // The run that a command started here is known by its whole id before it has found its issue, with the runs after it.
+  for (const home of [null, { url: other }]) {
+    scene(issueOf(made(mark("program", id, "started", "r9"))), [...live(), run("program", "r9", { status: "paused" }),
+      run("program", "next", { key: `${id}/m5/r9`, by: "r9", status: "paused" }), run("program", "far", { key: `${id}/m5/r2`, by: "r2", status: "paused" })], { homes: { [id]: home } });
+    await on("/t3 stop!");
+    assert.deepEqual([acts(), stops()], [[["cancel", "r9"], ["cancel", "next"]], ["program-stops/r9"]]);
+  }
+});
+
 test("the key of an epic directs no command to a program: only an epic that a run of the program started stands for it", async () => {
   // A comment of the workflow on the issue says that the epic `e1` started there. A program of the same server is at work too.
   const own = () => at(made("Sell things.", false), [made(mark("epic", "e1", "started", "e1"))]);
@@ -99,7 +137,8 @@ test("a program that somebody gave the key of a next milestone is no run of the 
 });
 
 test("on a new server a program whose id only begins like that of the issue's is left alone", async () => {
-  scene(at(made(`Goal.\n\n${mark("program", id)}`)), [run("program", `${id}ffff`, { tags: ["program-99999999"], status: "paused" }), run("program", `${id}eeee`, { status: "paused", key: "own" })], sealed);
+  scene(at(made(`Goal.\n\n${mark("program", id)}`)), [run("program", `${id}ffff`, { tags: ["program-99999999"], status: "paused" }), run("program", `${id}eeee`, { status: "paused", key: "own" })],
+    { ...sealed, homes: { [id]: { url: URL } } });
   await loseStore();
   await on("/t3 stop!");
   assert.deepEqual([acts(), stops()], [[["cancel", `${id}eeee`]], [`program-stops/${id}eeee`]]);
@@ -153,6 +192,36 @@ test("a command acts only while the project still trusts who wrote it, and not w
         assert.deepEqual(stops().map((key) => [key, records.get(key)]), kept, `${body} at ${paused}`);
         commands.gh = gh;
       }
+});
+
+test("a command writes nothing on GitHub for a person who lost the trust, but for the report of what it did before", async () => {
+  const lose = () => { stage.trusted = ["someone"]; };
+  const unread = () => { commands.gh = (args, options) => args.join(" ").includes("trusted-users.toml") ? refused("HTTP 502") : gh(args, options); };
+  const ended = () => [run("epic", "e1", { endedAt: "then", status: "completed" })];
+  const epic = () => at(made("Sell things.", false), [made(mark("epic", "e1", "started", "e1")), made(mark("epic", "e1", "end", "passed"))]);
+  const plain = () => at(made("Sell things.", false));
+  for (const [body, issue, runs, effect] of [
+    ["/t3 help", plain, []], ["/t3 stop", plain, []], ["/t3 stop!", plain, []], ["/t3 resume", plain, []],
+    ["/t3 stop", epic, [run("epic", "e1")]], ["/t3 epic", epic, [run("epic", "e1")]], ["/t3 program", issueOf, live()],
+    ["/t3 resume", epic, ended()], ["/t3 resume", epic, [run("epic", "e1")]], ['/t3 resume {"reviews":2}', issueOf, live()],
+    ["/t3 epic", plain, [], "start"], ["/t3 stop", issueOf, live(), "stop"], ["/t3 resume", issueOf, live(), "wake"],
+    ["/t3 resume", issueOf, [run("program", "r2", { tags })], "no-stop"],
+  ]) {
+    scene(issue(), runs);
+    await on(body);
+    const [said] = replies();
+    assert.deepEqual([did()[0], replies().length], ["seen", 1], body);
+    for (const change of body === "/t3 help" ? [lose, unread] : [lose])
+      for (const paused of ["seen", "reply"]) {
+        scene(issue(), runs);
+        const answered = on(body, { step: pausedAt(paused, change) });
+        const reports = effect && paused === "reply";
+        if (reports) await answered;
+        else await assert.rejects(answered, change === lose ? /stopped: owner is no longer on the list of trusted users/ : /HTTP 502/, `${body} at ${paused}`);
+        commands.gh = gh;
+        assert.deepEqual([did().includes("seen"), replies()], [paused !== "seen", reports ? [said] : []], `${body} at ${paused}`);
+      }
+  }
 });
 
 test("a command that no longer stands ends and leaves the issue to the next one", async () => {

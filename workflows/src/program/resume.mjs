@@ -11,6 +11,7 @@ import { attemptOf, builtOf, Closing, closingOf, followUp, LoopIntent, MILESTONE
 import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
 import { stopStands } from "./stack.mjs";
+import { untagged } from "./stop.mjs";
 import { epicsIn, historyOf, milestonesOf, recordsIn } from "./told.mjs";
 
 const S = Schema;
@@ -34,7 +35,8 @@ const milestoneBuilds = (id, branch, project) =>
 export const endStuck = (id, self) =>
   Effect.gen(function* () {
     const pending = [];
-    for (const parent of yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) })) {
+    const first = yield* untagged(id);
+    for (const parent of [...(yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) })), ...(first ? [first] : [])]) {
       if (parent.id === self) continue;
       const current = parent.endedAt === null ? (yield* showRun(parent.id)).run : parent;
       if (current.status === "cancelled") {

@@ -3,12 +3,13 @@ import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { commitOf } from "../git/read.mjs";
 import { git } from "../git/tree.mjs";
 import { marker } from "../github/gh.mjs";
-import { foundIssue, Issue, lookForIssue, ownIssue, readIssue, subIssue, subIssues } from "../github/issues.mjs";
+import { foundIssue, Issue, lookForIssue, ownIssue, readIssue, subIssue, subIssues, upFrom } from "../github/issues.mjs";
+import { madeHere } from "../github/proof.mjs";
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
 import { hostIn } from "../project/platform.mjs";
 import { identityOf } from "../settings/run.mjs";
-import { ProgramInput } from "./keys.mjs";
+import { ProgramInput, tagOf } from "./keys.mjs";
 import { isAbsolute } from "node:path";
 
 // Pin the name and the starting commit together, before GitHub can pause the run.
@@ -37,6 +38,20 @@ const programBody = (branch) =>
 const History = Schema.Struct({ url: Schema.optional(Schema.String) });
 const history = (id) => T3.store.entry(`program/${id}/issue`, History);
 
+// Whether the program `id` of this T3 reports to `url` or to an issue above it, as a milestone and a member's issue have it.
+// null: this T3 has no word of its issue. An id alone proves nothing. Another T3 can have given it as well, and a person can
+// start a program under any.
+export const reportsTo = (cwd, id, url) => Effect.gen(function* () {
+  const saved = Option.getOrNull(yield* history(id).get);
+  if (!saved) return null;
+  if (saved.url === url) return true;
+  const issues = yield* upFrom(cwd, url);
+  if (saved.url) return issues.includes(saved.url);
+  // The run stopped between the creation of its issue and the record of it.
+  for (const issue of issues) if (yield* madeHere(issue, marker("program", id))) return true;
+  return null;
+});
+
 const onGitHub = (cwd) => Effect.gen(function* () {
   if (!(yield* git(cwd, "remote")).split("\n").includes("origin")) return false;
   const host = hostIn(yield* git(cwd, "remote", "get-url", "origin"));
@@ -60,6 +75,8 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
   }));
   if (pinned === null)
     return yield* T3.stop(`A program reports to an issue on GitHub, and ${project} has no GitHub origin. Give it one, then start the program again.`);
+  // The tag leads commands and other runs to this one. So it comes once the issue is known to be the one of the program.
+  yield* T3.tags([tagOf(id)]);
   const { url } = pinned;
   if (!input.chain && tooLarge(ProgramInput, input, settings))
     return yield* rejectSize("program", input, url, run);
@@ -86,7 +103,9 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
 export const cancelIssue = ({ project, issue }, id, run) => Effect.gen(function* () {
   const saved = yield* history(id).get;
   if (Option.isNone(saved)) return issue ?? null;
-  if (saved.value.url !== undefined) return saved.value.url;
+  const { url } = saved.value;
+  // A run that was given another issue than the program has never got further, and that one hears nothing of it.
+  if (url !== undefined) return issue && issue.toLowerCase() !== url.toLowerCase() ? null : url;
   // An issue that only might be the program's gets no word of its end.
   return (yield* lookForIssue(project, marker("program", id), yield* identityOf(run))).issue?.url ?? null;
 });

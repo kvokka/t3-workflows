@@ -94,6 +94,7 @@ const webhook = (id, text) => {
 };
 const reset = () => {
   records.clear();
+  records.set("program/abcd1234/issue", { url });
   for (const id of Object.keys(places)) delete places[id];
   fail = null;
   issue = { url, title: "Buy", body: "", viewerDidAuthor: false, ...unedited, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
@@ -240,7 +241,7 @@ test("a command that pauses after selecting its chain yields to the next one, a 
     for (const step of ["stop", "no-stop", "wake-aa"]) {
       reset();
       if (milestone) {
-        issue.url = "https://github.com/o/shop/issues/2";
+        Object.assign(issue, { url: "https://github.com/o/shop/issues/2", parent: { url } });
         issue.viewerDidAuthor = true;
         issue.body = "<!-- t3 program abcd1234 m1 -->";
       } else issue.comments.nodes.push({ viewerDidAuthor: true, body: "<!-- t3 program abcd1234 started aa -->" });
@@ -328,7 +329,7 @@ test("a start that failed before, after or in its reply keeps the issue: a dupli
     const held = records.get(slot);
     assert.deepEqual({ ...held, key: plainKey(held.key) }, { owner: "command4", key: "github/N4", workflow: "epic" });
     await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
-    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings|started-by)\//.test(key)), [[latest, 4]]);
+    assert.deepEqual([...records].filter(([key]) => !/^(?:records|run-settings|started-by|program)\//.test(key)), [[latest, 4]]);
   }
 });
 

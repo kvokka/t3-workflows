@@ -33,6 +33,8 @@ export const beginIssue = (target, mark, after) => Effect.map(T3.store.entry(beg
   .update((begun) => Option.getOrNull(begun) ?? { word: randomUUID(), after }), Option.getOrNull);
 // A run made `issue` under `mark`, or found it as its own.
 export const noteIssue = (issue, mark) => note(issue, (known) => ({ ...known, mark }));
+// Whether a run of this T3 made `issue` under `mark`, by its store alone.
+export const madeHere = (issue, mark) => Effect.map(writtenOn(issue), (known) => known.mark === mark);
 // The word of its creation is out of its text.
 export const endBeginning = (issue, mark) => T3.store.entry(beginningOf(issue, mark), Beginning).delete;
 // `text` as the body of that issue, whose body is `held` now. The signature there stays when it holds, or when this run has

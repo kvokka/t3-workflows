@@ -124,11 +124,34 @@ test("a program gone on with reads its pinned issue with the goal retired, and n
   await assert.rejects(s.program("aa", { program: "aa" }), /No such remote 'origin'/);
 });
 
+test("a run gets the tag that leads commands to it only once its issue is known to be the program's", async (t) => {
+  const s = shop();
+  const tags = [];
+  const { tags: untagged } = T3;
+  t.after(() => { T3.tags = untagged; });
+  T3.tags = (list) => Effect.sync(() => { tags.push(...list); });
+  s.hub.issue(url, { title: "Export" });
+  s.outage = true;
+  await assert.rejects(s.program("e", { issue: url }), /service unavailable/);
+  s.outage = false;
+  records.set("program/e/issue", { url: "https://github.com/o/api/issues/12" });
+  await assert.rejects(s.program("e", { program: "e", issue: url }), /cannot switch its history/);
+  assert.deepEqual(tags, []);
+  assert.equal(await cancelIssue({ ...s.input, issue: url }, "e").run(), null);
+  records.delete("program/e/issue");
+  await s.program("e", { program: "e", issue: url });
+  // One that opens its issue has it before that, so that a stop finds the run also while GitHub is away.
+  s.hub.on = (args, go) => args[1] === "create" ? refused("offline") : go();
+  await assert.rejects(s.program("f"), /offline/);
+  assert.deepEqual(tags, ["program-e", "program-f"]);
+});
+
 test("a program given an issue pins the address GitHub has for it, whatever its case", async () => {
   const s = shop();
   s.hub.issue(url, { title: "Export" });
   for (const issue of [url.replace("shop", "Shop"), url, undefined]) assert.equal((await s.program("b", { issue })).url, url);
   assert.deepEqual(records.get("program/b/issue"), { url });
+  assert.equal(await cancelIssue({ ...s.input, issue: url.replace("shop", "Shop") }, "b").run(), url);
 });
 
 test("a project without a GitHub origin stops the program, which pins nothing and asks GitHub nothing, and so does an issue of another repository", async () => {
