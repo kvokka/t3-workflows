@@ -332,7 +332,8 @@ test("an empty or an equal file or folder at the place of one that the run made 
   writeFileSync(edited, "report of mine");
   renameSync(folder, files(id, "moved"));
   mkdirSync(folder);
-  // What a stop leaves of a creation: a record alone, one with an empty file, and one with a half of the text.
+  // What a stop leaves of a creation: a record alone, one with an empty file, and one with a half of the text. Nobody can
+  // tell the half from what a person made of the text.
   const cut = async (change) => {
     const path = await inputFile(id, text).run();
     const key = `scratch/${id}/${basename(path)}`;
@@ -342,16 +343,43 @@ test("an empty or an equal file or folder at the place of one that the run made 
   };
   const absent = await cut((path) => (rmSync(path), {}));
   const unknown = await cut((path) => { chmodSync(path, 0o600); writeFileSync(path, ""); return {}; });
-  const half = await cut((path, file) => { chmodSync(path, 0o600); writeFileSync(path, "rep"); return { id: file.id }; });
-  const replaced = await cut((path, file) => { rmSync(path); writeFileSync(path, ""); return { id: file.id }; });
+  const half = await cut((path, file) => { chmodSync(path, 0o600); writeFileSync(path, "rep"); return file; });
+  const replaced = await cut((path, file) => { rmSync(path); writeFileSync(path, ""); return file; });
   await finishWork({ id, outcome: "completed" }).run();
-  assert.deepEqual([own, kept, half, absent].filter(existsSync), []);
-  const left = [equal, empty, edited, folder, unknown, replaced];
+  assert.deepEqual([own, kept, absent].filter(existsSync), []);
+  const left = [equal, empty, edited, folder, unknown, half, replaced];
   assert.deepEqual(left.filter((path) => !existsSync(path)), []);
   assert.deepEqual([equal, empty, edited].map((path) => readFileSync(path, "utf8")), [text, "", "report of mine"]);
   const [line] = said.mock.calls[0].arguments;
   for (const path of left) assert.ok(line.includes(path), path);
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith(`scratch/${id}/`)), []);
+});
+
+test("the text of a person stays in a file whose creation was cut short at any moment, and is named", async (t) => {
+  const said = t.mock.method(console, "warn", () => {});
+  const { set } = records;
+  t.after(() => { records.set = set; });
+  // The store fails at each write in turn, up to one after the last.
+  for (const at of [1, 2, 3]) {
+    const id = `cut-${at}`;
+    let writes = 0;
+    records.set = (key, value) => {
+      if (key.startsWith(`scratch/${id}/`) && ++writes === at) throw new Error("store unavailable");
+      return set.call(records, key, value);
+    };
+    await inputFile(id, "original").run().catch(({ message }) => assert.equal(message, "store unavailable"));
+    records.set = set;
+    const [name] = existsSync(files(id, "scratch")) ? readdirSync(files(id, "scratch")) : [];
+    assert.equal(!name, at === 1);
+    if (!name) continue;
+    const path = files(id, "scratch", name);
+    chmodSync(path, 0o600);
+    writeFileSync(path, "personal");
+    said.mock.resetCalls();
+    await finishWork({ id, outcome: "completed" }).run();
+    assert.equal(readFileSync(path, "utf8"), "personal", id);
+    assert.ok(said.mock.calls[0].arguments[0].includes(path), id);
+  }
 });
 
 test("the end of a run of an earlier version removes its copy and leaves the files whose records it cannot read", async (t) => {

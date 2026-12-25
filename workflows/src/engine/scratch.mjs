@@ -13,7 +13,7 @@ import { tryPromise } from "./step.mjs";
 
 const S = Schema;
 
-// `file`: one file, by its `identityOf` and, once it is whole, the digest of its text. `folder`: a folder with all in it, by its
+// `file`: one file, by its `identityOf` and the digest of the text it gets. `folder`: a folder with all in it, by its
 // `identityOf`. Neither has one before the run made it. `copy`: a copy of a commit, by the folder of the repository that has its
 // registration and by its mark there (src/git/snapshot.mjs).
 const Made = S.Union([
@@ -28,7 +28,7 @@ const digestOf = (text) => createHash("sha256").update(text).digest("hex");
 const statsOf = (path) => lstat(path, { bigint: true }).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
 
 // A new file of the run with this text, that nobody else can read. `name` stands at its beginning and `type` at its end.
-// No text goes into it before the run can know it again.
+// No text goes into it before the run can know both again, so no stop on the way makes the text of a person look like it.
 export const privateFile = (run, name, type, text) => Effect.gen(function* () {
   const path = join(scratchFolder(run), `${name}-${randomUUID()}.${type}`);
   const record = recordOf(run, path);
@@ -39,9 +39,8 @@ export const privateFile = (run, name, type, text) => Effect.gen(function* () {
   });
   yield* Effect.ensuring(Effect.gen(function* () {
     const id = yield* tryPromise(async () => identityOf(await file.stat({ bigint: true })));
-    yield* record.set({ file: { id } });
-    yield* tryPromise(() => file.writeFile(text));
     yield* record.set({ file: { id, digest: digestOf(text) } });
+    yield* tryPromise(() => file.writeFile(text));
   }), Effect.promise(() => file.close()));
   return path;
 });
@@ -69,14 +68,14 @@ export const scratchOf = (run) => Effect.map(T3.store.entries(recordsOf(run), S.
   const path = join(scratchFolder(run), key.slice(recordsOf(run).length));
   return { path, made: known(value) ? value : { file: {} }, record: recordOf(run, path) };
 }));
-// Removes a file or a folder that the run made. Another one in its place stays, and so does a file that somebody edited.
+// Removes a file or a folder that the run made. Another one in its place stays, and so does a file with any other text than
+// the run gave it: of a person, or cut short by a stop.
 export const removeScratch = (path, { file, folder }) => tryPromise(async () => {
   const { id, digest } = file ?? folder;
   const found = await statsOf(path);
   if (!found || !id || identityOf(found) !== id) return;
   if (folder) await rm(path, { recursive: true, force: true });
-  // Without a digest the server stopped while the run was writing.
-  else if (!digest || digestOf(await readFile(path)) === digest) await unlink(path);
+  else if (digestOf(await readFile(path)) === digest) await unlink(path);
 });
 // The same for one of them before the end of the run.
 export const discardCopy = (run, path) => Effect.gen(function* () {

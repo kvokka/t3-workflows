@@ -240,10 +240,10 @@ for a continuation. [Follow a run](../../docs/follow.md) lists these places for 
 `scratch/` holds long briefs, revision files, and copies of a commit. `engine/scratch.mjs` records each of them in the
 store before it makes one. The clean-up in `runs/runs.mjs` follows these records and never the content of the folder.
 Whatever others put there stays, also in the place of something the run made. For this purpose, the record has the identity
-of the file or folder: its inode number and the time of its creation. A file also has the digest of its content, so an edit
-by a person stays as well. If the server stops before the record has the identity, the clean-up leaves the file, which has
-no text yet. It also leaves a file whose record it can't read, such as one of an earlier version. The server's log lists what
-the clean-up left.
+of the file or folder: its inode number and the time of its creation. For a file, the record also gets the digest of the text,
+before the text goes into the file. The clean-up removes a file with exactly this text. An edit by a person stays, and so does
+an empty or half text after the server stopped in between. The clean-up also leaves a file whose record it can't read, such
+as one of an earlier version. The server's log lists what the clean-up left.
 
 The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and
 their helpers have stopped.
