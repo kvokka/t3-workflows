@@ -15,7 +15,7 @@ import { marker, originOf } from "./src/github/gh.mjs";
 import { closeTasks, readRequest, Request, untrusted } from "./src/github/issues.mjs";
 import { recordRestart, restore, sizeAdvice, tooLarge } from "./src/github/saved-input.mjs";
 import { trustedIn } from "./src/github/trust.mjs";
-import { reportsTo } from "./src/program/issue.mjs";
+import { reporters } from "./src/program/issue.mjs";
 import { MILESTONE_KEY, ProgramInput } from "./src/program/keys.mjs";
 import { afterResume, hardStop, includeSuccessors, inTime, programRuns, setStop } from "./src/program/stop.mjs";
 import { membersAt } from "./src/project/platform.mjs";
@@ -60,8 +60,8 @@ const askedOf = (project, url, stop, identity) =>
     if (of.workflow === EPIC && !found.part) asked.outcome = yield* epicOutcome(found.id, run, asked.outcome);
     if (of.workflow !== PROGRAM) return { ...asked, found, live: run?.endedAt === null && inTime(run, boundary) ? [run.id] : [] };
     // Such an epic is known by its whole id. A marker on the issue itself has only the short id of a program.
-    const known = of !== found || (yield* reportsTo(project, of.id, url));
-    return { ...asked, found: of, ...(yield* programRuns(of, boundary, known)), ...(known === false && { taken: true }) };
+    const at = yield* reporters(project, of.id, url, of !== found);
+    return { ...asked, found: of, ...(yield* programRuns(of, boundary, at)), ...(at.own === false && { taken: true }) };
   });
 
 // What of a run's input is the owner's, to save and to change.
@@ -140,12 +140,19 @@ export default workflow(
       });
       // What a command does, it does as it was read and for people the project trusts at that moment, a word on GitHub
       // included. After a no it ends, which frees the issue for the next command. `advice`: what the writer can do about the
-      // request. `tell`: how they learn of it, `report` once something has taken effect.
-      const act = (name, returns, action, { request, advice, tell = answer } = {}) => Effect.gen(function* () {
+      // request.
+      const act = (name, returns, action, { request, advice } = {}) => Effect.gen(function* () {
         const done = yield* at(name, { returns: S.Struct({ ended: S.optional(S.String), told: S.optional(S.String), value: S.optional(returns) }) },
           Effect.flatMap(against(request), (no) => no ? Effect.succeed(no) : Effect.map(action, (value) => ({ value }))));
-        if (done.told) yield* tell(`${done.told} ${advice}`, `${name}/reply`);
-        return done.ended ?? done.told ? yield* stop(done.ended ?? done.told) : done.value;
+        return done.ended ?? done.told ? yield* refused(done, advice, `${name}/reply`) : done.value;
+      });
+      // The end after a no. Whoever reads the issue learns of what the command has done before, also when its writer lost the
+      // trust (`took`, a sentence that no reply has told yet).
+      let took = "";
+      const refused = ({ ended, told }, advice, name) => Effect.gen(function* () {
+        if (told) yield* (took ? report : answer)([told, took, advice].filter(Boolean).join(" "), name);
+        else if (took) yield* report(`${took} The command no longer stands, and nothing else of it happened.`, name);
+        return yield* stop(ended ?? told);
       });
       const posted = (text) => comment(run.id, project, said.issue, marker("command", run.id), text);
       const muted = (text) => stop(`${text} The issue got no answer: ${mute}`);
@@ -164,6 +171,7 @@ export default workflow(
       const { busy, held, key } = admission;
       if (busy && !going) return yield* answer(busy);
       const prevent = command === "stop!" && held?.owner;
+      if (prevent) took = "Stopped the pending command on this issue.";
       // Once tied to a dispatch, a retry must never follow a newer marker on the issue.
       const pending = held?.workflow ? yield* at("target", { returns: S.NullOr(S.Struct(Target)), retry: READ_RETRY }, pendingStart(held)) : null;
       if (prevent && held.workflow && !pending) return yield* report("Stopped the pending command on this issue.");
@@ -182,7 +190,10 @@ export default workflow(
         if (command === "stop!") {
           // Once identified, the chain and its successors stay stopped even
           // if a duplicate start arrives during cancellation.
-          if (ofProgram) yield* act("stop", S.Void, hardStop(chains, said.url));
+          if (ofProgram) {
+            yield* act("stop", S.Void, hardStop(chains, said.url));
+            took = `The program \`${found.id}\` starts no other milestone. What runs now goes on until somebody writes \`/t3 stop!\` again.`;
+          }
           // The cancelled run tells its issue itself (`onEnd`).
           return yield* act("cancel", S.Void, Effect.gen(function* () {
             const targets = ofProgram ? yield* includeSuccessors(found.id, chains, live) : live;
@@ -198,7 +209,6 @@ export default workflow(
       let input = {};
       let wish; // the request of the issue, when it gives the run its task (`against`)
       let advice = "";
-      let tell = answer; // `report` once an old epic was cancelled for the new one
       if (going) {
         if (!found) return yield* answer("Nothing this T3 can vouch for was started on this issue: `/t3 program` or `/t3 epic` starts it. What another T3 started counts once the settings name the SSH key it signed with.");
         if (taken && !live.length) return yield* answer(`This T3 has another program with the id \`${found.id}\`, which reports to an issue of its own. Nothing started. See \`t3 workflow store list program/${found.id}/issue\`.`);
@@ -206,7 +216,10 @@ export default workflow(
         // A run T3 has no version of never goes on: a new one takes its place.
         if (live.length > 0 && !stuck.retired) {
           if (changes) return yield* answer("Settings can change only for a new run. Use `/t3 resume` alone to continue this one.");
-          if (ofProgram && !(yield* apply("no-stop", setStop(chains, said, false)))) return yield* superseded();
+          if (ofProgram) {
+            if (!(yield* apply("no-stop", setStop(chains, said, false)))) return yield* superseded();
+            took = `The program \`${found.id}\` goes on after its milestone.`;
+          }
           if (stuck.paused.length === 0)
             return yield* (ofProgram ? report : answer)(`The ${found.workflow} \`${found.id}\` is under way and no step of it failed${ofProgram ? ": it goes on after its milestone" : ""}. When it waits for an answer, the question is in T3.`);
           const resumed = [], changed = [];
@@ -214,6 +227,7 @@ export default workflow(
             const woke = yield* apply(`wake-${pause.id}`, ofProgram ? afterResume(chains, said.id, wake(pause)) : wake(pause));
             if (woke === null) return yield* superseded();
             (woke ? resumed : changed).push(`\`t3 workflow show ${pause.id}\``);
+            if (woke) took = `▶️ The step that failed runs again: ${resumed.join(", ")} says which.`;
           }
           return yield* (ofProgram || resumed.length ? report : answer)([
             resumed.length && `▶️ The step that failed runs again: ${resumed.join(", ")} says which.`,
@@ -245,10 +259,9 @@ export default workflow(
           if (from.outcome === "failed") return yield* answer(`No epic can start from ${input.base ? `the base \`${input.base}\`` : "the checkout as it is"}. Nothing started. See \`t3 workflow show ${run.id}\`.`);
           // Each of these acts for the new epic already. The wait for the old one can take long, so it is a step of its own.
           yield* act("cancel", S.Void, Effect.asVoid(Effect.all(stuck.tree.map((id) => T3.cancel(id, `A new epic goes on with it: ${said.url}`)))), { request: wish, advice });
-          if (stuck.tree.length) tell = report;
-          if (live.length) advice = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work. ${advice}`;
-          yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice, tell });
-          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice, tell });
+          if (stuck.tree.length) took = `The epic \`${found.id}\` was cancelled before that, and its branches keep its work.`;
+          yield* act("ended", S.NullOr(S.Boolean), unlessStopped(run.id, key, Effect.as(endEpics(epics), true)), { request: wish, advice });
+          const begun = yield* act("begun", S.NullOr(Begun), unlessStopped(run.id, key, begunBy(project, epics, run.id, input.base)), { request: wish, advice });
           if (begun) input = { ...input, begun };
         }
       }
@@ -266,9 +279,9 @@ export default workflow(
       // A program ends first what cannot go on of it.
       const start = yield* at("start", { returns: Started }, dispatch(run.id, name, key, chosen, against(wish)));
       if (!start) return;
-      if (start.ended) return yield* stop(start.ended);
-      if (start.told) return yield* tell(`${start.told} ${advice}`.trim());
+      if (!start.run) return yield* refused(start, advice);
       const started = start.run;
+      took = "";
       // The marker is how a later command finds the run.
       const guard = (action) => bound(unlessStopped(run.id, key, action));
       if (ofProgram) return yield* recordRestart(run.id, project, said.issue, found.id, started, guard);
@@ -280,7 +293,7 @@ export default workflow(
       const told = yield* at("reply", { returns: S.NullOr(S.String) }, guard(comment(run.id, project, said.issue, mark, text + more)));
       // The new epic runs, whatever became of the command since. The old issues close only while it still stands.
       if (told && going) yield* act("close", S.NullOr(S.Array(S.String)),
-        unlessStopped(run.id, key, closeTasks(run.id, project, said.issue, mark, found.id, text + more)), { request: wish, advice: "The new epic goes on. Close the issues of the old one yourself.", tell: report });
+        unlessStopped(run.id, key, closeTasks(run.id, project, said.issue, mark, found.id, text + more)), { request: wish, advice: "The new epic goes on. Close the issues of the old one yourself." });
       return told;
     }),
 );

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
 import { records } from "../support/runtime.mjs";
 
 const { budgetsOf, checkedGate, checksOf, ciOf, ciOfProject } = await import("../../workflows/src/ci/ci.mjs");
@@ -145,6 +145,7 @@ test("a green build leaves no proof, and a result recorded for the same commit o
   await checkedGate(worktree, "program/other").set({ head: checked.head, ci: checked.ci, log: checked.log }).run();
   git("switch", "-q", program);
   git("merge", "-q", "--ff-only", milestone);
+  provenTo(worktree, program);
   const heads = { platform: checked.head };
   const final = await finalGate({
     branch: program, input: { project: worktree }, run: { id: "final" }, setup: { worktree, repos: {}, places: { platform: worktree }, bases: heads },

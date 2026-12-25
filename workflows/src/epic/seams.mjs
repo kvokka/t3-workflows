@@ -74,7 +74,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
             ...sessionOf(settings, "seam"), refs: refs[repo],
             title: `${headline} · ${label} ${repo}`,
           }),
-          checkout: onBranch(treeOf(ctx, repo)),
+          checkout: { ...treeOf(ctx, repo), detached: true },
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: sideResult(previous, serves),

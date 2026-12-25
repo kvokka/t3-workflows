@@ -69,7 +69,7 @@ test("after an outage and a lost reply to its creation, only the issue step runs
   const { step: journalled } = T3;
   T3.step = fakeStep((name, options, body) => {
     if (name === "gh-type") return Effect.fail(new Error("issue ready"));
-    assert.ok(["settings", "settings-kept", "host", "headline", "history", "issue", "records"].includes(name), name);
+    assert.ok(["settings", "settings-kept", "host", "headline", "home", "history", "issue", "records"].includes(name), name);
     return journalled(name, options, body);
   });
   const run = () => history.run(program.body(s.input, { id: "aa001122dead" }));
@@ -124,26 +124,31 @@ test("a program gone on with reads its pinned issue with the goal retired, and n
   await assert.rejects(s.program("aa", { program: "aa" }), /No such remote 'origin'/);
 });
 
-test("a run gets the tag that leads commands to it only once its issue is known to be the program's", async (t) => {
+test("a run gets the tag that leads commands to it before it asks GitHub, and none where its program reports elsewhere", async (t) => {
   const s = shop();
   const tags = [];
   const { tags: untagged } = T3;
   t.after(() => { T3.tags = untagged; });
   T3.tags = (list) => Effect.sync(() => { tags.push(...list); });
   s.hub.issue(url, { title: "Export" });
-  s.outage = true;
-  await assert.rejects(s.program("e", { issue: url }), /service unavailable/);
-  s.outage = false;
   records.set("program/e/issue", { url: "https://github.com/o/api/issues/12" });
-  await assert.rejects(s.program("e", { program: "e", issue: url }), /cannot switch its history/);
-  assert.deepEqual(tags, []);
-  assert.equal(await cancelIssue({ ...s.input, issue: url }, "e").run(), null);
+  // It names another issue than the program has, or belongs to another repository.
+  for (const [given, why] of [[url, /cannot switch its history/], [undefined, /api\/issues\/12 is no issue of o\/shop/]]) {
+    await assert.rejects(s.program("e", { program: "e", issue: given }), why);
+    assert.equal(await cancelIssue({ ...s.input, issue: given }, "e").run(), null);
+  }
+  assert.deepEqual([tags, s.hub.calls], [[], []]);
   records.delete("program/e/issue");
-  await s.program("e", { program: "e", issue: url });
-  // One that opens its issue has it before that, so that a stop finds the run also while GitHub is away.
-  s.hub.on = (args, go) => args[1] === "create" ? refused("offline") : go();
-  await assert.rejects(s.program("f"), /offline/);
+  s.outage = true;
+  await assert.rejects(s.program("e", { program: "e", issue: url }), /service unavailable/);
+  await assert.rejects(s.program("f"), /service unavailable/);
   assert.deepEqual(tags, ["program-e", "program-f"]);
+  // Two runs were given different issues while T3 kept none. The one that GitHub answers first has the program.
+  s.outage = false;
+  s.hub.issue(`${url}2`, { title: "Export" });
+  await s.program("e", { program: "e", issue: url });
+  T3.step = fakeStep((name, _, body) => name === "home" ? Effect.succeed(null) : body);
+  await assert.rejects(s.program("e", { program: "e", issue: `${url}2` }), /cannot switch its history/);
 });
 
 test("a program given an issue pins the address GitHub has for it, whatever its case", async () => {

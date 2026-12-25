@@ -67,20 +67,24 @@ export const lookForIssue = (cwd, mark, identity) =>
       if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
       seen.add(cursor);
     }
-    const read = (url) => Effect.map(resource(cwd, CREATION, url), createdText);
-    return { after, ...(yield* begunAmong(issues, target, mark, identity, read)) };
+    return { after, ...(yield* begunAmong(issues, target, mark, identity, (url) => firstText(cwd, url))) };
   });
+const firstText = (cwd, url) => Effect.map(resource(cwd, CREATION, url), createdText);
 const surely = (...args) => Effect.flatMap(lookForIssue(...args), (found) => found.unsure ? Effect.fail(new Error(found.unsure)) : Effect.succeed(found));
 export const foundIssue = (...args) => Effect.map(surely(...args), ({ issue }) => issue);
-// The issue a run made under `mark`, or a new one. `fresh`: it was created with this very text, by this call or by one whose
-// reply is lost, so what else it says by now comes from people.
+// The issue a run made under `mark`, or a new one. `fresh`: it was created with this very text, by this call or by an earlier
+// one whose first edit is still due, so what else it says by now comes from people.
 const issueUnder = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
+    const { target } = yield* originOf(cwd);
     const { issue, created, after } = yield* surely(cwd, mark, yield* identityOf(run));
-    if (issue && created === undefined) return issue;
-    const { word } = yield* beginIssue((yield* originOf(cwd)).target, mark, after);
+    if (issue && !(yield* begunIssue(target, mark))) return issue;
+    const { word } = yield* beginIssue(target, mark, after);
     const text = marked(body, `${beginningLine(word)}\n${mark}`);
-    if (issue) return { ...issue, fresh: digestOf(created.trimEnd()) === digestOf(text.trimEnd()) };
+    if (issue) {
+      const first = created ?? (yield* firstText(cwd, issue.url));
+      return { ...issue, fresh: first === null || digestOf(first.trimEnd()) === digestOf(text.trimEnd()) };
+    }
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), fresh: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
@@ -201,13 +205,19 @@ const dueSince = (cwd, issue, said) =>
       cursor = pageInfo.startCursor;
     }
   });
+// The comment is known before the close is sent. People can edit or delete it, and then it no longer counts as a run's.
+const closing = (issue, mark) => T3.store.entry(`issue-closes/${digestOf(`${issue}\n${mark}`)}`, S.String);
 export const close = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
-    const said = yield* commented(run, cwd, issue, mark);
-    if (said && !(yield* dueSince(cwd, issue, said))) return said;
-    const told = said ?? (yield* comment(run, cwd, issue, mark, body));
-    yield* gh(cwd, "issue", "close", issue, "--reason", reason);
-    return told;
+    const pending = closing(issue, mark);
+    let said = Option.getOrNull(yield* pending.get) ?? (yield* commented(run, cwd, issue, mark));
+    if (!said || (yield* dueSince(cwd, issue, said))) {
+      said ??= yield* comment(run, cwd, issue, mark, body);
+      yield* pending.set(said);
+      yield* gh(cwd, "issue", "close", issue, "--reason", reason);
+    }
+    yield* pending.delete;
+    return said;
   });
 
 // Report the end of a run and close only the open tasks that its epic made.

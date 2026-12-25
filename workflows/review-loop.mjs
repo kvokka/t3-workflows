@@ -31,7 +31,7 @@ import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
-import { awaitHandoff, onBranch, release } from "./src/runs/ownership.mjs";
+import { awaitHandoff, release } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
 import { attempt, commitsOf, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
@@ -211,9 +211,8 @@ export default workflow(
             ...(reviewer && { worktree: readingCopy(run.id, name) }),
           }) + more;
           const full = correction ? more : render(context.ciResult);
-          // The queue and a retry after an owner answer can outlive the previous tree check.
           const action = attempt(run.id, name, {
-            checkout: onBranch({ ...setup, clean: reviewer || !!expected }, expected),
+            checkout: { ...setup, clean: reviewer || !!expected, head: expected },
             ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { next: sessions }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,

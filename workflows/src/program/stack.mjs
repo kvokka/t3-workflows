@@ -119,12 +119,12 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
   }));
 
 // A stand uses the worktrees, so they must still hold the commits its build returned.
-export const standHeads = (places, stored, base) =>
+export const standHeads = (places, stored, creator, base) =>
   Effect.gen(function* () {
     const at = {};
     for (const { repo, path, head } of stored.repos) {
       const current = yield* onBranch({
-        project: path, worktree: places[repo], branch: stored.branch, clean: true, base,
+        project: path, worktree: places[repo], branch: stored.branch, clean: true, base, creator,
       }, base ? undefined : head);
       at[repo] = current.head;
     }
@@ -140,7 +140,7 @@ const Stack = S.Struct({ ...Stand.fields, build: S.NullOr(S.String) });
 // QA and owner previews order images for the current commits. Only exit 75 blocks startup.
 export const prepareStand = (c, stored, tag, order = true) =>
   Effect.gen(function* () {
-    const verify = standHeads(c.setup.places, stored);
+    const verify = standHeads(c.setup.places, stored, c.branch);
     const stack = yield* step(`stack-${tag}`, { returns: S.NullOr(Stack), retry: READ_RETRY },
       Effect.flatMap(verify, (heads) => standOfBuild(c, stored.branch, tag, heads[PLATFORM])));
     if (!stack) return { stand: null };
@@ -173,7 +173,7 @@ export const standUp = (c, stored, tag) =>
       c.heads.push(`Preview build exited ${build.code}`);
       c.shows.push(`${c.heads.at(-1)}. ${build.tail}\n\n${printed(stand, "stack-build")}`);
     }
-    const up = stand && (yield* upOf(c, stand, tag, standHeads(c.setup.places, stored)));
+    const up = stand && (yield* upOf(c, stand, tag, standHeads(c.setup.places, stored, c.branch)));
     return { stand, up, blocker: prerequisite("stack-up", up) };
   });
 

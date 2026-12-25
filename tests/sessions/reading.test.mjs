@@ -2,7 +2,7 @@
 // and the copy goes with the session or with the run.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { keepSettings } from "../support/records.mjs";
@@ -352,6 +352,23 @@ test("an empty or an equal file or folder at the place of one that the run made 
   const [line] = said.mock.calls[0].arguments;
   for (const path of left) assert.ok(line.includes(path), path);
   assert.deepEqual([...records.keys()].filter((key) => key.startsWith(`scratch/${id}/`)), []);
+});
+
+test("the end of a run of an earlier version removes its copy and leaves the files whose records it cannot read", async (t) => {
+  const said = t.mock.method(console, "warn", () => {});
+  const shop = project();
+  const copy = await opened("earlier", shop);
+  // The seal had the mark alone, and the records had the digest of a file and a word that lay in a folder.
+  const [name] = readdirSync(join(shop.path, ".git/worktrees"));
+  writeFileSync(join(shop.path, ".git/worktrees", name, "t3-workflow"), records.get("scratch/earlier/reading/review").copy.mark);
+  const brief = await inputFile("earlier", "report").run();
+  const folder = await workingCopy("earlier", "evidence").run();
+  records.set(`scratch/earlier/${basename(brief)}`, { file: "digest" });
+  records.set(`scratch/earlier/${basename(folder)}`, { folder: "word" });
+  await finishWork({ id: "earlier", outcome: "completed" }).run();
+  assert.deepEqual([existsSync(copy), trees(shop.path).length, existsSync(brief), existsSync(folder)], [false, 1, true, true]);
+  for (const path of [brief, folder]) assert.ok(said.mock.calls[0].arguments[0].includes(path));
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("scratch/earlier/")), []);
 });
 
 test("a file that somebody put where the run keeps its copies stays, and the run ends all the same", async (t) => {

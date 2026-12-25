@@ -12,7 +12,7 @@ export const stopUrl = (chain) => Effect.map(stopOf(chain).get, (intent) => Opti
 export const successorKey = (id, n, chain) => `${id}/m${n}/${chain}`;
 const chainIn = (id, key) => /^\d+\/([^/]+)$/.exec(key.slice(`${id}/m`.length))?.[1];
 // Each with its `chain`. A run to which somebody else gave such a key is none of them.
-const successors = (id) => Effect.map(startedRuns(PROGRAM, `${id}/m`), (runs) =>
+export const successors = (id) => Effect.map(startedRuns(PROGRAM, `${id}/m`), (runs) =>
   runs.map((r) => ({ ...r, chain: chainIn(id, r.key) })).filter((r) => r.chain));
 // The chain of the run `self`: the one its input names (`given`) if a run there handed it the milestone, else its own.
 export const chainOf = (id, given, self) => Effect.gen(function* () {
@@ -29,19 +29,21 @@ export const inTime = (run, boundary) =>
   !boundary || (!boundary.rejected.has(run.id) &&
     Date.parse(run.startedAt) < boundary.at + (run.id === boundary.marked ? 1000 : 0));
 
-// The runs of the program `id` that a command on an issue is for. `known`: that the program of this T3 with that id reports to
-// the issue (`reportsTo`). Without it only the run `started` counts, which the issue names as started there, with its successors.
-export const programRuns = ({ id, started }, boundary, known) => Effect.gen(function* () {
-  const runs = known ? yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) }) : [];
-  if (started ? !runs.some((r) => r.id === started) : known && !runs.length) {
+// The runs of the program `id` that a command on an issue is for, by `reporters` of that issue. The run `started`, which the
+// issue names as started there, counts with its successors whatever the issue of the program is.
+export const programRuns = ({ id, started }, boundary, { own, here }) => Effect.gen(function* () {
+  const runs = yield* runsOf({ workflow: PROGRAM, tag: tagOf(id) });
+  if (started ? !runs.some((r) => r.id === started) : own && !runs.length) {
     const first = yield* started ? findRun({ workflow: PROGRAM }, (r) => r.id === started) : untagged(id);
     if (first) runs.push(first);
   }
-  const next = (yield* successors(id)).filter((r) => known || r.chain === started);
+  const next = yield* successors(id);
   runs.push(...next);
   const chains = new Map(next.map((r) => [r.id, r.chain]));
   const chain = (r) => chains.get(r.id) ?? r.id;
-  let active = runs.filter((r) => r.endedAt === null);
+  const meant = new Set();
+  for (const r of runs) if (r.endedAt === null && ((started && chain(r) === started) || (yield* here(r.id)))) meant.add(r.id);
+  let active = runs.filter((r) => meant.has(r.id));
   if (boundary) {
     // A direct restart or a command on another issue has no entry in this
     // issue's cursor. Only automatic milestones can follow the stop in time.

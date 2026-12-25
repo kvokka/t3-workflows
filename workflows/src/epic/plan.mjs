@@ -41,7 +41,7 @@ export const planOf = (ctx) =>
     };
     const turn = architectOf(tell, "the architect",
       { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect`,
-        checkout: onBranch(treeOf(ctx, PLATFORM)),
+        checkout: { ...treeOf(ctx, PLATFORM), detached: true },
         next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC }) },
       prior ? `\n\n${privateHandoff(prior)}` : "");
     const scouts = yield* scoutsOf(ctx, turn);

@@ -99,13 +99,13 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
       const head = heads[repo];
       const worktree = setup.places[repo];
       if (repo === PLATFORM) yield* checkMap(input, head, setup);
-      yield* onBranch({ worktree, branch, clean: true }, head);
+      yield* onBranch({ worktree, branch, clean: true, creator: branch }, head);
       const ci = yield* ciOfProject(worktree, head);
       const proof = checkedGate(worktree, branch);
       const checked = Option.getOrNull(yield* proof.get);
       if (checked?.head === head && checked.ci === ci) return checked.log;
       yield* proof.delete;
-      const result = yield* finalCI({ repo, worktree }, branch, ci, run);
+      const result = yield* finalCI({ repo, worktree, creator: branch }, branch, ci, run);
       if (!passedCI(result, head)) return yield* refuse(`${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`);
       yield* proof.set({ ci, head, log: result.log });
       return result.log;

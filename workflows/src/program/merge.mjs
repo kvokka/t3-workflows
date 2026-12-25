@@ -101,7 +101,7 @@ const mergeOf = (input, setup, branch, epic) =>
       yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
       if (!accepted) yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
-    yield* standHeads(setup.places, { ...epic, branch });
+    yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;
   });
 // A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.

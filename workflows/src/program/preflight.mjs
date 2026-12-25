@@ -24,6 +24,7 @@ const nodesOf = async (env, cwd, query, variables, of) => (await read("gh", ["ap
 const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
+const ADDRESS = "query($url: URI!) { resource(url: $url) { ... on Issue { url } } }";
 const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { ... on Issue {
   comments(first: 100, after: $endCursor) { nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } } }`;
 
@@ -36,8 +37,14 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const repository = env.GH_REPO.split("/").slice(-2).join("/");
   const [, own] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/.exec(given ?? "") ?? [];
   if (given && own?.toLowerCase() !== repository.toLowerCase()) throw new Error(`${given} is no issue of ${repository}, the origin of ${project}`);
-  if (given && kept && given !== kept) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
-  if (given ?? kept) return given ?? kept;
+  if (given && kept && given.toLowerCase() !== kept.toLowerCase()) throw new Error(`the program ${id} reports to ${kept}. A run can't switch its history to ${given}`);
+  if (kept) return kept;
+  if (given) {
+    // GitHub takes an address in any case. The records are under its own.
+    const { data } = await read("gh", ["api", "graphql", "-f", `query=${ADDRESS}`, "-f", `url=${given}`], { cwd: project, env });
+    if (!data.resource?.url) throw new Error(`no issue at ${given}`);
+    return data.resource.url;
+  }
   const mark = `<!-- t3 program ${id} -->`;
   const stored = await storeOf(project, RECORDS);
   const known = issueMade(stored, env.GH_REPO, mark);

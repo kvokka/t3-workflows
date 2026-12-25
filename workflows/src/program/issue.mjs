@@ -2,13 +2,13 @@
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { commitOf } from "../git/read.mjs";
 import { git } from "../git/tree.mjs";
-import { marker } from "../github/gh.mjs";
+import { marker, ownUrl } from "../github/gh.mjs";
 import { foundIssue, Issue, lookForIssue, ownIssue, readIssue, subIssue, subIssues, upFrom } from "../github/issues.mjs";
 import { madeHere } from "../github/proof.mjs";
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
 import { hostIn } from "../project/platform.mjs";
-import { identityOf } from "../settings/run.mjs";
+import { identityOf, issueGiven } from "../settings/run.mjs";
 import { ProgramInput, tagOf } from "./keys.mjs";
 import { isAbsolute } from "node:path";
 
@@ -38,18 +38,20 @@ const programBody = (branch) =>
 const History = Schema.Struct({ url: Schema.optional(Schema.String) });
 const history = (id) => T3.store.entry(`program/${id}/issue`, History);
 
-// Whether the program `id` of this T3 reports to `url` or to an issue above it, as a milestone and a member's issue have it.
-// null: this T3 has no word of its issue. An id alone proves nothing. Another T3 can have given it as well, and a person can
-// start a program under any.
-export const reportsTo = (cwd, id, url) => Effect.gen(function* () {
-  const saved = Option.getOrNull(yield* history(id).get);
-  if (!saved) return null;
-  if (saved.url === url) return true;
-  const issues = yield* upFrom(cwd, url);
-  if (saved.url) return issues.includes(saved.url);
+// GitHub takes an address in any case and gives it in its own.
+const same = (one, other) => one.toLowerCase() === other.toLowerCase();
+// Which runs of the program `id` report to `url` or to an issue above it, as a milestone and a member's issue have it:
+// `here(run)` for one by its id. `own`: the same for the issue this T3 keeps for the program, null where it keeps none. An id
+// proves nothing: another T3 can have given it as well, and a person can start a program under any. `proven`: a run that the
+// program started leads to it already, so its own issue counts.
+export const reporters = (cwd, id, url, proven) => Effect.gen(function* () {
+  const saved = Option.getOrNull(yield* history(id).get)?.url;
+  const issues = proven && saved ? [saved] : yield* upFrom(cwd, url);
+  const among = (address) => issues.some((issue) => same(issue, address));
+  let own = saved ? among(saved) : null;
   // The run stopped between the creation of its issue and the record of it.
-  for (const issue of issues) if (yield* madeHere(issue, marker("program", id))) return true;
-  return null;
+  if (!saved) for (const issue of issues) if (yield* madeHere(issue, marker("program", id))) own = true;
+  return { own, here: (run) => Effect.map(issueGiven(run), (given) => given ? among(given) : own === true) };
 });
 
 const onGitHub = (cwd) => Effect.gen(function* () {
@@ -58,8 +60,20 @@ const onGitHub = (cwd) => Effect.gen(function* () {
   return host === "github.com" || host === "ssh.github.com" || (!!host && host === process.env.GH_HOST);
 });
 
+// Why the program `id` cannot report where its input says, by what this T3 knows without GitHub; null for nothing.
+const astray = ({ project, issue }, id) => Effect.gen(function* () {
+  const saved = Option.getOrNull(yield* history(id).get)?.url;
+  if (issue && saved && !same(issue, saved)) return `Program ${id} cannot switch its history to ${issue}`;
+  const address = issue ?? saved;
+  return address ? yield* Effect.catch(Effect.as(ownUrl(project, address), null), ({ message }) => Effect.succeed(message)) : null;
+});
+
 export const programIssue = (input, id, headline, run, settings) => Effect.gen(function* () {
   const { project, issue } = input;
+  // The tag leads commands and other runs to this one, also while GitHub keeps it waiting. No other program gets it.
+  const why = yield* step("home", { returns: Schema.NullOr(Schema.String), retry: READ_RETRY }, astray(input, id));
+  if (why) return yield* T3.stop(why);
+  yield* T3.tags([tagOf(id)]);
   const supplied = issue ? yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, issue, settings.commands.identity)) : null;
   // null: the program has nowhere to report, so nothing is pinned.
   const pinned = yield* step("history", { returns: Schema.NullOr(History) }, Effect.gen(function* () {
@@ -69,15 +83,13 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
       if (!supplied && !(yield* onGitHub(project))) return null;
       saved = yield* entry.update((current) => Option.getOrNull(current) ?? (supplied ? { url: supplied.url } : {}));
     }
-    if (supplied && saved.value.url !== supplied.url)
-      return yield* Effect.fail(new Error(`Program ${id} cannot switch its history to ${issue}`));
     return saved.value;
   }));
   if (pinned === null)
     return yield* T3.stop(`A program reports to an issue on GitHub, and ${project} has no GitHub origin. Give it one, then start the program again.`);
-  // The tag leads commands and other runs to this one. So it comes once the issue is known to be the one of the program.
-  yield* T3.tags([tagOf(id)]);
   const { url } = pinned;
+  // Another run of the program was faster.
+  if (supplied && supplied.url !== url) return yield* T3.stop(`Program ${id} cannot switch its history to ${issue}`);
   if (!input.chain && tooLarge(ProgramInput, input, settings))
     return yield* rejectSize("program", input, url, run);
   if (supplied) return supplied;
@@ -104,8 +116,8 @@ export const cancelIssue = ({ project, issue }, id, run) => Effect.gen(function*
   const saved = yield* history(id).get;
   if (Option.isNone(saved)) return issue ?? null;
   const { url } = saved.value;
-  // A run that was given another issue than the program has never got further, and that one hears nothing of it.
-  if (url !== undefined) return issue && issue.toLowerCase() !== url.toLowerCase() ? null : url;
+  // The issue hears nothing of a run that could not report there.
+  if (url !== undefined) return (yield* astray({ project, issue }, id)) ? null : url;
   // An issue that only might be the program's gets no word of its end.
   return (yield* lookForIssue(project, marker("program", id), yield* identityOf(run))).issue?.url ?? null;
 });

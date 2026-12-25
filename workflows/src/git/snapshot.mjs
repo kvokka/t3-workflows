@@ -14,48 +14,50 @@ import { identityOf } from "../engine/files.mjs";
 import { git, optional } from "./read.mjs";
 import { commonOf, registering, whileLocked } from "./registry.mjs";
 
-const text = (file) => readFile(file, "utf8").catch(optional);
+// For a catch: that nothing is there. A file can stand where a folder above it was.
+const absent = (cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; };
+const text = (file) => readFile(file, "utf8").catch(absent);
 const line = async (file) => (await text(file))?.replace(/\n$/, "");
-const statsOf = (path) => lstat(path, { bigint: true }).catch(optional);
+const statsOf = (path) => lstat(path, { bigint: true }).catch(absent);
 
 const COPY = /^T3 workflow copy (\S+) at (\/[^]*)$/;
 export const newMark = () => randomUUID();
 const reason = ({ path, mark }) => `T3 workflow copy ${mark} at ${path}`;
 // In the registration, once Git has made it whole: the mark again and the `identityOf` of the folder. A person can give a
-// worktree the same words for its lock.
+// worktree the same words for its lock. A seal of an earlier version has the mark alone.
 const SEAL = "t3-workflow";
 const sealOf = async (at) => {
   const [mark, folder] = (await text(join(at, SEAL)))?.split("\n") ?? [];
   return { mark, folder };
 };
-// The real path of what may be gone: links are followed as far as there is something.
-const real = async (path) => {
-  try {
-    return await realpath(path);
-  } catch (cause) {
-    if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause;
-    return join(await real(dirname(path)), basename(path));
-  }
-};
+// Where a folder is, whatever stands there now: links are followed above it, as far as somebody can read there, and never
+// at the place itself. A person can leave a link where a copy was.
+const real = (path) => realpath(path).catch(async () => dirname(path) === path ? path : placeOf(path));
+const placeOf = async (path) => join(await real(dirname(path)), basename(path));
 // Whether Git has the checkout of the registration `at` somewhere else than at `path`. It writes a path that starts at the
 // registration with `worktree.useRelativePaths`, and none before the first moment of a worktree is over.
 const movedFrom = async (at, path) => {
   const link = await line(join(at, "gitdir"));
-  return !!link && await real(resolve(at, link)) !== await real(join(path, ".git"));
+  return !!link && await placeOf(dirname(resolve(at, link))) !== await placeOf(path);
 };
-// The folder of the registration made here for a copy that nobody moved, whether it has the seal, and its folder by that.
-// Git can't always name it: one cut short lists nowhere.
+// The registration made here for a copy. `at`: its folder. `sealed` and `folder`: what the seal says. `moved`: Git has its
+// checkout elsewhere by now. A copy that somebody moved has none. But the copy itself can still stand at its place. Then
+// T3's data directory has another path, or a person registered a copy of theirs under it. Git can't always name a
+// registration. One cut short lists nowhere.
 const registrationOf = async (copy) => {
   const folder = join(copy.common, "worktrees");
-  let own;
+  const there = await statsOf(copy.path);
+  let own, left;
   for (const name of await readdir(folder).catch(optional) ?? []) {
     const at = join(folder, name);
-    if (await line(join(at, "locked")) !== reason(copy) || await movedFrom(at, copy.path)) continue;
+    if (await line(join(at, "locked")) !== reason(copy)) continue;
     const seal = await sealOf(at);
-    if (seal.mark === copy.mark) return { at, sealed: true, folder: seal.folder };
-    own ??= { at, sealed: false };
+    const found = { at, sealed: seal.mark === copy.mark, folder: seal.folder, moved: await movedFrom(at, copy.path) };
+    if (found.sealed && !found.moved) return found;
+    if (found.sealed && there && seal.folder === identityOf(there)) left = found;
+    if (!found.sealed && !found.moved) own ??= found;
   }
-  return own;
+  return left ?? own;
 };
 // What is at `path`: nothing, `ours`, which is the worktree of the registration `own`, or something of `others`. An empty
 // folder that nothing proves is `empty`. It stays, and Git can put a worktree into it. The link of a worktree starts at its
@@ -64,14 +66,14 @@ const standing = async (path, own) => {
   const found = await statsOf(path);
   if (!found) return "nothing";
   if (!found.isDirectory()) return "others";
+  if (own?.sealed && own.folder === identityOf(found)) return "ours";
   const link = await text(join(path, ".git")).catch((cause) => { if (cause.code !== "EISDIR") throw cause; });
   const to = link && /^gitdir: (.+)$/m.exec(link)?.[1];
   const files = await readdir(path);
-  const same = own?.folder === identityOf(found);
-  if (!to) return files.length ? "others" : same ? "ours" : "empty";
+  if (!to) return files.length ? "others" : "empty";
   if (resolve(await realpath(path), to) !== own?.at) return "others";
   // The files come after the seal.
-  return (own.sealed ? same : files.length === 1) ? "ours" : "others";
+  return (own.sealed ? !own.folder : files.length === 1) ? "ours" : "others";
 };
 // The link goes last. A folder that was half removed still proves whose it is.
 const erase = async (path) => {
@@ -94,10 +96,12 @@ const forget = (copy, own) => whileLocked(copy.common, async () => {
     const at = join(folder, name);
     const said = await line(join(at, "locked"));
     const [, mark, path] = COPY.exec(said ?? "") ?? [];
-    if (!mark || await movedFrom(at, path)) continue;
-    const left = async () => (await sealOf(at)).mark === mark && !await statsOf(path) &&
-      Date.now() - (await stat(join(at, "locked"))).mtimeMs > DAY;
-    if ((at === own?.at && said === reason(copy)) || await left()) await rm(at, { recursive: true, force: true });
+    if (!mark) continue;
+    const mine = at === own?.at && said === reason(copy);
+    const left = async () => (await sealOf(at)).mark === mark && !await statsOf(path) && Date.now() - (await stat(join(at, "locked"))).mtimeMs > DAY;
+    const drop = async () => { if ((mine || await left()) && !await movedFrom(at, path)) await rm(at, { recursive: true, force: true }); };
+    // What nobody can read here, such as the copy of another user, stays and is in nobody's way.
+    await (mine ? drop() : drop().catch(() => {}));
   }
 });
 
@@ -106,7 +110,7 @@ export const removeDetached = async (copy) => {
   const own = await registrationOf(copy);
   const there = await standing(copy.path, own);
   if (there === "ours") await erase(copy.path);
-  if (own && (own.sealed || there !== "others")) await forget(copy, own);
+  if (own && !own.moved && (own.sealed || there !== "others")) await forget(copy, own);
   return there === "others";
 };
 export const dropDetached = async (copy) => {

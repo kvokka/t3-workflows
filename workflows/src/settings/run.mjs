@@ -40,14 +40,17 @@ export const chosenIn = async (own, { roles: choices, planReviewers, seamReview 
 
 // The settings of a run by its id, from its start to its end. The runs it starts take them from here: only the reservation
 // of a child proves whose they are, so an input never carries them. What a run writes on GitHub is signed with their key,
-// also at its end, when its journal can no longer be read. `since`: when it began, in milliseconds.
+// also at its end, when its journal can no longer be read. `since`: when it began, in milliseconds. `issue`: the address that
+// its input names, for whoever looks for the runs of an issue.
 const KEPT = "run-settings/";
-const Kept = S.Struct({ settings: Settings, since: S.Number });
+const Kept = S.Struct({ settings: Settings, since: S.Number, issue: S.optional(S.String) });
 const keptOf = (run) => T3.store.entry(KEPT + run, Kept);
 // The last thing a run does, after its children have ended and its last word is on GitHub.
 export const forgetSettings = (run) => keptOf(run).delete;
 // Null without a key, and for a run that was cancelled before it had its settings.
 export const identityOf = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.settings.commands.identity ?? null);
+// The issue that a run was started with, undefined without one.
+export const issueGiven = (run) => Effect.map(keptOf(run).get, (kept) => Option.getOrNull(kept)?.issue);
 // The runs that began an hour ago or more and whose end is still due: at work, or given up by T3. A younger one is at work
 // or about to end. A record in another form is of no version that this one could clean up after.
 const LATE = 60 * 60_000;
@@ -65,7 +68,7 @@ export const settingsOf = (input, run, uses = Object.keys(ROLES)) => Effect.gen(
   if (settled.outcome === "failed") return yield* T3.stop(settled.reason);
   openAt(run.id, settled.value.url);
   yield* step("settings-kept", { returns: S.Void }, Effect.gen(function* () {
-    yield* keptOf(run.id).set({ settings: settled.value, since: Date.now() });
+    yield* keptOf(run.id).set({ settings: settled.value, since: Date.now(), ...(input.issue && { issue: input.issue }) });
   }));
   return settled.value;
 });

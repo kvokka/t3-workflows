@@ -63,7 +63,7 @@ export const finishOf = (ctx, disposition, outcome) =>
       const changed = yield* step("final-laws", { returns: S.Boolean, retry: READ_RETRY },
         tryPromise(() => lawsChanged(platform.worktree, ctx.planned, platform.head)));
       // No loop checked what the architect alone committed.
-      const failure = changed ? CHANGED_LAWS : !tasked.has(PLATFORM) && platform.head !== base ? yield* recheck(run, branch, platform) : "";
+      const failure = changed ? CHANGED_LAWS : !tasked.has(PLATFORM) && platform.head !== base ? yield* recheck(run, branch, { ...platform, creator: places[PLATFORM].creator }) : "";
       if (failure) {
         disposition = "failed";
         outcome = failure;

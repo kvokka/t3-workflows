@@ -62,10 +62,12 @@ export const workingCopy = (run, name) => Effect.gen(function* () {
 // The record of the copy of a commit that the session `name` reads. Its place is `readingCopy`.
 export const copyRecord = (run, name) => recordOf(run, readingCopy(run, name));
 
-// What the run recorded and nobody has removed yet: each with its place and its record.
-export const scratchOf = (run) => Effect.map(T3.store.entries(recordsOf(run), Made), (all) => all.map(({ key, value }) => {
+// What the run recorded and nobody has removed yet: each with its place and its record. A record in another form is of an
+// earlier version. What it is about can't be told from others and stays, and the clean-up goes on.
+const known = ({ file, folder, copy }) => [file, folder, copy].some((made) => made && typeof made === "object");
+export const scratchOf = (run) => Effect.map(T3.store.entries(recordsOf(run), S.Json), (all) => all.map(({ key, value }) => {
   const path = join(scratchFolder(run), key.slice(recordsOf(run).length));
-  return { path, made: value, record: recordOf(run, path) };
+  return { path, made: known(value) ? value : { file: {} }, record: recordOf(run, path) };
 }));
 // Removes a file or a folder that the run made. Another one in its place stays, and so does a file that somebody edited.
 export const removeScratch = (path, { file, folder }) => tryPromise(async () => {

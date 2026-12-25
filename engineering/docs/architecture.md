@@ -116,9 +116,10 @@ Before a run changes such a worktree or starts a session that writes there, it r
 the name of the creator as `lender` and checks the same proof. A worktree that a person lent has no such file, and the run
 checks its branch alone.
 
-The short id of a program, and with it the tag, can occur twice. `reportsTo` in `program/issue.mjs` compares the issue of
-a command, its parent, and the parent of that one with the issue in the store. A run gets the tag once it has passed the
-same comparison.
+The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
+a command, its parent, and the parent of that one with the issue each run reports to. A run
+reports to the issue in its input, or else to the one the store has for the program. The tag comes before the
+first call of GitHub. So commands find the run also when GitHub fails. If the store has another issue for the program, the run stops without the tag.
 
 ### Worktrees of one repository
 
@@ -157,7 +158,8 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
    random word. The file `t3-workflow` in Git's registration has the same word and the identity of the folder. The store has
    the path, the word, and the repository from before the copy exists. By these, `git/snapshot.mjs` removes this copy alone,
    also after an interruption. A worktree or folder of others at that place stays, and so does a copy that somebody moved.
-   Git writes the new place into the registration, where the run finds it also without the drive.
+   Git writes the new place into the registration, where the run finds it also without the drive. A copy that this user can't
+   read stays as well, and other reviews go on.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
@@ -185,7 +187,7 @@ workflows never delete a value marked *stays*.
 | `scratch/<run>/<name>` | `engine` | A private file, folder, or copy that a run made, with what identifies it | Until the clean-up has removed it |
 | `worktrees<path>` | `runs` | The chain of runs that hold a checkout | Until the last holder ends. A cancelled holder stays until the next one has checked its cleanup |
 | `cancellation/<run>` | `runs` | `draining`, then `idle` | Stays |
-| `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub. Also when it began | Until that run ends, after its children and its last comment |
+| `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub. Also when it began and the issue in its input | Until that run ends, after its children and its last comment |
 | `run-results/<run>` | `runs` | The result of a loop or an epic | Stays |
 | `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over | Stays |
 | `review-loop/hints/<hash>` | `hints` | The hints of one project | Until each hint expires |
@@ -206,6 +208,7 @@ workflows never delete a value marked *stays*.
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue and the number of the newest issue, from before its creation | Until the store has the issue |
+| `issue-closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue | Until the issue has closed |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |
@@ -237,7 +240,8 @@ store before it makes one. The clean-up in `runs/runs.mjs` follows these records
 Whatever others put there stays, also in the place of something the run made. For this purpose, the record has the identity
 of the file or folder: its inode number and the time of its creation. A file also has the digest of its content, so an edit
 by a person stays as well. If the server stops before the record has the identity, the clean-up leaves the file, which has
-no text yet. The server's log lists what the clean-up left.
+no text yet. It also leaves a file whose record it can't read, such as one of an earlier version. The server's log lists what
+the clean-up left.
 
 The sessions of a run read these files, and so do the runs it started. The files stay until all these sessions and
 their helpers have stopped.

@@ -2,6 +2,7 @@
 import { inputFile } from "../engine/scratch.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
+import { onBranch } from "../runs/ownership.mjs";
 import { confirmStop } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -28,12 +29,16 @@ const amend = (worktree, reason) =>
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.
-// `checkout`: the check of the worktree it works in, right before it starts. The queue, an answer of the owner or a pause can
-// have taken days since the last one. `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
+// `checkout`: the worktree it is about, as `onBranch` takes it, with the `head` it has to be at. It is checked right before the
+// session starts, since the queue, an answer of the owner or a pause can have taken days. `reads`: the commit it only reads, as
+// `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
 // that does not fit is shortened if that helps. If not, the session gets the original in a file.
 export const attempt = (runId, name, { next, checkout, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
   if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
-  if (checkout) yield* step(`${name}/checkout`, { returns: Schema.Void, retry: READ_RETRY }, Effect.asVoid(checkout));
+  // After its first commit a session goes on wherever it stands in the same worktree.
+  const standsIn = (at, { head, clean, base, ...place }, first = true) => step(`${at}/checkout`, { returns: Schema.Void, retry: READ_RETRY },
+    Effect.asVoid(first ? onBranch({ ...place, clean, base }, head) : onBranch(place)));
+  if (checkout && reads) yield* standsIn(name, checkout);
   const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
   const fits = (text) => header.length + text.length <= LIMIT;
   if (!fits(brief)) {
@@ -52,6 +57,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     }
   }
   const idle = (at, { thread: ended }) => step(`${at}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(ended?.threadId));
+  if (checkout && !reads) yield* standsIn(name, checkout);
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
   // An accepted result ends the turn even with background work left in its thread. That work can change the checkout, and it
   // can read a brief or a revision file, which go with the run.
@@ -65,6 +71,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place, place.next);
     if (refusal) {
       const { timeout, quiet, returns } = options;
+      if (checkout) yield* standsIn(`${name}/laws-fix`, checkout, false);
       const again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
       yield* idle(`${name}/laws-fix`, again.thread ? again : result);
       const left = yield* refusalFor(`${name}/laws-fixed`, place, place.next);

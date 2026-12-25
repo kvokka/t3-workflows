@@ -45,18 +45,20 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
     return yield* Effect.fail(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`));
 });
 
+const DETACHED = "(detached)"; // the branch in the status of Git
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
-// worktree, where a workflow did.
-export const onBranch = ({ project, common, worktree, branch, base, clean, creator }, head) => Effect.gen(function* () {
+// worktree, where a workflow did. `detached`: also without a branch, as a session that was cut short leaves it in the
+// middle of a rebase. No branch of a person moves then.
+export const onBranch = ({ project, common, worktree, branch, base, clean, creator, detached }, head) => Effect.gen(function* () {
   if (project) {
     const actual = yield* verifyTree(project, worktree);
     if (common && actual !== common) return yield* Effect.fail(new Error(`Restore the original repository in ${worktree}`));
   }
   if (creator) yield* verifyMade(worktree, creator);
   const current = yield* tree(worktree);
-  if ((branch && current.branch !== branch) || (head && current.head !== head) || (clean && current.dirty))
+  if ((branch && current.branch !== branch && !(detached && current.branch === DETACHED)) || (head && current.head !== head) || (clean && current.dirty))
     return yield* Effect.fail(new Error(`Expected ${clean ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}, found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths`));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));

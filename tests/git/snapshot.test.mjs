@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { after, test } from "node:test";
@@ -138,6 +138,66 @@ test("a copy that somebody moved to a drive stays theirs while that is away, for
     assert.deepEqual([git(moved, "show", ":a.txt"), readFileSync(join(moved, "a.txt"), "utf8")], ["staged", "edited\n"], `relative: ${relative}`);
     assert.deepEqual((await listed(path)).sort(), [join(folder, "next"), moved].sort());
   }
+});
+
+test("a link that somebody left where they moved a copy away from leads nobody to its registration", async () => {
+  for (const relative of [false, true]) {
+    const { commit, made, copy, path, registry } = project();
+    git(path, "config", "worktree.useRelativePaths", String(relative));
+    await detach(path, commit, made);
+    const moved = join(dir, `linked-${count}`);
+    git(path, "worktree", "move", "--force", "--force", copy, moved);
+    symlinkSync(moved, copy);
+    writeFileSync(join(moved, "a.txt"), "staged\n");
+    git(moved, "add", "a.txt");
+    for (const name of readdirSync(registry)) utimesSync(join(registry, name, "locked"), 0, 0);
+    await assert.rejects(dropDetached(made), /was not made by this workflow, so it stays/);
+    await withDetached(path, commit, () => {});
+    assert.deepEqual([git(moved, "show", ":a.txt"), readlinkSync(copy)], ["staged", moved]);
+  }
+});
+
+test("a copy that nobody can read here is in no other review's way", async () => {
+  // It moved into a closed folder, its own folder is another user's, or a file lies where its folder was.
+  for (const close of [
+    ({ copy, path }, away) => { mkdirSync(join(away, "in"), { recursive: true }); git(path, "worktree", "move", "--force", "--force", copy, join(away, "in/review")); chmodSync(away, 0); return away; },
+    ({ folder }) => { chmodSync(folder, 0); return folder; },
+    ({ folder }) => { rmSync(folder, { recursive: true }); writeFileSync(folder, "mine"); },
+  ]) {
+    const scene = project();
+    const { commit, made, path, registry } = scene;
+    await detach(path, commit, made);
+    for (const name of readdirSync(registry)) utimesSync(join(registry, name, "locked"), 0, 0);
+    const closed = close(scene, join(dir, `closed-${count}`));
+    try {
+      assert.equal(await withDetached(path, commit, (at) => readFileSync(join(at, "a.txt"), "utf8")), "reviewed\n");
+    } finally {
+      if (closed) chmodSync(closed, 0o700);
+    }
+  }
+});
+
+test("a run knows its copy where T3's data directory lies elsewhere by now, and where a person registered a copy of the copy", async () => {
+  const { commit, made, path } = project();
+  const [one, two, home] = ["one", "two", "home"].map((name) => join(dir, `${name}-${count}`));
+  mkdirSync(one);
+  symlinkSync(one, home);
+  const linked = { ...made, path: join(home, "reading/review") };
+  await detach(path, commit, linked);
+  renameSync(one, two);
+  rmSync(home);
+  symlinkSync(two, home);
+  assert.equal(await detach(path, commit, linked), linked.path);
+  assert.equal(readFileSync(join(linked.path, "a.txt"), "utf8"), "reviewed\n");
+  await dropDetached(linked);
+  assert.deepEqual(readdirSync(join(two, "reading")), []);
+  // `git worktree repair` gives the registration to the folder it is told.
+  const mine = join(dir, `mine-${count}`);
+  await detach(path, commit, made);
+  cpSync(made.path, mine, { recursive: true });
+  git(path, "worktree", "repair", mine);
+  await dropDetached(made);
+  assert.deepEqual([existsSync(made.path), git(mine, "rev-parse", "HEAD")], [false, commit]);
 });
 
 test("a folder that somebody copied to the place of a copy, or an empty one there, is theirs", async () => {

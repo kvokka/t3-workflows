@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { records, validate } from "../support/runtime.mjs";
+import { provenTo } from "../support/repos.mjs";
 import { PROGRAM, scenarios, stand, states, UP } from "../support/stand.mjs";
 
 const { E2ERun } = await import("../../workflows/src/program/keys.mjs");
@@ -183,6 +184,14 @@ test("a checkout that moved cannot stand in for the reviewed build", async (t) =
   const at = s.milestone(1, { qa: scenarios }, UP);
   s.commit("after", "unreviewed");
   await assert.rejects(s.check(at), /Expected a clean milestone/);
+  assert.ok(!s.journal.has("stand-up-1-1"));
+});
+
+test("no script of a stand runs in another worktree at the place of the program's, though it stands at the same commit", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { qa: scenarios }, UP);
+  provenTo(s.root, "somebody");
+  await assert.rejects(s.check(at), /was not created by program\/p, so nothing in it changes/);
   assert.ok(!s.journal.has("stand-up-1-1"));
 });
 

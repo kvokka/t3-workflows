@@ -227,6 +227,10 @@ test("a stuck program ends only once a run of it is one T3 has no version of, an
   // The first run gives the program its id and gets the tag only once it knows its issue.
   scene(issueOf(), [run("program", "a1b2c3d4ee"), run("program", "a1b2c3d4ff", { tags: ["program-other"] })]);
   await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way: program a1b2c3d4ee/);
+  // So does the run of the next milestone, which the one before it started.
+  scene(issueOf(), [run("program", "next", { key: successorKey("a1b2c3d4", 2, "old"), by: "old", status: "paused" }), run("program", "old", { tags, endedAt: "then", status: "completed" })]);
+  stage.runs.forEach(link);
+  await assert.rejects(endStuck("a1b2c3d4", "new").run(), /still under way: program next/);
 });
 
 test("cancellation status alone does not authorize a restart: a failed cleanup stays visible, and the next attempt still finds a dependent loop after its parent was marked cancelled", async () => {

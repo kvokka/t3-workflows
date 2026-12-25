@@ -134,6 +134,24 @@ test("no session of a seam starts in a checkout that somebody moved to a branch 
   assert.deepEqual([scene.seams(), scene.loops.size, git(scene.paths.prices, "branch", "--show-current")], [[], 0, "personal"]);
 });
 
+test("a session of a seam that was cut short in a rebase is followed by one that ends it", async (t) => {
+  const scene = stage(t, "rebase", { seams: [link("prices", ["web"])], jobs: ["prices", "web"], answers: { "seam-1-prices/serve": null }, edit: (name) => {
+    const at = scene.paths.prices;
+    if (name === "seam-1-prices/serve") {
+      for (const n of [1, 2]) {
+        writeFileSync(join(at, "api"), String(n));
+        git(at, "add", ".");
+        git(at, "commit", "-qm", `feat: ${n}`);
+      }
+      git(at, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-qi", "HEAD~2");
+      assert.equal(git(at, "branch", "--show-current"), "");
+    }
+    if (name === "seam-1-prices/serve-again") git(at, "rebase", "--continue");
+  } });
+  await scene.run();
+  assert.deepEqual(scene.seams().slice(0, 2), ["seam-1-prices/serve", "seam-1-prices/serve-again"]);
+});
+
 test("the architect and each side of a seam mend the page that the plugin would refuse to whoever follows", async (t) => {
   t.after(() => { commands.on = null; });
   const page = (path) => join(path, "guide.md");

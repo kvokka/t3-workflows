@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
-import { commands, principlesHooks, refused, replay } from "../support/runtime.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
+import { commands, git, principlesHooks, refused, replay } from "../support/runtime.mjs";
 
-const { dir: home, cleanup } = sandbox("brief");
+const { dir: home, repo, cleanup } = sandbox("brief");
 after(cleanup);
 const tmp = process.env.TMPDIR = join(home, "tmp");
 mkdirSync(tmp);
@@ -157,6 +157,34 @@ test("a session that commits what the plugin cannot read is asked once in its ow
     assert.deepEqual([later.calls.map(([name, { thread }]) => [name, thread]), later.result.value],
       [[["coder-1", { threadId: "writer" }], ["coder-1/laws-fix", { threadId: "writer" }]], "fourth"]);
   }
+});
+
+test("no session starts in another worktree at the place of its own: not after the checks before it, and not to correct a commit", async (t) => {
+  const project = repo("placed");
+  const shop = join(home, "o", "placed-topic");
+  const place = (branch, maker) => {
+    git(project, "worktree", "add", "-qB", branch, shop);
+    if (maker) provenTo(shop, maker);
+  };
+  const replace = () => { git(project, "worktree", "remove", "--force", shop); place("personal"); };
+  const checkout = { project, worktree: shop, branch: "epic/x", creator: "epic/x-whole" };
+  const options = { preset: "coder", next, checkout };
+  place("epic/x", "epic/x-whole");
+  let started = [];
+  const turns = (after) => ({ "coder-1": () => { started.push("coder-1"); after(); return "first"; }, "coder-1/laws-fix": () => { started.push("fix"); return "second"; } });
+  let looks = 0;
+  // Somebody replaces it while the plugin is asked before the session, then after its commit.
+  await assert.rejects(inShop(t, shop, turns(() => {}), options, () => { if (!looks++) replace(); }), /was not created by epic\/x-whole/);
+  assert.deepEqual([started, git(shop, "branch", "--show-current")], [[], "personal"]);
+  git(project, "worktree", "remove", "--force", shop);
+  place("epic/x", "epic/x-whole");
+  looks = 0;
+  await assert.rejects(inShop(t, shop, turns(() => { looks = 1; }), options, () => {
+    if (!looks) return;
+    if (looks++ === 1) replace();
+    return refused("Expected a nonempty list of tags");
+  }), /was not created by epic\/x-whole/);
+  assert.deepEqual([started, git(shop, "branch", "--show-current")], [["coder-1"], "personal"]);
 });
 
 test("a writer is not asked to mend what a person has to: hooks that lost their trust while it worked stay for the next session", async (t) => {

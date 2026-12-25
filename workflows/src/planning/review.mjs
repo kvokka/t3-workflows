@@ -129,7 +129,7 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, rea
   });
 
 // The architect's thread: `opening` starts its first session, with `first` at the end of that brief, and each later
-// one goes on in it. `next`: the sessions that can start on its commit. `checkout`: the check of its worktree before each
+// one goes on in it. `next`: the sessions that can start on its commit. `checkout`: its worktree, checked before each
 // session. A session gives its result, or null when it gave none and the owner ended the run.
 export const architectOf = (tell, who, { next, checkout, ...opening }, first = "") => {
   let thread = null;

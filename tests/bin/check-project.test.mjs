@@ -41,6 +41,8 @@ test "$GH_REPO" = o/shop || { echo "gh was left to choose a repository" >&2; exi
 case "$*" in
   "repo view o/shop --json nameWithOwner,viewerPermission") cat '${at("repository")}';;
   "api graphql --paginate --slurp "*"url=https://github.com/o/shop/issues/1") cat '${at("comments")}';;
+  "api graphql -f query="*"url=https://github.com/o/shop/issues/1" | "api graphql -f query="*"url=https://github.com/o/Shop/issues/1")
+    echo '{"data":{"resource":{"url":"https://github.com/o/shop/issues/1"}}}';;
   "api -H "*" repos/{owner}/{repo}/contents/engineering/trusted-users.toml")
     test -e '${at("trusted")}' && exec cat '${at("trusted")}'
     echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1;;
@@ -226,7 +228,7 @@ test("a program that goes on is checked at the commits its branches and records 
   commit(api, { "t3.json": '{"scripts":[]}' });
   const before = refs();
   const args = ["--workflow", "program", "--program", "p", "--goal", "PRD.md"];
-  const { status, ok, note, fail } = check([...args, "--issue", issue]);
+  const { status, ok, note, fail } = check([...args, "--issue", issue.replace("shop", "Shop")]);
   assert.deepEqual([status, fail], [0, {}]);
   assert.equal(ok.program, `${issue} goes on, and an epic builds each milestone`);
   assert.equal(ok["platform commit"], `${newest} in ${shop}: program/p on origin, which is ahead of this clone`);

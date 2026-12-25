@@ -217,6 +217,30 @@ test("a close repeated after a lost reply leaves an issue alone that a person ha
   assert.deepEqual([closes(), issue.state, issue.comments.length], [3, "CLOSED", 2]);
 });
 
+test("a close repeated after a lost reply leaves the reopened issue alone also when somebody edited or deleted its comment", async () => {
+  for (const change of ["edited", "deleted"]) {
+    records.clear();
+    const hub = shop();
+    const issue = hub.issues.get(url);
+    const { on } = hub;
+    hub.on = (args, go) => args[1] === "close" ? (go(), refused("reply lost")) : go();
+    const finish = () => close("run", cwd, url, end, "Done", "completed").run();
+    await assert.rejects(finish(), /reply lost/);
+    hub.on = on;
+    hub.reopen(url);
+    const [said] = issue.comments;
+    if (change === "edited") Object.assign(said, { body: "Not done, see below", lastEditedAt: "2025-01-01T01:00:00Z" });
+    else {
+      issue.comments.length = 0;
+      issue.events = issue.events.filter((event) => event.url !== said.url);
+    }
+    // Without the comment nobody can tell on which side of it the issue was opened again, unless that is the newest event.
+    assert.equal(await finish(), said.url);
+    assert.deepEqual([issue.state, issue.comments.length, hub.calls.filter((line) => line.startsWith("issue close")).length], ["OPEN", change === "edited" ? 1 : 0, 1], change);
+    assert.deepEqual([...records.keys()].filter((key) => key.startsWith("issue-closes/")), []);
+  }
+});
+
 test("a close repeated after any number of later comments looks back to its own one, and closes nothing where GitHub does not show it", async () => {
   const done = marker("epic", "abc", "end", "passed");
   const closed = (hub) => hub.calls.filter((line) => line.startsWith("issue close")).length;
@@ -258,6 +282,26 @@ test("the task of an epic in another repository closes also when its first close
   hub.on = null;
   assert.deepEqual(await end2(), [task2.url]);
   assert.equal(task2.stateReason, "NOT_PLANNED");
+});
+
+test("what a person writes into a new task stays also when the run knows the task already and still has to edit it", async () => {
+  for (const cut of ["parent,id", "addSubIssue(", "issue edit"])
+    for (const lost of ["request", "reply"]) {
+      records.clear();
+      const hub = shop();
+      const { on } = hub;
+      const start = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run();
+      hub.on = (args, go) => args.join(" ").includes(cut) ? (lost === "reply" && go(), refused("offline")) : on(args, go);
+      await assert.rejects(start(), /offline/);
+      hub.on = on;
+      const made = [...hub.issues.values()].at(-1);
+      hub.rewrite(made.url, `In blue, please.\n${made.body}`);
+      assert.equal(await start(), made.url);
+      assert.equal(made.body, `In blue, please.\nBuild it\n\n${task}`, `${lost} at ${cut}`);
+      // From then on a new plan brings the text up to date.
+      await start("Build another one");
+      assert.equal(made.body, `Build another one\n\n${task}`);
+    }
 });
 
 test("the first edit of a new issue takes the word out also when it has to be repeated", async () => {

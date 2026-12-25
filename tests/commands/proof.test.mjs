@@ -10,6 +10,7 @@ import { commands, fakeStep, git, records, refused } from "../support/runtime.mj
 
 after(removeFiles);
 const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const { gh } = commands;
 afterEach(() => { commands.gh = gh; });
 const id = "a1b2c3d4";
@@ -81,6 +82,19 @@ test("a command reaches the program that reports to its issue or to one above it
       else assert.deepEqual([stops(), records.get("program-stops/r2")], [["program-stops/r2"], kept], what);
       if (!reached) assert.match(replies()[0], command !== "/t3 resume" ? /Nothing runs on this issue/ : home?.url ? /another program with the id `a1b2c3d4`.*Nothing started/ : /has no settings of the program|belongs to the program/);
       assert.doesNotMatch(replies().join(), /o\/api|issues\/9/);
+    }
+  }
+  // On a new server nothing is kept of a program yet. A run that a person started for this issue counts, and one for another
+  // issue doesn't, also once the program is known.
+  const given = (issue) => ({ settings: settingsFrom("", "settings.toml"), since: 0, issue });
+  for (const home of [null, { url: URL }]) {
+    const seed = { "run-settings/r2": given(URL.replace("shop", "Shop")), "run-settings/r3": given(other) };
+    const runs = [run("program", "r3", { tags, status: "paused" }), ...live()];
+    for (const [command, done] of [["/t3 stop!", [["cancel", "r2"], ["cancel", "e1"]]], ["/t3 resume", [["wake", "e1"]]]]) {
+      scene(issueOf(), runs, { ...sealed, homes: { [id]: home } });
+      await loseStore();
+      await on(command, { seed });
+      assert.deepEqual([acts(), stops()], [done, ["program-stops/r2"]], `${command} with ${JSON.stringify(home)}`);
     }
   }
   // The run that a command started here is known by its whole id before it has found its issue, with the runs after it.
@@ -188,7 +202,11 @@ test("a command acts only while the project still trusts who wrote it, and not w
         scene(runs.length ? issueOf() : at(made("Sell things.", false)), runs);
         let kept;
         await assert.rejects(on(body, { step: pausedAt(paused, () => { change(); kept = stops().map((key) => [key, records.get(key)]); }) }), reason, `${body} at ${paused}`);
-        assert.deepEqual([acts(), replies()], [[], []], `${body} at ${paused}`);
+        // What took effect before is told, once the list says no.
+        const [said] = replies();
+        const told = change === unread ? undefined : { cancel: /^The program `a1b2c3d4` starts no other milestone\. What runs now goes on until somebody writes `\/t3 stop!` again\./, "wake-e1": /^The program `a1b2c3d4` goes on after its milestone\. The command no longer stands/ }[paused];
+        assert.deepEqual([acts(), replies().length], [[], told ? 1 : 0], `${body} at ${paused}`);
+        if (told) assert.match(said, told);
         assert.deepEqual(stops().map((key) => [key, records.get(key)]), kept, `${body} at ${paused}`);
         commands.gh = gh;
       }
@@ -266,9 +284,7 @@ test("a new epic in place of an old one acts only while the project trusts who w
   for (const [paused, done, said] of [["cancel", [], /^`?https/], ["ended", cut, /The epic `e1` was cancelled before that/], ["begun", cut, /The epic `e1` was cancelled before that/],
     ["start", cut, /The epic `e1` was cancelled before that/]]) {
     const work = await retired();
-    const answered = on("/t3 resume", { step: pausedAt(paused, lose) });
-    if (paused === "start") await answered;
-    else await assert.rejects(answered, /stopped: .* holds text of friend, who is not on the list of trusted users/);
+    await assert.rejects(on("/t3 resume", { step: pausedAt(paused, lose) }), /stopped: .* holds text of friend, who is not on the list of trusted users/);
     assert.deepEqual(acts(), done, paused);
     assert.match(replies()[0], /holds text of friend.*Nothing started\..*write `\/t3 resume \{"task": "…"\}`/, paused);
     assert.match(replies()[0], said, paused);
@@ -301,7 +317,8 @@ test("a new epic in place of an old one acts only while the project trusts who w
   for (const paused of ["ended", "begun"]) {
     const work = await retired();
     await assert.rejects(on("/t3 resume", { step: pausedAt(paused, () => { stage.trusted = ["friend"]; }) }), /stopped: owner is no longer on the list/);
-    assert.deepEqual([acts(), replies(), work()], [cut, [], ["?? open", ""]], paused);
+    assert.deepEqual([acts(), work()], [cut, ["?? open", ""]], paused);
+    assert.match(replies().join(), /^The epic `e1` was cancelled before that, and its branches keep its work\. The command no longer stands, and nothing else of it happened\./);
   }
   for (const paused of ["cancel", "ended", "begun", "start"]) {
     await retired();
@@ -319,12 +336,12 @@ test("a new run starts only while the project trusts everyone who wrote its requ
     ]) {
       scene(at({ ...made("Sell things.", false), author: { login: "friend" } }));
       stage.trusted = ["owner", "friend"];
-      await on(body, { step: pausedAt("start", change) });
+      await assert.rejects(on(body, { step: pausedAt("start", change) }), /^Error: stopped: /);
       assert.deepEqual(did(), ["seen", "reply"]);
       assert.match(replies()[0], reason);
       // The issue is free for the next command.
       stage.trusted = ["owner", "friend"];
-      await on(body, { after: "completed" });
+      await on(body, { after: "stopped" });
       assert.deepEqual(did(), ["seen", "start", "reply"]);
     }
 });
