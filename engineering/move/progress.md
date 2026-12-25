@@ -21,8 +21,20 @@ The [latest review](reviews/2.md) left twelve findings open. Each one holds, so 
 | 26 | The mark of a scenario in the trial matches as a whole |
 | 27 | The archive confirms 136 steps. [Evidence](evidence.md#restart) has the new runs with their own count |
 
-All scenarios ran again on the new code and passed. They showed one gap, in the guide on the
-[stand](../../docs/stand.md): the browser that QA needs.
+An independent agent then reviewed the changes after each round. Its findings and the live runs led to further fixes in
+the same areas. Each has a test that failed without the fix.
+
+| Fault | What holds now |
+| --- | --- |
+| A coder committed a page that Engineering Principles can't read. The next review ended without a word, and its run waited | The check of the presets also runs before each session and after each commit. The session that broke the page corrects it. If that fails, the owner decides before the CI |
+| A milestone belonged to its program by its marker alone | It needs the same proof as an issue |
+| A command that no longer stands paused its run | It ends with the reason. `/t3 stop` works without a usable key |
+| A fetch ran beside changes of the worktrees | It uses the same lock |
+| Copies and settings stayed after a run that gave up or that T3 retired | A later run removes them once the sessions have ended |
+| On a slow runner of GitHub a scenario of the trial reached its limit | It asks T3 after the last clean-up and no longer between them |
+
+All scenarios ran on `4bb2310` and passed. [Evidence](evidence.md) has the runs. The commits after it change tests and
+documents alone.
 
 ### Next
 
@@ -47,7 +59,7 @@ The reviewer's turn of cycle 3. This turn stopped its test servers and removed t
    that instance stops with this reason.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. On a runner of GitHub, `mise run check` took 196 to 244 of its 300 seconds in cycle 2. A slower runner could reach the
+10. On a runner of GitHub, `mise run check` took 186 to 268 of its 300 seconds in cycle 3. A slower runner could reach the
     limit.
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
