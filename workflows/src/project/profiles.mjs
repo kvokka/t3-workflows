@@ -43,16 +43,20 @@ const pluginArgs = (line) => {
 };
 
 // `home`: the variable that names a client's home. `start`: how T3 starts it with the settings of an instance, over the
-// environment `env`. `listed`: its answer to `plugin list --json`, as the id, the state and the folder of each plugin.
+// environment `env`. `quick`: what keeps `plugin list` to the plugins of the machine. In a new home Codex first loads the
+// whole catalog of OpenAI for it, which took up to four minutes. `listed`: the answer, as the id, the state and the folder
+// of each plugin.
 // shortcut: the launch arguments of a Codex instance are left out, until one turns a plugin on or off there.
 const CLIENTS = {
   claude: {
     home: "CLAUDE_CONFIG_DIR",
+    quick: [],
     start: (config) => ({ home: config("homePath"), args: pluginArgs(config("launchArgs")) }),
     listed: (plugins) => plugins.map(({ id, enabled, installPath }) => ({ id, enabled, root: installPath })),
   },
   codex: {
     home: "CODEX_HOME",
+    quick: ["--disable", "remote_plugin"],
     // The shadow home of an instance holds its sign-in and links to everything else. T3 names one for a Codex that it
     // installed itself, except for the instance it brings along.
     start: (config, env, instance) => {
@@ -98,7 +102,7 @@ export const profileOf = (client, instance, own = {}) => {
 // where it has none. A client that does not answer says nothing about its plugins, so that is an error.
 export const pluginIn = async (client, instance, cwd, instances) => {
   const { file, args, env, hidden, managed } = profileOf(client, instance, instances[instance]);
-  const ask = (program) => call(program, [...args, "plugin", "list", "--json"], { cwd, env });
+  const ask = (program) => call(program, [...args, "plugin", "list", "--json", ...CLIENTS[client].quick], { cwd, env });
   let answer = await ask(file);
   if (answer.code === "ENOENT" && managed) {
     const other = await managedCodex();

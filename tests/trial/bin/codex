@@ -3,7 +3,7 @@
 # and learns at once that this one is of no use to it.
 set -eu
 case "$*" in
-"plugin list --json")
+"plugin list --json --disable remote_plugin")
     echo '{"installed":[]}'
     ;;
 app-server)

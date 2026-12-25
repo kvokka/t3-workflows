@@ -46,7 +46,7 @@ case "$*" in
 esac\n`, 0o755);
   // The app server of Codex answers while its input is open.
   for (const client of ["claude", "codex"]) write(at("bin", client), `#!/bin/sh
-test "$*" = "plugin list --json" && exec cat '${at(client)}'
+case "$*" in "plugin list --json${client === "codex" ? " --disable remote_plugin" : ""}") exec cat '${at(client)}';; esac
 test "$0 $*" = '${at("bin/codex")} app-server' && while read -r line; do case "$line" in *hooks/list*) cat '${at("hooks")}'; echo;; esac; done\n`, 0o755);
   const reviews = (...hooks) => write(at("hooks"), JSON.stringify({ id: 2, result: { data: [{ hooks }] } }));
   reviews(readOnlyHook);

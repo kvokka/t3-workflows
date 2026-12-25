@@ -74,7 +74,7 @@ test("a machine with one client finds the plugin there and never asks for the ot
   install(".codex", { codex: true });
   const roles = ["coder", "reviewer", "summarizer"].map((role) => `${role} = { client = "codex", model = "gpt-6-luna", effort = "high" }`);
   assert.match((await presetsIn(shop, sessions(`[roles]\n${roles.join("\n")}\n`))).said, /accepts coder and utility/);
-  assert.deepEqual(calls(), ["codex plugin list --json in shop"]);
+  assert.deepEqual(calls(), ["codex plugin list --json --disable remote_plugin in shop"]);
   assert.deepEqual(asked(), [".codex coder shop", ".codex utility shop"]);
 });
 
