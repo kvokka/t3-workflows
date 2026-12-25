@@ -6,7 +6,8 @@ const TOOLS = new Set([
   "Agent", "Task", "TaskOutput", "TaskStop", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TodoWrite", "SendMessage",
   "update_plan", "view_image", "tool_search", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
 ]);
-const HELPERS = /^(?:collaboration\W?)?(?:spawn_agent|wait|wait_agent|send_input|send_message|followup_task|close_agent|resume_agent|interrupt_agent|list_agents)$/;
+// Codex joins the namespace of these tools to their name, as in `multi_agent_v1wait_agent`.
+const HELPERS = /^(?:(?:collaboration|multi_agent_v\d+)[._]*)?(?:spawn_agent|wait|wait_agent|send_input|send_message|followup_task|close_agent|resume_agent|interrupt_agent|list_agents|list_agent_models)$/;
 const SUBMIT = /^mcp__t3[-_]code__t3_submit_output$/;
 
 // The simple commands of a shell line, each as its words after quotes and escapes; a text says why it is not followed.

@@ -50,7 +50,7 @@ test("a command that writes, runs a program or hides what it does is refused at 
 });
 
 test("a session may read, hand reading to a helper and submit, and has no other tool", () => {
-  for (const tool of ["Read", "Grep", "Glob", "Agent", "spawn_agent", "wait_agent", "update_plan", "mcp__t3-code__t3_submit_output", "mcp__t3_code__t3_submit_output"])
+  for (const tool of ["Read", "Grep", "Glob", "Agent", "spawn_agent", "wait_agent", "multi_agent_v1wait_agent", "update_plan", "mcp__t3-code__t3_submit_output", "mcp__t3_code__t3_submit_output"])
     assert.equal(call(tool, {}).said?.permissionDecision, "allow", tool);
   for (const tool of ["Edit", "Write", "NotebookEdit", "apply_patch", "Monitor", "PowerShell", "mcp__t3-code__delegate_task", "mcp__t3_code__t3_thread_launch", "mcp__files__write", "NewTool"])
     assert.equal(call(tool, { command: "*** Begin Patch" }).said?.permissionDecision, "deny", tool);
