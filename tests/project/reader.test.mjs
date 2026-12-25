@@ -69,7 +69,7 @@ test("a hook that is missing, not trusted, turned off, for some tools alone or w
   ]) {
     instance({ binaryPath: codex(join(dir, name, "codex.mjs"), hooks) });
     await assert.rejects(checkReader("codex", "codex-coder", dir), (error) => why.test(error.message) &&
-      /^Codex on the instance codex-coder could write in a session that only reads: .*docs\/install\.md#let-codex-review$/.test(error.message), name);
+      /^Codex on the instance codex-coder could write in a session that only reads: .*docs\/clients\.md#let-codex-review$/.test(error.message), name);
   }
   instance({ binaryPath: join(dir, "absent/codex") });
   await assert.rejects(checkReader("codex", "codex-coder", dir), /The instance codex-coder has no Codex/);

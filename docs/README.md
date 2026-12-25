@@ -7,11 +7,14 @@ These guides cover the use of the workflows. To change a workflow, read the
 
 | Task | Guide |
 | --- | --- |
-| Install or update the workflows | [Install](install.md) |
+| Install the workflows | [Install](install.md) |
+| Prepare Claude Code and Codex for reviews, skills, and project laws | [Clients](clients.md) |
 | Take a small task to a reviewed commit | [First review loop](first-run.md) |
 | Prepare a project and check it | [Connect a project](connect.md) |
+| List the repositories of a product | [Connect a product](product.md) |
 | Choose models, clients, and the language of reports | [Settings](settings.md) |
-| Start and stop runs from a GitHub issue | [Commands on issues](commands.md) |
+| Start and stop runs from a GitHub issue | [Commands on issues](commands.md) and [their connection](connect-commands.md) |
+| Run T3 as a service or an app, and update the workflows | [Server](server.md) |
 
 ## Work with runs
 

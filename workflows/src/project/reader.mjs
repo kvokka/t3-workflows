@@ -9,7 +9,7 @@ import { call } from "./programs.mjs";
 
 const HOOK = fileURLToPath(new URL("../../bin/read-only.mjs", import.meta.url));
 export const hookCommand = `node '${HOOK.replaceAll("'", "'\\''")}'`;
-const GUIDE = "https://github.com/kvokka/t3-workflows/blob/main/docs/install.md#let-codex-review";
+const GUIDE = "https://github.com/kvokka/t3-workflows/blob/main/docs/clients.md#let-codex-review";
 
 // The hooks a session of Codex in `cwd` would have. Its app server answers a line of JSON for each, until its input ends.
 const LISTED = 2; // the id of the request

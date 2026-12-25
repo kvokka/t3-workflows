@@ -1,11 +1,13 @@
 ---
-type: Guide
+type: How-to
 title: Install the workflows
-description: Load the workflows into a T3 Code server from a clone, check that they registered, and update them.
-tags: [installation, t3-code, updates]
+description: Prepare a machine, load the workflows into a T3 Code server from a clone, and check that they registered.
+tags: [installation, t3-code]
 ---
 
 # Install the workflows
+
+Verified `2026-12-25T00:00:00Z` on commit `0000000000000000000000000000000000000000`.
 
 T3 Code loads the workflows from one folder of a clone. The steps start on a Linux machine with an empty home
 directory. Skip those that your machine has behind it.
@@ -90,35 +92,14 @@ Otherwise the command talks to another server.
 
 ### Start the server
 
-The variable `T3CODE_WORKFLOWS` gives the server the absolute path of the folder. Choose the row that matches
-how you run T3, and run its commands in the clone.
-
-| T3 runs | Commands |
-| --- | --- |
-| In a terminal | `T3CODE_WORKFLOWS="$PWD/workflows" t3 serve` |
-| As a [background service](https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md) | [Add the variable to its environment](#background-service) |
-| As a desktop app | [Copy the folder](#desktop-app) |
-
-`t3 serve` keeps its terminal. Open another one for the next commands.
-
-#### Background service
-
-A restart stops the turns of running agents.
+Run this in the clone. The variable gives the server the absolute path of the folder with the workflows.
 
 ```sh
-echo "T3CODE_WORKFLOWS=\"$PWD/workflows\"" >> "${T3CODE_HOME:-$HOME/.t3}/service.env"
-t3 service restart
+T3CODE_WORKFLOWS="$PWD/workflows" t3 serve
 ```
 
-#### Desktop app
-
-Without the variable, T3 loads the folder `workflows` in its data directory. Copy the workflows there and restart the app.
-The command replaces files with the same names. Workflows of your own with other names remain.
-
-```sh
-mkdir -p "${T3CODE_HOME:-$HOME/.t3}/workflows"
-cp -R workflows/. "${T3CODE_HOME:-$HOME/.t3}/workflows/"
-```
+`t3 serve` keeps its terminal. Open another one for the next commands. To run T3 as a background service or a desktop app,
+see [Run and update the server](server.md).
 
 ### Check the installation
 
@@ -140,108 +121,4 @@ t3 workflow hooks --json | jq -r '.[].workflow'
 | `A workflow definitions file was not loaded` in the log | Read the reason below it. For a missing `smol-toml`, run step 2 and restart the server. |
 | `No running T3 Code server uses …` | Start the server, or set `T3CODE_HOME` to its data directory. |
 
-Now [run a first review loop](first-run.md).
-
-## Give your agents the skills
-
-The skills `review-loop` and `epic` let an agent start and follow runs from a chat. Copy them for each client you use.
-
-```sh
-mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
-cp -R skills/review-loop skills/epic "$HOME/.claude/skills/"
-cp -R skills/review-loop skills/epic "$HOME/.agents/skills/"
-```
-
-Claude Code reads the first directory and Codex the second. Start a new session. Claude Code then offers
-`/review-loop` and `/epic`, and Codex lists both skills after `$`.
-
-## Let Codex review
-
-A review reads and never writes. Each review works in a copy of the commit, and a hook refuses every tool that could
-change something. Claude Code finds the hook in the copy. Codex takes hooks from you alone, so set this one up if Codex
-reviews. By default it does in `epic` and `program`, and in a `review-loop` once you give it the role `reviewer`.
-
-1. Add the hook to the home of Codex. Run these commands once, in your clone of `t3-workflows`.
-
-   ```sh
-   hooks="${CODEX_HOME:-$HOME/.codex}/hooks.json"
-   test -s "$hooks" || echo '{}' > "$hooks"
-   jq --arg command "node '$PWD/workflows/bin/read-only.mjs'" \
-     '.hooks.PreToolUse += [{matcher: "*", hooks: [{type: "command", command: $command, timeout: 60}]}]' \
-     "$hooks" > "$hooks.new" && mv "$hooks.new" "$hooks"
-   ```
-
-2. Start `codex`, open `/hooks`, and trust the new hook.
-3. [Check a project](connect.md#check-the-project) for an `epic`. The line `reviewers` says that reviews `can only read`.
-
-A provider instance of T3 with a home of its own needs the same steps there, with `CODEX_HOME` set to that directory.
-Codex then calls the hook in all your sessions, and it lets every tool pass outside a review. When you move the clone,
-correct the path in `hooks.json` and trust the hook again.
-
-To do without this step, [give the roles](settings.md#roles) `architect` and `seam_reviewer` to Claude. By default they
-review on Codex.
-
-## Add project laws to each session
-
-The workflows run without the Claude Code and Codex plugin
-[Engineering Principles](https://github.com/kvokka/engineering-principles). With it, each session gets the laws of your project.
-
-| Sessions | Preset | Effect |
-| --- | --- | --- |
-| Planning, coding, and reviews | `coder` | The session reads the laws for code and gets those that match its change. |
-| QA and summaries | `utility` | The session works without laws, and the plugin blocks its edits to the worktree. |
-
-In an epic, each repository [connected to the platform](connect.md#share-laws-between-the-repositories) also gets the
-shared laws at the revision of that epic. Before its first session, a run checks these presets with the plugin
-in every repository it can work in, and stops if the plugin refuses one.
-
-1. Install the [programs the plugin requires](https://github.com/kvokka/engineering-principles#requirements). Your GitHub
-   account needs read access to that repository.
-2. Install the plugin in Claude Code.
-
-   ```sh
-   claude plugin marketplace add kvokka/engineering-principles
-   claude plugin install engineering-principles@engineering-principles
-   ```
-
-3. Install it in Codex. Then start `codex` and trust the hooks of the plugin in `/hooks`.
-
-   ```sh
-   codex plugin marketplace add kvokka/engineering-principles
-   codex plugin add engineering-principles@engineering-principles
-   ```
-
-4. [Check a project](connect.md#check-the-project). The line `platform laws` says
-   `Engineering Principles accepts coder and utility`.
-
-A run looks for the plugin in the profile of each provider instance that its roles use. It starts `claude plugin list` or
-`codex plugin list` with the program, the home directory, and the variables from the settings of the instance in T3. For Claude Code it
-adds `--settings` and `--plugin-dir` from the launch arguments.
-
-| Profiles with the plugin | Effect |
-| --- | --- |
-| All in use | The run checks each role with the plugin of its own profile |
-| Some | The project check prints a `note` with the instances that lack it. Their sessions work without laws. Install the plugin in these profiles too |
-| None | The project check prints a `note`. The run works without project laws |
-
-## Update
-
-Update after the last run has ended. A run belongs to the version it started with. After a restart without that version,
-T3 can't continue it.
-
-1. List the unfinished runs. An empty output means that you can go to step 3.
-
-   ```sh
-   for status in running waiting paused; do t3 workflow list --status "$status"; done
-   ```
-
-2. For each run in the output, wait for its end or [cancel it](follow.md). A new run can go on with its work after the update.
-3. Get the new version in the clone.
-
-   ```sh
-   git pull --ff-only
-   npm ci --omit=dev --ignore-scripts --prefix workflows
-   ```
-
-4. If you copied the workflows or the skills, delete the old copies and copy them again.
-5. Restart the server and [check the installation](#check-the-installation).
+Now [run a first review loop](first-run.md). An `epic` and a `program` also need [the hook for Codex](clients.md#let-codex-review).

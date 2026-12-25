@@ -151,7 +151,7 @@ not planned, the program treats the milestone as dropped. If you close one as co
 
 ## Go on with a program
 
-Go on after a stop, a cancellation, the limit of `milestones`, or an [update of the workflows](install.md). Comment
+Go on after a stop, a cancellation, the limit of `milestones`, or an [update of the workflows](server.md#update). Comment
 `/t3 resume` on the program's issue. This uses [the saved input](commands.md).
 
 To start by hand, [check the program](connect.md#check-a-program-before-it-goes-on) first. The check shows whether an epic or
@@ -172,7 +172,7 @@ t3 workflow start program --key "$key" \
 - **It keeps the repositories.** You can add one to `engineering/platform.toml`. Removing or renaming one stops the
   program.
 - **It moves to another server** with its branches on GitHub. Clone and connect the repositories there, and give the new
-  server [the key](commands.md#keep-a-signed-and-sealed-copy) that signed the comments. Without that key a run counts
+  server [the key](connect-commands.md#keep-a-signed-and-sealed-copy) that signed the comments. Without that key a run counts
   none of them as its own and refuses to go on. Uncommitted work, reports, and answers remain on the first server.
 
 GitHub takes 100 sub-issues for an issue. After that, start a new program with the same goal and `program/<id>` as

@@ -51,12 +51,12 @@ test("the settings reference names every key and role with the default it has", 
 });
 
 test("each settings example loads, and the one for a single client uses no other", () => {
-  const files = [...examples(guide("settings"), "toml"), ...examples(guide("commands"), "toml")];
+  const files = [...examples(guide("settings"), "toml"), ...examples(guide("connect-commands"), "toml")];
   assert.equal(files.length, 4);
   const loaded = files.map(settings);
   const alone = loaded.filter(({ roles }) => Object.values(roles).every(({ client }) => client === "claude"));
   assert.equal(alone.length, 1);
-  assert.equal(loaded.at(-1).commands.repositories["octocat/shop"], "/code/shop");
+  assert.equal(loaded.at(-2).commands.repositories["octocat/shop"], "/code/shop");
   const [choice] = examples(guide("settings"), "json");
   assert.equal(validate(Loop, { project: "/shop", ...JSON.parse(choice) }), true);
 });
@@ -65,7 +65,8 @@ test("the examples of a project's files are read as the guide says", async (t) =
   const { repo, cleanup } = sandbox("guides");
   t.after(cleanup);
   const text = guide("connect");
-  const [budgets, map, connection, trusted] = examples(text, "toml");
+  const [budgets, connection, trusted] = examples(text, "toml");
+  const [map] = examples(guide("product"), "toml");
   const shop = repo("shop", { files: { "engineering/platform.toml": map, "mise.toml": budgets } });
   const api = repo("shop-api", { files: { ".engineering-principles.toml": connection, "t3.json": GATE } });
   for (const [path, name] of [[shop, "shop"], [api, "shop-api"]]) git(path, "remote", "set-url", "origin", `https://github.com/octocat/${name}.git`);
@@ -76,7 +77,7 @@ test("the examples of a project's files are read as the guide says", async (t) =
   assert.deepEqual(await budgetsIn(api), Object.fromEntries(table(text, "Variable", "Limit", "Default").map(([name, , value]) =>
     [name === "CI_BUDGET_SECONDS" ? "ci" : "test", Number(value)])));
   assert.deepEqual(namesIn(trusted, "example"), ["octocat"]);
-  const scripts = ["connect", "first-run", "stand"].flatMap((name) => examples(guide(name), "json"));
+  const scripts = ["connect", "product", "first-run", "stand"].flatMap((name) => examples(guide(name), "json"));
   assert.equal(scripts.length, 4);
   for (const source of scripts) {
     mkdirSync(dirname(join(shop, "t3.json")), { recursive: true });

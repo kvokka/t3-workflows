@@ -320,7 +320,7 @@ test("a Codex that could write in a review fails the check of a workflow that le
   reviews({ ...readOnlyHook, trustStatus: "untrusted" });
   const epic = check(["--workflow", "epic"]);
   assert.equal(epic.status, 1);
-  assert.match(epic.fail.reviewers, /its hook read-only\.mjs is not trusted.*Set the hook up as in .*install\.md#let-codex-review/);
+  assert.match(epic.fail.reviewers, /its hook read-only\.mjs is not trusted.*Set the hook up as in .*clients\.md#let-codex-review/);
   const loop = check();
   assert.deepEqual([loop.status, loop.ok.reviewers], [0, "reviews on claudeAgent can only read"]);
 });

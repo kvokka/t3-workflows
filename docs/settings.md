@@ -35,7 +35,7 @@ Each group has its own table. Omit a key to keep its default.
 | `instances.claude` | Provider instance that runs the client `claude` | `"claudeAgent"` |
 | `instances.codex` | Provider instance that runs the client `codex` | `"codex"` |
 | `roles.<role>` | Table with the [client, model, and effort](#roles) of a role | See the roles |
-| `commands.identity` | Path of an SSH key that [signs the comments of runs and seals their input](commands.md#keep-a-signed-and-sealed-copy) | None |
+| `commands.identity` | Path of an SSH key that [signs the comments of runs and seals their input](connect-commands.md#keep-a-signed-and-sealed-copy) | None |
 | `commands.repositories` | Table that maps `"owner/repository"` to the path of its main checkout, for [commands on issues](commands.md) | Empty |
 
 T3 lists its provider instances under **Settings → Providers**. The defaults come with T3.

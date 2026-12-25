@@ -14,7 +14,7 @@ A run needs a committed command for the full checks of your project. An `epic` a
 | --- | --- | --- | --- |
 | Repository registered in T3, with a `ci` script in `t3.json` | Yes | In every repository | In every repository |
 | Clean checkout on a branch | Yes | Uncommitted edits stay out of the run | Uncommitted edits stay out of the run |
-| [Map of the repositories](#connect-the-repositories-of-a-product) | No | Yes | For a product with more than one repository |
+| [Map of the repositories](product.md) | No | Yes | For a product with more than one repository |
 | GitHub `origin` and a `gh` account that may write to it | No | With an issue | Yes |
 | [Trusted users](#choose-trusted-users) | No | With an issue | To answer on its issue |
 | [Goal and stand](#prepare-a-program) | No | No | As its guide describes |
@@ -111,69 +111,7 @@ their names:
 
 When a script needs a secret, let the script load it. The scripts of a [stand](stand.md#variables) get fewer variables.
 
-## Connect the repositories of a product
-
-An `epic` works across repositories. One of them, the platform repository, lists the others in a map.
-In this example, `octocat/shop` holds the map and `octocat/shop-api` provides an API for it.
-
-1. Clone every repository on the machine of the T3 server. In this example the clones lie side by side.
-
-   ```sh
-   git clone https://github.com/octocat/shop.git
-   git clone https://github.com/octocat/shop-api.git
-   ```
-
-2. Write the map in `engineering/platform.toml` of `shop`.
-
-   ```toml
-   repositoriesPath = "../.."
-
-   [repositories]
-   api = "octocat/shop-api"
-   ```
-
-3. Give every repository a `ci` script, as [for every workflow](#give-a-project-its-checks). An epic works in new
-   worktrees. If your checks need installed packages, add a script that installs them there.
-
-   ```json
-   {
-     "scripts": [
-       { "name": "setup", "command": "npm ci", "runOnWorktreeCreate": true },
-       { "name": "ci", "command": "npm test" }
-     ]
-   }
-   ```
-
-4. Describe the system for the sessions that plan: what each repository does and how they work together. Write one or more
-   Markdown pages in `engineering/docs/platform/` of `shop`.
-5. Commit these files in each repository.
-6. Register every clone in T3.
-
-   ```sh
-   t3 project add "$PWD/shop"
-   t3 project add "$PWD/shop-api"
-   ```
-
-7. Check the product in the platform repository. The line `repositories` lists each member.
-
-   ```sh
-   cd shop
-   node ../t3-workflows/workflows/bin/check-project.mjs --workflow epic
-   ```
-
-Now [start an epic](epic.md).
-
-| Key of the map | Value |
-| --- | --- |
-| `repositoriesPath` | Directory with the clones of the members, starting from `engineering/`. A run looks for `octocat/shop-api` in the folder `shop-api` there. |
-| `[repositories]` | A short name for each member with its full name on GitHub. Begin the short name with a letter or digit, then use letters, digits, `_`, or `-`. |
-
-The name `platform` belongs to the platform repository. Short names have to differ in more than case, `-`, and `_`.
-List every repository once, without the platform itself. Each clone needs a folder name of its own and an `origin` that
-matches the map. Write `repositoriesPath` before `[repositories]`, as a relative path. The check and every run refuse a map
-with another key.
-
-### Use an issue on GitHub
+## Use an issue on GitHub
 
 To start an epic with an issue, sign in with `gh auth login` on the server. The account needs write access to every
 repository. Keep the repositories under one owner, because each member gets an issue under that of the epic.
@@ -188,9 +126,9 @@ gh auth refresh --scopes workflow
 The check reports a gap on GitHub, or a push that `origin` refuses, as a `note`. An epic without an issue starts all the
 same.
 
-### Share laws between the repositories
+## Share laws between the repositories
 
-With [Engineering Principles](install.md#add-project-laws-to-each-session), sessions in a member can read the laws of the
+With [Engineering Principles](clients.md#add-project-laws-to-each-session), sessions in a member can read the laws of the
 platform. Add this to `.engineering-principles.toml` in the root of `shop-api` and commit it.
 
 ```toml
