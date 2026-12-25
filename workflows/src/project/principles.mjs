@@ -105,7 +105,7 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
       if (code !== 0)
         throw new Error(`On the instance ${instance}, Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${(stdout + stderr).trim() || code}`);
       const policy = JSON.parse(stdout);
-      if (policy.interfaceVersion !== 1) throw new Error(`Unknown policy version ${policy.interfaceVersion} of Engineering Principles on the instance ${instance}`);
+      if (policy.interfaceVersion !== 1) throw new Error(`On the instance ${instance}, Engineering Principles answers in ${policy.interfaceVersion === undefined ? "a format without a version" : `version ${policy.interfaceVersion} of its format`}, and a run reads version 1. Update the plugin there, or these workflows`);
       for (const { name } of policy.split) parts.add(name);
     }
   }

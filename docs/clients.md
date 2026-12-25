@@ -54,7 +54,7 @@ Claude Code reads the first directory and Codex the second. Start a new session.
 ## Add project laws to each session
 
 The workflows run without the Claude Code and Codex plugin
-[Engineering Principles](https://github.com/kvokka/engineering-principles). With it, each session gets the laws of your project.
+[Engineering Principles](https://github.com/kvokka-agent/engineering-principles). With it, each session gets the laws of your project.
 
 | Sessions | Preset | Effect |
 | --- | --- | --- |
@@ -65,19 +65,19 @@ In an epic, each repository [connected to the platform](connect.md#share-laws-be
 shared laws at the revision of that epic. Before its first session, a run checks these presets with the plugin
 in every repository it can work in, and stops if the plugin refuses one.
 
-1. Install the [programs the plugin requires](https://github.com/kvokka/engineering-principles#requirements). Your GitHub
+1. Install the [programs the plugin requires](https://github.com/kvokka-agent/engineering-principles#requirements). Your GitHub
    account needs read access to that repository.
 2. Install the plugin in Claude Code.
 
    ```sh
-   claude plugin marketplace add kvokka/engineering-principles
+   claude plugin marketplace add kvokka-agent/engineering-principles
    claude plugin install engineering-principles@engineering-principles
    ```
 
 3. Install it in Codex. Then start `codex` and trust the hooks of the plugin in `/hooks`.
 
    ```sh
-   codex plugin marketplace add kvokka/engineering-principles
+   codex plugin marketplace add kvokka-agent/engineering-principles
    codex plugin add engineering-principles@engineering-principles
    ```
 

@@ -166,6 +166,15 @@ test("a refusal names the profile, the preset and the repository, and python3 is
   await assert.rejects(presetsIn(shop, sessions()), /On the instance codex, Engineering Principles needs python3, which is not on the PATH/);
 });
 
+test("a plugin that answers in another format is named with its instance and what to update", async (t) => {
+  const { install, shop } = machine(t);
+  install(".codex", { codex: true });
+  for (const [answer, said] of [[{ split: [] }, "a format without a version"], [{ interfaceVersion: 2, split: [] }, "version 2 of its format"]]) {
+    commands.on = (file) => file === "python3" ? JSON.stringify(answer) : undefined;
+    await assert.rejects(presetsIn(shop, sessions()), new RegExp(`On the instance codex, Engineering Principles answers in ${said}, and a run reads version 1\\. Update the plugin`));
+  }
+});
+
 test("a repository without a worktree is asked at the commit the run starts from, in a copy that is gone afterwards", async (t) => {
   const { asked, install, refuse, shop } = machine(t);
   install(".codex", { codex: true });
