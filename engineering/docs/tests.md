@@ -73,7 +73,8 @@ Use invented data such as `o/shop`. Never skip a test for a missing option or pr
 | File in `tests/support/` | Purpose |
 | --- | --- |
 | `runtime.mjs` | Plays T3's globals and the outside programs. It uses the real `Schema` of Effect, the release T3 runs on |
-| `repos.mjs` | Makes a temporary home with Git repositories, their CI script, and a map of repositories |
+| `repos.mjs` | Makes a temporary home with Git repositories, their CI script, and a map of repositories. `waitsFor` shows that an action waits for the lock of a repository's worktrees |
+| `records.mjs` | Records and signs what runs wrote on the played GitHub. It can also lose the store or the key |
 | `github.mjs` | Plays GitHub behind `gh`: issues, comments, pull requests, and trusted users |
 | `review-loop.mjs` | Runs a whole loop with scripted coders, reviewers, and CI results |
 | `hints.mjs` | Prepares projects and runs that offer, confirm, and withdraw hints |

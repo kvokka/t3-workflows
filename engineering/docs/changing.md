@@ -44,7 +44,9 @@ A step can run twice when T3 stops between the effect and the record of its resu
 2. Omit `retry` from a step that writes, starts a run, or cancels one.
 3. Before a write, look for the result of an earlier attempt. GitHub writes look for a marker, a branch, or a relation.
 4. If you can't find out whether an action happened, fail with a message that tells the owner what to check.
-5. Start a child with `child` or `launch` from `src/runs/runs.mjs`. They reserve its key first.
+5. Before a command of a person takes effect, check in the same step that they may still give it. `stands` in
+   `src/commands/commands.mjs` does that. An answer from an earlier step can have aged by days.
+6. Start a child with `child` or `launch` from `src/runs/runs.mjs`. They reserve its key first.
 
 ## Sessions
 
@@ -55,6 +57,13 @@ A step can run twice when T3 stops between the effect and the record of its resu
 - Set `writes: true` for a session that commits. The next step then verifies that its thread stopped.
 - Pass `returns` with a schema. T3 asks the same thread to correct a result that doesn't fit.
 - Start a new session after a long wait. The [decision on sessions](decisions.md#sessions) gives the reason.
+
+## Comments and issues
+
+- Pass the id of the run that writes to `comment`, `close`, `abandon`, `ownIssue`, and `subIssue`. They sign with the key of
+  its settings. Never keep the key per issue, since two runs on one issue can have different settings.
+- A marker counts after its [proof](architecture.md#proof-of-authorship) by `proven` or `madeAs` in
+  `src/github/proof.mjs`, whatever account wrote it.
 
 ## Results and inputs
 

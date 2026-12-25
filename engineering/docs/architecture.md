@@ -32,11 +32,11 @@ Each folder in `src/` has one responsibility. It can import from itself and from
 | Folder | Responsibility |
 | --- | --- |
 | `engine` | Steps with readable results, commands with limits and locks, a run's files, links, notices, pools, and versions |
-| `git` | Git commands, the state of a checkout, files at a commit, and passing copies of one |
+| `git` | Git commands, the state of a checkout, files at a commit, passing copies of one, and the [lock for the worktrees of a repository](#worktrees-of-one-repository) |
 | `settings` | The settings file, the roles, what each provider instance offers, and the model of each new session |
 | `project` | Input from a project: scripts, budgets, the map of repositories, the goal, and its use of Engineering Principles. Also what the machine gives a run: programs, the profile of each client, the hooks that Codex runs, and the hook for reviews on Codex |
-| `github` | Every `gh` call: issues, comments, markers, the proof of a run's own comments, trust, questions, saved inputs, and pull requests |
-| `runs` | Child runs, reservations of checkouts, worktrees, and results |
+| `github` | Every `gh` call: issues, comments, markers, the [proof of authorship](#proof-of-authorship), trust, questions, saved inputs, and pull requests |
+| `runs` | Child runs, reservations of checkouts, worktrees, results, and the clean-up at the end of a run |
 | `sessions` | Prompts, briefs, time limits, recovery of a failed session, and [sessions without write access](#sessions-without-write-access) |
 | `evidence` | Before-and-after pairs and the publication of evidence |
 | `ci` | The project's CI, the checks a coder requests, and the final gate |
@@ -72,7 +72,8 @@ A review loop passes through the modules in this order:
    program keeps the result in the store for the runs it starts. A child doesn't read the file: `runs` waits until the
    parent has recorded the start, and `settings` then takes those of the parent.
 2. `project/host.mjs` looks for the programs a run starts and for the Git name and email of its commits. It also tries a
-   push where the run will push later. A child run skips this, since its parent has looked on the same machine.
+   push where the run will push later, and the key that signs its comments. A child run skips this, since its parent has
+   looked on the same machine.
 3. `loop/setup.mjs` reserves and verifies the checkout.
 4. `project` and `ci` read the CI command and the budgets. Engineering Principles confirms the presets if the machine
    has it.
@@ -107,18 +108,40 @@ A pool of T3 can't replace these reservations. It frees its slot when a run paus
 A worktree that a workflow creates has a `t3-workflow` file in its private Git directory with the creator and path.
 A run removes a worktree or stashes its changes after it has read that proof.
 
+### Worktrees of one repository
+
+Git keeps a registration for each linked worktree of a repository. `git worktree add`, `list`, and `switch` read every
+registration and fail beside a change to another one. For this reason, `git/registry.mjs` puts a `flock` on the common Git
+directory. A change gets the lock alone, and commands that read share it. All runs and `check-project` take part. Use `worktreesIn` for the list and
+`gitRegistering` for every other such command.
+
+### Proof of authorship
+
+Every agent on the machine writes to GitHub with the account of the workflows, and anybody can copy a marker.
+`github/proven.mjs` contains the rule for both a run and `check-project`:
+
+| Text | A run wrote it when |
+| --- | --- |
+| Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue |
+| Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. |
+
+`comment`, `subIssue`, and the other functions that write take the id of the run. They sign with the key from the settings
+of that run, which the store keeps until its end.
+
 ## Sessions without write access
 
 Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforces this for a session and its helpers:
 
 1. The session works in a detached worktree at the commit it judges, under `scratch/reading/` in the files of the run. The
-   checkout can move on, and no branch gets an edit made in the copy.
+   checkout can move on, and no branch gets an edit made in the copy. The reason of the worktree's lock contains its path. By
+   that mark and a file beside it, `git/snapshot.mjs` removes this copy alone, also after an interruption. A worktree or
+   folder of others at that place stays.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
 3. Claude Code reads the hook from the settings in the copy. Codex takes hooks from a person alone, so `project/reader.mjs` looks
    for the hook in each Codex profile and tries it. Without it, a run ends before its first session.
-4. The next step waits until the thread, with its helpers and background tasks, has stopped. It then removes the copy. The end of a run removes those that remain.
+4. The next step waits until the thread, with its helpers and background tasks, has stopped. It then removes the copy. The end of a run removes those that remain, for a cancelled run after the same check of each thread. If a session never stops in time, the next run on the checkout removes them.
 
 ## State
 
@@ -136,7 +159,7 @@ workflows never delete a value marked *stays*.
 | `children/<workflow>/<key>` | `runs` | The reservation of a child and its run id | Until the parent has seen its end |
 | `worktrees<path>` | `runs` | The chain of runs that hold a checkout | Until the last holder ends. A cancelled holder stays until the next one has checked its cleanup |
 | `cancellation/<run>` | `runs` | `draining`, then `idle` | Stays |
-| `run-settings/<run>` | `settings` | The settings of an epic or a program, with the roles of its input, for the runs it starts | Until that epic or program ends, after its children |
+| `run-settings/<run>` | `settings` | The settings of a run, with the roles of its input: for the runs it starts, and for the key that signs what it writes on GitHub | Until that run ends, after its children and its last comment |
 | `run-results/<run>` | `runs` | The result of a loop or an epic | Stays |
 | `review-loop/runs/<run>` | `loop` | The task, reports, answers, and position that `continue` takes over | Stays |
 | `review-loop/hints/<hash>` | `hints` | The hints of one project | Until each hint expires |
@@ -155,7 +178,7 @@ workflows never delete a value marked *stays*.
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
-| `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the key that signs them | Stays |
+| `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |
