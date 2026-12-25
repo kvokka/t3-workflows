@@ -1,0 +1,35 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.7.0
+        with:
+          # The trial links the programs themselves, and a shim is mise.
+          add_shims_to_path: false
+      - run: mise run setup
+      - name: Run every check of the project
+        run: mise run check
+        env:
+          # mise audit looks up releases on GitHub.
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,0 +1,3 @@
+[sourceFiles]
+# The default extensions and that of the workflows.
+extensions = ["go", "py", "ts", "rs", "js", "tsx", "bash", "sh", "zsh", "mjs"]

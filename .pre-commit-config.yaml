@@ -1,0 +1,49 @@
+# The shared defaults of the owner's hooks, for files this repository has, and its own checks that take seconds.
+# Prose and links stay out of the hooks: `mise run docs` checks them.
+repos:
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: mixed-line-ending
+        stage_fixed: true
+      - id: end-of-file-fixer
+        stage_fixed: true
+      - id: trailing-whitespace
+        stage_fixed: true
+      - id: check-merge-conflict
+      - id: check-shebang-scripts-are-executable
+      - id: detect-private-key
+      - id: forbid-submodules
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        entry: gitleaks protect -v --redact --staged
+        require_serial: true
+  - repo: local
+    hooks:
+      - id: eslint
+        name: Lint the JavaScript
+        language: system
+        entry: mise exec -- eslint --fix
+        files: \.mjs$
+        stage_fixed: true
+      - id: structure
+        name: Check the directions of dependency
+        language: system
+        entry: mise run structure
+        files: \.mjs$
+        pass_filenames: false
+      - id: actionlint
+        name: Check the GitHub workflows
+        language: system
+        entry: mise exec -- actionlint
+        files: ^\.github/workflows/

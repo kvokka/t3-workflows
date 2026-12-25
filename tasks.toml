@@ -1,6 +1,12 @@
 [setup]
 description = "Install the packages of the checks and of the workflows, and the Git hooks"
-run = ["npm ci --ignore-scripts", "npm ci --ignore-scripts --prefix workflows"]
+run = [
+  "npm ci --ignore-scripts",
+  "npm ci --ignore-scripts --prefix workflows",
+  # A hooks path of the machine already hands both stages to prek.
+  "git config core.hooksPath > /dev/null || prek install",
+  "prek prepare-hooks",
+]
 
 [check]
 description = "Run every check of the project within its time budget and report all failures"
@@ -23,8 +29,8 @@ description = "Check the GitHub workflows"
 run = "actionlint"
 
 [audit]
-description = "Look up the tools and packages in the databases of known vulnerabilities"
-run = ["mise audit", "npm audit", "npm audit --prefix workflows"]
+description = "Look up the tools, actions, hooks and packages among the known vulnerabilities"
+run = "node tests/audit.mjs"
 
 [docs]
 description = "Check the prose with Vale and the links with Lychee"

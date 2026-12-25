@@ -19,7 +19,7 @@ const seconds = Number(process.env.TEST_BUDGET_SECONDS || 20);
 console.log(`Random order with --seed ${seed}, ${seconds} seconds for one test`);
 const run = spawn(process.execPath, [
   "--test", "--test-randomize", `--test-random-seed=${seed}`, `--test-timeout=${seconds * 1000}`,
-  ...(process.stdout.isTTY ? [] : ["--test-reporter=./tests/reporter.mjs", "--test-reporter-destination=stdout"]), ...files,
+  "--test-reporter=./tests/reporter.mjs", "--test-reporter-destination=stdout", ...files,
 ], { stdio: "inherit" });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
 run.on("exit", (code, signal) => {

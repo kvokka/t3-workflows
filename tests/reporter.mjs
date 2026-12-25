@@ -1,4 +1,6 @@
 // A short report for a log: the failures whole, a skipped test as a failure to look into, and the counts.
+import { inspect } from "node:util";
+
 export default async function* report(source) {
   const failed = [];
   let passed = 0;
@@ -11,8 +13,8 @@ export default async function* report(source) {
       yield `SKIPPED ${data.name}\n`;
     } else if (type === "test:pass" && data.nesting === 0) passed++;
     else if (type === "test:fail") {
-      const { cause } = data.details.error;
-      failed.push(`FAILED ${data.file}:${data.line} ${data.name}\n${cause?.stack ?? cause ?? data.details.error.message}\n${output.get(data.file) ?? ""}`);
+      const { error } = data.details;
+      failed.push(`FAILED ${data.file}:${data.line} ${data.name}\n${inspect(error.cause ?? error)}\n${output.get(data.file) ?? ""}`);
     }
   }
   for (const text of failed) yield `\n${text}\n`;
