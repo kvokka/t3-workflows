@@ -236,6 +236,8 @@ def ${last}():
     assert.doesNotMatch(out, /These processes/);
     assert.deepEqual([survivors(), folders()], [[], []]);
   }
+  const { out } = await run("def wrong(): raise ValueError\n", ["--at-once", "3"]);
+  assert.match(out, /^Repeat it with: .* --seed \d+ --at-once 3 --scenarios \S+ wrong$/m);
 });
 
 test("a process that dropped the mark of its trial is ended too, and fails the trial", async () => {

@@ -127,10 +127,12 @@ def arguments():
     return sorted(set(given.names or known)), seed, given.scenarios.resolve(), int(budget), given.at_once
 
 
-def repeat(names, seed, file, seconds):
+def repeat(names, seed, file, seconds, at_once):
     """The command that runs these scenarios again, from any folder."""
     project = here.parents[1]
     own = [] if file == here / "scenarios.py" else ["--scenarios", str(file)]
+    if at_once != AT_ONCE:
+        own = ["--at-once", str(at_once), *own]
     return shlex.join(["env", f"TEST_BUDGET_SECONDS={seconds}", "mise", "--cd", str(project), "run", "trial",
                        "--seed", str(seed), *own, *names])
 
@@ -167,7 +169,7 @@ def main():
                 print(f"{'FAILED' if wrong else 'passed'} {scene.name} in {scene.took}")
                 if wrong:
                     failed.append(scene.name)
-                    print(f"\n{wrong}\n\nIts folder: {scene.folder}\nRepeat it with: {repeat([scene.name], seed, file, seconds)}\n")
+                    print(f"\n{wrong}\n\nIts folder: {scene.folder}\nRepeat it with: {repeat([scene.name], seed, file, seconds, at_once)}\n")
     finally:
         for number in SIGNALS:
             signal.signal(number, signal.SIG_IGN)
@@ -193,7 +195,7 @@ def main():
     passed = len(order) - len(failed)
     print(f"{passed} passed, {len(failed)} failed in {time.monotonic() - began:.0f} seconds")
     if failed or strays or left:
-        print(f"Failed: {' '.join(failed) or 'the clean-up'}\nRepeat the whole order with: {repeat(names, seed, file, seconds)}")
+        print(f"Failed: {' '.join(failed) or 'the clean-up'}\nRepeat the whole order with: {repeat(names, seed, file, seconds, at_once)}")
         sys.exit(1)
 
 
