@@ -27,7 +27,7 @@ their commits.
 
 ### Next
 
-The reviewer's turn of cycle 2. The test servers of this turn no longer run, and their folders are gone. The guides and
+The reviewer's turn of cycle 2. This turn stopped its test servers and removed their folders. The guides and
 [Tests](../docs/tests.md#try-real-sessions) show how to start a new one.
 
 ### To tell the owner
