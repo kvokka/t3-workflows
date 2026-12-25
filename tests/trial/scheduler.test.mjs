@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -21,7 +21,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 // Starts the trial on the Python source of its scenarios. Everything it writes goes under `dir`.
 const start = (scenarios, args = [], env = {}) => {
   const file = join(dir, "scenarios.py");
-  writeFileSync(file, `from pathlib import Path\nimport os, signal, subprocess, sys, time\nshared = Path(${JSON.stringify(dir)})\n${scenarios}`);
+  // Another trial of the same test can be reading the file.
+  writeFileSync(`${file}.new`, `from pathlib import Path\nimport os, signal, subprocess, sys, time\nshared = Path(${JSON.stringify(dir)})\n${scenarios}`);
+  renameSync(`${file}.new`, file);
   const trial = spawn("python3", ["-I", ENTRY, "--scenarios", file, ...args],
     { cwd: tmpdir(), env: { PATH: process.env.PATH, TMPDIR: dir, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   const said = Promise.all([text(trial.stdout), text(trial.stderr), once(trial, "exit")])
@@ -29,7 +31,7 @@ const start = (scenarios, args = [], env = {}) => {
   return { trial, said };
 };
 const run = (...given) => start(...given).said;
-const orderOf = ({ out }) => /--seed (\d+),.*: (.+)/.exec(out).slice(1);
+const orderOf = ({ out, error }) => /--seed (\d+),.*: (.+)/.exec(out)?.slice(1) ?? assert.fail(out + error);
 
 // The live processes of the trial of this test: `dir` is in their environment or is above the folder they work in.
 const survivors = () => readdirSync("/proc").filter((pid) => /^\d+$/.test(pid)).filter((pid) => {
