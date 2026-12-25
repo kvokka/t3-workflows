@@ -1,8 +1,10 @@
 // The scheduler and journal stay real. Substitute only the provider, a lost
-// reply after the scheduler accepts a child, and a barrier for a server crash.
+// reply after the scheduler accepts a child, a barrier for a server crash,
+// and the sleep of a child that waits for its parent.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { step } from "../../workflows/src/engine/step.mjs";
 
 const home = process.env.HOME;
@@ -23,6 +25,9 @@ export const withCrash = (name, options, body) => T3.step(name, options, Effect.
   }
   return yield* body;
 }));
+
+// T3 looks for sleeps that are over every ten seconds, half the time of a scenario.
+export const nap = (name) => T3.step(name, { returns: Schema.Void }, Effect.promise(() => delay(1000)));
 
 const answer = (name, { workspace, project, returns }) => {
   const repo = basename(project);

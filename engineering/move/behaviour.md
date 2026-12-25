@@ -5,7 +5,7 @@ the tests, and the fixes in the history at `source_commit` serve as the sources.
 dropped and why.
 
 A line gives a test by its file under `tests/` without `.test.mjs` and its name. For the scheduler trial it gives `trial`
-with a function of `tests/trial/scheduler.py`.
+with a function of `tests/trial/scenarios.py`.
 
 ## Runs and recovery
 
@@ -64,7 +64,7 @@ with a function of `tests/trial/scheduler.py`.
 | 36 | `continue` goes on from an ended run with its task, reports, reviews, answers, and base. It has fresh limits and its own CI | `loop/review-loop`: `a continuation starts with the history of the stopped run but its own CI and review limits` |
 | 37 | The run saves a checkpoint before every wait, so that a cancelled run can continue | `loop/review-loop`: `a first CI that is cancelled, or a question, leaves the report just finished in the store` |
 | 38 | Every run outside an epic that added a report gets a summary for the owner. The workflow never publishes a raw report (owner's decision) | `loop/epic`: `only a clean first pass under an epic hands the reports straight to its final author`, `evidence/comparison`: `an approved pair is named to the owner without the coder's report and reaches the program's build` |
-| 39 | At most four loop sessions and two CI commands run on a server at a time, also across a cancelled run | `engine/script-replay`: `while the old CI still runs, one other checkout starts at once and a third waits, though it holds its own checkout's lock`, trial `after_restart` (both pools) |
+| 39 | At most four loop sessions and two CI commands run on a server at a time, also across a cancelled run | `engine/script-replay`: `while the old CI still runs, one other checkout starts at once and a third waits, though it holds its own checkout's lock`, trial `merged_milestone` (both pools) |
 | 40 | Hashes bind a before-and-after pair to its commits. The reviewer approves it, and the workflow publishes it as Git committed it | `evidence/comparison`: `a file that changes after the coder submitted the pair ends the run without a comparison`, `github/pulls`: `epic: one report and one status, and the comparison with its pictures in the member's pull request and the report alone` |
 
 ## Hints between runs
@@ -107,7 +107,7 @@ with a function of `tests/trial/scheduler.py`.
 | 64 | A cancelled program goes on from GitHub and plans its open milestone again. It hands over the work begun (owner's decision). A new T3 needs the key that signed the records | `program/told`: `a milestone that is open is planned again, with the work that was pushed and after the attempts GitHub knows`, `program/publish`: `without an identity the owed checks stay in the T3 that merged the milestone, and a recovery elsewhere, which can prove no record, refuses and says what to do` |
 | 65 | The stand comes up from the milestone's worktrees with a bare environment, and its stop runs from the commit it started with | `program/stand-contract`: `the stack scripts get the stand's own variables and none of the server's, but for the GitHub token of the build request, which no command line shows`, `program/cleanup`: `a cancel whose stand does not stop tells the owner, and keeps the stand's record and the checkout, whether its onEnd passed or cannot run` |
 | 66 | A repeated start or stop of a stand finds the same resources. A stand that didn't stop keeps its checkouts reserved | `program/stand-contract`: `a start repeated after a lost reply finds its resource again, and the stand's login stays out of the journal and the log`, `a stop repeated after a crash before its record was deleted ends clean and leaves another stand up` |
-| 67 | Exit 75 asks the owner for a missing prerequisite and retries the same commits | `program/stand-owner`: `a prerequisite stack-build lacks goes to the owner at its first failure, and is checked again on the same commits`, trial `missing_prerequisite` |
+| 67 | Exit 75 asks the owner for a missing prerequisite and retries the same commits | `program/stand-owner`: `a prerequisite stack-build lacks goes to the owner at its first failure, and is checked again on the same commits`, trial `after_restart` |
 | 68 | A loop that writes the failing test first repairs a failed start | `program/stand`: `a writer can add the stand, and a repair can replace both its start and its stop` |
 | 69 | The program writes and runs end-to-end tests at the owner's request alone. It never repeats a run with an unknown outcome on the same stand | `program/stand-retry`: `tests whose reply was lost keep their outcome, are not run again, and answer for no other selection`, `a dirty checkout leaves the outcome of the tests unknown, and neither cleaning it nor a new commit runs them again` |
 | 70 | QA uses the product once through its user's doors. Each planned check has one result and its own evidence | `program/qa`: `the result of QA holds one check per planned id, each with an evidence file of its own under the folder and within 500 KiB` |

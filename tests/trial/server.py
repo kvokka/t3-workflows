@@ -1,4 +1,5 @@
-"""The trial's own T3 server: a temporary HOME, the kernel's limits on the network, the played tools and the projects."""
+"""The world of one scenario: a T3 server under the scenario's own HOME, the kernel's limits on the network, the played
+tools and the projects. scheduler.py gives the process of each scenario an empty HOME."""
 
 import ctypes
 import json
@@ -6,29 +7,44 @@ import os
 from pathlib import Path
 import shlex
 import shutil
-import signal
 import struct
 import subprocess
 import sys
-import tempfile
-import time
+
+from limit import wait_for
+from processes import MARK
 
 source = Path(__file__).resolve().parents[2]
-home = Path(tempfile.mkdtemp(prefix="scheduler-"))
+# What a scenario writes, such as the global Git settings, goes where the environment says. So it runs in no other than
+# the one that scheduler.py gives it.
+assert os.environ.keys() <= {"HOME", "TMPDIR", "PATH", "LC_CTYPE", MARK} and MARK in os.environ, "Start it with scheduler.py"
+home = Path(os.environ["HOME"])
 base = home / "server-data"
 workflows = base / "workflows"
 bin_dir = home / "bin"
 settings = home / ".config/t3-workflows/settings.toml"
-# The product: its platform and the one member that engineering/platform.toml names.
+server = None  # the process of `start`
+# The product: its platform and the one member that engineering/platform.toml names. The member is a product of its own
+# for a run that starts there.
 shop = home / "o/shop"
 api = home / "o/api"
 
 
-def run(*args, cwd=home, **env):
-    done = subprocess.run(args, cwd=cwd, env={**os.environ, **env}, capture_output=True, text=True, timeout=20)
-    if done.returncode:
-        raise RuntimeError(f"{shlex.join(map(str, args))} in {cwd} exited {done.returncode}: {done.stderr or done.stdout}")
-    return done.stdout.strip()
+def together(*commands, cwd=home, **env):
+    """What each of the commands prints. They run at the same time."""
+    started = [subprocess.Popen(args, cwd=cwd, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+               for args in commands]
+    said = []
+    for args, process in zip(commands, started):
+        stdout, stderr = process.communicate()
+        if process.returncode:
+            raise RuntimeError(f"{shlex.join(map(str, args))} in {cwd} exited {process.returncode}: {stderr or stdout}")
+        said.append(stdout.strip())
+    return said
+
+
+def run(*args, **options):
+    return together(args, **options)[0]
 
 
 def isolate():
@@ -57,16 +73,15 @@ def isolate():
     require(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
     require(libc.syscall(446, rules, 0))  # landlock_restrict_self
     os.close(rules)
-    # What outlives the server becomes a child of this process, which `stop_all` ends.
-    require(libc.prctl(36, 1, 0, 0, 0))  # PR_SET_CHILD_SUBREAPER
     os.chdir(home)
     bin_dir.mkdir()
     for name in ["node", "jq", "t3", "age"]:
         (bin_dir / ("server" if name == "t3" else name)).symlink_to(Path(shutil.which(name)).resolve())
-    os.environ.clear()
+    for tool in (source / "tests/trial/bin").iterdir():
+        shutil.copy(tool, bin_dir)
     os.environ.update(
-        HOME=str(home), T3CODE_HOME=str(base), T3CODE_WORKFLOWS=str(workflows),
-        TMPDIR=str(home), PATH=f"{bin_dir}:/usr/bin:/bin", USER="trial",
+        TRIAL_DOUBLES=str(base / "tests/trial"), T3CODE_HOME=str(base), T3CODE_WORKFLOWS=str(workflows),
+        PATH=f"{bin_dir}:/usr/bin:/bin", USER="trial",
         T3CODE_HOST="127.0.0.1", GIT_CONFIG_NOSYSTEM="1",
         T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD="false",
         T3CODE_TELEMETRY_ENABLED="false", T3CODE_OTEL_SDK_DISABLED="true",
@@ -74,33 +89,14 @@ def isolate():
     (base / "userdata").mkdir(parents=True)
     (base / "userdata/settings.json").write_text('{"workflowsEnabled":true}')
 
-    def tool(name, body):
-        file = bin_dir / name
-        file.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
-        file.chmod(0o700)
-
-    gh = shlex.quote(str(source / "tests/trial/gh.mjs"))
-    tool("gh", f'exec flock "$HOME/github.json" node {gh} "$@"')
-    tool("t3", """if test "$1" = thread; then
-    test "$2" = show
-    status=completed
-    tasks=
-    if test -e "$HOME/writer"; then
-        status=waiting
-        tasks=',"pendingBackgroundTasks":[{"kind":"subagent","description":"writer","taskId":"writer"}]'
-    fi
-    printf '{"thread":{"threadId":"%s","status":"%s","activeRunId":null%s}}' "$3" "$status" "$tasks"
-    exit
-fi
-exec "$HOME/bin/server" "$@"
-""")
-
 
 def install():
-    """The workflows as an installation copies them, with the doubles beside the folder T3 loads."""
+    """The workflows as an installation copies them, with the doubles beside the folder T3 loads.
+
+    From here on the scenario reads nothing of the checkout, where somebody can be at work."""
     shutil.copytree(source / "workflows", workflows)
-    (base / "tests/trial").mkdir(parents=True)
-    shutil.copy(source / "tests/trial/fakes.mjs", base / "tests/trial")
+    for folder in ("trial", "support"):
+        shutil.copytree(source / "tests" / folder, base / "tests" / folder)
 
     def replace(file, original, text, first=""):
         script = workflows / "src" / file
@@ -114,9 +110,9 @@ def install():
     inject("sessions/brief.mjs", "T3.agent.try(", "agent(runId, ", "agent")
     inject("runs/runs.mjs", "T3.start(", "dispatch(", "dispatch")
     inject("engine/step.mjs", "T3.step(", "withCrash(", "withCrash")
+    inject("runs/ownership.mjs", "T3.sleep(", "nap(", "nap")
     # The played sessions take no time. Runs that wait for each other look sooner than they do for real ones.
-    replace("runs/runs.mjs", "look: 5000", "look: 500")
-    replace("runs/ownership.mjs", '"30 seconds"', '"3 seconds"')
+    replace("runs/runs.mjs", "look: 5000", "look: 100")
 
 
 def configure(more=""):
@@ -132,17 +128,15 @@ def projects():
     configure()
     run("git", "config", "--global", "user.name", "Trial")
     run("git", "config", "--global", "user.email", "trial@example.org")
-    ci = 'test -s orders && git rev-parse HEAD >> "$HOME/ci"'
-    stack = {
+    scripts = {
+        "ci": 'test -s orders && git rev-parse HEAD >> "$HOME/ci"',
         "stack-up": 'echo up >> "$HOME/stand"; test -e "$HOME/access" || { echo "Access required" >&2; exit 75; }',
         "stack-down": 'echo down >> "$HOME/stand"',
         "stack-e2e": 'test -s orders && echo e2e >> "$HOME/stand"',
     }
-    shared = {
-        "platform.toml": 'repositoriesPath = "../.."\n\n[repositories]\napi = "o/api"\n',
-        "trusted-users.toml": 'github = ["owner"]\n',
-    }
-    for repo, scripts, documents in [(shop, {"ci": ci, **stack}, shared), (api, {"ci": ci}, {})]:
+    trusted = {"trusted-users.toml": 'github = ["owner"]\n'}
+    platform = {"platform.toml": 'repositoriesPath = "../.."\n\n[repositories]\napi = "o/api"\n'}
+    for repo, documents in [(shop, {**trusted, **platform}), (api, trusted)]:
         (repo / "engineering").mkdir(parents=True)
         run("git", "init", "-qb", "main", cwd=repo)
         (repo / "t3.json").write_text(json.dumps({"scripts": [{"name": k, "command": v} for k, v in scripts.items()]}))
@@ -155,17 +149,33 @@ def projects():
         run("git", "fetch", "-q", "origin", cwd=repo)
 
 
-def wait_for(get, ready, seconds=100):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        value = get()
-        if ready(value):
-            return value
-        time.sleep(0.25)
-    raise TimeoutError(str(value)[:1500])
+def offer_models():
+    """Replaces what T3 found out about the clients of the roles: here they are installed and offer the models.
+
+    T3 looks for its clients once it starts, and finds none that works on the PATH of a scenario. It writes what it found
+    twice, at last with its advice on the version, and looks again only long after the scenario."""
+    offers = {
+        "claudeAgent": ("effort", {"claude-opus-5-6": ["opus"], "claude-sonnet-5-6": ["sonnet"]}),
+        "codex": ("reasoningEffort", {"gpt-6.3-astra": [], "gpt-6.1-terra": []}),
+    }
+    for instance, (option, models) in offers.items():
+        file = base / "caches" / f"{instance}.json"
+        wait_for(lambda: file.exists() and "versionAdvisory" in json.loads(file.read_text()))
+        efforts = {"id": option, "type": "select", "options": [{"id": level} for level in ("low", "medium", "high")]}
+        draft = file.with_suffix(".new")
+        draft.write_text(json.dumps({
+            "instanceId": instance, "driver": instance, "enabled": True, "installed": True, "status": "ready",
+            "auth": {"status": "authenticated"}, "checkedAt": "2026-01-01T00:00:00.000Z",
+            "models": [{"slug": slug, "aliases": aliases, "isCustom": False, "capabilities": {"optionDescriptors": [efforts]}}
+                       for slug, aliases in models.items()],
+        }))
+        draft.replace(file)
 
 
 def start():
+    """Starts the server on the data of the scenario and waits until it listens."""
+    global server
+    shutil.rmtree(base / "caches", ignore_errors=True)  # so that `offer_models` sees what this start finds
     with (home / "server.log").open("a") as log:
         server = subprocess.Popen(
             ["t3", "serve", "--host", "127.0.0.1", "--no-browser", str(shop)],
@@ -181,40 +191,10 @@ def start():
         assert bound["pid"] != server.pid or bound["host"] == "127.0.0.1", bound
         return bound["pid"] == server.pid
 
-    wait_for(listening, bool, 20)
-    return server
+    wait_for(listening)
+    offer_models()
 
 
-def crash(server):
+def crash():
     server.kill()
-    server.wait(timeout=8)
-
-
-def children():
-    """The processes under this one, however deep, by /proc."""
-    parents = {}
-    for stat in Path("/proc").glob("[0-9]*/stat"):
-        try:
-            state, parent = stat.read_text().rsplit(")", 1)[1].split()[:2]
-        except (FileNotFoundError, ProcessLookupError):
-            continue  # it ended meanwhile
-        if state != "Z":
-            parents[int(stat.parent.name)] = int(parent)
-    found = {os.getpid()}
-    while more := {pid for pid, parent in parents.items() if parent in found} - found:
-        found |= more
-    return found - {os.getpid()}
-
-
-def stop_all():
-    """Ends every process the trial started: the server first by its own shutdown, then whatever is left of it."""
-    deadline = time.monotonic() + 8
-    asked = signal.SIGTERM
-    while left := children():
-        for pid in left:
-            try:
-                os.kill(pid, asked)
-            except ProcessLookupError:
-                pass
-        time.sleep(0.2)
-        asked = signal.SIGKILL if time.monotonic() > deadline else 0
+    server.wait()

@@ -1,0 +1,15 @@
+#!/bin/sh
+# The real T3, except for the threads: the played sessions have none. `writer` in HOME gives each thread a helper that is
+# still at work.
+set -eu
+if test "$1" != thread; then
+    exec "$HOME/bin/server" "$@"
+fi
+test "$2" = show
+if test "$3" = --help; then
+    echo --messages --json
+elif test -e "$HOME/writer"; then
+    printf '{"thread":{"threadId":"%s","status":"waiting","activeRunId":null,"pendingBackgroundTasks":[{"kind":"subagent","description":"writer","taskId":"writer"}]}}' "$3"
+else
+    printf '{"thread":{"threadId":"%s","status":"completed","activeRunId":null}}' "$3"
+fi

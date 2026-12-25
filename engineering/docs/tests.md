@@ -99,21 +99,71 @@ When a double differs from T3 or GitHub, correct the double and the code that re
 ## Run the scheduler trial
 
 The played T3 can't show how the real scheduler queues, pauses, and recovers runs. The trial installs the workflows into
-a real T3 server and plays the agents and GitHub. It runs without an account and free of charge.
+real T3 servers and plays the agents and GitHub. It runs without an account and free of charge.
 
-```sh
-mise run trial
-```
+| Task | Command |
+| --- | --- |
+| Run all scenarios | `mise run trial` |
+| Run some of them | `mise run trial after_restart lost_reply` |
+| Repeat an order | `mise run trial --seed 42` |
 
 Run it on Linux with an x86-64 or ARM64 processor. The kernel must support Landlock rules for TCP, which came with Linux
-6.7. The trial stops at once on another system.
+6.7. The trial stops at once on another system. The system has to supply `git`, `flock`, and `ssh-keygen` in `/usr/bin`.
 
-It uses a temporary home, data directory, and port. The kernel refuses its TCP connections to any other port, so a
-mistake can't touch another T3 server. At the end it stops the processes it started. A passed trial also deletes its
-folder. After a failure, read `server.log` in the folder from the line `Trial <folder>`, then delete the folder.
+Each scenario has its own process, temporary home, projects, and T3 server. The trial prints the seed of its random
+order. With nine processors, three scenarios run in parallel. With fewer, two do. The kernel refuses their TCP
+connections to ports outside the range it gives out, so a mistake can't touch another T3 server.
 
-`tests/trial/scheduler.py` has one function per scenario with a sentence about what it proves. Add a scenario when a
-guarantee depends on T3's journal, pools, or restarts. Play the sessions in `tests/trial/fakes.mjs`.
+In `mise run check`, the trial waits for the other checks. Beside them, its longest scenarios ran out of time.
+
+### Limits of a scenario
+
+`TEST_BUDGET_SECONDS` limits a scenario from its entry to the end of its clean-up. One deadline interrupts whatever the
+scenario waits for. The work gets 85% of the time. The rest covers the report of a failure and the clean-up.
+
+Before the entry, the trial prepares the projects and the T3 server. This has a limit of its own, half of
+`TEST_BUDGET_SECONDS`. With the start inside the budget, the longest scenarios ran out of time on a busy machine. When a
+scenario kills its server, the second start counts in full.
+
+The preparation took 2.1 to 2.4 seconds on 2026-12-25, with T3 Code 0.1.17 on nine ARM64 cores. Beside other work it
+took up to 3.3 seconds. Measure again after an update of T3.
+
+### After a failure
+
+The trial goes on with the other scenarios. For each failed one it prints the error, the end of the server's log, the
+runs with their steps, a folder, and the command that repeats it.
+
+1. Read the printed state.
+2. For more, open `server.log` and `output` in the folder.
+3. Delete the folder. The trial deletes those of passed scenarios itself.
+
+The trial stops every process it started, also after Ctrl+C. It finds them by a random mark in their environment, never
+by name. A process that lost the mark ends with the trial and fails it.
+
+It exits with 0 after a pass, 1 after a failure, and 2 for an unknown scenario or an unusable budget. After a signal it
+exits with 128 plus the number of the signal.
+
+### Add a scenario
+
+Add one when a guarantee depends on T3's journal, pools, or restarts.
+
+1. Write a function in `tests/trial/scenarios.py`. Its first sentence says what it proves.
+2. Do everything it depends on inside it. It must pass alone and in any order.
+3. Wait with `checkpoint`, `released`, `settled`, or `reach` of `play.py`. They ask T3 after a pause in its journal,
+   since each call of `t3` costs half a second of processor time.
+4. Play new sessions in `fakes.mjs`.
+5. Run it alone. Then run the whole trial ten times beside other work.
+
+| File in `tests/trial/` | Purpose |
+| --- | --- |
+| `scenarios.py` | The scenarios |
+| `play.py` | Their actions on T3 and GitHub. It also has the checks after each one and prints the state of a failure |
+| `server.py` | The home of a scenario: projects, settings, models, T3 server, and the changes to the installed workflows |
+| `fakes.mjs`, `gh.mjs`, `bin/` | The played sessions, GitHub, and the programs on the `PATH` of the server |
+| `scheduler.py`, `scene.py`, `limit.py`, `processes.py` | The order, the deadlines, the report, and the clean-up |
+
+`tests/trial/scheduler.test.mjs` proves the last row with invented scenarios and without T3. It belongs to `mise run
+test`.
 
 ## Try real sessions
 
