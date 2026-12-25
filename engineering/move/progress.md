@@ -2,43 +2,27 @@
 
 A session with a compacted context goes on from here. This page gives the newest state alone.
 
-## Cycle 5, implementer turn
+## Cycle 6, implementer turn
 
-The [latest review](reviews/4.md) left eight findings open. Each one holds, so the review file has no objection.
+The [latest review](reviews/5.md) left seven findings open. Each one holds, so the review file has no objection.
 
 ### Done
 
 | Finding | What holds now |
 | --- | --- |
-| 2 | A command acts on the runs that report to its issue or to a parent of it. The issue in the input of a run decides, or else the one in the store. The tag and the short id give the runs to look at. See `reporters` in `src/program/issue.mjs` |
-| 21 | Before each word on GitHub and each reaction, the workflow reads the list of trusted users again. The report of what took effect still goes out |
-| 23 | The place in Git's registration shows a move of a copy, also without its drive |
-| 30 | A run knows its pending issue by the text of the creation, which GitHub keeps. It leaves copies alone and keeps what people wrote |
-| 32 | A repeated close reads back through all events to its own comment or a reopening. Without them it closes nothing |
-| 33 | The child checks who made the worktree that it gets, also under the lock of the switch. Each session that writes starts with the same check |
-| 34 | The record of a private file or folder has its inode number and the time of its creation. Everything else in its place stays, and the log lists it |
-| 35 | Each wait of the trial reads its own run in T3's journal. The longest scenario needs 13 seconds of processor time in place of 22 |
-
-Independent agents then attacked the changes in two rounds. Their findings led to these further fixes, each with a
-test that failed without it:
-
-| Fault | What holds now |
-| --- | --- |
-| While GitHub failed, commands didn't see a program that a person had started again | It gets its tag from the store before the first call. One whose program reports elsewhere stops without it |
-| A program with the link of a comment as its issue stopped after its first milestone | Runs and commands compare repository and number |
-| A repeated close didn't know its comment once somebody had edited or deleted it, also when one step closes more than one task | The store keeps the address of the comment until the end of the step |
-| A lost reply after the creation cost a person's first edit of a task | The run keeps the text of a new issue until it has edited it once |
-| The issue heard nothing of what a command had done before its writer lost the trust | The reply says what took effect |
-| A link at the old place of a moved copy led to its registration. A copy or registration that this user can't read stopped every review in the repository | The clean-up follows no link there, and skips what it can't read |
-| A record of the version before stopped `/t3 resume` | The clean-up leaves the file of such a record and goes on |
-| A correction after a commit started without a check of the worktree, and so did the scripts of a stand and the final CI | They check it first |
-| A session cut short in a rebase paused the run | The next session ends the rebase |
-
-After the last change of code, every scenario of `PRD.md` passed with real agents. See the [evidence](evidence.md).
+| 2 | A command follows the parents that GitHub gives its issue at that moment. A run that goes on with a program leaves runs alone that report elsewhere. The issue of a member leads to its epic by the same rule |
+| 20 | `src/program/home.mjs` decides about the issue of a program for the run and for `check-project` |
+| 30 | The run takes a pending issue when GitHub accounts for each number before it |
+| 32 | The address of a closing comment stays in the store for good |
+| 34 | The record of a private file has the digest of its text before the text goes into the file |
+| 36 | A session that writes needs the worktree as the run left it. This includes the coders of a loop and its CI |
+| 37 | `src/github/texts.mjs` sends the title and the text of an issue once, and those of a pull request too |
 
 ### Next
 
-The review of cycle 5 at the commit in [status.toml](status.toml).
+1. Fix what the two independent attacks on these changes find.
+2. Run every scenario of `PRD.md` again on the last commit of code, and write down the [evidence](evidence.md).
+3. Update the lines `Verified` in `docs/`, then hand over.
 
 ### To tell the owner
 
