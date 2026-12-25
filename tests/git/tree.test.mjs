@@ -11,7 +11,7 @@ after(cleanup);
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 
 test("each change of the uncommitted paths gives another state, whatever their names, and a look changes nothing", async () => {
-  const path = repo("shop", { files: { "a.txt": "a", "b.txt": "b", "c.txt": "c" } });
+  const path = repo("shop", { files: { "a.txt": "a", "b.txt": "b", "c.txt": "c", "folder/part": "d" } });
   const head = git(path, "rev-parse", "HEAD");
   const at = (name) => join(path, name);
   assert.deepEqual(await tree(path).run(), { head, branch: "main", dirty: 0 });
@@ -31,12 +31,14 @@ test("each change of the uncommitted paths gives another state, whatever their n
     [() => { const { atime, mtime } = statSync(at("with space.txt")); writeFileSync(at("with space.txt"), "z"); utimesSync(at("with space.txt"), atime, mtime); }, 4],
     [() => chmodSync(at("with space.txt"), 0o755), 4],
     [() => renameSync(at("with space.txt"), at("moved")), 5],
+    [() => { rmSync(at("folder"), { recursive: true }); writeFileSync(at("folder"), "x"); }, 7], // a file where the folder was
   ]) {
     change();
     const state = await tree(path).run();
     assert.deepEqual([state.head, state.branch, state.dirty], [head, "main", dirty], String(change));
-    assert.ok(!seen.has(state.work), String(change));
-    seen.add(state.work);
+    assert.equal(state.work.length, dirty, String(change));
+    assert.ok(!seen.has(state.work.join()), String(change));
+    seen.add(state.work.join());
     assert.deepEqual(await tree(path).run(), state);
   }
 });
@@ -49,8 +51,8 @@ test("a commit of other files and a new time leave the state of the uncommitted 
   writeFileSync(join(path, "guide.md"), "mended");
   git(path, "commit", "-qm", "docs: mend", "guide.md");
   utimesSync(file, 0, 0);
-  assert.equal((await tree(path).run()).work, work);
+  assert.deepEqual((await tree(path).run()).work, work);
   git(path, "stash", "-q");
   git(path, "stash", "pop", "-q");
-  assert.equal((await tree(path).run()).work, work);
+  assert.deepEqual((await tree(path).run()).work, work);
 });

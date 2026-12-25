@@ -4,7 +4,7 @@ import { plainKey } from "../engine/keys.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
-import { forgetClose } from "../github/issues.mjs";
+import { adviseReopening } from "../github/issues.mjs";
 import { milestoneMark } from "../github/markers.mjs";
 import { checkGates } from "../project/scripts.mjs";
 import { childrenOf, drainChildren, EPIC, LOOP, PROGRAM, runsOf, settled, showRun, startedRuns } from "../runs/runs.mjs";
@@ -138,7 +138,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
     const closing = Option.getOrNull(yield* closingOf(branch).get);
     const confirmed = lastIssue?.state === "CLOSED";
     // Whoever opens the closed milestone again on the advice of an error wants it closed with a new record.
-    const unproven = (error) => Effect.andThen(closing && confirmed && error.reopen === closing.ticket ? forgetClose(closing.ticket, closing.mark) : Effect.void, Effect.fail(error));
+    const unproven = (error) => Effect.andThen(closing && confirmed && error.reopen === closing.ticket ? adviseReopening(closing.ticket, closing.mark) : Effect.void, Effect.fail(error));
     const previous = yield* Effect.catch(historyOf(project, issue, id, milestones, projects, latest, bodies, { self, identity }), unproven);
     if (closing) {
       if (closing.n !== n || closing.ticket !== ticket || (confirmed && previous?.record !== closing.mark))

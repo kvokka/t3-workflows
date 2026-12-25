@@ -127,6 +127,25 @@ test("a script of a loop begins only in the worktree as the run left it, and onc
   }
 });
 
+test("a script that never began because the store failed says nothing about the files that are there later", async () => {
+  git("switch", "-qc", program);
+  commitGate([{ name: "ci", command: "echo generated > output" }]);
+  await checkedGate(worktree, program).set({ head: head(), ci: "make", log: "ci.log" }).run();
+  const at = await tree(worktree).run();
+  const setup = { worktree, branch: program };
+  const { delete: remove } = records;
+  records.delete = () => { throw new Error("store unavailable"); };
+  const ci = () => ciOf(1, { ...options, setup, at, project: true }).run();
+  try {
+    await assert.rejects(ci(), /store unavailable/);
+  } finally {
+    records.delete = remove;
+  }
+  write("output", "personal");
+  await assert.rejects(ci(), /Expected a clean program\/a in .*with 1 uncommitted paths/);
+  assert.equal(readFileSync(join(worktree, "output"), "utf8"), "personal");
+});
+
 test("a requested check keeps its exit code, log and head, the fourth of a session is skipped, and one that commits is unstable", async () => {
   const requests = ["exit 124", "exit 137", 'rm "$0"', "touch unexpected"].map((command) => ({ command, why: command }));
   const [first, second, missing, skipped] = await checksOf(1, requests, { ...options, at: await tree(worktree).run() }).run();

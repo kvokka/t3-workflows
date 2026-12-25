@@ -128,7 +128,7 @@ test("a continuation takes over the place of the run it goes on from, and no oth
 });
 
 test("a loop that goes on gets the worktree as the run before it left it, and none where a writer or a script was cut short", async () => {
-  const at = { head: "a".repeat(40), branch: "topic", dirty: 1, work: "w" };
+  const at = { head: "a".repeat(40), branch: "topic", dirty: 1, work: ["w"] };
   const kept = { base: "b", branch: "topic", worktree: "/w", common: "/w/.git", task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1, at };
   const step = (name, kind = "step", status = "completed") => ({ name, kind, status, startedAt: now, ...(kind === "agent" && { threadId: "writer" }) });
   const before = [step("setup"), step("keep-setup")];

@@ -107,14 +107,14 @@ export const createdText = ({ body, lastEditedAt, includesCreatedEdit, userConte
 // The issues among `issues` whose first text `pendingIssue` needs beside the present one. Whose they are says nothing: the
 // workflows can have got another account since the creation.
 export const editedSince = (issues, begun) => begun ? issues.filter((issue) => issue.lastEditedAt && numberOf(issue) > begun.after) : [];
-// The oldest issue that was created with the word of `begun` (`found`), with that text, and those before it whose first text
-// GitHub no longer shows (`hidden`). `first`: as for `pendingIssue`.
+// The oldest issue that was created with the word of `begun` (`found`), and those before it whose first text GitHub no longer
+// shows (`hidden`). `first`: as for `pendingIssue`.
 const begunAt = (issues, begun, first) => {
   const textOf = (issue) => issue.lastEditedAt ? first.get(issue.url) ?? null : issue.body;
   const later = issues.filter((issue) => numberOf(issue) > begun.after).sort((a, b) => numberOf(a) - numberOf(b));
   const at = later.findIndex((issue) => textOf(issue)?.split(/\r?\n/).includes(beginningLine(begun.word)));
   const found = later[at];
-  return { found, created: found && textOf(found), hidden: later.slice(0, at < 0 ? later.length : at).filter((issue) => textOf(issue) === null) };
+  return { found, hidden: later.slice(0, at < 0 ? later.length : at).filter((issue) => textOf(issue) === null) };
 };
 // The numbers that GitHub gave out between the start of the creation and the issue `found`, and that none of `issues` has.
 const unseen = (issues, begun, found) => {
@@ -149,10 +149,10 @@ export const othersBefore = function* (issues, begun, first) {
   }
   return others;
 };
-// The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue, created }`
-// with the text it was created with, or nothing where no run made it. `begun`: what the store has of that creation. `first`:
-// the first text of each issue of `editedSince` by its address, "" for one that a run made under another marker. `others`:
-// the numbers of what is no issue (`othersBefore`).
+// The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue }`, or nothing
+// where no run made it. `begun`: what the store has of that creation. `first`: the first text of each issue of `editedSince`
+// by its address, "" for one that a run made under another marker. `others`: the numbers of what is no issue
+// (`othersBefore`).
 //
 // Nobody knows the word before the issue is there, so the oldest issue created with it is the run's, whatever people made of
 // its text since. A copy follows it, and can be all that is left once somebody deleted the issue. So GitHub has to show
@@ -161,7 +161,7 @@ export const othersBefore = function* (issues, begun, first) {
 export const pendingIssue = (issues, mark, begun, first = new Map(), others = []) => {
   const ours = issues.filter(({ viewerDidAuthor }) => viewerDidAuthor);
   if (begun) {
-    const { found, created, hidden } = begunAt(issues, begun, first);
+    const { found, hidden } = begunAt(issues, begun, first);
     const forget = (issue) => `t3 workflow store delete '${beginningOf(issue.url, mark)}'`;
     if (hidden.length) return { unsure: `This T3 server cannot tell whether a run made ${addresses(hidden)} under the hidden line ${mark}, since GitHub no longer shows the first text. ` +
       `Nothing was opened or changed. If no run made it, or you delete it, let the run open an issue: ${forget(hidden[0])}` };
@@ -170,7 +170,7 @@ export const pendingIssue = (issues, mark, begun, first = new Map(), others = []
       `${gone.length > FEW ? `numbers from ${gone[0]} to ${gone.at(-1)}` : `number ${gone.join(" and ")}`}, where the run's own can have been. Nothing was opened or changed. ` +
       `If the run made it, keep it: t3 workflow store set '${recordsKey(found.url)}' '${JSON.stringify({ digests: [], mark })}'. ` +
       `If not, take that line and the one that starts with <!-- begun out of it, or delete it, and let the run open an issue: ${forget(found)}` };
-    if (found) return { issue: found, created };
+    if (found) return { issue: found };
   }
   const claims = claiming(ours, mark);
   return claims.length ? { unsure: `This T3 server cannot prove which issue a run made under the hidden line ${mark}. It stands in ${addresses(claims)}. ` +

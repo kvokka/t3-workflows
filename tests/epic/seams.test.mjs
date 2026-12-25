@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { assertReviewBrief, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, validate } from "../support/runtime.mjs";
+import { assertReviewBrief, beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, validate } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
@@ -158,6 +158,19 @@ test("the architect of an epic gets no other turn in a worktree where somebody e
   }, during: (name) => { if (name === "plan-1-review-1") writeFileSync(join(scene.paths.platform, "personal"), "notes"); } });
   await assert.rejects(scene.run(), /Expected a clean epic\/plans in .*platform at .*found epic\/plans at \S+ with 1 uncommitted paths/);
   assert.deepEqual(turns, ["plan-1"]);
+});
+
+test("a commit that lands after a session of the epic is none of its own", async (t) => {
+  for (const [id, step, repo] of [["planned", "plan-head-1", "platform"], ["served", "seam-1-prices/serve/head", "prices"]]) {
+    const scene = stage(t, id, { seams: [link("prices", ["web"])], jobs: ["prices", "web"] });
+    let own;
+    beforeStep(step, () => {
+      own = head(scene.paths[repo]);
+      git(scene.paths[repo], "commit", "--allow-empty", "-qm", "docs: mine");
+    });
+    await assert.rejects(scene.run(), ({ message }) => message.includes(`${repo} at ${own}`) && message.includes(`found epic/${id} at ${head(scene.paths[repo])}`), id);
+    assert.equal(scene.loops.size, 0);
+  }
 });
 
 test("a session of a seam that was cut short in a rebase is followed by one that ends it", async (t) => {

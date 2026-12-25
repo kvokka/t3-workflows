@@ -101,7 +101,7 @@ export const architect = (c) =>
               commits: commitsOf(PROGRAM, run.id, issue),
             }));
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
-          programChanges(setup, branch, prd, draft?.done));
+          programChanges(setup, branch, draft ? turn.left().head : undefined, prd, draft?.done));
         return draft;
       }),
       check: ({ n: k, last, draft, open, found }) => Effect.gen(function* () {

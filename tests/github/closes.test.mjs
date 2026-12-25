@@ -6,7 +6,7 @@ import { fakeGitHub } from "../support/github.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, close, closeTasks, forgetClose } = await import("../../workflows/src/github/issues.mjs");
+const { abandon, adviseReopening, close, closeTasks } = await import("../../workflows/src/github/issues.mjs");
 
 beforeEach(() => records.clear());
 const cwd = "/o/shop";
@@ -84,16 +84,23 @@ test("a step that closes several tasks leaves one alone that somebody opened aga
     }
 });
 
-test("an issue that a person opens again on the advice of a run closes with a new comment", async () => {
-  const hub = shop();
-  const issue = hub.issues.get(url);
-  const finish = () => close("run", cwd, url, end, "Done", "completed").run();
-  await finish();
-  Object.assign(issue.comments[0], { body: "Mine", lastEditedAt: "now" });
-  await forgetClose(url, end).run();
-  hub.reopen(url);
-  assert.equal(await finish(), issue.comments[1].url);
-  assert.deepEqual([issue.state, issue.comments[1].body], ["CLOSED", `Done\n\n${end}`]);
+test("an issue that a person opens again on the advice of a run closes once more, with a new comment where they changed the old one", async () => {
+  for (const changed of [true, false]) {
+    records.clear();
+    const hub = shop();
+    const issue = hub.issues.get(url);
+    const finish = () => close("run", cwd, url, end, "Done", "completed").run();
+    await finish();
+    if (changed) Object.assign(issue.comments[0], { body: "Mine", lastEditedAt: "now" });
+    await adviseReopening(url, end).run();
+    hub.reopen(url);
+    assert.equal(await finish(), issue.comments.at(-1).url);
+    assert.deepEqual([issue.state, issue.comments.length, issue.comments.at(-1).body], ["CLOSED", changed ? 2 : 1, `Done\n\n${end}`]);
+    // The advice held for one time.
+    hub.reopen(url);
+    await finish();
+    assert.equal(issue.state, "OPEN");
+  }
 });
 
 test("a close whose request got lost closes the issue although somebody deleted its comment and had opened the issue again before that", async () => {

@@ -9,7 +9,7 @@ import { tree, Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { onBranch } from "../runs/ownership.mjs";
-import { beforeScript } from "../runs/runs.mjs";
+import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
 
@@ -86,7 +86,12 @@ export const ciOfProject = (project, head) => tryPromise(async () => {
 const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
 
 // The worktree before the script `name` of the run `run`: as the run left it, `at`, unless the script has begun already.
-const startOf = (run, name, setup, at) => beforeScript(run, name, (begun) => begun ? onBranch(setup) : onBranch({ ...setup, left: at }, at.head));
+// `begin` says that it does, right before.
+const startOf = (run, name, setup, at) => Effect.gen(function* () {
+  if (!at) return { start: yield* onBranch(setup), begin: Effect.void };
+  const { begun, begin } = yield* scriptOf(run, name);
+  return { start: yield* (begun ? onBranch(setup) : onBranch({ ...setup, left: at }, at.head)), begin };
+});
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a
 // loop. The result has the one that CI left (`left`).
@@ -94,10 +99,11 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, budgets, pr
   Effect.gen(function* () {
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
-    const start = yield* (at ? startOf(id, `ci-${round}`, setup, at) : onBranch(setup));
+    const { start, begin } = yield* startOf(id, `ci-${round}`, setup, at);
     if (project) ci = yield* ciOfProject(worktree, start.head);
     const proof = project && start.branch.startsWith("program/") && checkedGate(worktree, start.branch);
     if (proof) yield* proof.delete;
+    yield* begin;
     const run = yield* logged(ci, join(folder, "ci.log"), worktree, budgets.ci, prints);
     const end = yield* tree(worktree);
     const stable = unchanged(start, end);
@@ -122,8 +128,9 @@ export const checksOf = (round, runs, { logs, setup, run: id, at, prints }) =>
         ran.push({ ...k, skipped: `the limit is ${CHECKS} runs per session` });
         continue;
       }
-      const start = yield* (i ? onBranch({ ...setup, left: at }, at.head) : startOf(id, `checks-${round}`, setup, at));
+      const { start, begin } = yield* startOf(id, `checks-${round}-${i + 1}`, setup, at);
       const log = join(folder, `check-${i + 1}.log`);
+      yield* begin;
       const r = yield* logged(k.command, log, worktree, CHECK_SECONDS, prints);
       at = yield* tree(worktree);
       ran.push({ ...k, ...r, head: start.head, stable: unchanged(start, at), left: at, ...(yield* shown(log, worktree, r.code === 0 ? 1500 : 3000)) });

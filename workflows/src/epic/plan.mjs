@@ -82,7 +82,7 @@ export const planOf = (ctx) =>
         // A draft can ask who owns the work before it has a single task to route.
         if (open) return {};
         const drafted = yield* step.try(`plan-head-${n}`, { returns: Schema.Struct({ head: Schema.String, refused: Schema.String }), retry: READ_RETRY },
-          Effect.flatMap(onBranch({ ...treeOf(ctx, PLATFORM), clean: true }), (at) =>
+          Effect.flatMap(onBranch({ ...treeOf(ctx, PLATFORM), clean: true }, turn.left().head), (at) =>
             Effect.map(epicChanges(places[PLATFORM], at.head, draft), (refused) => ({ head: at.head, refused }))));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         ({ head } = drafted.value);

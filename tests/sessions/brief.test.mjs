@@ -1,7 +1,8 @@
 // The message a session starts with: its header, its length, and the file that stands in for a long one. Also what of
 // the history a brief hands on.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { provenTo, sandbox } from "../support/repos.mjs";
@@ -199,6 +200,7 @@ test("a session goes on with what the run left in the checkout, and with nothing
     git(project, "clean", "-qf");
   };
   const file = () => writeFileSync(join(project, "personal"), "notes");
+  const mended = (text) => writeFileSync(join(project, "personal"), text), draft = (text) => writeFileSync(join(project, "draft"), text);
   const commit = () => { file(); git(project, "add", "."); git(project, "commit", "-qm", "docs: mend"); };
   const rebase = (branch) => {
     commit();
@@ -215,6 +217,9 @@ test("a session goes on with what the run left in the checkout, and with nothing
     [cut, () => rebase(), () => git(project, "checkout", "-qb", "mine"), false],
     // The plugin refused the commit of the session, and the owner mends the page.
     [refused, commit, () => git(project, "commit", "-q", "--allow-empty", "-m", "docs: mend"), true], [refused, commit, () => writeFileSync(join(project, "other"), "notes"), false],
+    // They commit the page while other work of the session stays, as it was or not.
+    [refused, () => { commit(); draft("draft"); mended("mended"); }, () => git(project, "commit", "-qm", "docs: mend", "personal"), true],
+    [refused, () => { commit(); draft("draft"); mended("mended"); }, () => { draft("other"); git(project, "commit", "-qm", "docs: mend", "personal"); }, false],
     // No session leaves these behind that a next one could tell from the work of others.
     [cut, () => rebase("topic"), nothing, false], [cut, () => git(project, "switch", "-q", "--detach"), nothing, false], [cut, () => git(project, "switch", "-qC", "topic"), nothing, false],
   ]) {
@@ -254,7 +259,7 @@ const paused = (name) => {
     if (restart) endExecution(id);
     return history.run(Effect.gen(function* () {
       const execution = beginExecution(id);
-      if (!execution.again && history.journal.size) for (const started of yield* startedSessions(id)) execution.begun.add(started);
+      if (!execution.again && history.journal.size) for (const { name: session, ended } of yield* startedSessions(id)) execution.begun.set(session, ended);
       return yield* attempt(id, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout });
     }));
   };
@@ -279,6 +284,33 @@ test("a pause or a restart between the look at a checkout and the start of its s
     work(() => ({ outcome: "done", value: "done", thread: { threadId: "writer" } }));
     assert.equal((await pass({ restart })).left.dirty, 1);
     assert.equal(started, 2);
+  }
+});
+
+test("a change that is newer than the end of a session belongs to nobody once a restart lies in between, and its own work goes on", async (t) => {
+  t.after(() => { commands.on = null; });
+  for (const kind of ["file", "commit"]) {
+    const { project, history, pass, file } = paused(`late-${kind}`);
+    let started = 0;
+    T3.agent = history.agent(() => {
+      started++;
+      writeFileSync(join(project, "work"), "of the session");
+      // T3 stops before the run has seen what the session left.
+      commands.on = (command, args) => command === "git" && args.includes("--porcelain=v2") ? refused("the server stopped") : undefined;
+      return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+    });
+    await assert.rejects(pass(), /the server stopped/);
+    commands.on = null;
+    const later = Date.now() / 1000 + 60;
+    if (kind === "file") {
+      writeFileSync(file, "notes");
+      utimesSync(file, later, later);
+    } else execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--allow-empty", "-qm", "docs: mine"],
+      { cwd: project, env: { ...process.env, GIT_COMMITTER_DATE: `${Math.round(later)} +0000` } });
+    await assert.rejects(pass({ restart: true }), new RegExp(`The session coder-1 ended at \\S+, and ${kind === "file" ? "personal" : "the last commit"} in \\S+ is newer.*Move that away`));
+    if (kind === "file") rmSync(file);
+    else git(project, "reset", "-q", "--soft", "HEAD~1");
+    assert.deepEqual([(await pass({ restart: true })).left.dirty, started], [1, 1]);
   }
 });
 

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
-import { commands, fakeAgent, git, records } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeAgent, git, records } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: program } = await import("../../workflows/program.mjs");
@@ -111,13 +111,26 @@ test("code a planner committed before an interruption does not become the next b
   assert.ok(!records.has("program/guard/planning"));
 });
 
+test("a commit that lands after the architect has ended is no plan of the program", async (t) => {
+  const p = product();
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  let path, planned, later;
+  T3.agent = fakeAgent((_, { workspace }) => {
+    if (workspace) planned = save(path = workspace.worktreePath, "ROADMAP.md");
+    return { outcome: "done", value: plan };
+  });
+  beforeStep("plan-files-1", () => { later = save(path, "engineering/decisions.md"); });
+  await assert.rejects(p.run("late"), ({ message }) => message.includes(`Expected a clean program/late in ${path} at ${planned}, found program/late at ${later}`));
+});
+
 test("planning may commit the plan and the shared documents, and no guide, script, workflow, link or change of a member", async () => {
   const p = product();
   const branch = "program/p";
   git(p.project, "switch", "-qc", branch);
   const member = repo(`member${scenarios}`, { branch });
   const planning = { platform: git(p.project, "rev-parse", "HEAD"), member: git(member, "rev-parse", "HEAD") };
-  const refused = async () => (await programChanges({ planning, places: { platform: p.project, member } }, branch, false, true).run()).refused;
+  const refused = async () => (await programChanges({ planning, places: { platform: p.project, member } }, branch, git(p.project, "rev-parse", "HEAD"), false, true).run()).refused;
   for (const file of ["ROADMAP.md", "GLOSSARY.md", "COMPONENTS.md", "engineering/decisions.md", "engineering/docs/platform/README.md"]) save(p.project, file);
   assert.equal(await refused(), "");
   const undo = () => git(p.project, "revert", "--no-edit", "HEAD");

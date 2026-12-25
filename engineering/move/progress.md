@@ -20,7 +20,9 @@ The [latest review](reviews/5.md) left seven findings open. Each one holds, so t
 
 ### Next
 
-1. Fix what the two independent attacks on these changes find.
+1. Fix what the third independent attack finds. The first two gave 30 cases. One of them stays as a limit in the
+   [decisions](../docs/decisions.md): the recovery of a program takes over all uncommitted work in its worktree. The rest
+   have a fix with a test.
 2. Run every scenario of `PRD.md` again on the last commit of code, and write down the [evidence](evidence.md).
 3. Update the lines `Verified` in `docs/`, then hand over.
 

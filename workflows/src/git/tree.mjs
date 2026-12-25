@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { changedIn, optional, stateOf, TREE_STATUS } from "./read.mjs";
+import { changedIn, stateOf, TREE_STATUS } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 
 const S = Schema;
@@ -26,11 +26,13 @@ export const gitRegistering = (options, worktree, cwd, ...args) =>
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
-// `work` tells one state of the uncommitted paths from another, and a clean tree has none: what Git says of each path, with
-// the content of its file. Commits of other paths and the times of the files change nothing in it.
-export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.String) });
+// `work` tells one state of the uncommitted paths from another, and a clean tree has none: for each path what Git says of it
+// with the content of its file, as a short digest. Commits of other paths and the times of the files change nothing in it.
+export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
+// A file can stand where a folder above the path was.
+const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
 const contentOf = async (path) => {
-  const file = await lstat(path).catch(optional);
+  const file = await statsOf(path);
   if (!file) return "gone";
   if (file.isSymbolicLink()) return `link ${await readlink(path)}`;
   if (!file.isFile()) return "no file";
@@ -38,14 +40,24 @@ const contentOf = async (path) => {
   await pipeline(createReadStream(path), content);
   return `${file.mode & 0o111 ? "executable" : "file"} ${content.digest("hex")}`;
 };
-const workOf = (cwd) => Effect.flatMap(git(cwd, ...TREE_STATUS, "-z"), (out) => tryPromise(async () => {
-  const state = createHash("sha256");
-  for (const { row, path } of changedIn(out)) state.update(`${row}\0${await contentOf(join(cwd, path))}\0`);
-  return state.digest("hex");
+const uncommitted = (cwd) => Effect.map(git(cwd, ...TREE_STATUS, "-z"), changedIn);
+const workOf = (cwd) => Effect.flatMap(uncommitted(cwd), (rows) => tryPromise(async () => {
+  const work = [];
+  for (const { row, path } of rows) work.push(createHash("sha256").update(`${row}\0${await contentOf(join(cwd, path))}`).digest("hex").slice(0, 16));
+  return work.sort();
 }));
 export const tree = (cwd) => Effect.gen(function* () {
   const state = stateOf(yield* git(cwd, ...TREE_STATUS), cwd);
   return state.dirty ? { ...state, work: yield* workOf(cwd) } : state;
+});
+// What of a checkout is newer than `time` in milliseconds: its commit or an uncommitted path, null for nothing.
+export const changedAfter = (cwd, time) => Effect.gen(function* () {
+  if (Number(yield* git(cwd, "log", "-1", "--format=%ct")) * 1000 > time) return "the last commit";
+  const rows = yield* uncommitted(cwd);
+  return yield* tryPromise(async () => {
+    for (const { path } of rows) if ((await statsOf(join(cwd, path)))?.mtimeMs > time) return path;
+    return null;
+  });
 });
 
 // Give a command its own checkout of a pinned commit. No branch or worktree registration

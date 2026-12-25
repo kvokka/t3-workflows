@@ -193,6 +193,11 @@ test("the look and the run find a program's issue by the same rule: by the first
   // One that a run made under another marker is out of the question.
   vouchIssue(own, "<!-- t3 program q -->");
   assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/4");
+  // T3 knows the one that the run made, and somebody moved it to another repository since.
+  const made = "https://github.com/o/shop/issues/7", moved = hub.issue("https://github.com/o/api/issues/9");
+  vouchIssue(made, mark);
+  hub.on = (args, go) => args.includes(`url=${made}`) ? { data: { resource: moved } } : on(args, go);
+  assert.match((await both()).reason.message, /o\/api\/issues\/9 is no issue of o\/shop/);
 });
 
 test("a history that a run would refuse is refused here with the same words", async (t) => {

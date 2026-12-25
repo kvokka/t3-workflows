@@ -44,8 +44,8 @@ export const ciState = () => ({
 });
 
 // One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
-// why). After CI both have the worktree as the phase left it (`at`). Else `exhausted` at the CI limit, `stalled` with
-// `why`, and `stopped` with a `reason` that ends the run as it is. `at`: the worktree as the coder left it.
+// why). Else `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it is.
+// `at`: the worktree as the coder left it, and in the result as the scripts of the phase did.
 export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
   Effect.gen(function* () {
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
@@ -54,25 +54,25 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
     let ciRun = null;
     if (ci.green) {
       const now = yield* step(`confirm-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));
-      if (now.branch !== setup.branch) return { outcome: "stopped", reason: `Expected ${setup.branch}, found ${now.branch || "detached HEAD"}.` };
+      if (now.branch !== setup.branch) return { outcome: "stopped", at, reason: `Expected ${setup.branch}, found ${now.branch || "detached HEAD"}.` };
       if (now.head === ci.green.head && !now.dirty && gate.outcome === "done" && gate.value === ci.green.ci)
         ciRun = ci.green;
     }
     ci.green = null;
     if (!ciRun) {
       if (ci.tested === ciCycles)
-        return { outcome: "exhausted", returned: gate.outcome === "failed" ? gate.reason : "The coder needs another full CI cycle." };
+        return { outcome: "exhausted", at, returned: gate.outcome === "failed" ? gate.reason : "The coder needs another full CI cycle." };
       ci.tested++;
       yield* retitle();
       if (gate.outcome === "failed") {
         ci.error = ci.lastCi = ci.feedback = gate.reason;
         yield* keep(`gate-${round}`);
-        if (ci.tested === ciCycles) return { outcome: "exhausted", returned: gate.reason };
+        if (ci.tested === ciCycles) return { outcome: "exhausted", at, returned: gate.reason };
         const now = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
         const next = JSON.stringify(["gate", now.head, now.dirty, gate.reason]);
-        if (ci.failure === next) return { outcome: "stalled", why: `The gate could not be read twice at ${now.head}` };
+        if (ci.failure === next) return { outcome: "stalled", at, why: `The gate could not be read twice at ${now.head}` };
         ci.failure = next;
-        return { outcome: "again", returned: gate.reason };
+        return { outcome: "again", at, returned: gate.reason };
       }
       ciRun = yield* ciSlot(live(
         `ci-${round}`,
@@ -86,7 +86,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       ci.error = ciRun.code || ciRun.timedOut || !ciRun.stable ? ciRun.excerpt : "";
     } else {
       if (c.status === "ci") {
-        if (ci.feedbackCycle === ci.tested) return { outcome: "stalled", why: `Repeated requests for green CI at ${ciRun.head}` };
+        if (ci.feedbackCycle === ci.tested) return { outcome: "stalled", at, why: `Repeated requests for green CI at ${ciRun.head}` };
         ci.feedbackCycle = ci.tested;
       }
       evidence[evidence.length - 1] += `\n\nThis CI result was confirmed in round ${round}.`;
@@ -114,6 +114,7 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
     // The next coder gets what the scripts left as its own work, and nothing that came later.
     const ready = yield* step(`ready-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch({ ...setup, left: at }, at.head));
     const changed = ready.head !== ciRun.head || ready.dirty;
+    at = ready;
     if (changed) {
       const state = `\nAfter checks: ${ready.head}, ${ready.dirty} uncommitted paths.`;
       ci.lastCi += state;
@@ -127,18 +128,18 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
       const next = failureKey(ciRun, ready);
       if (ci.failure === next) {
         const why = ciRun.timedOut ? "timeout" : ciRun.code ? `exit ${ciRun.code}` : "unstable tree";
-        return { outcome: "stalled", why: `Same CI failure twice at ${ciRun.head} (${why})` };
+        return { outcome: "stalled", at, why: `Same CI failure twice at ${ciRun.head} (${why})` };
       }
       ci.failure = next;
-      if (ci.tested === ciCycles) return { outcome: "exhausted", returned };
-      return { outcome: "again", at: ready, returned: returned + " Only one retry is available for the same failure on this candidate." };
+      if (ci.tested === ciCycles) return { outcome: "exhausted", at, returned };
+      return { outcome: "again", at, returned: returned + " Only one retry is available for the same failure on this candidate." };
     }
     ci.failure = undefined;
-    if (c.status === "done") return { outcome: "green", at: ready, ciRun };
+    if (c.status === "done") return { outcome: "green", at, ciRun };
     ci.green = ciRun;
     return {
       outcome: "again",
-      at: ready,
+      at,
       returned: "Full CI passed. Finish the task and confirm readiness with done. The same clean commit and gate keep this result." +
         (ci.feedbackCycle === ci.tested ? " Another ci request without changes stops this loop." : ""),
     };

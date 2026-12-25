@@ -77,7 +77,7 @@ T3.step = fakeStep((name, options, body) => {
   if (name in steps) return Effect.succeed(steps[name]);
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
-  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed("");
+  if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed({ execution: "" });
   if (name.endsWith("/copy-gone")) return Effect.succeed(null);
   if (name.endsWith("/done")) return Effect.succeed({ tree: clean, execution: "" });
   if (name.endsWith("/left")) return Effect.succeed(clean);

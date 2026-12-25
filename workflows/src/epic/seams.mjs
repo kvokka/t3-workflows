@@ -126,10 +126,10 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
           return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
         }
       }
-      // An agent's report alone cannot establish which commit the next side should read.
+      // An agent's report alone cannot establish which commit the next side should read. The run saw what its session left.
       const commits = yield* Effect.all(jobs.map(([repo], i) =>
         step(`${turns[i].name}/head`, { returns: Schema.String, retry: READ_RETRY },
-          Effect.map(onBranch({ ...treeOf(ctx, repo), base: heads[repo], clean: true }), (at) => at.head))), { concurrency: FAN_OUT });
+          Effect.map(onBranch({ ...treeOf(ctx, repo), base: heads[repo], clean: true }, results[i].left.head), (at) => at.head))), { concurrency: FAN_OUT });
       for (const [i, [repo, group]] of jobs.entries()) {
         heads[repo] = commits[i];
         const { contracts } = results[i].value;

@@ -57,9 +57,10 @@ const rebasing = (worktree, branch) => Effect.gen(function* () {
 });
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
-// worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. `rebase`:
-// also in the middle of a rebase of that branch, as a session that was cut short can leave it.
-export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, creator, rebase }, head) => Effect.gen(function* () {
+// worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. With
+// `mended` a person can have committed some of them. `rebase`: also in the middle of a rebase of that branch, as a session
+// that was cut short can leave it.
+export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, mended, creator, rebase }, head) => Effect.gen(function* () {
   if (project) {
     const actual = yield* verifyTree(project, worktree);
     if (common && actual !== common) return yield* Effect.fail(new Error(`Restore the original repository in ${worktree}`));
@@ -67,7 +68,8 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   if (creator) yield* verifyMade(worktree, creator);
   const current = yield* tree(worktree);
   const elsewhere = branch && current.branch !== branch && !(rebase && current.branch === DETACHED && (yield* rebasing(worktree, branch)));
-  const changed = left && (current.dirty !== left.dirty || current.work !== left.work);
+  const { work = [] } = current;
+  const changed = left && !(work.every((path) => left.work?.includes(path)) && (mended || current.dirty === left.dirty));
   if (elsewhere || (head && current.head !== head) || changed)
     return yield* Effect.fail(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
       `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`));

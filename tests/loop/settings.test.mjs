@@ -23,6 +23,7 @@ beforeEach(() => {
 });
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../../workflows/review-loop.mjs")).default;
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 
 // One run over several passes, as T3 plays it again after a restart. `on` sees each session and may answer in its place.
 const started = (id, input = {}) => {
@@ -164,6 +165,32 @@ test("a page that the plugin cannot read is mended by the coder who wrote it, an
   assert.deepEqual(asked.map(([name, title, , sessions]) => [name, title, sessions]), [["coder-1/stuck-1", "Start failed", 2]]);
   assert.match(asked[0][2], /refuses a session with the preset coder in .*: Expected a nonempty list of tags in guide\.md/);
   await stays.end();
+});
+
+test("a loop that ends without a pass says how it left the worktree, for the one that goes on with it", async (t) => {
+  t.after(() => git(project, "clean", "-qf"));
+  T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
+  const page = join(project, "output");
+  const late = { outcome: "failed", thread: { threadId: "writer" }, reason: "the agent timed out" };
+  const refusal = { outcome: "failed", reason: "the agent could not be started: no sign-in" };
+  for (const [id, input, coder, dirty] of [
+    ["unstarted", {}, () => refusal, 0],
+    ["timed-out", {}, () => (writeFileSync(page, "of the coder"), late), 1],
+    ["one-cycle", { ci: "echo 1 > output; exit 1", ciCycles: 1 }, undefined, 1],
+    ["same-failure", { ci: "echo 1 > output; exit 1" }, undefined, 1],
+    ["no-gate", { ciCycles: 1, gate: false }, undefined, 0],
+  ]) {
+    git(project, "clean", "-qf");
+    const { gate, ...options } = input;
+    if (gate === false) git(project, "rm", "-q", "t3.json"), git(project, "commit", "-qm", "test: no gate");
+    const run = started(id, options);
+    await assert.rejects(run.pass((name) => name.startsWith("coder") ? coder?.() : undefined));
+    const { disposition, left } = records.get(`run-results/${id}`);
+    assert.deepEqual([disposition, left?.dirty], ["stopped", dirty], id);
+    assert.deepEqual(left, await tree(project).run(), id);
+    await run.end();
+  }
+  git(project, "revert", "--no-edit", "HEAD");
 });
 
 test("a project whose sessions Engineering Principles refuses ends the run before its first session, with what the plugin said", async () => {

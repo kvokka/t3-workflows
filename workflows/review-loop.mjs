@@ -226,6 +226,8 @@ export default workflow(
             ...(!correction && !reviewer && ci.tested && { compact: () => render(ci.feedback) }),
           });
           const result = yield* loopSlot(action);
+          // A loop that goes on after a coder without a result finds what that one left, where anybody knows it.
+          if (!reviewer && result.outcome === "failed" && result.thread) at = result.left;
           if (reviewer && result.outcome === "failed" && missingResult(result.reason)) {
             yield* checkTurn(name, result);
             return { outcome: "invalid", name };
@@ -319,8 +321,6 @@ export default workflow(
           }),
           stuckOf(`the coder of round ${round}`),
         );
-        // What that coder left behind is for a loop that goes on with this one.
-        if (coded === null) at = undefined;
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
         const c = coded.value;
         at = coded.left;
@@ -342,7 +342,7 @@ export default workflow(
 
         const cycle = yield* ciPhase(ci, round, c, { input, run, setup, at, budgets, fixed: ciCommand, ciCycles, logs, evidence, keep, retitle });
         if (cycle.returned) returned = cycle.returned;
-        at = cycle.at ?? at;
+        ({ at } = cycle);
         if (cycle.outcome === "stopped") return yield* end(cycle.reason, setup);
         if (cycle.outcome === "exhausted") return yield* exhausted("CI");
         if (cycle.outcome === "stalled") return yield* stalled(cycle.why);

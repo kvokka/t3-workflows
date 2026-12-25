@@ -7,7 +7,7 @@ import { keepSettings, loseRecords, signedIssue } from "../support/records.mjs";
 import { records, refused } from "../support/runtime.mjs";
 
 const { marker } = await import("../../workflows/src/github/gh.mjs");
-const { foundIssue, ownIssue, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { foundIssue, ownIssue, readRequest, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { issueMade, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { madeAs } = await import("../../workflows/src/github/proof.mjs");
 
@@ -61,7 +61,7 @@ test("an issue is known as a run's by its address and its marker: a copy proves 
 
 // `shop` with the issue 2 of somebody else and, once `start` lost the reply to its creation, the run's own issue 3. A later
 // `start` answers as GitHub does. `before(hub)` happens right before the creation.
-const cutOff = async (open = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run(), before = () => {}) => {
+const cutOff = async (open = (text = "Build it", title = "Work") => subIssue("run", cwd, url, task, title, text).run(), before = () => {}) => {
   records.clear();
   const hub = shop();
   keepSettings("run", "/keys/ours");
@@ -108,9 +108,28 @@ test("a program's own issue is found in the same way, and a task planned anew me
   own.hub.rewrite(own.real.url, "Updated by the owner");
   assert.equal((await own.start()).url, own.real.url);
   assert.match(own.real.body, signed("Updated by the owner"));
-  const { real, start } = await cutOff();
-  assert.equal(await start("Build another one"), real.url);
-  assert.match(real.body, signed("Build another one"));
+  for (const [text, title] of [["Build another one", "Work"], ["Build it", "Other work"]]) {
+    const { real, start } = await cutOff();
+    assert.equal(await start(text, title), real.url);
+    assert.match(real.body, signed(text));
+    assert.equal(real.title, title);
+  }
+});
+
+test("an issue of the run that somebody moved to another repository is neither edited nor taken for the run's", async () => {
+  for (const open of [undefined, () => ownIssue("run", cwd, task, "Work", "Body").run()]) {
+    const { hub, real, start } = await cutOff(open);
+    await start();
+    // GitHub leads its address to the new place.
+    const moved = hub.issue("https://github.com/o/api/issues/9", { ...real, url: "https://github.com/o/api/issues/9" });
+    hub.on = (args, go) => args.includes(`url=${real.url}`) ? { data: { resource: moved } } : go();
+    hub.calls = [];
+    const elsewhere = /^Error: https:\/\/github\.com\/o\/api\/issues\/9 is no issue of o\/shop/;
+    await assert.rejects(start(), elsewhere);
+    // Nor does a run take its task from there.
+    await assert.rejects(readRequest(cwd, real.url).run(), elsewhere);
+    assert.deepEqual(hub.calls.filter((line) => /^issue |mutation/.test(line)), []);
+  }
 });
 
 test("where GitHub no longer shows the first text of an issue that could be the run's, nothing is opened or changed until a person decides", async () => {

@@ -38,13 +38,14 @@ export const planningOf = (branch) => T3.store.entry(`${branch}/planning`, Schem
 export const retirement = (path, start, head) => git(path, "log", "-1", "--first-parent", "--no-renames",
   "--diff-filter=D", "--format=%H", "--end-of-options", `${start}..${head}`, "--", PRD);
 
-export const programChanges = ({ planning, places, bases }, branch, prd, done) => Effect.gen(function* () {
+// `planned`: the platform's commit that the architect left.
+export const programChanges = ({ planning, places, bases }, branch, planned, prd, done) => Effect.gen(function* () {
   const heads = {};
   const refused = [];
   for (const [repo, path] of Object.entries(places)) {
     const base = planning[repo];
     if (repo === PLATFORM) {
-      const { head } = yield* onBranch({ worktree: path, branch, base, clean: true });
+      const { head } = yield* onBranch({ worktree: path, branch, base, clean: true }, planned);
       refused.push(yield* checkFiles(path, base, head, (file, status) => Effect.gen(function* () {
         if (file === ROADMAP) return true;
         if (!prd) return false;

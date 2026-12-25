@@ -4,7 +4,7 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, issueMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
+  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issueMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
 } from "../github/proven.mjs";
 import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
@@ -39,12 +39,20 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const stored = await storeOf(project, RECORDS);
   const markIn = (issue) => markOf(issue.url, issue, stored.get(recordsKey(issue.url)), verify);
   const ask = async (query, variables) => (await read("gh", ["api", "graphql", "-f", `query=${query}`, ...variables], { cwd: project, env })).data;
-  const why = astray({ id, given, kept, origin: await originOf(project), cwd: project });
+  const origin = await originOf(project);
+  const why = astray({ id, given, kept, origin, cwd: project });
   if (why) throw new Error(why);
+  // GitHub leads the address of a moved issue to its new place.
+  const own = ({ url }) => {
+    const moved = foreignIssue(url, origin, project);
+    if (moved) throw new Error(moved);
+    return url;
+  };
   if (given || kept?.url) {
     // GitHub takes an address in any case and form. The records are under its own.
     const { resource: issue } = await ask(ISSUE, ["-f", `url=${given ?? kept.url}`]);
     if (!issue?.url) throw new Error(`No issue at ${given ?? kept.url}`);
+    own(issue);
     const other = switched({ id, issue: { url: issue.url, mark: await markIn(issue) }, kept });
     if (other) throw new Error(other);
     return issue.url;
@@ -54,7 +62,8 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const mark = ownMark(id);
   const REPOSITORY = ["-F", "owner={owner}", "-F", "name={repo}"];
   const known = issueMade(stored, env.GH_REPO, mark);
-  if (known && (await ask(ISSUE, ["-f", `url=${known}`])).resource?.url) return known;
+  const found = known && (await ask(ISSUE, ["-f", `url=${known}`])).resource;
+  if (found?.url) return own(found);
   const issues = await nodesOf(env, project, ISSUES, REPOSITORY, (data) => data.repository?.issues);
   for (const issue of claiming(issues, mark)) if (await markIn(issue) === mark) return issue.url;
   const at = beginningAt(env.GH_REPO, mark);

@@ -123,15 +123,19 @@ files. After a failed attempt, `persist` accepts more:
 
 | The attempt before | The next one accepts |
 | --- | --- |
-| Never started | New commits on the branch, by the person who mended the cause |
+| Never started | New commits on the branch, by the person who mended the cause. They can contain a part of the uncommitted work |
 | Worked and gave no result | The state it left, also in the middle of a rebase of this branch. Any unfinished work on the branch if its thread could still work at that time |
 
 T3 runs the body of a workflow again after a pause, a restart, or a wait in a pool, and skips the steps with a result. Days
 can lie between a look at the worktree and the next step. `engine/executions.mjs` gives each execution of a body a name, and the look stores it.
-With another name and a session that T3 hasn't started yet, `attempt` looks again. CI and the checks of a coder look in the
-step that runs them. Once such a script has begun, `beforeScript` accepts its files. The states from before a pause go to the
-next loop with the result, or with the words that a cancelled loop kept. A changed worktree pauses the run until a person has
-moved the work away.
+With another name and a session that T3 hasn't started yet, `attempt` looks again. After a restart, T3 also tells when the
+session ended. A commit or a file from more than five seconds later belongs to somebody else.
+
+CI and the checks of a coder look in the step that runs them. `scriptOf` notes the start in the store right before the
+command. A step that runs again after that accepts the files of the script. The result of a loop has the
+state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The steps that read the commit of an
+architect or of a side need the commit that its session left. A changed worktree pauses the run until a person has moved the
+work away.
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
@@ -179,7 +183,11 @@ When T3 stops between an effect and the entry in its journal, the step runs agai
 the text, or opened a closed issue again. `github/texts.mjs` sends the title and the text of an issue or a pull request once.
 Other words of the run go out again. When the reply to such a request gets lost, the history on GitHub shows whether
 the request arrived. `close` in `github/issues.mjs` stores how often people had opened the issue again before its comment.
-After one more reopening, a repeated close leaves the issue open.
+After one more reopening, a repeated close leaves the issue open. `adviseReopening` notes that the run asked a person to
+open it again. The next close then counts as the first one.
+
+GitHub leads the address of a moved issue to its new place. `resource` refuses an issue that belongs to another repository
+by now.
 
 ## Sessions without write access
 
@@ -234,15 +242,15 @@ workflows never delete a value marked *stays*.
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
-| `scripts/<run>/<step>` | `runs` | CI or the checks of this step have begun | Until the clean-up of the run |
+| `scripts/<run>/<script>` | `runs` | CI or a check of a coder has begun | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
-| `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue and the number of the newest issue, from before its creation | Until the store has the issue |
-| `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again removes it |
+| `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
+| `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
 | `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds the number of texts and renames from before it | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |

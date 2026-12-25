@@ -2,7 +2,7 @@
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
-import { Tree, tree } from "../git/tree.mjs";
+import { changedAfter, Tree, tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { onBranch } from "../runs/ownership.mjs";
 import { confirmStop } from "../runs/runs.mjs";
@@ -38,24 +38,36 @@ const found = ({ at, since, ...place }) => {
   const from = since?.ran ? since.left : at;
   if (!from) return onBranch({ ...place, rebase: true });
   const state = { ...place, left: from, rebase: since?.ran };
-  return since?.commits ? onBranch({ ...state, base: from.head }) : onBranch(state, from.head);
+  return since?.commits ? onBranch({ ...state, base: from.head, mended: true }) : onBranch(state, from.head);
 };
 const theirs = (runId, effect) => Effect.mapError(effect, ({ message }) =>
   new Error(`${message}. The next session would take what somebody else left there for its own. Move that away, then run t3 workflow resume ${runId}`));
+// Gives the time at which the session ended, where T3 had to say whether it has started; undefined otherwise.
+const Look = Schema.Struct({ execution: Schema.String, ended: Schema.optional(Schema.NullOr(Schema.String)) });
 const standsIn = (runId, name, checkout) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
-  const look = Effect.as(theirs(runId, found(checkout)), id);
-  const seen = yield* step(`${name}/checkout`, { returns: Schema.String, retry: READ_RETRY }, look);
-  if (seen === id || begun.has(name)) return;
+  const look = Effect.as(theirs(runId, found(checkout)), { execution: id });
+  const seen = yield* step(`${name}/checkout`, { returns: Look, retry: READ_RETRY }, look);
+  if (seen.execution === id) return;
+  if (begun.has(name)) return begun.get(name);
   // The run can have paused after the look and before T3 started the session.
-  yield* step(`${name}/checkout/${id}`, { returns: Schema.String, retry: READ_RETRY },
-    Effect.flatMap(startedSessions(runId), (started) => started.includes(name) ? Effect.succeed("the session has started") : look));
+  const again = yield* step(`${name}/checkout/${id}`, { returns: Look, retry: READ_RETRY }, Effect.flatMap(startedSessions(runId), (started) => {
+    const session = started.find((one) => one.name === name);
+    return session ? Effect.succeed({ execution: id, ended: session.ended }) : look;
+  }));
+  return again.ended;
 });
-// The worktree as the session `name` left it, once its thread has nothing at work any more (`idle`). Where the run had to
-// pause for that, nobody can tell a late change of the session from one of a person, so there may be none.
+// The worktree as the session `name` left it, once its thread has nothing at work any more (`idle`). A restart can lie
+// between the end of the session (`ended`) and this, and a pause before its thread is idle. Nobody can tell a change by the
+// session from one of a person then, so there may be none.
+const SOON = 5000; // ms after its end in which a change still counts as the session's
 const Done = Schema.Struct({ tree: Tree, execution: Schema.String });
-const leaving = (runId, name, worktree, idle) => Effect.gen(function* () {
-  const done = yield* step(`${name}/done`, { returns: Done }, Effect.map(tree(worktree), (tree) => ({ tree, execution: executionOf(runId).id })));
+const leaving = (runId, name, worktree, idle, ended) => Effect.gen(function* () {
+  const done = yield* step(`${name}/done`, { returns: Done, retry: READ_RETRY }, Effect.gen(function* () {
+    const late = ended ? yield* changedAfter(worktree, Date.parse(ended) + SOON) : null;
+    if (late) return yield* theirs(runId, Effect.fail(new Error(`The session ${name} ended at ${ended}, and ${late} in ${worktree} is newer`)));
+    return { tree: yield* tree(worktree), execution: executionOf(runId).id };
+  }));
   yield* idle;
   const { branch, head } = done.tree;
   const paused = done.execution !== executionOf(runId).id;
@@ -90,17 +102,17 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   }
   const writes = checkout && !reads;
   // Ends once the thread of `ended` has nothing at work. Gives the worktree as that left it, undefined for one that only reads.
-  const idle = (at, { thread: ended }) => {
-    const quiet = step(`${at}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(ended?.threadId));
-    return writes ? leaving(runId, at, checkout.worktree, quiet) : quiet;
+  const idle = (at, { thread: over }, ended) => {
+    const quiet = step(`${at}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(over?.threadId));
+    return writes ? leaving(runId, at, checkout.worktree, quiet, ended) : quiet;
   };
-  if (writes) yield* standsIn(runId, name, checkout);
+  const ended = writes && (yield* standsIn(runId, name, checkout));
   let result = yield* T3.agent.try(name, { ...options, ...copy, ...(known && { thread }), brief: header + brief });
-  executionOf(runId).begun.add(name);
+  executionOf(runId).begun.set(name, ended ?? null);
   // An accepted result ends the turn even with background work left in its thread. That work can change the checkout, and it
   // can read a brief or a revision file, which go with the run.
   if (result.outcome === "done") {
-    const left = yield* idle(name, result);
+    const left = yield* idle(name, result, ended);
     if (copy.workspace) yield* closeCopy(runId, name);
     if (left) result = { ...result, left };
   } else if (writes && result.thread) {
@@ -114,10 +126,10 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
     const { value: refusal } = yield* refusalFor(`${name}/laws-after`, place, place.next);
     if (refusal) {
       const { timeout, quiet, returns } = options;
-      if (writes) yield* standsIn(runId, `${name}/laws-fix`, { ...checkout, at: result.left, since: undefined });
+      const ended = writes && (yield* standsIn(runId, `${name}/laws-fix`, { ...checkout, at: result.left, since: undefined }));
       let again = yield* T3.agent.try(`${name}/laws-fix`, { thread: result.thread, timeout, quiet, returns, brief: amend(place.worktree, refusal) });
-      executionOf(runId).begun.add(`${name}/laws-fix`);
-      const mended = yield* idle(`${name}/laws-fix`, again.thread ? again : result);
+      executionOf(runId).begun.set(`${name}/laws-fix`, ended ?? null);
+      const mended = yield* idle(`${name}/laws-fix`, again.thread ? again : result, ended);
       if (mended) again = { ...again, left: mended };
       const left = yield* refusalFor(`${name}/laws-fixed`, place, place.next);
       // From here on the first result is of a commit that nobody could review. So the attempt has failed unless the new

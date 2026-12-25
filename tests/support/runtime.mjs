@@ -318,13 +318,24 @@ export const fakeStep = (run) => Object.assign((name, options, body) => run(name
     (error) => succeed({ outcome: "failed", reason: error.message }),
   )),
 });
-// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started.
+// `act` happens right before the step `name` begins.
+export const beforeStep = (name, act) => {
+  const { step } = T3;
+  const watch = (go) => (at, ...rest) => effect(() => {
+    if (at === name) act();
+    return go(at, ...rest).exit();
+  });
+  T3.step = Object.assign(watch(step), { try: watch(step.try) });
+};
+// Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started,
+// each with the time of its end.
 let journalled;
 export const replay = () => {
   const journal = new Map();
   const seen = new Set();
-  const sessions = new Set();
-  journalled = () => [...new Set([...journal.keys(), ...sessions])].map((name) => ({ name, status: journal.has(name) ? "completed" : "running" }));
+  const sessions = new Map();
+  journalled = () => [...new Set([...journal.keys(), ...sessions.keys()])].map((name) =>
+    ({ name, status: journal.has(name) ? "completed" : "running", endedAt: sessions.get(name) ?? null }));
   const once = (name, _, body) => effect(async () => {
     assert.ok(!seen.has(name), `duplicate step ${name}`);
     seen.add(name);
@@ -332,7 +343,12 @@ export const replay = () => {
     return structuredClone(journal.get(name));
   });
   T3.step = fakeStep(once);
-  const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(() => (sessions.add(name), once(name, options, body).exit())));
+  const agent = (reply) => fakeAgent(reply, (name, options, body) => effect(async () => {
+    if (!sessions.has(name)) sessions.set(name, null);
+    const result = await once(name, options, body).exit();
+    if (!sessions.get(name)) sessions.set(name, new Date().toISOString());
+    return result;
+  }));
   return { agent, journal, sessions, run: (body) => { seen.clear(); return body.run(); } };
 };
 

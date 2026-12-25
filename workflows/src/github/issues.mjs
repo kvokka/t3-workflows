@@ -18,7 +18,10 @@ const REQUEST = `query($url: URI!) { resource(url: $url) { ... on Issue { url ti
 const resource = (cwd, query, url) => Effect.gen(function* () {
   yield* ownUrl(cwd, url);
   const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`);
-  return data.resource?.url ? data.resource : yield* Effect.fail(new Error(`No issue at ${url}`));
+  if (!data.resource?.url) return yield* Effect.fail(new Error(`No issue at ${url}`));
+  // GitHub leads the address of a moved issue to its new place, which can be another repository.
+  yield* ownUrl(cwd, data.resource.url);
+  return data.resource;
 });
 export const readIssue = (cwd, url, identity) => Effect.flatMap(resource(cwd, ISSUE, url), (issue) =>
   Effect.map(madeAs(issue.url, issue, identity), (mark) => ({ ...issue, mark })));
@@ -40,7 +43,7 @@ export const untrusted = ({ url, by }) =>
 // The issue of the repository of `cwd` that a run made under `mark`, by the rules of proven.mjs. T3's store knows its
 // address, also when people changed the text. Otherwise its absence allows the caller to open one, so only the whole list
 // may say so: a search lags behind, and the newest page can be full of others' issues.
-// `{ issue }`, with `created` for one whose creation lost its reply, else `{ after }` or `{ unsure }` (`pendingIssue`).
+// `{ issue }`, else `{ after }` or `{ unsure }` (`pendingIssue`).
 const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
   issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
     nodes { url title body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
@@ -50,7 +53,10 @@ export const lookForIssue = (cwd, mark, identity) =>
     const known = yield* madeUnder(target, mark);
     if (known) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${known}`);
-      if (data.resource?.url) return { issue: data.resource };
+      if (data.resource?.url) {
+        yield* ownUrl(cwd, data.resource.url);
+        return { issue: data.resource };
+      }
     }
     const seen = new Set();
     const issues = [];
@@ -76,20 +82,16 @@ export const lookForIssue = (cwd, mark, identity) =>
 const firstText = (cwd, url) => Effect.map(resource(cwd, CREATION, url), createdText);
 const surely = (...args) => Effect.flatMap(lookForIssue(...args), (found) => found.unsure ? Effect.fail(new Error(found.unsure)) : Effect.succeed(found));
 export const foundIssue = (...args) => Effect.map(surely(...args), ({ issue }) => issue);
-// The issue a run made under `mark`, or a new one. `fresh`: it was created with this very text, by this call or by an earlier
+// The issue a run made under `mark`, or a new one. `fresh`: it was created with these very words, by this call or by an earlier
 // one whose first edit is still due, so what else it says by now comes from people.
 const issueUnder = (run, cwd, mark, title, body) =>
   Effect.gen(function* () {
     const { target } = yield* originOf(cwd);
-    const { issue, created, after } = yield* surely(cwd, mark, yield* identityOf(run));
-    if (issue && !(yield* begunIssue(target, mark))) return issue;
-    const { word } = yield* beginIssue(target, mark, after);
-    const text = marked(body, `${beginningLine(word)}\n${mark}`);
-    if (issue) {
-      const first = created ?? (yield* firstText(cwd, issue.url));
-      return { ...issue, fresh: first === null || digestOf(first.trimEnd()) === digestOf(text.trimEnd()) };
-    }
-    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", text), fresh: true };
+    const { issue, after } = yield* surely(cwd, mark, yield* identityOf(run));
+    const words = digestOf(`${title}\n${body}`);
+    if (issue) return { ...issue, fresh: (yield* begunIssue(target, mark))?.words === words };
+    const { word } = yield* beginIssue(target, mark, after, words);
+    return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", marked(body, `${beginningLine(word)}\n${mark}`)), fresh: true };
   });
 // The issue `held` with this title and text, known to T3's store from here on. A signature needs the address, so a new
 // issue gets it with an edit, which also takes out the word it was created with. `words`: those of the run, where they are
@@ -206,23 +208,22 @@ export const blockedBy = (cwd, issue, blockers) =>
 // came later, whatever people made of the comment. The record stays, since the step can run again at any time, also in a run
 // that goes on for this one. `said`: the address of the comment, known before the close is sent.
 const STATE = "query($url: URI!) { resource(url: $url) { ... on Issue { state timelineItems(itemTypes: REOPENED_EVENT, last: 1) { filteredCount } } } }";
-const Close = S.Struct({ reopened: S.Number, said: S.optional(S.String) });
+const Close = S.Struct({ reopened: S.Number, said: S.optional(S.String), advised: S.optional(S.Boolean) });
 const closing = (issue, mark) => T3.store.entry(`closes/${digestOf(`${issue}\n${mark}`)}`, Close);
-// For a person who was asked to open the issue again, so that a run can close it with a new comment.
-export const forgetClose = (issue, mark) => closing(issue, mark).delete;
+// A run asks a person to open the closed issue again, so that it can close it anew.
+export const adviseReopening = (issue, mark) => closing(issue, mark).set({ reopened: 0, advised: true });
 const closeOnce = (run, cwd, issue, mark, body, reason) =>
   Effect.gen(function* () {
     const { data: { resource: { state, timelineItems: { filteredCount: reopened } } } } =
       yield* json(cwd, "api", "graphql", "-f", `query=${STATE}`, "-f", `url=${issue}`);
-    const known = Option.getOrNull(yield* closing(issue, mark).get);
+    let known = Option.getOrNull(yield* closing(issue, mark).get);
     const earlier = known?.said ?? (yield* commented(run, cwd, issue, mark));
     if (earlier && !known && state === "OPEN")
       return yield* Effect.fail(new Error(`This T3 server does not know whether a person opened ${issue} again after ${earlier}. It stays open. Close it if its work is done, then resume the run`));
-    const before = known?.reopened ?? reopened;
-    if (!known) yield* closing(issue, mark).set({ reopened });
+    if (!known || known.advised) yield* closing(issue, mark).set(known = { reopened });
     const said = earlier ?? (yield* comment(run, cwd, issue, mark, body));
-    if (!known?.said) yield* closing(issue, mark).set({ reopened: before, said });
-    const due = reopened === before && !(known?.said && state === "CLOSED");
+    const due = reopened === known.reopened && !(known.said && state === "CLOSED");
+    if (!known.said) yield* closing(issue, mark).set({ ...known, said });
     if (due) yield* gh(cwd, "issue", "close", issue, "--reason", reason);
     return { said, due };
   });
