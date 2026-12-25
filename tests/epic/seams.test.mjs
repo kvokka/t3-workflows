@@ -155,7 +155,9 @@ test("the architect and each side of a seam mend the page that the plugin would 
 
 test("independent seams are served, then used, then reviewed two at a time, and each side gets only its own instructions", async (t) => {
   const { seams, trees, finished, peak, brief, sessions, loops } = await build(t, "simple", { paired: true });
-  assert.deepEqual(seams().slice(0, 5), ["seam-1-platform/serve", "seam-2-prices/serve", "seam-3-stock/serve", "seam-1-web/use", "seam-1-mobile/use"]);
+  // Sessions of one phase start in any order, each once its laws are checked.
+  assert.deepEqual([seams().slice(0, 3).sort(), seams().slice(3, 5).sort()],
+    [["seam-1-platform/serve", "seam-2-prices/serve", "seam-3-stock/serve"], ["seam-1-mobile/use", "seam-1-web/use"]]);
   // Each review first gets its copy of the code, so either of the first two can begin before the other.
   assert.deepEqual([seams().slice(5, 7).sort(), seams().slice(7)], [["seam-1-review", "seam-2-review"], ["seam-3-review"]]);
   // The platform's worktree stands before the members' are made, and those are made together.
@@ -222,8 +224,8 @@ test("a review's fixes, a consumer's gaps and private reports go only to the sid
   }
   const recipients = (text) => [...sessions.keys()].filter((name) => brief(name).includes(text));
   assert.deepEqual(recipients("Give each repository with commits or stashes"), ["plan-1"]);
-  assert.deepEqual(recipients("git stash apply"), [
-    "seam-1-platform/serve", "seam-2-prices/serve", "seam-3-stock/serve", "seam-1-web/use", "seam-1-mobile/use",
+  assert.deepEqual(recipients("git stash apply").sort(), [
+    "seam-1-mobile/use", "seam-1-platform/serve", "seam-1-web/use", "seam-2-prices/serve", "seam-3-stock/serve",
   ]);
   assert.match(brief("summary"), /review of the seam 1\s+\(no review: .*review of the seam 2.*repair prices/s);
   const chosen = (name) => {

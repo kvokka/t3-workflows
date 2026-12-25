@@ -100,23 +100,33 @@ def journal():
         return [db.execute(f"SELECT * FROM {table}").fetchall() for table in ("workflow_runs", "workflow_steps", "workflow_store")]
 
 
-def calm():
-    """A function that gives the journal once it has rested, and nothing until then."""
+def cleaned(ids):
+    """Whether the journal says that the clean-up of each of the runs has ended."""
+    with contextlib.closing(sqlite3.connect(f"file:{base}/userdata/statev2.sqlite?mode=ro", uri=True)) as db:
+        ended = {rid for rid, in db.execute("SELECT run_id FROM workflow_steps WHERE name = 'onEnd' AND ended_at IS NOT NULL")}
+    return ended.issuperset(ids)
+
+
+def calm(ending=()):
+    """A function that gives the journal once it has rested, and nothing until then.
+
+    A pause between the clean-ups of the runs in `ending` is no rest, unless it lasts."""
     state, since = None, 0
 
     def rested():
         nonlocal state, since
         if (now := journal()) != state:
             state, since = now, time.monotonic()
-        return state if time.monotonic() - since >= QUIET else None
+        quiet = time.monotonic() - since
+        return state if quiet >= QUIET * 6 or (quiet >= QUIET and (not ending or cleaned(ending))) else None
     return rested
 
 
-def settled(ready, *questions):
+def settled(ready, *questions, ending=()):
     """The answers to the questions once they are ready. T3 gets the questions each time the runs changed and rested.
 
     Several answers count only if nothing changed meanwhile, so that all of them tell of the same state."""
-    rested, asked, answers = calm(), None, None
+    rested, asked, answers = calm(ending), None, None
 
     def look():
         nonlocal asked, answers
@@ -168,7 +178,7 @@ def released(ids, status, *prefixes):
     By then no question is open, and T3's store has no key with one of the prefixes."""
     rows, entries, questions, *shown = settled(
         lambda rows, entries, questions, *shown: all(is_over(data, status, None) for data in shown),
-        ("list",), ("store", "list", ""), ("questions",), *(("show", rid) for rid in ids),
+        ("list",), ("store", "list", ""), ("questions",), *(("show", rid) for rid in ids), ending=ids,
     )
     for data in shown:
         assert_status(data, status)
