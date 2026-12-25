@@ -10,10 +10,10 @@ The [latest review](reviews/5.md) left seven findings open. Each one holds, so t
 
 | Finding | What holds now |
 | --- | --- |
-| 2 | A command follows the parents that GitHub gives its issue at that moment. A run that goes on with a program leaves runs alone that report elsewhere. The issue of a member leads to its epic by the same rule |
+| 2 | Commands follow the parents that GitHub gives an issue at that moment, up to the epic or the program. A run that goes on with a program leaves runs alone that report elsewhere |
 | 20 | `src/program/home.mjs` decides about the issue of a program for the run and for `check-project` |
 | 30 | The run takes a pending issue when GitHub accounts for each number before it |
-| 32 | The address of a closing comment stays in the store for good |
+| 32 | The address of a closing comment stays in the store after the close |
 | 34 | The record of a private file has the digest of its text before the text goes into the file |
 | 36 | A session that writes needs the worktree as the run left it. This includes the coders of a loop and its CI |
 | 37 | `src/github/texts.mjs` sends the title and the text of an issue once, and those of a pull request too |
