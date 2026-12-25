@@ -71,7 +71,7 @@ export const fakeGitHub = (url) => {
   // As on GitHub, the history gives the newest edit first and the author's own text last, once somebody edited it.
   const history = ({ author, lastEditedAt, edits, created = null, cut = false }) => {
     const editors = edits.length ? edits : lastEditedAt ? [author?.login] : [];
-    const nodes = editors.length ? [...editors.toReversed().map((login) => ({ editor: person(login) })), { editor: author, diff: created }] : [];
+    const nodes = editors.length ? [...editors.toReversed().map((login) => ({ editor: person(login) })), { editor: author, diff: created || null, deletedAt: created === null ? lastEditedAt : null }] : [];
     return { author, lastEditedAt, editor: person(editors.at(-1)) ?? null, includesCreatedEdit: nodes.length > 0 && !cut,
       userContentEdits: { totalCount: nodes.length, nodes: cut ? nodes.slice(0, 1) : nodes, pageInfo: { hasNextPage: cut } } };
   };

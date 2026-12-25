@@ -86,10 +86,14 @@ export const claiming = (issues, mark) => issues.filter(({ viewerDidAuthor, body
 const numberOf = ({ url }) => Number(url.slice(url.lastIndexOf("/") + 1));
 export const newestOf = (issues) => Math.max(0, ...issues.map(numberOf));
 // The text an issue was created with, by the answer to `CREATION`; null where GitHub no longer shows it. The history of an
-// issue that somebody edited ends with that text.
-export const CREATION = "query($url: URI!) { resource(url: $url) { ... on Issue { url body lastEditedAt includesCreatedEdit userContentEdits(last: 1) { nodes { diff } } } } }";
-export const createdText = ({ body, lastEditedAt, includesCreatedEdit, userContentEdits }) =>
-  !lastEditedAt ? body : (includesCreatedEdit && userContentEdits.nodes[0]?.diff) || null;
+// issue that somebody edited ends with that text, whole in `diff`, which is null for an issue created without one. A person
+// can delete an entry of the history.
+export const CREATION = "query($url: URI!) { resource(url: $url) { ... on Issue { url body lastEditedAt includesCreatedEdit userContentEdits(last: 1) { nodes { diff deletedAt } } } } }";
+export const createdText = ({ body, lastEditedAt, includesCreatedEdit, userContentEdits }) => {
+  if (!lastEditedAt) return body;
+  const first = userContentEdits.nodes[0];
+  return includesCreatedEdit && first && !first.deletedAt ? first.diff ?? "" : null;
+};
 // The issues among `issues` whose first text `pendingIssue` needs beside the present one.
 export const editedSince = (issues, begun) =>
   begun ? issues.filter((issue) => issue.viewerDidAuthor && issue.lastEditedAt && numberOf(issue) > begun.after) : [];

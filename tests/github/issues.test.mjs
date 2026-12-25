@@ -61,17 +61,17 @@ test("an issue is known as a run's by its address and its marker: a copy proves 
 });
 
 // `shop` with the issue 2 of somebody else and, once `start` lost the reply to its creation, the run's own issue 3. A later
-// `start` answers as GitHub does.
-const cutOff = async (open = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run()) => {
+// `start` answers as GitHub does. `before(hub)` happens right before the creation.
+const cutOff = async (open = (text = "Build it") => subIssue("run", cwd, url, task, "Work", text).run(), before = () => {}) => {
   records.clear();
   const hub = shop();
   keepSettings("run", "/keys/ours");
   const other = hub.issue(`${hub.url}/issues/2`, { title: "Mine", body: "Untouched", viewerDidAuthor: true, forged: true });
   const { on } = hub;
-  hub.on = (args, go) => args[1] === "create" ? (go(), refused("reply lost")) : go();
+  hub.on = (args, go) => args[1] === "create" ? (before(hub), go(), refused("reply lost")) : go();
   await assert.rejects(open(), /reply lost/);
   hub.on = on;
-  return { hub, other, real: hub.issues.get(`${hub.url}/issues/3`), start: open };
+  return { hub, other, real: [...hub.issues.values()].at(-1), start: open };
 };
 const signed = (text) => new RegExp(`^<!-- proof \\S+ -->\n${text}\n\n<!-- t3 epic abc api -->$`);
 
@@ -129,9 +129,11 @@ test("where GitHub no longer shows the first text of an issue that could be the 
     }
   }
   Object.assign(real, { created: text, cut: false });
-  // One that is newer than the run's, or of another task, can't be the one it looks for.
+  // Neither one that is newer than the run's, nor one that began without a text or belongs to another task, is in its way.
   hub.issue(`${hub.url}/issues/5`, { body: "Mine", viewerDidAuthor: true, forged: true, created: null, lastEditedAt: "now" });
   assert.equal(await start(), real.url);
+  const filled = await cutOff(undefined, (hub) => hub.issue(`${hub.url}/issues/3`, { body: "Filled in later", viewerDidAuthor: true, forged: true, created: "", lastEditedAt: "now" }));
+  assert.equal(await filled.start(), `${filled.hub.url}/issues/4`);
   const next = await cutOff();
   next.hub.on = (args, go) => args[1] === "create" ? refused("request lost") : go();
   const web = marker("epic", "abc", "web");
