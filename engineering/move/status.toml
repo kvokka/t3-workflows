@@ -2,4 +2,4 @@ cycle = 5
 turn = "implement"
 source_commit = "8b19e6a40530d5e8409b8531fc3e49431625af1d"
 principles_commit = "fdb3bfef2d2ce3ab42495e437ae9b4253dfb2411"
-handed_over_commit = "a84e2b1d49a5de72fadefb134d6c8d60c7d013c1"
+handed_over_commit = "148edc98fd3274223ecc23325dda9cb27d7f74dc"
