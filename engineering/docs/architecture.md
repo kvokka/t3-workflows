@@ -119,7 +119,8 @@ checks its branch alone.
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. A run
 reports to the issue in its input, or else to the one the store has for the program. The tag comes before the
-first call of GitHub. So commands find the run also when GitHub fails. If the store has another issue for the program, the run stops without the tag.
+first call of GitHub, since commands must find the run also when GitHub fails. If the store has another issue for the
+program, the run stops without the tag.
 
 ### Worktrees of one repository
 
