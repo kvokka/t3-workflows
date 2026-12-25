@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { commit, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
+import { provenTo } from "../support/repos.mjs";
 import { fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
 const { planOf } = await import("../../workflows/src/epic/plan.mjs");
@@ -29,6 +30,7 @@ const briefs = new Map();
 const section = (name) => briefs.get(name).split("<hints>\n")[1].split("\n</hints>")[0];
 beforeEach(() => {
   stage();
+  provenTo(project, branch);
   briefs.clear();
   write("runner.sh", proof.join("\n"));
   commit("add the runner");

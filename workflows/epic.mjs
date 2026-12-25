@@ -115,7 +115,7 @@ export default workflow(
 
       // What the run gathered, for the summary. All of it is rebuilt on a replay from the stored results of the steps.
       const log = [];
-      const places = {}; // repository -> its worktree and base
+      const places = {}; // repository -> its worktree, base and creator
       const last = {}; // repository -> the last run of its loop
       const tickets = {}; // repository -> its sub-issue of `issue`; none when the platform alone has a task
       let asked = 0; // the questions the run asked, to name them
@@ -147,7 +147,7 @@ export default workflow(
         const made = yield* Effect.all(fresh.map((name) => step(
           `worktree-${name}`,
           { returns: S.Union([Place, S.Struct({ stop: S.String })]) },
-          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: parent?.run, workflow: EPIC, key: parent?.key }),
+          worktreeOf(repos[name].path, branch, repos[name].base, input.worktrees?.[name], { id: run.id, parent: parent?.run, workflow: EPIC, key: parent?.key, lender: parent?.lender }),
         )), { concurrency: FAN_OUT });
         for (const [i, name] of fresh.entries()) if (!made[i].stop) places[name] = made[i];
         const refused = made.find((place) => place.stop);

@@ -31,7 +31,7 @@ export const waitsFor = async (path, act, what, { changes } = {}) => {
   return acted;
 };
 
-// The proof that `creator` made the worktree `path`, as src/runs/worktrees.mjs leaves it. A program makes its own as
+// The proof that `creator` made the worktree `path`, as src/runs/ownership.mjs reads it. A program makes its own as
 // `program/<id>`.
 export const provenTo = (path, creator) => writeFileSync(join(git(path, "rev-parse", "--absolute-git-dir"), "t3-workflow"), `${creator}\n${path}`);
 

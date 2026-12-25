@@ -10,6 +10,7 @@ import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "..
 import { ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
+import { onBranch } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { PROGRAM } from "../runs/runs.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
@@ -58,6 +59,7 @@ export const architect = (c) =>
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
     const turn = architectOf(tell, "the architect of the milestone",
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
+        checkout: onBranch({ worktree: setup.worktree, branch, creator: branch }),
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {

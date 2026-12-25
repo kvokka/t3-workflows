@@ -6,12 +6,11 @@ import { fill } from "../engine/text.mjs";
 import { buildOptions, EpicResult } from "../epic/schema.mjs";
 import { git, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { onBranch, verifyTree } from "../runs/ownership.mjs";
+import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { child, EPIC, LOOP } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
 import { builtOf, loopBranch, LoopIntent, milestonePlan, tagOf } from "./keys.mjs";
-import { verifyOwn } from "./places.mjs";
 
 const { title } = T3;
 const S = Schema;
@@ -24,7 +23,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
   Effect.gen(function* () {
     const name = loopBranch(key);
     yield* verifyTree(project, path);
-    yield* verifyOwn(path, base);
+    yield* verifyMade(path, base);
     const intent = T3.store.entry(`${base}/loops/${m}`, LoopIntent);
     const owner = Option.getOrNull(yield* intent.get);
     const exists = yield* hasBranch(path, name);
@@ -66,7 +65,7 @@ export const buildOf = (c) => (suffix, more, before) =>
       returns: S.Struct({ from: S.String, begun: S.String }),
     }, branchFor(c, key)) : null;
     if (!setup.loop) yield* step(`${name}/places`, { returns: S.Void, retry: READ_RETRY },
-      Effect.asVoid(Effect.all(Object.values(setup.places).map((path) => verifyOwn(path, branch)))));
+      Effect.asVoid(Effect.all(Object.values(setup.places).map((path) => verifyMade(path, branch)))));
     const left = !milestone.fresh && setup.left;
     const begun = setup.loop ? [begunFor(left, [PLATFORM]), here?.begun].filter(Boolean).join("\n\n") : left;
     const task = [milestone.task, more].filter(Boolean).join("\n\n");
@@ -86,13 +85,14 @@ export const buildOf = (c) => (suffix, more, before) =>
               ...loopLimits(input),
               // The whole milestone is reviewed, the work begun before included: from the program's branch.
               ...(before ? { continue: before.built.runId, task: more } : { base: here.from, task: fill(prompts.task, { title: milestone.title, n, task }) }),
-              parent: { branch: loopBranch(key), ...(begun && { begun }) },
+              parent: { branch: loopBranch(key), lender: branch, ...(begun && { begun }) },
             }
           : {
               ...Object.fromEntries(Object.keys(buildOptions).filter((name) => name !== "roles" && input[name] !== undefined).map((name) => [name, input[name]])),
               task, push: false, base: before?.stored.branch ?? branch, worktrees: setup.places,
               ...(begun && { begun }),
               parent: {
+                lender: branch,
                 plan: milestonePlan(input, milestone),
                 heads: before ? Object.fromEntries(before.stored.repos.map(({ repo, head }) => [repo, head])) : milestone.heads,
               },

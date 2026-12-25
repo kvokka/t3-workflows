@@ -126,6 +126,14 @@ const build = async (...args) => {
   return scene;
 };
 
+test("no session of a seam starts in a checkout that somebody moved to a branch of their own", async (t) => {
+  const scene = stage(t, "moved", { seams: [link("prices", ["web"])], jobs: ["prices", "web"], edit: (name) => {
+    if (name === "plan-1") git(scene.paths.prices, "switch", "-qc", "personal");
+  } });
+  await assert.rejects(scene.run(), /Expected epic\/moved in .*prices, found personal/);
+  assert.deepEqual([scene.seams(), scene.loops.size, git(scene.paths.prices, "branch", "--show-current")], [[], 0, "personal"]);
+});
+
 test("the architect and each side of a seam mend the page that the plugin would refuse to whoever follows", async (t) => {
   t.after(() => { commands.on = null; });
   const page = (path) => join(path, "guide.md");

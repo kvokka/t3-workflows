@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, fakeAgent, fakeStart, git, validate } from "../support/runtime.mjs";
 
 const { planOf } = await import("../../workflows/src/epic/plan.mjs");
@@ -17,6 +17,7 @@ const { repo, cleanup } = sandbox("findings");
 after(cleanup);
 const [platform, web] = ["platform", "web"].map((name) => repo(name));
 const heads = Object.fromEntries(Object.entries({ platform, web }).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
+provenTo(platform, "main");
 fakeGitHub("https://github.com/o/platform"); // a question of the program's architect is also written on its issue
 const epicPrompts = await readPrompts("epic", ["architect", "plan-review", "scout"], "French").run();
 const programPrompts = await readPrompts("program", ["milestone", "by-loop", "plan-review", "stand"], "French").run();
@@ -119,6 +120,20 @@ const checkPlanningBriefs = (name) => {
   assert.match(review, /expense\s+that\s+nobody\s+asked\s+for/);
   assert.doesNotMatch(review, /spending with its cost|link\s+the page|French/);
 };
+
+test("the architect gets no other turn once somebody put another worktree at the place of the program's", async () => {
+  const results = {
+    "milestone-1": done(first),
+    get "milestone-1-review-1"() { provenTo(platform, "somebody"); return block; },
+    "milestone-2": accepted(first),
+  };
+  try {
+    await assert.rejects(milestone(results), /platform was not created by main, so nothing in it changes/);
+  } finally {
+    provenTo(platform, "main");
+  }
+  assert.deepEqual(Object.keys(calls), ["milestone-1", "milestone-1-review-1"]);
+});
 
 test("an ambiguous plan goes back to the same architect before review or any work starts", async () => {
   await epic({ "plan-1": done({ ...task, repos: [task.repos[0], task.repos[0]] }), "plan-2": done(task), "plan-2-review-1": review() });

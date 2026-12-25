@@ -36,8 +36,9 @@ export const Payload = closed(S.Struct({
   begun: S.optional(Begun), // earlier work to go on with, apart from the owner's task
   fromIssue: S.optional(S.Boolean), // set by a command: `task` is what an earlier epic took from the issue
   ...buildOptions,
-  // Set by the program that starts this epic and waits for it: how it will run the milestone, and the commits it planned on.
-  parent: S.optional(S.Struct({ ...Parent.fields, plan: S.String, heads: S.Record(S.String, S.String) })),
+  // Set by the program that starts this epic and waits for it: who made the `worktrees`, how it will run the milestone, and
+  // the commits it planned on.
+  parent: S.optional(S.Struct({ ...Parent.fields, lender: S.String, plan: S.String, heads: S.Record(S.String, S.String) })),
 }));
 
 // What of an epic's input is the owner's, for the epic that goes on from it.
@@ -98,7 +99,10 @@ export const sideResult = (previous, serves) => {
       return true;
     }));
 };
-export const Place = S.Struct({ path: S.String, base: S.String, created: S.Boolean });
+// `creator`: who made it, left out for a folder that a person lent.
+export const Place = S.Struct({ path: S.String, base: S.String, created: S.Boolean, creator: S.optional(S.String) });
+// The worktree of `repo` in the run's context, as each check of it takes it (`onBranch`).
+export const treeOf = ({ repos, places, branch }, repo) => ({ project: repos[repo].path, worktree: places[repo].path, branch, creator: places[repo].creator });
 // `done` and `owner` are what a program's issue shows of a milestone; `details` stays with the epic.
 export const Summary = S.Struct({ done: S.String, owner: S.Array(S.String), details: S.String });
 // What a run leaves for the program that waits for it. `passed`: every loop passed, and each requester has received its

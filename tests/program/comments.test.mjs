@@ -1,7 +1,7 @@
 // The comments on a program's issue: whose text reaches the architect, the reviewers of a plan and the completion
 // review. Also that a direction reaches a planning turn before the goal can pass or GitHub gets a receipt for it.
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -19,8 +19,10 @@ after(cleanup);
 const project = join(dir, "o", "product");
 const head = "a".repeat(40);
 const url = "https://github.com/o/product", issue = url + "/issues/1";
-// The checkout is played: a clean tree of the program's branch that holds the report.
+// The checkout is played: a clean tree of the program's branch, made by the program, that holds the report.
+writeFileSync(join(dir, "t3-workflow"), `program/p\n${project}`);
 commands.on = (file, args) => {
+  if (file === "sh" && args.includes("--absolute-git-dir")) return dir;
   if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args), file);
   if (args.includes("status")) return `# branch.oid ${head}\n# branch.head program/p`;
   if (args[0] === "rev-parse") return head;

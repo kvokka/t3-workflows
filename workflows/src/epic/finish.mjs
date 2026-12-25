@@ -20,7 +20,7 @@ import { existingWorktree, SUMMARY_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { CHANGED_LAWS } from "./loops.mjs";
-import { EpicResult, Summary } from "./schema.mjs";
+import { EpicResult, Summary, treeOf } from "./schema.mjs";
 import { needs } from "./text.mjs";
 
 const S = Schema;
@@ -32,10 +32,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     const { input, run, settings, refs, id, branch, task, headline, issue, lacking, prompts, log, places, last, tickets, plan } = ctx;
     const tasked = new Set(plan?.repos.map((r) => r.repo));
     const repos = [];
-    const checkout = (repo, head) => onBranch({
-      project: ctx.repos[repo].path,
-      worktree: places[repo].path, branch, base: places[repo].base, clean: disposition === "passed",
-    }, head);
+    const checkout = (repo, head) => onBranch({ ...treeOf(ctx, repo), base: places[repo].base, clean: disposition === "passed" }, head);
     for (const [repo, place] of Object.entries(places)) {
       const result = last[repo]?.result;
       const reviewed = tasked.has(repo) && loopPassed(result);

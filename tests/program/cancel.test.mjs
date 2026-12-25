@@ -63,7 +63,7 @@ beforeEach(() => {
   T3.step = interrupted;
 });
 const finish = () => program.onEnd({ project, program: "p", goal: "Buy" }, { id: parent, outcome: "cancelled" }).run();
-const input = () => ({ project, task: "Buy", parent: { plan: "", heads: {} } });
+const input = () => ({ project, task: "Buy", parent: { plan: "", lender: "program/p", heads: {} } });
 const startEpic = (run = parent) => child({ run, tag: "m1" }, "epic-1", "epic", key, input()).run();
 
 for (const workflow of ["epic", "review-loop"]) for (const reply of ["given", "lost"])
@@ -116,7 +116,7 @@ test("a replay after a lost reply to the start finds the same run and starts no 
 
 test("a child whose parent lost the reply to its start waits, and takes the checkout only once the parent has recorded it", async () => {
   git(project, "switch", "-qc", "milestone/p-m1");
-  const work = { task: "Apply colour", project, worktree: project, parent: { branch: "milestone/p-m1" } };
+  const work = { task: "Apply colour", project, worktree: project, parent: { branch: "milestone/p-m1", lender: "program/p" } };
   const start = () => child({ run: parent, tag: "m1" }, "loop-1", "review-loop", key, work).run();
   lost = true;
   await claim(project, { id: parent }).run();

@@ -177,7 +177,7 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
-      const { project: _, ...place } = setup; // what `keep` stores: a continuation is given its project anew
+      const { project: _, creator: __, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
       yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
@@ -211,7 +211,9 @@ export default workflow(
             ...(reviewer && { worktree: readingCopy(run.id, name) }),
           }) + more;
           const full = correction ? more : render(context.ciResult);
+          // The queue and a retry after an owner answer can outlive the previous tree check.
           const action = attempt(run.id, name, {
+            checkout: onBranch({ ...setup, clean: reviewer || !!expected }, expected),
             ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { next: sessions }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
@@ -222,10 +224,7 @@ export default workflow(
             brief: full,
             ...(!correction && !reviewer && ci.tested && { compact: () => render(ci.feedback) }),
           });
-          // The queue and a retry after an owner answer can outlive the previous tree check.
-          const checkout = onBranch({ ...setup, clean: reviewer || !!expected }, expected);
-          const result = yield* loopSlot(Effect.andThen(
-            step(`${name}/checkout`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(checkout)), action));
+          const result = yield* loopSlot(action);
           if (reviewer && result.outcome === "failed" && missingResult(result.reason)) {
             yield* checkTurn(name, result);
             return { outcome: "invalid", name };

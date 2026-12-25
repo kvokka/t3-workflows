@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
+import { provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup: removeFiles } = sandbox("owner");
 after(removeFiles);
 const { versions } = await import("../../workflows/src/engine/versions.mjs");
 const { git: workflowGit, tree } = await import("../../workflows/src/git/tree.mjs");
-const { awaitHandoff, claim, release } = await import("../../workflows/src/runs/ownership.mjs");
+const { awaitHandoff, claim, onBranch, release } = await import("../../workflows/src/runs/ownership.mjs");
 const { pace, settled } = await import("../../workflows/src/runs/runs.mjs");
 const { worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 const { inherit, keptKey } = await import("../../workflows/src/loop/continue.mjs");
@@ -168,11 +168,29 @@ test("a child waits until its parent has recorded the start, and none but the re
   await handoff("loop");
 });
 
+test("a loop works in the worktree that its parent lent, and in no other one at that place, on whatever branch that stands", async () => {
+  const { worktree, place, owners } = scene("replaced");
+  await claim(worktree, { id: "program" }).run();
+  lend("program", "loop");
+  const parent = { run: "program", key: "program", branch: "topic", lender: "program/replaced" };
+  await assert.rejects(place("loop", { parent }), /was not created by program\/replaced, so nothing in it changes/);
+  provenTo(worktree, "program/other");
+  await assert.rejects(place("loop", { parent }), /was not created by program\/replaced/);
+  provenTo(worktree, "program/replaced");
+  const setup = await place("loop", { parent });
+  assert.deepEqual([setup.creator, owners()], ["program/replaced", ["program", "loop"]]);
+  // Every later look at the checkout asks again.
+  assert.equal((await onBranch(setup).run()).branch, "topic");
+  provenTo(worktree, "program/other");
+  await assert.rejects(onBranch(setup).run(), /was not created by program\/replaced/);
+});
+
 test("program, epic and loop hand one checkout down, and the next loop starts only after its sibling settles", async () => {
   const { project, worktree, alias, file, base, place, owners } = scene("nested");
   await claim(worktree, { id: "program" }).run();
+  provenTo(worktree, "program/nested");
   lend("program", "feature", "epic");
-  const build = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature", parent: "program", key: "program", workflow: "epic" }).run();
+  const build = () => worktreeOf(project, "epic/feature", base, alias, { id: "feature", parent: "program", key: "program", workflow: "epic", lender: "program/nested" }).run();
   await build();
   await build();
   assert.deepEqual(owners(), ["program", "feature"]);

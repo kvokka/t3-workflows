@@ -6,8 +6,8 @@ import { tipOf } from "../git/source.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
-import { madeFor, worktreePath } from "../runs/worktrees.mjs";
+import { ancestor, claim, madeFor, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { worktreePath } from "../runs/worktrees.mjs";
 
 // Fetch attempt tips together. Create missing local branches without moving existing ones.
 export const recover = (path, names) =>

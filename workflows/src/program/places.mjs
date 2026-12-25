@@ -9,8 +9,9 @@ import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
+import { verifyMade } from "../runs/ownership.mjs";
 import { LOOP } from "../runs/runs.mjs";
-import { madeFor, prepareWorktree, switchTo } from "../runs/worktrees.mjs";
+import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
 import { basePair, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { leftOf } from "./left.mjs";
@@ -24,23 +25,18 @@ export const shelve = (path, { branch, dirty }) =>
       return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
     yield* git(path, "stash", "push", "--include-untracked", "--message", `left on ${branch}`);
   });
-// The worktrees of a program are its own. A person can have put another one at the place of one since.
-export const verifyOwn = (path, branch) => Effect.gen(function* () {
-  if (!(yield* madeFor(path, branch)))
-    return yield* Effect.fail(new Error(`${path} was not created by ${branch}, so nothing in it changes. Put the worktree of the program back and retry. If it is gone, cancel this run, free the path and go on with the program in a new run.`));
-});
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one.
 export const home = (path, branch, builds) =>
   Effect.gen(function* () {
-    yield* verifyOwn(path, branch);
+    yield* verifyMade(path, branch);
     const current = yield* tree(path);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
         return yield* Effect.fail(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build`));
       yield* shelve(path, current);
     } else if (current.dirty) return yield* Effect.fail(new Error(`Uncommitted changes on ${branch} in ${path}`));
-    return yield* switchTo(path, branch, current.branch);
+    return yield* switchTo(path, branch, current.branch, branch);
   });
 
 export const checkMap = ({ project }, head, setup) => tryPromise(async () => {

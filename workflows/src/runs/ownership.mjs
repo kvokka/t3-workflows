@@ -1,12 +1,12 @@
 // A paused run keeps its checkout. A T3 pool alone returns the slot on pause and on
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
-import { realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { exec } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { commonDir, isAncestor } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { tree } from "../git/tree.mjs";
+import { gitFor, tree } from "../git/tree.mjs";
 import { binding, byKey, settled, showRun } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -29,14 +29,32 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
   return common;
 });
 
+// A claim allows a writer in a borrowed tree too. So whoever makes a worktree leaves a proof of it in Git's private folder
+// for this checkout: `markOf` in the file `MARK` there. Removing and recreating the checkout loses that proof.
+export const MARK = "t3-workflow";
+export const markOf = (path, creator) => `${creator}\n${path}`;
+export const madeFor = (path, creator) => Effect.gen(function* () {
+  // A replay can find the registration while the post-checkout hook still runs.
+  const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), MARK);
+  return yield* tryPromise(async () =>
+    (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === markOf(path, creator));
+});
+// A person can have put another worktree at the place of one that a workflow made.
+export const verifyMade = (path, creator) => Effect.gen(function* () {
+  if (!(yield* madeFor(path, creator)))
+    return yield* Effect.fail(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`));
+});
+
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
 
-// A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout.
-export const onBranch = ({ project, common, worktree, branch, base, clean }, head) => Effect.gen(function* () {
+// A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
+// worktree, where a workflow did.
+export const onBranch = ({ project, common, worktree, branch, base, clean, creator }, head) => Effect.gen(function* () {
   if (project) {
     const actual = yield* verifyTree(project, worktree);
     if (common && actual !== common) return yield* Effect.fail(new Error(`Restore the original repository in ${worktree}`));
   }
+  if (creator) yield* verifyMade(worktree, creator);
   const current = yield* tree(worktree);
   if ((branch && current.branch !== branch) || (head && current.head !== head) || (clean && current.dirty))
     return yield* Effect.fail(new Error(`Expected ${clean ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}, found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths`));

@@ -12,7 +12,7 @@ import { onBranch } from "../runs/ownership.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { launch, LOOP, wavePoll } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
-import { RECONCILES } from "./schema.mjs";
+import { RECONCILES, treeOf } from "./schema.mjs";
 import { withProviders } from "./text.mjs";
 
 const { title } = T3;
@@ -46,7 +46,7 @@ export const loopsOf = (ctx) => {
         // The child verifies ownership and ancestry before a coder can touch unfinished work.
         const recovery = more && Object.hasOwn(tasks, PLATFORM);
         const changed = yield* step.try(`laws-${tag}`, { returns: S.Boolean, retry: READ_RETRY },
-          Effect.flatMap(onBranch({ worktree: platform, branch, clean: !recovery }, expected), ({ head }) =>
+          Effect.flatMap(onBranch({ ...treeOf(ctx, PLATFORM), clean: !recovery }, expected), ({ head }) =>
             tryPromise(() => lawsChanged(platform, planned, head))));
         if (changed.outcome === "failed") return yield* end(changed.reason);
         if (changed.value) return yield* end(CHANGED_LAWS);
@@ -83,6 +83,7 @@ export const loopsOf = (ctx) => {
                 ...(input.thread && { thread: input.thread }),
                 parent: {
                   branch,
+                  ...(places[repo].creator && { lender: places[repo].creator }),
                   ...(refs[repo] && { refs: refs[repo] }), ...(begun && { begun }), ...(followUps && { followUps }),
                   epic: { id, repo, working, platform, gaps: pending, ...(!next.continue && { head: heads[repo] }) },
                 },

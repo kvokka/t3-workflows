@@ -59,7 +59,7 @@ const loopOf = (c, stored, name, work, about) =>
       `${run.id}/${name}`,
       {
         project, worktree, base, ...loopLimits(c.input), ...work, issue: ticket, ...(thread && { thread }),
-        parent: { branch: stored.branch, ...(refs && { refs }), ...(!c.milestone.fresh && setup.left && { begun: begunFor(setup.left, [PLATFORM]) }) },
+        parent: { branch: stored.branch, lender: c.branch, ...(refs && { refs }), ...(!c.milestone.fresh && setup.left && { begun: begunFor(setup.left, [PLATFORM]) }) },
       },
     );
     const result = yield* step(

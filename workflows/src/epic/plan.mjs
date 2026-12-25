@@ -17,7 +17,7 @@ import { QUIET, SESSION_TIMEOUT } from "../sessions/limits.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { planErrors } from "./plan-check.mjs";
-import { planAnswersOf, planResult, PLANS } from "./schema.mjs";
+import { planAnswersOf, planResult, PLANS, treeOf } from "./schema.mjs";
 import { scoutsOf } from "./scout.mjs";
 import { neighboursOf, seamLines, taskFor } from "./text.mjs";
 
@@ -41,6 +41,7 @@ export const planOf = (ctx) =>
     };
     const turn = architectOf(tell, "the architect",
       { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect`,
+        checkout: onBranch(treeOf(ctx, PLATFORM)),
         next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC }) },
       prior ? `\n\n${privateHandoff(prior)}` : "");
     const scouts = yield* scoutsOf(ctx, turn);
@@ -81,7 +82,7 @@ export const planOf = (ctx) =>
         // A draft can ask who owns the work before it has a single task to route.
         if (open) return {};
         const drafted = yield* step.try(`plan-head-${n}`, { returns: Schema.Struct({ head: Schema.String, refused: Schema.String }), retry: READ_RETRY },
-          Effect.flatMap(onBranch({ worktree: path, branch, clean: true }), (at) =>
+          Effect.flatMap(onBranch({ ...treeOf(ctx, PLATFORM), clean: true }), (at) =>
             Effect.map(epicChanges(places[PLATFORM], at.head, draft), (refused) => ({ head: at.head, refused }))));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         ({ head } = drafted.value);

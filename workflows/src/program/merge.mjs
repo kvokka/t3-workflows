@@ -12,10 +12,10 @@ import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { onBranch, verifyTree } from "../runs/ownership.mjs";
+import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
-import { checkMap, home, verifyOwn } from "./places.mjs";
+import { checkMap, home } from "./places.mjs";
 import { publishHeads, verifyHeads } from "./publish.mjs";
 import { addresses, printed, quoted, standDown, standHeads, standUp } from "./stack.mjs";
 import { keepOwed, settledAt } from "./told.mjs";
@@ -73,7 +73,7 @@ const candidates = (places, branch, epic, merging) =>
       const path = places[repo];
       if (!path) return yield* Effect.fail(new Error(`Missing the worktree for ${repo}`));
       yield* verifyTree(project, path);
-      yield* verifyOwn(path, branch);
+      yield* verifyMade(path, branch);
       const current = yield* tree(path);
       const switched = merging && current.branch === branch;
       if (current.dirty || (!switched && current.branch !== epic.branch))
@@ -96,9 +96,9 @@ const mergeOf = (input, setup, branch, epic) =>
     yield* checkMap(input, epic.repos.find((r) => r.repo === PLATFORM).head, setup);
     for (const { project, path, head, switched, accepted } of pending) {
       // A checkout hook of the repository before can have changed this one.
-      yield* verifyOwn(path, branch);
+      yield* verifyMade(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
-      yield* switchTo(path, branch, switched ? branch : epic.branch);
+      yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
       if (!accepted) yield* git(path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
     yield* standHeads(setup.places, { ...epic, branch });
@@ -111,7 +111,7 @@ const homeAll = ({ input, setup, branch, stored }) =>
     for (const [repo, worktree] of Object.entries(setup.places)) {
       const project = repo === PLATFORM ? input.project : setup.repos[repo];
       yield* verifyTree(project, worktree);
-      yield* verifyOwn(worktree, branch);
+      yield* verifyMade(worktree, branch);
       const current = yield* tree(worktree);
       if (current.branch === branch && !current.dirty) continue;
       const saved = stored.repos.find((r) => r.repo === repo);

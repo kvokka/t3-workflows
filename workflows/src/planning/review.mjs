@@ -129,15 +129,15 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, rea
   });
 
 // The architect's thread: `opening` starts its first session, with `first` at the end of that brief, and each later
-// one goes on in it. `next`: the sessions that can start on its commit. A session gives its result, or null when it gave
-// none and the owner ended the run.
-export const architectOf = (tell, who, { next, ...opening }, first = "") => {
+// one goes on in it. `next`: the sessions that can start on its commit. `checkout`: the check of its worktree before each
+// session. A session gives its result, or null when it gave none and the owner ended the run.
+export const architectOf = (tell, who, { next, checkout, ...opening }, first = "") => {
   let thread = null;
   return (tag, returns, brief) => Effect.gen(function* () {
     const session = yield* persist(
       tag,
       (name, more, correction) => attempt(tell.runId, name, {
-        next,
+        next, checkout,
         ...(correction || thread ? { thread: correction ?? thread } : opening),
         timeout: SESSION_TIMEOUT,
         quiet: QUIET,

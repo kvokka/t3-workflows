@@ -11,7 +11,7 @@ import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
 import { checkTurn, oneShot, persist } from "../sessions/persist.mjs";
 import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
-import { hasOpenGaps, seamReview, sideResult } from "./schema.mjs";
+import { hasOpenGaps, seamReview, sideResult, treeOf } from "./schema.mjs";
 import { sideText, taskFor, withProviders } from "./text.mjs";
 
 const { title } = T3;
@@ -74,6 +74,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
             ...sessionOf(settings, "seam"), refs: refs[repo],
             title: `${headline} · ${label} ${repo}`,
           }),
+          checkout: onBranch(treeOf(ctx, repo)),
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: sideResult(previous, serves),
@@ -128,9 +129,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       // An agent's report alone cannot establish which commit the next side should read.
       const commits = yield* Effect.all(jobs.map(([repo], i) =>
         step(`${turns[i].name}/head`, { returns: Schema.String, retry: READ_RETRY },
-          Effect.map(onBranch({
-            project: repos[repo].path, worktree: places[repo].path, branch, base: heads[repo], clean: true,
-          }), (at) => at.head))), { concurrency: FAN_OUT });
+          Effect.map(onBranch({ ...treeOf(ctx, repo), base: heads[repo], clean: true }), (at) => at.head))), { concurrency: FAN_OUT });
       for (const [i, [repo, group]] of jobs.entries()) {
         heads[repo] = commits[i];
         const { contracts } = results[i].value;

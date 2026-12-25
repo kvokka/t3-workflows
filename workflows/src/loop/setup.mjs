@@ -10,6 +10,7 @@ const refuse = (reason) => Effect.fail(new Error(reason));
 export const placeOf = (input, inherited, id) =>
   Effect.gen(function* () {
     const { parent } = input;
+    const creator = parent?.lender;
     let path = input.worktree ?? input.project;
     if (!input.worktree && input.thread) {
       const shown = yield* exec("t3", ["thread", "show", input.thread, "--json"]);
@@ -28,11 +29,11 @@ export const placeOf = (input, inherited, id) =>
       return yield* refuse(`Continue in ${inherited.worktree} on ${inherited.branch} in the original repository`);
     const base = yield* git(worktree, "rev-parse", "--verify", "--end-of-options", `${input.base ?? inherited?.base ?? "HEAD"}^{commit}`);
     const epic = parent?.epic;
-    const { dirty } = yield* onBranch({ project, common, worktree, branch, base }, epic && !inherited ? epic.head ?? base : undefined);
+    const { dirty } = yield* onBranch({ project, common, worktree, branch, base, creator }, epic && !inherited ? epic.head ?? base : undefined);
     // Unfinished work belongs to a previous loop of the epic with a checkpoint, never to a completed seam.
     if (dirty && !(epic && inherited)) return yield* refuse(unfit(worktree, { branch, dirty }));
     // A stand repair can advance the review base. It cannot erase the original ancestry check.
     if (inherited && inherited.base !== base && !(yield* ancestor(worktree, inherited.base, base)))
       return yield* refuse(`Review base ${base} does not descend from saved base ${inherited.base} in ${worktree}`);
-    return { base, branch, worktree, common, project };
+    return { base, branch, worktree, common, project, ...(creator && { creator }) };
   });

@@ -9,9 +9,8 @@ import { branchOf } from "../program/keys.mjs";
 import { leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { claim, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
-import { madeFor } from "../runs/worktrees.mjs";
 
 const S = Schema;
 

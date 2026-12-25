@@ -187,7 +187,7 @@ test("a milestone that is open is planned again, with the work that was pushed a
   const trace = process.env.GIT_TRACE = join(s.dir, "trace");
   const maps = () => existsSync(trace) ? readFileSync(trace, "utf8").match(/ls-tree .*platform\.toml/g)?.length ?? 0 : 0;
   let homes = 0;
-  commands.on = (file, args) => { if (file === "sh" && args.at(-4) === "checkout") homes++; };
+  commands.on = (file, args) => { if (file === "sh" && args.at(-5) === "checkout") homes++; };
   try {
     const again = await s.goesOn();
     assert.deepEqual([maps(), homes, s.asked.comments], [1, 0, 2]);

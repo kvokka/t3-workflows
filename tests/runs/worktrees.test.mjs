@@ -5,13 +5,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { sandbox, waitsFor } from "../support/repos.mjs";
+import { provenTo, sandbox, waitsFor } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("worktrees");
 after(cleanup);
 const { worktreesIn } = await import("../../workflows/src/git/registry.mjs");
 const { setupOf } = await import("../../workflows/src/program/places.mjs");
+const { claim } = await import("../../workflows/src/runs/ownership.mjs");
 const { removeWorktree, worktreeOf } = await import("../../workflows/src/runs/worktrees.mjs");
 
 beforeEach(() => {
@@ -57,7 +58,7 @@ for (const workflow of ["epic", "program"]) {
     git(path, "restore", "t3.json");
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
-      ? { path, base: head, created: true }
+      ? { path, base: head, created: true, creator: "epic/test" }
       : { worktree: path, left: null, bases: { platform: head }, planning: { platform: head }, repos: {}, places: { platform: path }, loop: true };
     assert.deepEqual(await make(), result);
     git(project, "worktree", "lock", "--reason", "owner", path);
@@ -134,6 +135,42 @@ test("an epic borrows a clean checkout onto its branch, again after a failed hoo
   assert.deepEqual(await program("test", resume), result);
   assert.equal(git(path, "branch", "--show-current"), "program/test");
   assert.deepEqual(attempts(path), ["first", "setup", "first", "setup", "fixed"]);
+});
+
+test("a worktree that took the place of the one a program lent stays on its branch, and the epic starts nothing there", async () => {
+  const { project, head, kept, program } = scene("lent");
+  const path = kept("program/test");
+  await setUp(program, path);
+  await claim(path, { id: "run" }).run();
+  commands.runs.run = { run: { status: "waiting", endedAt: null }, steps: [] };
+  records.set("children/epic/test/m1", { parent: "run", workflow: "epic", key: "test/m1", id: "child" });
+  const borrow = (more = { lender: "program/test" }) => worktreeOf(project, "epic/child", head, path, { id: "child", parent: "run", workflow: "epic", key: "test/m1", ...more }).run();
+  const replace = (...add) => {
+    git(project, "worktree", "remove", "--force", path);
+    git(project, "worktree", "add", "-q", ...add);
+  };
+  replace("-b", "personal", path);
+  for (const more of [{ lender: "program/test" }, {}]) await assert.rejects(borrow(more), /was not created by program\/test, so nothing in it changes|did not say who made/);
+  assert.deepEqual([git(path, "branch", "--show-current"), git(project, "branch", "--list", "epic/child")], ["personal", ""]);
+  // Even one on the branch of the program itself is another's.
+  git(path, "switch", "-q", "--detach");
+  replace(path, "program/test");
+  await assert.rejects(borrow(), /was not created by/);
+  assert.equal(git(path, "branch", "--show-current"), "program/test");
+  provenTo(path, "program/test");
+  assert.deepEqual(await borrow(), { path, base: head, created: false, creator: "program/test" });
+  // The place changes after the check of the epic and before Git moves the branch.
+  git(path, "switch", "-q", "program/test");
+  const { on } = commands;
+  commands.on = (file, args) => {
+    if (file === "sh" && args.at(-5) === "checkout") replace(path, "personal");
+  };
+  try {
+    await assert.rejects(borrow(), /Another worktree took its place/);
+  } finally {
+    commands.on = on;
+  }
+  assert.equal(git(path, "branch", "--show-current"), "personal");
 });
 
 test("a checkout lent to an epic is never moved to a branch left at another commit, nor to one of another repository", async () => {

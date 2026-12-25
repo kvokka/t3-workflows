@@ -65,7 +65,7 @@ test("a hint that a loop of an epic offers is in the brief of the next loop that
   });
   const { wave } = loopsOf({
     input: {}, run: { id: "epic" }, refs: {}, id: "epic", branch, headline: "Filters",
-    plan: { seams: [] }, planned: git(platform, "rev-parse", "HEAD"), repos: { app: { path: project } },
+    plan: { seams: [] }, planned: git(platform, "rev-parse", "HEAD"), repos: { platform: { path: platform }, app: { path: project } },
     places: { platform: { path: platform }, app: { path: place, base } },
     last: {}, tickets: {}, working: ["app"], log: [], end: (reason) => Effect.fail(new Error(reason)),
   });

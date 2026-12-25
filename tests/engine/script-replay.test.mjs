@@ -12,7 +12,8 @@ import { commands, git, records } from "../support/runtime.mjs";
 
 const { gitRegistering } = await import("../../workflows/src/git/tree.mjs");
 const { runScript } = await import("../../workflows/src/engine/exec.mjs");
-const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
+const { madeFor } = await import("../../workflows/src/runs/ownership.mjs");
+const { prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
 const { standOf, stopStands } = await import("../../workflows/src/program/stack.mjs");
 const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
 const { default: loop } = await import("../../workflows/review-loop.mjs");

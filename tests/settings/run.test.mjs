@@ -71,7 +71,7 @@ test("no workflow takes settings in its input: a snapshot is refused before the 
   }
   const parent = { run: "p", tag: "t", key: "p/m1" };
   assert.match(validate(loop.payload, { project: "/o/shop", settings, parent: { ...parent, branch: "main" } }), /unknown field settings/);
-  assert.match(validate(epic.payload, { project: "/o/shop", settings, parent: { ...parent, plan: "", heads: {} } }), /unknown field settings/);
+  assert.match(validate(epic.payload, { project: "/o/shop", settings, parent: { ...parent, lender: "program/p", plan: "", heads: {} } }), /unknown field settings/);
 });
 
 test("an invented parent ends at the reservation: its settings are not read and nothing else happens", async () => {

@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { mapOf, sandbox } from "../support/repos.mjs";
+import { mapOf, provenTo, sandbox } from "../support/repos.mjs";
 import { assertReviewBrief, fakeAgent, git, records } from "../support/runtime.mjs";
 
 const { checkedGate, ciOf } = await import("../../workflows/src/ci/ci.mjs");
@@ -62,6 +62,7 @@ const product = () => {
   const at = (ref) => Object.fromEntries(Object.entries(places).map(([name, path]) => [name, git(path, "rev-parse", ref)]));
   const p = { dir, platform, service, reviews: [], setup: { bases: at("main"), worktree: platform, places, repos: { service } }, heads: () => at(branch) };
   for (const path of [platform, service]) git(path, "switch", "-qc", branch);
+  provenTo(platform, branch);
   commit(service, { [address.file]: "\n\ntest('export', verifyExport);\n" });
   p.checks = (repo) => readFileSync(join(dir, "o", `${repo}.ci`), "utf8").trim().split("\n").length;
   p.plans = (goal, ...answers) => {

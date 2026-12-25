@@ -22,10 +22,12 @@ export const Payload = closed(S.Struct({
   ...limitFields,
   roles: S.optional(Choices),
   // Set by the run that starts this one and waits for it. These are the branch it lends, the revision file of the
-  // sessions, private notes on earlier work, follow-ups to a `continue`, and the part in an epic.
+  // sessions, private notes on earlier work, follow-ups to a `continue`, and the part in an epic. `lender`: who made the
+  // worktree, left out for one of a person.
   parent: S.optional(S.Struct({
     ...Parent.fields,
     branch: S.String,
+    lender: S.optional(S.String),
     refs: S.optional(S.String),
     begun: S.optional(S.String),
     followUps: S.optional(S.Array(S.Struct({ source: S.Literals(["owner", "epic"]), text: S.String }))),
@@ -87,7 +89,7 @@ export const ReviewResult = S.Struct({
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String };
-export const Setup = S.Struct({ ...locationFields, project: S.String });
+export const Setup = S.Struct({ ...locationFields, project: S.String, creator: S.optional(S.String) });
 
 // What the loop leaves for the run that waits for it.
 export const LoopResult = S.Struct({

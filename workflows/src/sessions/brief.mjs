@@ -28,10 +28,12 @@ const amend = (worktree, reason) =>
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.
 // `next`: of a session that may commit, those that can start on its commit, as `sessionsIn` gives them.
-// `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
+// `checkout`: the check of the worktree it works in, right before it starts. The queue, an answer of the owner or a pause can
+// have taken days since the last one. `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
 // that does not fit is shortened if that helps. If not, the session gets the original in a file.
-export const attempt = (runId, name, { next, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
+export const attempt = (runId, name, { next, checkout, reads, client, preset, refs, compact, brief, thread: known, ...options }) => Effect.gen(function* () {
   if (!known === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
+  if (checkout) yield* step(`${name}/checkout`, { returns: Schema.Void, retry: READ_RETRY }, Effect.asVoid(checkout));
   const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
   const fits = (text) => header.length + text.length <= LIMIT;
   if (!fits(brief)) {
