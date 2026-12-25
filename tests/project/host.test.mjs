@@ -1,72 +1,154 @@
 // What a run needs of its machine, found missing before the first session: the programs it starts, an author for its
-// commits, access to push, and whether Engineering Principles takes its sessions.
+// commits, and access to push.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, refused } from "../support/runtime.mjs";
+import { commands, git } from "../support/runtime.mjs";
 
 const { hostOf } = await import("../../workflows/src/project/host.mjs");
-const { checkPresets, NOT_INSTALLED } = await import("../../workflows/src/project/principles.mjs");
+const { TESTED } = await import("../../workflows/src/project/programs.mjs");
 
 const { PATH } = process.env;
 afterEach(() => {
   process.env.PATH = PATH;
   commands.on = null;
 });
-// A project with an origin, on a machine that has the programs `names` and no others.
-const machine = (t, names) => {
+const REAL = PATH.split(delimiter);
+// A project with an origin, on a machine that has the programs `names` and no others. `play` adds one that a script plays.
+const machine = (t, names = COMMON) => {
   const { dir, repo, cleanup } = sandbox("host");
   t.after(cleanup);
   const project = repo("shop", { origin: true });
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  for (const name of ["sh", ...names])
-    symlinkSync(PATH.split(delimiter).map((folder) => join(folder, name)).find((file) => existsSync(file)), join(bin, name));
-  const play = (name, script) => writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
-  play("t3", "exit 1");
+  const add = (...more) => more.forEach((name) =>
+    symlinkSync(REAL.map((folder) => join(folder, name)).find((file) => existsSync(file)), join(bin, name)));
+  const play = (name, script) => {
+    rmSync(join(bin, name), { force: true });
+    writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  };
+  add("sh", "cat", ...names);
+  play("t3", "echo --messages --json");
+  play("gh", 'test "$1" = --version && echo gh version 2.200.0 || echo parent, blockedBy, subIssues');
   process.env.PATH = bin;
-  return { bin, dir, project, play };
+  return { add, bin, dir, project, play };
 };
 const COMMON = ["git", "tail", "flock", "timeout", "true"];
+const lacks = (name, why) => new RegExp(`${name} ${why}.*\\. Tested with ${name} ${TESTED[name].replaceAll(".", "\\.")}: https:\\S+install\\.md#requirements$`);
 
-test("a machine with everything passes, asks for gh and age only where a run uses them, and pushes nothing", async (t) => {
-  const { bin, project } = machine(t, COMMON);
+test("a machine with everything passes, asks for gh and the key only where a run uses them, and pushes nothing", async (t) => {
+  const { bin, dir, project } = machine(t);
+  // The T3 server runs outside of any repository.
+  const from = process.cwd();
+  t.after(() => process.chdir(from));
+  process.chdir(dir);
   const ready = (needs) => hostOf([project], needs).run();
   assert.equal(await ready({}), "commits by t <t@example.org>");
-  await ready({ pushes: true });
+  await ready({ pushes: true, github: true });
   process.env.PATH = PATH;
   assert.equal(git(`${project}.git`, "for-each-ref", "--format=%(refname)"), "refs/heads/main");
   process.env.PATH = bin;
-  await assert.rejects(ready({ github: true }), /^Error: gh is not on the PATH of the T3 server\. The versions that work: https:\S+install\.md#requirements$/);
-  await assert.rejects(ready({ identity: "key" }), /^Error: age is not on the PATH/);
+  // A run that writes nothing on GitHub has nothing to seal.
+  await ready({ identity: "/no/key" });
+  rmSync(join(bin, "gh"));
+  await ready({});
+  await assert.rejects(ready({ github: true }), lacks("gh", "is not on the PATH of the T3 server"));
 });
 
-test("a missing flock or timeout, and one without the options a run gives it, each stop the run by name", async (t) => {
-  for (const name of ["flock", "timeout"]) {
-    const { project, play } = machine(t, COMMON.filter((other) => other !== name));
-    await assert.rejects(hostOf([project], {}).run(), new RegExp(`${name} is not on the PATH`));
-    play(name, 'echo "unknown option $1" >&2; exit 2');
-    await assert.rejects(hostOf([project], {}).run(), /unknown option --v/);
+test("programs that are missing are named together, each with the tested version", async (t) => {
+  const { bin, project } = machine(t);
+  for (const name of ["flock", "t3"]) rmSync(join(bin, name));
+  await assert.rejects(hostOf([project], {}).run(), ({ message }) => {
+    for (const name of ["flock", "t3"]) assert.ok(message.includes(`${name} is not on the PATH of the T3 server. Tested with ${name} ${TESTED[name]}: `), message);
+    return true;
+  });
+});
+
+test("a program without what a run gives it or reads from it is named with its own version and the tested one", async (t) => {
+  const { add, bin, project, play } = machine(t);
+  const old = (help) => `test "$1" = --version && echo "a program 0.0.7-old" && exit; ${help}`;
+  for (const [name, why] of [
+    ["flock", "0\\.0\\.7 fails at `flock -n -E 100 --version`: unknown option -n"],
+    ["timeout", "0\\.0\\.7 fails at `timeout --verbose --kill-after=1 5 true`: unknown option --verbose"],
+    ["tail", "0\\.0\\.7 fails at `tail -c 1 /dev/null`: unknown option -c"],
+    ["git", "0\\.0\\.7 does not know --porcelain, -z of `git worktree`"],
+    ["t3", "0\\.0\\.7 does not know --messages of `t3 thread show`"],
+    ["gh", "0\\.0\\.7 does not know blockedBy, subIssues of `gh issue view`"],
+  ]) {
+    const kept = readFileSync(join(bin, name));
+    play(name, old({ git: "exit 129", t3: "echo --json", gh: "echo title, parent" }[name] ?? 'echo "unknown option $1" >&2; exit 2'));
+    await assert.rejects(hostOf([project], { github: true }).run(), lacks(name, why), name);
+    if (COMMON.includes(name)) rmSync(join(bin, name)), add(name);
+    else play(name, String(kept).split("\n").slice(1).join("\n"));
   }
 });
 
+test("the key of the settings is tried for everything a run does with it, without a passphrase", async (t) => {
+  const { add, dir, project, play } = machine(t);
+  const at = (name) => join(dir, name);
+  // The real programs, behind scripts of their names: the tests play these two otherwise.
+  const real = (name) => play(name, `exec ${REAL.map((folder) => join(folder, name)).find((file) => existsSync(file))} "$@"`);
+  const make = (name, type, passphrase) => execFileSync("ssh-keygen", ["-q", "-t", type, "-N", passphrase, "-f", at(name)], { env: { ...process.env, PATH } });
+  make("key", "ed25519", "");
+  make("locked", "ed25519", "secret");
+  make("strange", "ecdsa", "");
+  const ready = (identity) => hostOf([project], { github: true, identity: at(identity) }).run();
+  real("age");
+  await assert.rejects(ready("key"), lacks("ssh-keygen", "is not on the PATH"));
+  add("ssh");
+  real("ssh-keygen");
+  assert.equal(await ready("key"), "commits by t <t@example.org>");
+  await assert.rejects(ready("locked"), lacks("ssh-keygen", "\\d\\S+ cannot read \\S+/locked, the key of commands\\.identity, without a passphrase: .*passphrase"));
+  await assert.rejects(ready("gone"), lacks("ssh-keygen", "\\d\\S+ cannot read \\S+/gone, .*No such file"));
+  await assert.rejects(ready("strange"), lacks("age", "\\d\\S+ cannot seal and open a text with \\S+/strange, .*unknown recipient type"));
+  play("ssh-keygen", 'test "$1" = -y && echo ssh-ed25519 AAAA && exit; echo "unknown option -- Y" >&2; exit 1');
+  await assert.rejects(ready("key"), lacks("ssh-keygen", "\\d\\S+ cannot sign a text with \\S+/key, .*unknown option -- Y"));
+  play("age", "exit 127");
+  real("ssh-keygen");
+  await assert.rejects(ready("key"), lacks("age", "of an unknown version cannot seal"));
+});
+
 test("a repository without an author, or whose origin refuses a push, stops the run with the command that helps", async (t) => {
-  const { dir, project } = machine(t, COMMON);
+  const { dir, project } = machine(t);
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tuseConfigOnly = true\n");
   await assert.rejects(hostOf([project], {}).run(), /no author for commits in .*git config --global user\.name/);
   writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = t\n\temail = t@example.org\n");
-  git(project, "remote", "set-url", "origin", join(dir, "gone"));
+  // The scheme stands apart, or the link check takes the invented address for a link.
+  git(project, "remote", "set-url", "origin", `${"file"}://octocat:secret@localhost${join(dir, "gone")}`);
   await hostOf([project], {}).run();
-  await assert.rejects(hostOf([project], { pushes: true }).run(), /Git cannot push from .*shop to its origin: fatal: .*gone/);
+  await assert.rejects(hostOf([project], { pushes: true }).run(), ({ message }) => {
+    assert.match(message, /^Git cannot push from .*shop to its origin: fatal: .*gone/);
+    assert.doesNotMatch(message, /secret/);
+    return true;
+  });
 });
 
-test("only a machine without the plugin has no laws: a lookup that fails is no answer", async (t) => {
-  const { project } = machine(t, COMMON);
-  assert.equal(await checkPresets(project, ["coder"]), NOT_INSTALLED);
-  commands.on = (file) => file === "claude" ? "[]" : undefined;
-  assert.equal(await checkPresets(project, ["coder"]), NOT_INSTALLED);
-  commands.on = (file) => file === "claude" ? refused("settings.json is broken") : undefined;
-  await assert.rejects(checkPresets(project, ["coder"]), /Cannot tell whether Engineering Principles is installed.*settings\.json is broken/);
+test("a pre-push hook that refuses stops the run with what the hook said, and a run that pushes nothing never asks it", async (t) => {
+  const { dir, project } = machine(t);
+  const hook = (script) => writeFileSync(join(project, ".git/hooks/pre-push"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  mkdirSync(join(project, ".git/hooks"), { recursive: true });
+  hook(`cat > '${join(dir, "asked")}'\necho "Checking" >&2\necho "No push before the release" >&2\nexit 1`);
+  await hostOf([project], {}).run();
+  assert.ok(!existsSync(join(dir, "asked")));
+  await assert.rejects(hostOf([project], { pushes: true }).run(),
+    /^Error: The pre-push hook of .*shop refuses a push to its origin: Checking · No push before the release$/);
+  assert.match(readFileSync(join(dir, "asked"), "utf8"), /^HEAD \w{40} refs\/heads\/t3-workflows\/access-check 0{40}\n$/);
+  hook("exit 1");
+  await assert.rejects(hostOf([project], { pushes: true }).run(), /refuses a push to its origin: it gave no reason$/);
+  hook("exit 0");
+  await hostOf([project], { pushes: true }).run();
+  process.env.PATH = PATH;
+  assert.equal(git(`${project}.git`, "for-each-ref", "--format=%(refname)"), "refs/heads/main");
+});
+
+test("the guide lists each program with the version that a failure names", () => {
+  const guide = readFileSync(new URL("../../docs/install.md", import.meta.url), "utf8");
+  const rows = [...guide.slice(guide.indexOf("## Requirements")).split("\n## ")[0].matchAll(/^\| (.+?) \| (.+?) \| /gm)];
+  for (const [name, version] of Object.entries(TESTED)) {
+    const row = rows.find(([, programs]) => programs.includes(`\`${name}\``)) ?? assert.fail(`no row for ${name}`);
+    assert.ok(row[2].split(/[ ,]+/).includes(version), `${name} ${version}: ${row[0]}`);
+  }
 });

@@ -7,7 +7,6 @@ import { fill } from "../engine/text.mjs";
 import { inspectPair, pairText } from "../evidence/comparison.mjs";
 import { tree } from "../git/tree.mjs";
 import { resultOf } from "../runs/runs.mjs";
-import { shortened } from "../sessions/brief.mjs";
 import { SUMMARY_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
 import { sessionOf } from "../settings/run.mjs";
@@ -68,7 +67,8 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           title: `${headline} · summary`,
           timeout: SUMMARY_TIMEOUT,
           returns: SummaryResult,
-          brief: shortened(render(lastCi), () => render(feedback)),
+          brief: render(lastCi),
+          compact: () => render(feedback),
         }));
         summary = summed.outcome === "done" ? summed.value.summary : `(no summary: ${summed.notice})`;
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };

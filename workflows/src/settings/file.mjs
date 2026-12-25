@@ -28,6 +28,14 @@ const misplaced = (key, path = key) => {
   return group ? `${path} belongs to ${group}: write it as ${group}.${key}` : `unknown key ${path}`;
 };
 
+// A run appends its own path and query to the address. What a URL parser repairs is taken as repaired, such as `http:/t3`.
+const addressOf = (value) => {
+  if (!text(value) || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  const plain = /^https?:$/.test(url.protocol) && !url.username && !url.password && !/[?#]/.test(url.href);
+  return plain ? url.href : undefined;
+};
+
 // The roles over `base`, changed by `chosen`: what a settings file or a run's input says of them.
 export const chooseRoles = (base, chosen = {}) => {
   const errors = [];
@@ -61,9 +69,10 @@ export const settingsFrom = (source, file) => {
       errors.push(...Object.keys(value).filter((key) => !KEYS[group].includes(key)).map((key) => misplaced(key, `${group}.${key}`)));
   }
   const group = (name) => table(data[name]) ? data[name] : {};
-  const { language = "English", t3_url: url = null } = group("owner");
+  const { language = "English", t3_url: address = null } = group("owner");
   if (!text(language)) errors.push("owner.language must name a language");
-  if (url !== null && !(text(url) && /^https?:\/\/[^\s/]\S*$/.test(url))) errors.push("owner.t3_url must be an http or https address");
+  const url = address === null ? null : addressOf(address);
+  if (url === undefined) errors.push("owner.t3_url must be an http or https address with a host, without a user name, a password, a query or a fragment");
   const instances = Object.fromEntries(Object.entries(CLIENTS).map(([client, { instance }]) => [client, group("instances")[client] ?? instance]));
   for (const [client, id] of Object.entries(instances)) if (!text(id)) errors.push(`instances.${client} must name a provider instance of T3`);
   const chosen = chooseRoles(ROLES, group("roles"));

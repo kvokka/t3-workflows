@@ -78,7 +78,7 @@ export const remarksOf = ({ findings }) => {
 
 // Reviewers run together. One valid result, even an empty findings list, is enough.
 // When all fail, recover the first configured reviewer without repeating the whole round.
-const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, brief, revise }) =>
+const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, reads, brief, revise }) =>
   Effect.gen(function* () {
     const start = (step, i, more = "", correction) =>
       attempt(tell.runId, step, {
@@ -86,6 +86,7 @@ const reviewOf = ({ name, tell, reviewers, reviewed, found: before, session, bri
         timeout: REVIEW_TIMEOUT,
         quiet: QUIET,
         returns: PlanReview,
+        reads,
         brief: correction ? more : brief + more,
       });
     const key = (i) => `${name}-review-${i + 1}`;
@@ -197,7 +198,7 @@ export const planning = ({ turns, reviewers, tell, draft: session, check, review
       if (!open) found = resolved(found);
       said = Option.isSome(asked.answer)
         ? `The owner answered: ${asked.answer.value.reason}`
-        : "The owner left it unanswered: decide it yourself and say what you chose.";
+        : "The owner left it unanswered: decide it yourself and say what you chose, unless a rule reserves the choice for the owner. Such a choice stays undone and open.";
     }
     return { limit, said };
   });

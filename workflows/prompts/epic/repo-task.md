@@ -1,9 +1,9 @@
-The part of the repository `{{repo}}` in the epic "{{title}}".
+The part of the repository `{{repo}}` in this epic: {{title}}
 
-The other repositories build their parts in parallel. This repository's own acceptance tests must cover
-its behaviour against the committed interfaces. Starting the system or another repository and writing or
-running end-to-end tests are outside this task. A recommendation for an end-to-end test should explain
-why nothing cheaper shows the same behaviour.
+The other repositories build their parts in parallel. This repository's own acceptance tests must cover its behaviour at
+the committed interfaces. Neither starting the system or another repository nor writing or running end-to-end tests
+belongs to this task. A recommendation for an end-to-end test should explain why nothing cheaper shows the same
+behaviour.
 
 ## The task of `{{repo}}`
 
@@ -11,23 +11,25 @@ why nothing cheaper shows the same behaviour.
 
 Done when: {{done}}
 
-The work includes this repository's instructions. The map of the system and the planning documents belong to the architects.
+The work includes this repository's instructions. The map of the system and the planning documents belong to the
+architects.
 
-## The seams
+## The interfaces
 
-The interfaces below are already committed. The finished feature must replace every serving stub, use the
-committed clients, cover outstanding checks and justify each closed gap against the committed contract.
+The repositories have already committed the interfaces below. The finished feature must replace every serving stub and
+use the committed clients. It must also cover outstanding checks and justify each closed gap from the committed
+contract.
 
 {{seams}}
 
 ## The other repositories
 
-These worktrees are read-only. Changes to a neighbour belong on the request board.
+This task can read these worktrees and never writes to them. Changes to a neighbour belong on the request board.
 
 {{neighbours}}
 
 ## The criteria of the epic
 
-They are the outcomes of the whole feature. This repository holds those its `Done when` names.
+They describe the outcomes of the whole feature. This repository proves those its `Done when` lists.
 
 {{criteria}}

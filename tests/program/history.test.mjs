@@ -69,7 +69,7 @@ test("after an outage and a lost reply to its creation, only the issue step runs
   const { step: journalled } = T3;
   T3.step = fakeStep((name, options, body) => {
     if (name === "gh-type") return Effect.fail(new Error("issue ready"));
-    assert.ok(["settings", "host", "headline", "history", "issue"].includes(name), name);
+    assert.ok(["settings", "settings-kept", "host", "headline", "history", "issue", "records"].includes(name), name);
     return journalled(name, options, body);
   });
   const run = () => history.run(program.body(s.input, { id: "aa001122dead" }));
@@ -88,7 +88,7 @@ test("after an outage and a lost reply to its creation, only the issue step runs
   assert.equal(await cancelIssue(s.input, "aa001122").run(), url);
 });
 
-test("a program gone on with reads its pinned issue with the goal retired and the origin gone, and never another", async () => {
+test("a program gone on with reads its pinned issue with the goal retired, and never another nor without the origin", async () => {
   const s = shop();
   const named = await programName(s.input, "aa").run();
   assert.equal((await s.program("aa")).url, url);
@@ -98,12 +98,13 @@ test("a program gone on with reads its pinned issue with the goal retired and th
   const next = { ...s.input, program: "aa", goal: s.prd };
   assert.deepEqual(await programName(next, "aa").run(), named);
   assert.deepEqual(await programName({ ...next, chain: { first: "aa", milestone: 2, report: "" } }, "aa").run(), named);
-  git(s.project, "remote", "remove", "origin");
   s.outage = true;
   await assert.rejects(s.program("aa", { program: "aa" }), /service unavailable/);
   s.outage = false;
   assert.equal((await s.program("aa", { program: "aa" })).title, "Export orders");
   await assert.rejects(s.program("aa", { program: "aa", issue: `${url}2` }), /cannot switch/);
+  git(s.project, "remote", "remove", "origin");
+  await assert.rejects(s.program("aa", { program: "aa" }), /No such remote 'origin'/);
 });
 
 test("a program given an issue pins the address GitHub has for it, whatever its case", async () => {
@@ -113,16 +114,16 @@ test("a program given an issue pins the address GitHub has for it, whatever its 
   assert.deepEqual(records.get("program/b/issue"), { url });
 });
 
-test("a project without a GitHub origin and no issue stops the program, which pins nothing and asks GitHub nothing", async () => {
+test("a project without a GitHub origin stops the program, which pins nothing and asks GitHub nothing, and so does an issue of another repository", async () => {
   const s = shop();
   git(s.project, "remote", "set-url", "origin", join(s.dir, "o", "mirror"));
-  await assert.rejects(s.program("c"), /has no GitHub origin\. Give it one or pass `issue`/);
+  await assert.rejects(s.program("c"), /has no GitHub origin\. Give it one/);
   assert.ok(!records.has("program/c/issue"));
   assert.equal(await cancelIssue(s.input, "c").run(), null);
   assert.equal(s.hub.calls.length, 0);
-  // Either of them starts it.
   s.hub.issue(url, { title: "Export" });
-  assert.equal((await s.program("c", { issue: url })).url, url);
+  await assert.rejects(s.program("c", { issue: url }), /is no issue of o\/mirror/);
+  assert.equal(s.hub.calls.length, 0);
   git(s.project, "remote", "set-url", "origin", "https://github.com/o/shop.git");
   s.outage = true;
   await assert.rejects(s.program("d"), /service unavailable/);

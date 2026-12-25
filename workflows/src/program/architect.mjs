@@ -47,7 +47,7 @@ export const architect = (c) =>
     // A milestone that needs a stand writes its scripts where there are none, so the architect is told their contract.
     const stands = yield* step("stands", { returns: S.Boolean, retry: READ_RETRY },
       Effect.map(scriptsOf(setup.worktree), (scripts) => scripts.some(({ name }) => name === "stack-up")));
-    const session = { project: input.project, workspace: existingWorktree(setup.worktree, branch), refs };
+    const session = { project: input.project, refs };
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,
       projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.project, worktree })),
@@ -55,7 +55,7 @@ export const architect = (c) =>
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
     const turn = architectOf(tell, "the architect of the milestone",
-      { ...session, ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}` });
+      { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}` });
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;
@@ -119,10 +119,11 @@ export const architect = (c) =>
         const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
         const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
-          Effect.flatMap(milestonesOf(input.project, issue, c.id), (all) => ownRecords(input.project, all.map((m) => m.url), run.id)));
+          Effect.flatMap(milestonesOf(input.project, issue, c.id), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
         const review = yield* oneShot(run.id, `completion-${k}`, {
           ...session,
           ...sessionOf(settings, "architect"),
+          reads: { repo: setup.worktree, commit: reached.heads[PLATFORM] },
           title: `${headline} · completion review`,
           timeout: REVIEW_TIMEOUT,
           quiet: QUIET,
@@ -156,6 +157,7 @@ export const architect = (c) =>
         revise: "the task and roadmap",
         name: `milestone-${k}`,
         session: { ...session, title: `${headline} · milestone ${n} review ${reviewed}` },
+        reads: { repo: setup.worktree, commit: files.heads[PLATFORM] },
         brief: fill(prompts["plan-review"], {
           goal: input.goal,
           n,

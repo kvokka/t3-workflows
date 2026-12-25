@@ -99,7 +99,7 @@ const scenario = (status, bare = false) => {
       git(worktree, "commit", "-qm", "export");
       s.checked = git(worktree, "rev-parse", "HEAD");
       const disposition = status === "stopped" ? status : "passed";
-      records.set("run-results/build", { disposition, outcome: disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: s.checked, summary: "" });
+      records.set("run-results/build", { disposition, outcome: disposition === "passed" ? "passed: CI 1/15 · review 1/3 · 10/10" : disposition, branch: git(worktree, "branch", "--show-current"), worktree, score: 10, head: s.checked, summary: "" });
       s.runs.push({ id: "build", title: "Build", key, status, endedAt: "then" });
       return { runId: "build" };
     }),
@@ -107,6 +107,8 @@ const scenario = (status, bare = false) => {
   s.play = () => s.history.run(program.body({ project, issue, base: "feature", goal: "Export orders", ...limits }, { id: "parent" }));
   return s;
 };
+// The comment that closes a milestone's issue.
+const closingOf = (hub) => [...hub.issues.values()].flatMap(({ comments }) => comments).find(({ body }) => / m1 closed /.test(body)).body;
 // The milestone is built, checked and merged, and the run of the next one is started.
 const merged = async (bare, prepare) => {
   const s = scenario("completed", bare);
@@ -120,6 +122,9 @@ const merged = async (bare, prepare) => {
   // The usage count failed: the report on the program's issue names its step and keeps its output out.
   assert.match(s.hub.issues.get(issue).comments.at(-1).body, /^## Milestone 1 merged[^]*Usage count failed.*\[usage-1\].*run=parent/);
   assert.ok(!s.hub.calls.join("\n").includes("PRIVATE-usage"));
+  // The closing comment gives the verdict of the loop once, or what its stand made of it.
+  assert.match(closingOf(s.hub), bare ? /^not checked: passed: CI 1\/15/m : /^passed: CI 1\/15 · review 1\/3 · 10\/10$/m);
+  assert.doesNotMatch(closingOf(s.hub), /passed: passed/);
   return s;
 };
 
@@ -188,20 +193,20 @@ test("a project without a stand has its milestone merged with the checks not mad
   assert.deepEqual([dropped.milestone, dropped.deferred], [3, deferred]);
 });
 
-test("a build gets the settings of the program that waits for it, and the run of the next milestone reads the settings file anew", async () => {
+test("a program keeps its settings for the build it waits for, and the run of the next milestone reads the settings file anew", async () => {
   const write = (dir, model) => {
     const folder = join(dir, ".config", "t3-workflows");
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "settings.toml"), `[roles.architect]\nmodel = "${model}"\n`);
   };
   const s = await merged(true, (s) => {
-    write(s.dir, "planner-one");
+    write(s.dir, "gpt-6-luna");
     // The owner edits the file while the milestone is built.
-    s.building = () => write(s.dir, "planner-two");
+    s.building = () => write(s.dir, "gpt-6.1-terra");
   });
-  assert.equal(s.architect.model, "planner-one");
-  assert.equal(s.build.settings.roles.architect.model, "planner-one");
-  assert.ok(!("settings" in s.successor));
+  assert.equal(s.architect.model, "gpt-6-luna");
+  assert.equal(records.get(`run-settings/${s.build.parent.run}`).roles.architect.model, "gpt-6-luna");
+  for (const input of [s.build, s.successor]) assert.ok(!("settings" in input));
   const next = replay();
   let planned;
   T3.agent = next.agent((_, { model }) => {
@@ -209,7 +214,7 @@ test("a build gets the settings of the program that waits for it, and the run of
     return { outcome: "done", value: { done: false, stop: "Stop here", note: "" } };
   });
   await assert.rejects(next.run(program.body(s.successor, { id: "next" })), /owner directed the program to stop/);
-  assert.equal(planned, "planner-two");
+  assert.equal(planned, "gpt-6.1-terra");
 });
 
 test("a product of several repositories has its milestone built by one epic in the program's worktrees, then every repository merged, published and closed", async () => {
@@ -244,7 +249,7 @@ test("a product of several repositories has its milestone built by one epic in t
     assert.equal(name, "epic");
     const { worktrees, parent } = input;
     assert.deepEqual([input.project, input.base, input.push, input.ciCycles], [project, branch, false, 5]);
-    assert.equal(input.settings.roles.reviewer.model, "sonnet");
+    assert.equal(records.get("run-settings/parent").roles.reviewer.model, "sonnet");
     assert.deepEqual([parent.run, parent.tag, parent.key, key], ["parent", "m1", key, "parent/m1"]);
     assert.match(parent.plan, /merge automatically[^]*Pick a currency/);
     task.parent = input.issue;
@@ -272,6 +277,7 @@ test("a product of several repositories has its milestone built by one epic in t
   }
   assert.deepEqual(pushed, [project, api]);
   assert.equal(task.stateReason, "COMPLETED");
+  assert.match(closingOf(hub), /^passed: the loops passed$/m);
   assert.match(hub.issues.get(issue).comments.at(-1).body, /Orders can be exported/);
   // A draft per repository. Neither closes the program's issue, and the member's closes its own task.
   assert.deepEqual([...hub.pulls, ...service.pulls].map((p) => [p.isDraft, p.body.includes(`Part of ${issue}.`), p.body.includes(`Closes ${task.url}`)]),

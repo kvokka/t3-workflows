@@ -15,12 +15,17 @@ directory. Skip those that your machine has behind it.
 | Program | Tested version | Needed for |
 | --- | --- | --- |
 | [T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md), with `t3` on `PATH` | 0.1.17 | The server that runs the workflows |
-| [Claude Code](https://code.claude.com/docs/en/setup) and [Codex](https://developers.openai.com/codex/cli) | 2.1.355 and 0.180.0 | The sessions. With one of them, [give it every role](settings.md#use-one-client). |
-| Git | 2.56.1 | The branches and commits of every run |
-| Linux with `flock` and `timeout`, from util-linux and coreutils | 2.41.3 for util-linux | The CI and other commands that a run starts |
+| [Claude Code](https://code.claude.com/docs/en/setup) as `claude` and [Codex](https://developers.openai.com/codex/cli) as `codex` | 2.1.355 and 0.180.0 | The sessions. With one of them, [give it every role](settings.md#use-one-client). |
+| Git as `git` | 2.56.1 | The branches and commits of every run |
+| Linux with `flock` from util-linux | 2.41.3 | The CI and other commands that a run starts |
+| `timeout` and `tail` from coreutils | 0.10.0 of uutils | The same |
 | Node.js with npm | 26.12.0 | The installation, the project check, and the reports of a `program` |
 | `jq` | 1.8.2 | The commands in these guides |
-| [GitHub CLI](https://cli.github.com) | 2.103.2 | `epic` with an issue, `program`, and commands on issues |
+| [GitHub CLI](https://cli.github.com) as `gh` | 2.103.2 | `epic` with an issue, `program`, and commands on issues |
+| [`age`](https://github.com/FiloSottile/age) and `ssh-keygen` from OpenSSH | 1.4.0 and 10.2p1 | `commands.identity` in the [settings](settings.md) |
+
+Before its first session, a run tries the options it needs of each program it uses. For a missing or unsuitable program the
+run ends. The message gives the version it found and the tested one.
 
 ## Prepare the machine
 
@@ -150,6 +155,32 @@ cp -R skills/review-loop skills/epic "$HOME/.agents/skills/"
 Claude Code reads the first directory and Codex the second. Start a new session. Claude Code then offers
 `/review-loop` and `/epic`, and Codex lists both skills after `$`.
 
+## Let Codex review
+
+A review reads and never writes. Each review works in a copy of the commit, and a hook refuses every tool that could
+change something. Claude Code finds the hook in the copy. Codex takes hooks from you alone, so set this one up if Codex
+reviews. By default it does in `epic` and `program`, and in a `review-loop` once you give it the role `reviewer`.
+
+1. Add the hook to the home of Codex. Run these commands once, in your clone of `t3-workflows`.
+
+   ```sh
+   hooks="${CODEX_HOME:-$HOME/.codex}/hooks.json"
+   test -s "$hooks" || echo '{}' > "$hooks"
+   jq --arg command "node '$PWD/workflows/bin/read-only.mjs'" \
+     '.hooks.PreToolUse += [{matcher: "*", hooks: [{type: "command", command: $command, timeout: 60}]}]' \
+     "$hooks" > "$hooks.new" && mv "$hooks.new" "$hooks"
+   ```
+
+2. Start `codex`, open `/hooks`, and trust the new hook.
+3. [Check a project](connect.md#check-the-project) for an `epic`. The line `reviewers` says that reviews `can only read`.
+
+A provider instance of T3 with a home of its own needs the same steps there, with `CODEX_HOME` set to that directory.
+Codex then calls the hook in all your sessions, and it lets every tool pass outside a review. When you move the clone,
+correct the path in `hooks.json` and trust the hook again.
+
+To do without this step, [give the roles](settings.md#roles) `architect` and `seam_reviewer` to Claude. By default they
+review on Codex.
+
 ## Add project laws to each session
 
 The workflows run without the Claude Code and Codex plugin
@@ -161,8 +192,8 @@ The workflows run without the Claude Code and Codex plugin
 | QA and summaries | `utility` | The session works without laws, and the plugin blocks its edits to the worktree. |
 
 In an epic, each repository [connected to the platform](connect.md#share-laws-between-the-repositories) also gets the
-shared laws at the revision of that epic. A run checks these presets with the plugin before its first session
-and stops if the plugin refuses one.
+shared laws at the revision of that epic. Before its first session, a run checks these presets with the plugin
+in every repository it can work in, and stops if the plugin refuses one.
 
 1. Install the [programs the plugin requires](https://github.com/kvokka/engineering-principles#requirements). Your GitHub
    account needs read access to that repository.
@@ -180,10 +211,18 @@ and stops if the plugin refuses one.
    codex plugin add engineering-principles@engineering-principles
    ```
 
-4. [Check a project](connect.md#check-the-project). The line `laws` says `Engineering Principles accepts coder and utility`.
+4. [Check a project](connect.md#check-the-project). The line `platform laws` says
+   `Engineering Principles accepts coder and utility`.
 
-The run looks for the plugin with `claude plugin list` in the default profile of Claude Code. For a provider instance with another
-profile, install the plugin there too.
+A run looks for the plugin in the profile of each provider instance that its roles use. It starts `claude plugin list` or
+`codex plugin list` with the program, the home directory, and the variables from the settings of the instance in T3. For Claude Code it
+adds `--settings` and `--plugin-dir` from the launch arguments.
+
+| Profiles with the plugin | Effect |
+| --- | --- |
+| All in use | The run checks each role with the plugin of its own profile |
+| Some | The project check prints a `note` with the instances that lack it. Their sessions work without laws. Install the plugin in these profiles too |
+| None | The project check prints a `note`. The run works without project laws |
 
 ## Update
 

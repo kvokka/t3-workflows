@@ -56,7 +56,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
 // history. `{ built, stored }`: the run, and its result as an epic's (null when it left none).
 export const buildOf = (c) => (suffix, more, before) =>
   Effect.gen(function* () {
-    const { input, run, settings, id, n, m, branch, ticket, setup, milestone, prompts } = c;
+    const { input, run, id, n, m, branch, ticket, setup, milestone, prompts } = c;
     const key = `${id}/${m}${suffix}`;
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
@@ -75,7 +75,6 @@ export const buildOf = (c) => (suffix, more, before) =>
       {
         project: input.project,
         issue: ticket,
-        settings,
         ...(input.thread && { thread: input.thread }),
         ...(setup.loop
           ? {

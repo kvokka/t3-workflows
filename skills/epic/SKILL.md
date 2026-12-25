@@ -89,7 +89,16 @@ After a cancellation, leave the worktrees alone until the step `onEnd` has compl
 On an issue with [commands](https://github.com/kvokka/t3-workflows/blob/main/docs/commands.md), a comment `/t3 resume` from a trusted user goes on with an
 ended epic or program. Otherwise start a new run with a new key.
 
-- For a program, pass `"program": "<id>"` with the same `project`, `goal`, `issue`, and other fields. The branch `program/<id>` shows the ID.
+- For a program, check it in the platform repository first. The branch `program/<id>` shows the ID.
+
+  ```sh
+  workflows="${T3CODE_WORKFLOWS:-${T3CODE_HOME:-$HOME/.t3}/workflows}"
+  node "$workflows/bin/check-project.mjs" --workflow program --goal PRD.md --program "<id>"
+  ```
+
+  If the line `program` asks for the issue, add `--issue` with the link to it. Add `--base` if the run gets one. The lines
+  `commit` show where each repository goes on, which can differ from its checkout. Compare them and the kind of build with the
+  request of the user, and stop at a `fail`. Then pass `"program": "<id>"` with the same `project`, `goal`, `issue`, and other fields.
 - For an epic, follow its guide.
 
 Show the user the input first. If you can't find the original one, ask for the missing values. Never force a branch or close a

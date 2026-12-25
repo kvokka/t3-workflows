@@ -2,32 +2,38 @@
 import { inputFile } from "../engine/files.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { confirmStop } from "../runs/runs.mjs";
+import { existingWorktree } from "./limits.mjs";
+import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
 
-const LIMIT = 118_000; // T3 takes 120,000 characters, the header included
+const LIMIT = 120_000; // the characters T3 takes in a message, the header among them
 const save = (runId, name, text) => step(`brief-${name}`, { returns: Schema.String }, inputFile(runId, text));
 
 // The first lines of a new session select its laws in Engineering Principles (standards/t3-workflows.md there) and the
 // revisions of the other repositories. Without the plugin they are two lines nobody reads. A thread that goes on keeps
 // what it started with.
-const headerOf = ({ preset, refs }) => `[EP: ${preset}]\n${refs ? `[EP refs: ${refs}]\n` : ""}`;
+const headerOf = ({ preset, refs }) => !preset ? "" : `[EP: ${preset}]\n${refs ? `[EP refs: ${refs}]\n` : ""}`;
 
-// `preset` and `refs` belong to a new session, `thread` to one that goes on.
-export const attempt = (runId, name, { writes, preset, refs, ...options }) => Effect.gen(function* () {
+// `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on. `writes`: the session may commit.
+// `reads`: the commit it only reads, as `openCopy` takes it. `compact()`: the same brief with less of the logs. A brief
+// that does not fit is shortened if that helps. If not, the session gets the original in a file.
+export const attempt = (runId, name, { writes, reads, client, preset, refs, compact, brief, ...options }) => Effect.gen(function* () {
   if (!options.thread === !preset) return yield* Effect.fail(new Error(`${name} needs a preset for a new session or a thread to go on in`));
-  let { brief } = options;
-  if (brief.length > LIMIT) {
-    const path = yield* save(runId, name, brief);
-    brief = `Read the complete instructions and evidence in \`${path}\` before acting. Follow that brief in full.`;
+  const header = headerOf({ preset, refs }) + (reads && preset ? readingNote(reads) : "");
+  const fits = (text) => header.length + text.length <= LIMIT;
+  if (!fits(brief)) {
+    const short = compact?.();
+    brief = short !== undefined && fits(short) ? short :
+      `Read the complete instructions and evidence in \`${yield* save(runId, name, brief)}\` before acting. Follow that brief in full.`;
   }
-  const result = yield* T3.agent.try(name, { ...options, brief: preset ? headerOf({ preset, refs }) + brief : brief });
+  const copy = reads && preset ? { workspace: existingWorktree(yield* openCopy(runId, name, { client, instance: options.model?.instanceId }, reads)), runtimeMode: MODES[client] } : {};
+  const result = yield* T3.agent.try(name, { ...options, ...copy, brief: header + brief });
   // An accepted result ends the turn even with background work left in its thread.
-  if (writes && result.outcome === "done")
+  if ((writes || reads) && result.outcome === "done") {
     yield* step(`${name}/idle`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(result.thread?.threadId));
+    if (copy.workspace) yield* closeCopy(runId, name);
+  }
   return result;
 });
-
-// A loop first shortens its log output. If that still does not fit, the session gets the original message in a file.
-export const shortened = (full, compact) => full.length <= LIMIT || compact().length > LIMIT ? full : compact();
 
 // What a session that commits writes in each message: what it did, and the run and the issue it was done for.
 export const commitsOf = (workflow, run, issue) =>

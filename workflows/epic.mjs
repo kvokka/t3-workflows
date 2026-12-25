@@ -23,19 +23,22 @@ import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
 import { abandon, blockedBy, readRequest, Request, sign, subIssue, untrusted } from "./src/github/issues.mjs";
 import { cancelledPulls, forgetPulls } from "./src/github/pulls.mjs";
+import { signOn } from "./src/github/proof.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { remember } from "./src/github/saved-input.mjs";
 import { unseen } from "./src/loop/board.mjs";
 import { accessOf, hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
-import { checkPresets, writeRefs } from "./src/project/principles.mjs";
+import { checkPresets, sessionsIn, writeRefs } from "./src/project/principles.mjs";
+import { checkReaders } from "./src/project/reader.mjs";
 import { awaitHandoff, release } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopPassed } from "./src/runs/results.mjs";
 import { EPIC, findRun, finishWork } from "./src/runs/runs.mjs";
 import { worktreeOf } from "./src/runs/worktrees.mjs";
 import { existingWorktree } from "./src/sessions/limits.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
-import { settingsOf } from "./src/settings/run.mjs";
+import { presetOf, ROLES_OF } from "./src/settings/roles.mjs";
+import { forgetSettings, handOn, settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, stop, title, subject, tags } = T3;
 const S = Schema;
@@ -51,6 +54,7 @@ export default workflow(
     onEnd: (input, end) =>
       Effect.gen(function* () {
         yield* finishWork(end, { children: true });
+        yield* forgetSettings(end.id);
         if (end.outcome !== "cancelled") {
           forgetAddress(end.id);
           return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
@@ -70,9 +74,10 @@ export default workflow(
   },
   (input, run) =>
     Effect.gen(function* () {
-      const settings = yield* settingsOf(input, run);
       const { parent } = input;
       if (parent) yield* awaitHandoff(parent, EPIC, run.id);
+      const settings = yield* settingsOf(input, run, ROLES_OF[EPIC]);
+      yield* handOn(run, settings);
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
       const pushes = !!input.issue && input.push !== false;
@@ -83,6 +88,7 @@ export default workflow(
       const branch = `epic/${id}`;
       const read = input.issue ? yield* step.try("issue", { returns: Request, retry: READ_RETRY }, readRequest(input.project, input.issue)) : null;
       const issue = read?.outcome === "done" ? read.value.url : null;
+      if (issue) yield* step("records", { returns: S.Void }, signOn(issue, settings.commands.identity));
       const request = input.task ?? (issue && read.value.text) ?? "";
       if (issue && !parent && request && !lacking) yield* remember({ workflow: EPIC, id: run.id, run: run.id, issue }, EpicInput, { ...input, task: request }, settings);
       const headline = request.trim().split("\n")[0].slice(0, 70);
@@ -156,8 +162,12 @@ export default workflow(
       // the approved plan and the branches the loops build on.
       const refsAt = (name, refs) => step(name, { returns: S.Record(S.String, S.String) }, writeRefs(run.id, name, repos, refs));
       ctx.refs = yield* refsAt("refs-plan", Object.fromEntries(names.map((name) => [name, name === PLATFORM ? branch : repos[name].base])));
-      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(() => checkPresets(places[PLATFORM].path, ["coder", "utility"], ctx.refs[PLATFORM])));
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(() =>
+        checkPresets(places[PLATFORM].path, sessionsIn(settings, presetOf, { ...input, workflow: EPIC }), { refs: ctx.refs[PLATFORM] })));
       if (laws.outcome === "failed") return yield* end(laws.reason);
+      const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY },
+        tryPromise(() => checkReaders(settings, { ...input, workflow: EPIC }, places[PLATFORM].path)));
+      if (readers?.outcome === "failed") return yield* end(readers.reason);
 
       const planning = yield* planOf(ctx);
       if (planning.stop) return yield* end(planning.stop);

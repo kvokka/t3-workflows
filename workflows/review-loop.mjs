@@ -5,7 +5,7 @@
 //
 // How it works and its input: docs/review-loop.md.
 import { Budgets, budgetsOf, ciOfProject, minutes } from "./src/ci/ci.mjs";
-import { ciLogs } from "./src/engine/files.mjs";
+import { ciLogs, readingCopy } from "./src/engine/files.mjs";
 import { cancellation, forgetAddress, runLink } from "./src/engine/links.mjs";
 import { pendingNotice } from "./src/engine/notices.mjs";
 import { loopSlot } from "./src/engine/slots.mjs";
@@ -16,6 +16,7 @@ import { Comparison, folderFor, inspectPair, pairText } from "./src/evidence/com
 import { Tree, tree } from "./src/git/tree.mjs";
 import { comment } from "./src/github/comments.mjs";
 import { marker } from "./src/github/gh.mjs";
+import { signOn } from "./src/github/proof.mjs";
 import { ASKS, questions } from "./src/github/questions.mjs";
 import { finishHints, hintsOf } from "./src/hints/hints.mjs";
 import { declare, declaredText, Seen, seenBy, unanswered } from "./src/loop/board.mjs";
@@ -28,15 +29,17 @@ import { coderResult, Payload, ReviewResult, Setup } from "./src/loop/schemas.mj
 import { placeOf } from "./src/loop/setup.mjs";
 import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
-import { checkPresets } from "./src/project/principles.mjs";
+import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
+import { checkReaders } from "./src/project/reader.mjs";
 import { awaitHandoff, onBranch, release } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
-import { attempt, commitsOf, privateHandoff, shortened, takeOver } from "./src/sessions/brief.mjs";
+import { attempt, commitsOf, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
 import { weighing } from "./src/sessions/findings.mjs";
 import { CODER_TIMEOUT, existingWorktree, LOOP_QUIET, SESSION_TIMEOUT } from "./src/sessions/limits.mjs";
 import { checkTurn, missingResult, persist } from "./src/sessions/persist.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
+import { presetOf, ROLES_OF } from "./src/settings/roles.mjs";
 import { sessionOf, settingsOf } from "./src/settings/run.mjs";
 
 const { workflow, title, subject, tags } = T3;
@@ -68,13 +71,14 @@ export default workflow(
   },
   (input, run) =>
     Effect.gen(function* () {
-      const settings = yield* settingsOf(input, run);
       const { parent } = input;
+      if (parent) yield* awaitHandoff(parent, LOOP, run.id);
+      const settings = yield* settingsOf(input, run, ROLES_OF[LOOP]);
       const epic = parent?.epic;
       const host = parent ? null : yield* step.try("host", { returns: S.String }, hostOf([input.project], { github: !!input.issue }));
-      if (parent) yield* awaitHandoff(parent, LOOP, run.id);
-      else if (input.issue && host.outcome === "done") yield* step("gh-start", { returns: S.String },
-        comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`));
+      if (input.issue && host?.outcome === "done") yield* step("gh-start", { returns: S.String },
+        Effect.andThen(signOn(input.issue, settings.commands.identity),
+          comment(input.project, input.issue, marker(LOOP, run.id, "started"), `Review loop \`${run.id}\` started.`)));
       const { ciCycles, reviews } = loopLimits(input);
       const { client } = settings.roles.coder; // the coder's own part of its brief
       const prompts = yield* step(
@@ -186,8 +190,12 @@ export default workflow(
       if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
       const budgets = budgetRead.value;
       const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY },
-        tryPromise(() => checkPresets(setup.worktree, [sessionOf(settings, "coder").preset, sessionOf(settings, "summarizer").preset], parent?.refs)));
+        tryPromise(() => checkPresets(setup.worktree, sessionsIn(settings, presetOf, { workflow: LOOP }), { refs: parent?.refs })));
       if (laws.outcome === "failed") return yield* end(laws.reason);
+      // The run that starts another one has looked for it.
+      const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY },
+        tryPromise(() => checkReaders(settings, { workflow: LOOP }, setup.worktree)));
+      if (readers?.outcome === "failed") return yield* end(readers.reason);
 
       const workspace = workspaceOf(setup);
       const { recall, recordBrief, learn } = hintsOf({ input, run, setup, task });
@@ -198,17 +206,19 @@ export default workflow(
           const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking });
           const render = (ciResult) => fill(prompt, {
             ...context, hints, ciResult, epic: epicOf({ prompts, epic, rows: context.rows, gaps, reviewer }),
+            ...(reviewer && { worktree: readingCopy(run.id, name) }),
           }) + more;
           const full = correction ? more : render(context.ciResult);
           const action = attempt(run.id, name, {
-            writes: !reviewer,
+            ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { writes: true }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
             }),
             timeout,
             quiet: LOOP_QUIET,
             returns,
-            brief: correction || reviewer || !ci.tested ? full : shortened(full, () => render(ci.feedback)),
+            brief: full,
+            ...(!correction && !reviewer && ci.tested && { compact: () => render(ci.feedback) }),
           });
           // The queue and a retry after an owner answer can outlive the previous tree check.
           const checkout = onBranch({ ...setup, clean: reviewer || !!expected }, expected);
@@ -282,7 +292,7 @@ export default workflow(
           if (Option.isSome(answer) && answer.value.choice === "stop") return false;
           const text = Option.isSome(answer)
             ? answer.value.reason
-            : "(the owner left it unanswered: decide it yourself and say what you chose)";
+            : "(the owner left it unanswered: decide it yourself and say what you chose, unless a rule reserves the choice for the owner. Such a choice stays undone and open)";
           answers.push(`### Round ${round}, ${who} asked: ${asked}\n${text}`);
           yield* keep(`answer-${round}`);
           returned = `The owner answered a question of ${who} of round ${round}: it is the last of the owner's answers.`;

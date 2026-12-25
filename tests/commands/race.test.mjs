@@ -6,6 +6,8 @@ import { dirname } from "node:path";
 import { after, test } from "node:test";
 import { versions } from "../../workflows/src/engine/versions.mjs";
 import { settingsPath } from "../../workflows/src/settings/file.mjs";
+import { unedited, writtenOn } from "../support/github.mjs";
+import { vouch } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, records, refused, replay } from "../support/runtime.mjs";
 
@@ -18,9 +20,10 @@ const url = "https://github.com/o/shop/issues/1";
 const slot = `github-starts/${encodeURIComponent(url)}`;
 const latest = `github-commands/${encodeURIComponent(url)}`;
 let body, issue, runs, starts, fail, owner;
+const places = {}; // the issue each comment was written on
 const replies = [], cancelled = [], wakes = [], shows = [];
 commands.on = (file, args) => {
-  if (file === "gh") return;
+  if (file === "gh" || file === "git") return;
   assert.equal(file, "t3");
   const id = args[2];
   if (args[1] === "resume") {
@@ -35,21 +38,13 @@ commands.on = (file, args) => {
   return { run: { pauses: 1, updatedAt: "2025-01-01T00:59:59Z", ...run, runId: id }, steps: run.steps ?? [] };
 };
 commands.gh = (args) => {
-  if (args[1].startsWith("repos/")) {
-    const id = args[1].split("/").at(-1);
-    return { id: Number(id), node_id: "N" + id, html_url: issue.url + "#issuecomment-" + id, body, user: { login: "owner" },
-      created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z" };
-  }
-  if (args[1] === "graphql") {
-    if (args.join(" ").includes("addReaction")) {
-      const id = args.find((a) => a.startsWith("id0=")).slice(4);
-      return { data: { r0: { subject: { id }, reaction: { content: "EYES" } } } };
-    }
-    if (args.join(" ").includes("trusted-users.toml"))
-      return { data: { repository: { object: { text: 'github = ["owner"]', isTruncated: false } } } };
-    if (fail === "read" && args.join(" ").includes("comments(first:")) return refused("offline");
-    return { data: { resource: issue } };
-  }
+  const line = args.join(" ");
+  const [, id] = /(?:comments\/|id0?=N)(\d+)/.exec(line) ?? [];
+  if (args[1].startsWith("repos/")) return { id: Number(id), node_id: "N" + id };
+  if (line.includes("addReaction")) return { data: { r0: { subject: { id: "N" + id, body }, reaction: { content: "EYES" } } } };
+  if (line.includes("trusted-users.toml")) return { data: { repository: { object: { text: 'github = ["owner"]', isTruncated: false } } } };
+  if (line.includes("node(id:")) return { data: { node: writtenOn(places[id], id, body) } };
+  if (args[1] === "graphql") return fail === "read" && line.includes("comments(first:") ? refused("offline") : { data: { resource: issue } };
   assert.equal(args[1], "comment");
   if (fail === "reply") return refused("reply lost");
   replies.push(args.at(-1));
@@ -86,6 +81,8 @@ const webhook = (id, text) => {
   };
   return (between) => {
     body = text;
+    places[id] ??= issue.url;
+    for (const c of issue.comments.nodes) if (c.viewerDidAuthor && !c.lastEditedAt) vouch(issue.url, c.body);
     T3.step = fakeStep((name, options, effect) => step(name, options,
       fail === name && name !== "reply" ? Effect.fail(new Error("offline")) :
       name === "stop" && between ? Effect.andThen(Effect.sync(between), effect) : effect));
@@ -94,8 +91,9 @@ const webhook = (id, text) => {
 };
 const reset = () => {
   records.clear();
+  for (const id of Object.keys(places)) delete places[id];
   fail = null;
-  issue = { url, title: "Buy", body: "", viewerDidAuthor: false, author: { login: "owner" }, editor: null, lastEditedAt: null, timelineItems: { nodes: [] }, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
+  issue = { url, title: "Buy", body: "", viewerDidAuthor: false, ...unedited, comments: { nodes: [], pageInfo: { hasNextPage: false } } };
   runs = [];
   starts = cancelled.length = replies.length = wakes.length = shows.length = 0;
   owner = { endedAt: null, status: "paused" };
@@ -337,7 +335,7 @@ test("a start that failed before, after or in its reply keeps the issue: a dupli
     await command.onEnd({}, { id: "command1", outcome: "completed" }).run();
     assert.deepEqual(records.get(slot), { owner: "command4", key: "github/N4", workflow: "epic" });
     await command.onEnd({}, { id: "command4", outcome: "completed" }).run();
-    assert.deepEqual([...records], [[latest, 4]]);
+    assert.deepEqual([...records].filter(([key]) => !key.startsWith("records/")), [[latest, 4]]);
   }
 });
 
@@ -491,7 +489,7 @@ test("a stop reaches the successors dispatched while it ran, and one dispatched 
     const input = { project: root, goal: "Buy", program: "abcd1234", chain: { first: "aa11", milestone: 2, report: "" } };
     const history = replay();
     await assert.rejects(history.run(program.body(input, { id: "next" })), /stopped the program before milestone 2/);
-    assert.deepEqual([...history.journal.keys()], ["settings", "handoff"]);
+    assert.deepEqual([...history.journal.keys()], ["settings", "settings-kept", "handoff"]);
     T3.step = fakeStep((name, _, effect) => name === "host" ? Effect.succeed({ outcome: "done", value: "ready" })
       : name === "headline" ? Effect.fail(Error("reached planning")) : effect);
     await assert.rejects(program.body({ ...input, chain: { ...input.chain, first: "ff22" } }, { id: "restart" }).run(), /reached planning/);

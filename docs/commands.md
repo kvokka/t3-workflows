@@ -29,12 +29,12 @@ The workflow marks a command it accepts with 👀 and replies on the issue. It a
 
 ## Permission to command
 
-The workflow obeys the [trusted users](connect.md#choose-trusted-users) of the repository. It skips a comment from anybody else
+The checkout in your settings has to belong to the repository of the comment. The workflow obeys the [trusted users](connect.md#choose-trusted-users) of the repository. It skips a comment from anybody else
 without a reply. It also skips an edited comment and a comment on a pull request. Write a new comment instead of
 correcting an old one.
 
-To start an epic or a program, trusted users must also have written the issue. Otherwise the reply says who
-wrote the text, and the run doesn't start. Copy such a request into an issue of your own after you read it.
+To start an epic or a program, trusted users must also have written the title and the text of the issue. Every edit counts,
+also one that a trusted user corrected later. Otherwise the reply says who wrote in the text, and the run doesn't start. Copy such a request into an issue of your own after you read it.
 
 ## Resume a run
 
@@ -73,11 +73,12 @@ A run that still works keeps its input and refuses a change.
 
 Everybody who can read the repository can read your comment. Keep passwords and private plans out of it.
 
-## Keep a sealed copy
+## Keep a signed and sealed copy
 
 T3 stores the input of each program, and of each epic with an issue, in its data directory. A new server, or one that
-lost this data, can't resume the run without the input. With an SSH key in the settings, a run also adds an encrypted
-copy to its comment on the issue.
+lost this data, can't resume the run without the input. It also can't know which comments the runs wrote, since anybody
+with the account of your agents could write the same words. With an SSH key in the settings, a run signs its comments
+and adds an encrypted copy of the input to one of them.
 
 1. Install [`age`](https://github.com/FiloSottile/age) on the machine of the server. This guide used version 1.3.2.
 2. Create an SSH key without a passphrase in the [directory of your settings](settings.md). `age` accepts the types
@@ -96,7 +97,8 @@ copy to its comment on the issue.
    identity = "input-key"
    ```
 
-4. Save a copy of `input-key` in your password manager. Without this file, nobody can open the sealed copies.
+4. Save a copy of `input-key` in your password manager. Without this file, nobody can open the sealed
+   copies or prove the comments.
 
 The next run adds the copy. Anybody who gets `input-key` can read the input in these comments. To resume on a new server, give it the
 same key and sign in to `gh` with the same account. An edit to the comment makes the copy useless.
@@ -162,7 +164,7 @@ settings of the webhook.
 | Sign | Cause and fix |
 | --- | --- |
 | The comment gets no 👀 | Check that you belong to the trusted users and wrote a new comment on an issue. Then run `connect-github.mjs` again. |
-| `t3 workflow list --status skipped` shows a run of `github-comment` | Read its reason. The settings may lack the repository. |
+| `t3 workflow list --status skipped` shows a run of `github-comment` | Read its reason. The settings may lack the repository, or its path may lead to a checkout of another one. |
 | `t3 workflow list --status stopped` shows a run of `github-comment` | The [settings file](settings.md#errors) contains an error. |
 | `t3 workflow list --status paused` shows a run of `github-comment` | Read the failed step with `t3 workflow show <run>`, fix the cause, and run `t3 workflow resume <run>`. |
 

@@ -7,7 +7,7 @@ import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
 import { git, tree } from "../git/tree.mjs";
-import { fitsMarker, gh } from "../github/gh.mjs";
+import { fitsMarker, gh, originOf } from "../github/gh.mjs";
 import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
@@ -48,7 +48,8 @@ const comparisons = ({ run: { id: run }, branch, setup, stored }, at, bases) =>
         yield* onBranch({ project: path, worktree: setup.places[repo], branch: stored.branch, base: from ?? `refs/heads/${branch}` }, head);
         yield* pushCommit(path, stored.branch, head, repo === PLATFORM ? null : publish[0]);
         if (!from) return null;
-        return `${yield* gh(path, "repo", "view", "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
+        const { target } = yield* originOf(path);
+        return `${yield* gh(path, "repo", "view", target, "--json", "url", "--jq", ".url")}/compare/${from}...${head}`;
       }));
       if (diff.outcome === "failed") {
         diffs.push(`- \`${repo}\`: ${publicStep(run, name, "Diff unavailable")}`);
@@ -168,7 +169,7 @@ export const settle = (c) =>
     const seen = () => shows.join("\n\n");
     // What happens to the milestone's work. The owner sees one whose build did not pass, the second in a row that fell,
     // and one that passed when they asked to see it or the branch changed after review.
-    const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.project, issue, id, n - 1), (last) => last?.fell === true)));
+    const twice = fell && n > 1 && !shown?.blocker && (yield* step(`fell-${at}`, { returns: S.Boolean, retry: READ_RETRY }, Effect.map(settledAt(input.project, issue, id, n - 1, settings.commands.identity), (last) => last?.fell === true)));
     const look = stored !== null && (!!shown?.blocker || changes.length > 0 || (fell ? twice : !passed || ownerPreview(input, milestone)));
     let choice = stored && !look ? "merge" : "stop";
     let reason = "";

@@ -3,10 +3,12 @@
 // How a test file is laid out: engineering/docs/tests.md.
 import { AsyncLocalStorage } from "node:async_hooks";
 import childProcess, { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { mock } from "node:test";
 import assert from "node:assert/strict";
 import { Schema as real } from "effect";
@@ -16,10 +18,10 @@ for (const name of ["T3CODE_HOME", "T3CODE_THREAD_ID", "CI_BUDGET_SECONDS", "TES
 process.env.XDG_CONFIG_HOME = join(tmpdir(), "no-settings-of-a-person");
 
 export const assertReviewBrief = (brief) => {
-  assert.match(brief, /Inspect code, diffs, tests.*logs.*worktree unchanged/s);
-  assert.match(brief, /Never run tests.*filtered.*builds, lint, CI.*never delegate or request such runs/s);
-  assert.match(brief, /revision and scope.*missing, skipped or inconclusive/s);
-  assert.doesNotMatch(brief, /{{reviewPolicy}}|Run targeted tests only|filtered tests pass where cheap|^- `checks`:/m);
+  assert.match(brief, /Inspect code, diffs, tests.*logs.*worktree\s+unchanged/s);
+  assert.match(brief, /Never run tests.*filtered.*builds, lint, CI.*never delegate or\s+request such runs/s);
+  assert.match(brief, /revision and scope.*missing, skipped, or inconclusive/s);
+  assert.doesNotMatch(brief, /{{reviewPolicy}}|Run targeted tests|pass filtered tests|^- `checks`:/m);
 };
 
 export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
@@ -32,7 +34,11 @@ export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "
 // else its scenario plays or watches: undefined lets a call go on. An answer is the text printed, a value printed as
 // JSON, refused(), or a promise of one. With `sealed` set, `age` prints that many bytes in place of its envelope, and
 // fails with none.
-export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined };
+export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: undefined, hooks: [] };
+// The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
+export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
+  command: `node '${join(import.meta.dirname, "../../workflows/bin/read-only.mjs")}'` };
+commands.hooks = [readOnlyHook];
 class Refusal {
   constructor(stderr, stdout, code) { Object.assign(this, { stderr, stdout, code }); }
 }
@@ -43,10 +49,19 @@ export const projectCommand = (file, args) =>
   file === "git" || (file === "sh" && args[0] === "-c" && args[1].includes("exec timeout "));
 const given = (table, id, args) => typeof table[id] === "function" ? table[id](args) : table[id];
 const answer = (file, args, options) => {
+  if (file === "codex" && args[0] === "app-server" && !played(file)) return { id: 2, result: { data: [{ hooks: commands.hooks }] } };
+  // Who gives Claude Code a plugin has it in Codex too, unless a script plays that one.
+  if (file === "codex" && !played(file)) {
+    const said = commands.on?.("claude", args, options);
+    const plugins = typeof said === "string" ? JSON.parse(said) : said;
+    return Array.isArray(plugins)
+      ? { installed: plugins.map(({ id, enabled, installPath }) => ({ pluginId: id, enabled, source: { path: installPath } })) }
+      : plugins ?? new Refusal("", "", "ENOENT");
+  }
   const own = commands.on?.(file, args, options);
   if (own !== undefined) return own;
   if (file === "gh" && commands.gh) return commands.gh(args, options);
-  if (file === "claude" && !played(file)) return new Refusal("", "", "ENOENT");
+  if (["claude", "codex"].includes(file) && !played(file)) return new Refusal("", "", "ENOENT");
   if (file !== "t3") return;
   const [what, verb, id] = args;
   if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
@@ -73,21 +88,68 @@ const checkRepeat = (file, args) => {
 };
 // Any other command runs only as a script the test put on PATH, in its temporary folder: never the live `gh` or `t3`.
 const TMP = tmpdir();
-const played = (file) => process.env.PATH.split(delimiter).some((dir) => dir.startsWith(TMP) && existsSync(join(dir, file)));
+const played = (file) => file.startsWith(TMP) || process.env.PATH.split(delimiter).some((dir) => dir.startsWith(TMP) && existsSync(join(dir, file)));
+// A run looks at the programs of its machine before it starts (src/project/programs.mjs): the help of `gh` and `t3` as far
+// as it reads it. Those four are absent where the PATH of a test has none, and a script the test put there is its own.
+const HELP = { gh: "blockedBy parent subIssues", t3: "--messages --json" };
+const lookedAt = (file, args) => {
+  if (![...Object.keys(HELP), "age", "ssh-keygen"].includes(file) || played(file)) return;
+  if (!process.env.PATH.split(delimiter).some((dir) => existsSync(join(dir, file)))) return new Refusal("", "", "ENOENT");
+  return args.at(-1) === "--help" ? HELP[file] : undefined;
+};
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
   const done = rest.pop();
   checkRepeat(file, args);
-  if (file === "age" || file === "ssh-keygen") return fakeAge(file, args, done);
-  const reply = answer(file, args, rest[0] ?? {});
+  // A test of GitHub alone names a checkout that is not there: `/o/shop` stands for one of `o/shop`.
+  if (file === "git" && args.join(" ") === "remote get-url origin" && !existsSync(rest[0].cwd)) return done(null, `${rest[0].cwd}.git\n`, "");
+  const seen = lookedAt(file, args);
+  if (seen === undefined && ["age", "ssh-keygen"].includes(file) && !played(file)) return fakeAge(file, args, done);
+  const own = (file === "git" && args.at(-1) === "-h") || (file === "sh" && args[1]?.endsWith("/read-only.mjs'"));
+  const reply = seen ?? (own ? undefined : answer(file, args, rest[0] ?? {}));
   const send = (reply) => reply instanceof Refusal ? done({ code: reply.code }, reply.stdout, reply.stderr)
     : done(null, typeof reply === "string" ? reply : JSON.stringify(reply), "");
-  if (reply instanceof Promise) return void reply.then(send);
-  if (reply !== undefined) return send(reply);
-  const real = projectCommand(file, args) || file === "tail" || played(file);
+  const child = { stdin: { on: () => {}, write: () => {}, end: () => {} } };
+  if (reply instanceof Promise) return reply.then(send), child;
+  if (reply !== undefined) return send(reply), child;
+  const real = own || projectCommand(file, args) || ["tail", "flock", "timeout"].includes(file) || played(file) ||
+    (file === "python3" && args[1]?.startsWith(TMP));
   assert.ok(real, `no answer for ${file} ${args.join(" ")}: see commands in tests/support/runtime.mjs`);
   return execFile(file, args, ...rest, done);
 });
+
+// What T3 found out about the instances it brings along, as it keeps it in `caches/<instance>.json`: both clients are
+// there and signed in. A test finds it without such a file in its own T3CODE_HOME, and `catalogs` empty plays a server
+// that has not looked yet.
+const offered = (option, slug, efforts, more) => ({
+  slug, name: slug, isCustom: false, ...more,
+  capabilities: { optionDescriptors: efforts.length ? [{ id: option, label: "Reasoning", type: "select", options: efforts.map((id) => ({ id, label: id })) }] : [] },
+});
+const provider = (instanceId, models) => ({
+  instanceId, driver: instanceId, enabled: true, installed: true, version: "9.0.0", status: "ready",
+  auth: { status: "authenticated" }, checkedAt: "2026-01-02T03:04:05.000Z", models, slashCommands: [], skills: [],
+});
+const CLAUDE = ["low", "medium", "high", "xhigh", "max", "ultrathink"];
+const CODEX = ["low", "medium", "high", "xhigh", "max"];
+export const catalogs = {
+  claudeAgent: provider("claudeAgent", [
+    offered("effort", "claude-opus-5-6", CLAUDE, { aliases: ["opus", "opus-5.6"] }),
+    offered("effort", "claude-sonnet-5-6", CLAUDE, { aliases: ["sonnet", "sonnet-5.6"] }),
+    offered("effort", "claude-haiku-5-5", CLAUDE, { aliases: ["haiku", "haiku-5.5"] }),
+    offered("effort", "claude-haiku-4-5", [], { aliases: ["haiku-4.5"], isLegacy: true }),
+  ]),
+  codex: provider("codex", [
+    offered("reasoningEffort", "gpt-6.3-astra", [...CODEX, "ultra"]),
+    offered("reasoningEffort", "gpt-6.1-terra", [...CODEX, "ultra"]),
+    offered("reasoningEffort", "gpt-6-luna", CODEX),
+  ]),
+};
+const { readFile } = files;
+mock.method(files, "readFile", (path, ...rest) => readFile(path, ...rest).catch((cause) => {
+  const id = typeof path === "string" && basename(dirname(path)) === "caches" && basename(path, ".json");
+  if (cause.code !== "ENOENT" || !id || !Object.hasOwn(catalogs, id)) throw cause;
+  return JSON.stringify(catalogs[id]);
+}));
 syncBuiltinESMExports();
 
 // An effect ends in a value, in a failure (Effect.fail, what a `try` caught) or in a defect (anything thrown, a
@@ -286,11 +348,24 @@ globalThis.T3 = {
 
 // Model the age pipes without consulting any host key. Only a token ever reaches the fake GitHub.
 const envelopes = new Map();
+// The key at a path signs with a digest of its public half, so another key or another text does not verify.
+const signature = (key, text) => createHash("sha256").update(`${key}\n${text}`).digest("base64");
+const option = (args, name) => args[args.indexOf(name) + 1];
+const publicOf = (path) => `public-${path.split("/").at(-1)}`;
+export const signatureBy = (identity, text) => signature(publicOf(identity), text);
+function keygen(args, text, done) {
+  if (args[0] !== "-Y") return done(null, Buffer.from(publicOf(option(args, "-f"))));
+  if (args[1] === "sign")
+    return done(null, Buffer.from(`-----BEGIN SSH SIGNATURE-----\n${signature(publicOf(option(args, "-f")), text)}\n-----END SSH SIGNATURE-----\n`));
+  const [, key] = readFileSync(option(args, "-f"), "utf8").trim().split(" ");
+  const given = readFileSync(option(args, "-s"), "utf8").replace(/-----[^\n]+-----|\s/g, "");
+  return given === signature(key, text) ? done(null, Buffer.from("")) : done(Object.assign(new Error("no"), { code: 255 }), Buffer.from(""));
+}
 function fakeAge(file, args, done) {
   const stdin = {
     on: () => {},
     end: (data) => {
-      if (file === "ssh-keygen") return done(null, Buffer.from("public"));
+      if (file === "ssh-keygen") return keygen(args, String(data), done);
       if (commands.sealed !== undefined) return done(commands.sealed ? null : new Error("no key"), Buffer.alloc(commands.sealed));
       if (args[0] === "-r") {
         const token = String(envelopes.size);

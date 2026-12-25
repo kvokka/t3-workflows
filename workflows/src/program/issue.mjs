@@ -6,6 +6,7 @@ import { marker } from "../github/gh.mjs";
 import { foundIssue, Issue, ownIssue, readIssue, subIssue, subIssues } from "../github/issues.mjs";
 import { rejectSize, tooLarge } from "../github/saved-input.mjs";
 import { goalFile, PRD } from "../project/goal.mjs";
+import { hostIn } from "../project/platform.mjs";
 import { ProgramInput } from "./keys.mjs";
 import { isAbsolute } from "node:path";
 
@@ -37,9 +38,7 @@ const history = (id) => T3.store.entry(`program/${id}/issue`, History);
 
 const onGitHub = (cwd) => Effect.gen(function* () {
   if (!(yield* git(cwd, "remote")).split("\n").includes("origin")) return false;
-  // Git expands insteadOf aliases. Accept both ssh://git@host/path and git@host:path.
-  const origin = yield* git(cwd, "remote", "get-url", "origin");
-  const host = /^(?:\w+:\/\/)?(?:[^/@]+@)?([^/:]+)[:/]/.exec(origin)?.[1].toLowerCase();
+  const host = hostIn(yield* git(cwd, "remote", "get-url", "origin"));
   return host === "github.com" || host === "ssh.github.com" || (!!host && host === process.env.GH_HOST);
 });
 
@@ -59,7 +58,7 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
     return saved.value;
   }));
   if (pinned === null)
-    return yield* T3.stop(`A program reports to an issue on GitHub, and ${project} has no GitHub origin. Give it one or pass \`issue\`, the address of an issue, and start the program again.`);
+    return yield* T3.stop(`A program reports to an issue on GitHub, and ${project} has no GitHub origin. Give it one, then start the program again.`);
   const { url } = pinned;
   if (!input.chain && tooLarge(ProgramInput, input, settings))
     return yield* rejectSize("program", input, url, run);

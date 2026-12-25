@@ -1,17 +1,20 @@
 // What a run reads of an issue and writes there: comments, markers, tasks under their parent, and texts within the limits.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { loseRecords, signedBody } from "../support/records.mjs";
 import { refused } from "../support/runtime.mjs";
 
 const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
-const { comment, fresh, issueComments, unread } = await import("../../workflows/src/github/comments.mjs");
+const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
 const { BODY_LIMIT, marked, marker } = await import("../../workflows/src/github/gh.mjs");
-const { abandon, foundIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
+const { abandon, foundIssue, ownIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { mergeOrder, pullRequest } = await import("../../workflows/src/github/pulls.mjs");
+const { digestOf, signOn } = await import("../../workflows/src/github/proof.mjs");
 const { epicsIn } = await import("../../workflows/src/program/told.mjs");
 
-const cwd = "/tmp/o/shop";
+const cwd = "/o/shop";
 const url = "https://github.com/o/shop/issues/1";
 const task = marker("epic", "abc", "api");
 const quoted = `${task}\n\n${marker("epic", "def", "web")}\r\n`;
@@ -46,7 +49,9 @@ test("repositories merge with a provider before its consumers, and those of a cy
 
 test("of an issue's comments a run reads the trusted people's new ones: none it has seen, its own report, a stranger's, one a stranger edited or a command", () => {
   const c = (id, body, fields) => ({ id, url: `${url}#issuecomment-${id}`, body, viewerDidAuthor: false, createdAt: `2026-01-0${id}`,
-    lastEditedAt: null, editor: null, author: { login: "owner" }, reactionGroups: [{ content: "THUMBS_UP", viewerHasReacted: true }], ...fields });
+    lastEditedAt: null, author: { login: "owner" }, userContentEdits: { nodes: [], pageInfo: { hasNextPage: false } }, reactionGroups: [{ content: "THUMBS_UP", viewerHasReacted: true }], ...fields });
+  const edited = (...logins) => ({ lastEditedAt: "now", editor: { login: logins.at(-1) },
+    userContentEdits: { nodes: logins.map((login) => ({ editor: { login } })), pageInfo: { hasNextPage: false } } });
   const { comments: read, remaining } = fresh([
     c(1, "read by an earlier run", { reactionGroups: seen }),
     c(2, `a run's own report\n\n${marker("program", "abc", "m1", "report")}`, { viewerDidAuthor: true }),
@@ -54,10 +59,10 @@ test("of an issue's comments a run reads the trusted people's new ones: none it 
     c(4, " new, from the owner "),
     c(5, "x".repeat(9000)),
     c(6, "/t3 stop"),
-    c(7, "not what the owner wrote", { lastEditedAt: "now", editor: { login: "stranger" } }),
+    c(7, "not what the owner wrote", edited("stranger", "owner")),
     c(8, "in this run's brief already"),
-    c(9, "edited since it was read", { lastEditedAt: "now", editor: { login: "owner" }, reactionGroups: seen }),
-  ], trusted, new Set([8]));
+    c(9, "edited since it was read", { ...edited("owner"), reactionGroups: seen }),
+  ], trusted, new Map([[1, digestOf("read by an earlier run")]]), new Set([`8/${digestOf("in this run's brief already")}`]));
   assert.deepEqual(read.map((r) => r.id), [4, 5, 9]);
   assert.equal(read[0].body, "new, from the owner");
   assert.equal(remaining, 0);
@@ -94,11 +99,12 @@ test("a marker is posted unless the run's own is on the issue, which a forged or
   const own = hub.comment(url, `Started\n\n${started}`);
   hub.comment(url, end, { viewerDidAuthor: false });
   hub.comment(url, end, { lastEditedAt: "later" });
+  hub.comment(url, `Somebody else's words\n\n${end}`, { forged: true });
   assert.equal(await comment(cwd, url, started, "again").run(), own.url);
-  assert.equal(hub.written.length, 3);
-  assert.equal(await comment(cwd, url, end, "report").run(), hub.written[3].url);
-  assert.equal(await comment(cwd, url, end, "report").run(), hub.written[3].url);
   assert.equal(hub.written.length, 4);
+  assert.equal(await comment(cwd, url, end, "report").run(), hub.written[4].url);
+  assert.equal(await comment(cwd, url, end, "report").run(), hub.written[4].url);
+  assert.equal(hub.written.length, 5);
   // Looking a marker up takes its own fields alone.
   for (const line of hub.calls.filter((l) => l.includes("comments(first:"))) assert.doesNotMatch(line, /reactionGroups|author \{|createdAt|title/);
 });
@@ -114,18 +120,100 @@ test("an issue is given only the type and the status it lacks", async () => {
   }
 });
 
-test("a task's issue is the run's own whose body still ends in its marker, and one past the newest page is found by search", async () => {
+test("words under the workflow's account reach no session unless a run wrote them: neither with a marker of their own nor with a copied one", async () => {
   const hub = shop();
-  hub.issue("quote", { body: quoted, viewerDidAuthor: true });
-  hub.issue("changed", { body: quoted, viewerDidAuthor: true });
-  hub.issue("fake", { body: task });
+  const report = marker("program", "abc", "m1", "report");
+  const forged = (body) => hub.comment(url, body, { forged: true });
+  forged(`MARKER-4711\n<!-- t3 unrelated -->`);
+  forged(`MARKER-4711\n\n${report}`);
+  await comment(cwd, url, report, "Built the export.").run();
+  forged(`MARKER-4711\n\n${report}`);
+  forged(hub.written[2].body); // an exact copy says nothing new
+  hub.comment(url, `MARKER-4711\n\n${report}`, { lastEditedAt: "later" });
+  const read = async (identity) => readFileSync(await ownRecords(cwd, [url], "run", identity).run(), "utf8");
+  assert.equal(await read(), `# ${url}\n\nBuilt the export.\n`);
+});
+
+test("a T3 that lost its store knows a record by the key that signed it, on its own issue and with its own text", async () => {
+  const hub = shop();
+  const report = marker("program", "abc", "m1", "report");
+  await signOn(url, "/keys/ours").run();
+  await comment(cwd, url, report, "Built the export.").run();
+  const [{ body }] = hub.written;
+  assert.match(body, /^<!-- proof [A-Za-z0-9+/=]+ -->\nBuilt the export\./);
+  loseRecords();
+  const forged = (text) => hub.comment(url, text, { forged: true });
+  forged(body.replace("the export", "MARKER-4711"));
+  forged(await signedBody("/keys/theirs", url, `MARKER-4711\n\n${report}`));
+  // Its own words on another issue say nothing here.
+  const other = "https://github.com/o/shop/issues/2";
+  await signOn(other, "/keys/ours").run();
+  await comment(cwd, other, report, "MARKER-4711").run();
+  forged(hub.issues.get(other).comments[0].body);
+  loseRecords();
+  const read = async (identity) => readFileSync(await ownRecords(cwd, [url], "run", identity).run(), "utf8");
+  assert.equal(await read("/keys/ours"), `# ${url}\n\nBuilt the export.\n`);
+  for (const identity of [undefined, "/keys/theirs-too"]) assert.equal(await read(identity), `# ${url}\n`);
+});
+
+test("of two edits in the same second the second is read too, also when it lies beyond the excerpt a session was shown", async () => {
+  const hub = shop();
+  const long = "x".repeat(5000);
+  const direction = hub.comment(url, `Export as CSV. ${long}`, { ...said, lastEditedAt: "2025-01-01T00:00:05Z" });
+  const first = await unread(cwd, url, "run").run();
+  assert.equal(first.comments[0].body.length, 4000);
+  direction.body += " Leave out the prices.";
+  assert.equal(await acknowledge(cwd, first.comments).run(), 0);
+  const second = await unread(cwd, url, "run", new Set(first.comments.map((c) => `${c.id}/${c.digest}`))).run();
+  assert.match(readFileSync(second.comments[0].whole, "utf8"), /Leave out the prices\.$/);
+  // An edit between the look and the reaction is told by the text the reaction returns.
+  hub.on = (args, go) => {
+    if (args.join(" ").includes("addReaction")) direction.body += " And the names.";
+    return go();
+  };
+  assert.equal(await acknowledge(cwd, second.comments).run(), 0);
+  hub.on = null;
+  const third = await unread(cwd, url, "run").run();
+  assert.equal(await acknowledge(cwd, third.comments).run(), 1);
+  assert.equal((await unread(cwd, url, "run").run()).comments.length, 0);
+  direction.body += " In euros."; // still in that second
+  assert.equal((await unread(cwd, url, "run").run()).comments.length, 1);
+});
+
+test("an issue lies behind any number of newer ones: a run opens a second one only once the whole list shows none", async () => {
+  for (const newer of [99, 100, 101, 250]) {
+    const hub = fakeGitHub("https://github.com/o/shop");
+    hub.issue(`${hub.url}/issues/1`, { body: task, viewerDidAuthor: true });
+    for (let n = 0; n < newer; n++) hub.issue(`${hub.url}/issues/${n + 2}`, { body: n % 2 ? task : quoted });
+    assert.equal((await ownIssue(cwd, task, "Work", "Body").run()).url, `${hub.url}/issues/1`, `${newer} newer`);
+    assert.equal(await subIssue(cwd, `${hub.url}/issues/2`, task, "Work", "Body").run(), `${hub.url}/issues/1`);
+    assert.equal(hub.calls.filter((line) => line.startsWith("issue create")).length, 0);
+  }
+});
+
+test("a list of issues that breaks off allows no new one, and an empty page with a next one is no end", async () => {
+  const hub = fakeGitHub("https://github.com/o/shop");
+  const real = hub.issue(`${hub.url}/issues/1`, { body: task, viewerDidAuthor: true });
+  const pages = (...answers) => {
+    hub.on = (args, go) => args.join(" ").includes("issues(first:") ? answers.shift() ?? assert.fail("one page too many") : go();
+  };
+  const page = (nodes, hasNextPage, endCursor) => ({ data: { repository: { issues: { nodes, pageInfo: { hasNextPage, endCursor } } } } });
+  pages(page([], true, "a"), page([real], false, null));
+  assert.equal((await foundIssue(cwd, task).run()).url, real.url);
+  for (const answers of [[page([], true, null)], [page([], true, "a"), page([], true, "a")], [page([], true, "a"), refused("HTTP 502")]]) {
+    pages(...answers);
+    await assert.rejects(ownIssue(cwd, task, "Work", "Body").run(), /no next page|502/);
+  }
+  assert.equal(hub.calls.filter((line) => line.startsWith("issue create")).length, 0);
+});
+
+test("a task's issue is the run's own whose body still ends in its marker", async () => {
+  const hub = shop();
   hub.issue("real", { body: task, viewerDidAuthor: true });
-  // The list lags behind an edit of `changed`.
-  hub.on = (args, go) => args[1] === "list" ? go().map((i) => i.url === "changed" ? { ...i, body: task } : i) : go();
+  hub.issue("quote", { body: quoted, viewerDidAuthor: true });
+  hub.issue("fake", { body: task });
   assert.equal((await foundIssue(cwd, task).run()).url, "real");
-  assert.ok(!hub.calls.some((line) => line.includes("--search")));
-  hub.on = (args, go) => args[1] === "list" && !args.includes("--search") ? [] : go();
-  assert.equal((await foundIssue(cwd, task).run()).url, "real");
+  assert.equal(await foundIssue(cwd, marker("epic", "abc", "cli")).run(), undefined);
 });
 
 test("abandoning an epic closes only the open issues the run made for that epic", async () => {
@@ -188,5 +276,6 @@ test("a body is cut on a whole character within both gh's limit for one argument
   assert.ok(split.isWellFormed() && split.length === BODY_LIMIT - 1);
   const record = marked("漢".repeat(BODY_LIMIT), task);
   assert.match(record, /^漢+… \[text shortened\]\n\n<!--/);
-  assert.ok(Buffer.byteLength(record) <= 131_071 && Buffer.byteLength(record) > 131_071 - 3);
+  // A record leaves room for its signature.
+  assert.ok(Buffer.byteLength(record) <= 129_071 && Buffer.byteLength(record) > 129_071 - 3);
 });

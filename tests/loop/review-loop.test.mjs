@@ -27,7 +27,7 @@ test("the owner's answer and a question left unanswered reach the next coder, an
   owner.answers = [{ value: { choice: "answer", reason: "paint it blue" } }, null];
   const ended = await run({ "coder-1": blocked, "coder-2": blocked, "coder-3": done, "reviewer-3": bug }, {}, { reviews: 1 });
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "ci-3", "reviewer-3", "summary"]);
-  assert.match(briefs["coder-1"], /create_goal.*targeted tests only/s);
+  assert.match(briefs["coder-1"], /create_goal.*Run targeted tests with a filter/s);
   assert.doesNotMatch(briefs["coder-1"], /Never run tests/);
   assert.match(briefs["coder-3"], /paint it blue.*the owner left it unanswered: decide it yourself/s);
   assert.match(ended, /review limit reached.*blocking findings/);
@@ -37,7 +37,7 @@ const confirm = { "coder-1": feedback, "coder-2": done, "reviewer-2": pass };
 test("green feedback on the last allowed CI cycle still permits confirmation and review", async () => {
   const result = await run(confirm, { "ci-1": { ...green, seconds: 1200 } }, { ciCycles: 1 });
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "reviewer-2", "summary"]);
-  assert.match(briefs["coder-2"], /targeted tests only.*check the palette.*20 minutes total including lock waits \(command limit 15 minutes\)/s);
+  assert.match(briefs["coder-2"], /Run targeted tests with a filter.*check the palette.*20 minutes total including lock waits \(command limit 15 minutes\)/s);
   assert.doesNotMatch(briefs["coder-2"], /stopped it at its budget/);
   assert.equal(result.ciCycles, 1);
   assert.equal(result.reviews, 1);
@@ -139,8 +139,8 @@ test("a continuation holds its evidence to a size: the newest, without the stale
 test("a confirmation at a new head runs CI again, and the reviewer sees the earlier cycle at its own head", async () => {
   await run(confirm, { "ci-1": { ...green, seconds: 600 }, "confirm-2": moved, "ci-2": { ...green, ...moved },
     "ready-2": moved, "tree-2": moved, "end-tree": moved });
-  assert.match(briefs["coder-1"], /targeted tests only/);
-  assert.match(briefs["coder-2"], /targeted tests only.*10 minutes/s);
+  assert.match(briefs["coder-1"], /Run targeted tests with a filter/);
+  assert.match(briefs["coder-2"], /Run targeted tests with a filter.*10 minutes/s);
   assert.ok(calls.includes("ci-2"));
   assert.match(briefs["reviewer-2"], /at new.*Earlier cycles.*at h,/s);
 });
@@ -159,7 +159,7 @@ test("red cycles never buy a review: they spend the same budget before and after
     reds[`ready-${i}`] = { ...clean, head: `attempt-${i}` };
   }
   assert.match(await run(coders, reds), /CI limit reached.*15\/15.*0\/3/);
-  assert.match(briefs["coder-2"], /targeted tests only.*bad brush/s);
+  assert.match(briefs["coder-2"], /Run targeted tests with a filter.*bad brush/s);
   const repeated = Object.entries(briefs).filter(([name]) => name.startsWith("coder-"))
     .map(([, brief]) => brief.match(/### Round \d+, coder: done/g)?.length ?? 0);
   assert.deepEqual(repeated, [0, ...Array(14).fill(1)]);
@@ -195,13 +195,13 @@ test("a desirable finding passes with its score, which the reviewer's brief expl
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "summary"]);
   assert.deepEqual(corrections, []);
   assert.match(suggested.outcome, /^passed/);
-  assert.match(briefs["reviewer-1"], /0–3.*4–6.*7–8.*9.*10/s);
+  assert.match(briefs["reviewer-1"], /0 to 3.*4 to 6.*7 to 8.*9.*10/s);
 });
 
 test("an invalid review gets one new session with the same brief on the same commit, and a score is kept even with blocking findings", async () => {
   assert.deepEqual([(await checked(null, pass)).ciCycles, verdict().score], [1, 9]);
   assert.deepEqual(calls, ["coder-1", "ci-1", "reviewer-1", "reviewer-1-fresh", "summary"]);
-  assert.equal(briefs["reviewer-1-fresh"], briefs["reviewer-1"]);
+  assert.equal(briefs["reviewer-1-fresh"].replaceAll("/reviewer-1-fresh", "/reviewer-1"), briefs["reviewer-1"]); // each in a copy of its own
   assert.match(await checked(null), /review 1 gave no valid result.*reviewer-1-fresh/);
   assert.equal(verdict().disposition, "stopped");
   assert.equal(verdict().score, null);

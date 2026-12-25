@@ -35,7 +35,7 @@ export const verdictOf = (failed, rows) => {
 export const CHANGED_LAWS = "The shared laws changed after the plan was approved. Start a new epic to plan and review the work under the new laws.";
 
 export const loopsOf = (ctx) => {
-    const { input, run, settings, refs, id, branch, issue, headline, plan, planned, repos, places, last, tickets, working, owner, log, end } = ctx;
+    const { input, run, refs, id, branch, issue, headline, plan, planned, repos, places, last, tickets, working, owner, log, end } = ctx;
     const platform = places[PLATFORM].path;
     // Seams use the accepted plan. Later waves may take committed changes from the platform's own loop.
     const heads = Object.fromEntries(working.map((repo) => [repo, repo === PLATFORM ? planned : places[repo].base]));
@@ -81,7 +81,6 @@ export const loopsOf = (ctx) => {
                 ...loopLimits(input),
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.thread && { thread: input.thread }),
-                settings,
                 parent: {
                   branch,
                   ...(refs[repo] && { refs: refs[repo] }), ...(begun && { begun }), ...(followUps && { followUps }),

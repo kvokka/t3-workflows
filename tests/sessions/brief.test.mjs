@@ -11,7 +11,7 @@ const { dir: home, cleanup } = sandbox("brief");
 after(cleanup);
 const tmp = process.env.TMPDIR = join(home, "tmp");
 mkdirSync(tmp);
-const { attempt, shortened } = await import("../../workflows/src/sessions/brief.mjs");
+const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { handoff } = await import("../../workflows/src/loop/history.mjs");
 const { tooLarge } = await import("../../workflows/src/sessions/persist.mjs");
@@ -56,18 +56,19 @@ test("a new session without a preset is refused, and so is a preset for a thread
   }
 });
 
-test("no message exceeds what T3 takes with its header, and a brief that does not fit goes to a private file behind the same header", async () => {
-  const header = `[EP: coder]\n[EP refs: ${refs}]\n`;
-  for (const length of [100_000, 118_000, 118_001, MOST - header.length, MOST, MOST + 1, 500_000]) {
-    const brief = "b".repeat(length);
-    for (const options of [{ preset: "coder", refs }, { thread: { threadId: "writer" } }]) {
-      const { given } = await asked({ ...options, brief }, "code/task");
-      const start = options.preset ? header : "";
-      assert.ok(given.brief.length <= MOST, `${length}: ${given.brief.length}`);
-      assert.ok(given.brief.startsWith(start));
-      if (given.brief === start + brief) continue;
-      assert.ok(length > 100_000, `${length} fits`);
-      const rest = given.brief.slice(start.length);
+// Revision files lie deep in the data directory of T3, whose place a person chooses.
+const deep = `/${"sub/".repeat(500)}api.toml`;
+test("a message fits T3's limit whole, its header with the actual path of the revisions included, and one character more goes to a private file", async () => {
+  for (const given of [{ preset: "coder", refs }, { preset: "coder", refs: deep }, { preset: "utility" }, { thread: { threadId: "writer" } }]) {
+    const header = !given.preset ? "" : `[EP: ${given.preset}]\n${given.refs ? `[EP refs: ${given.refs}]\n` : ""}`;
+    for (const [length, whole] of [[MOST - header.length - 1, true], [MOST - header.length, true], [MOST - header.length + 1, false], [500_000, false]]) {
+      const brief = "b".repeat(length);
+      const { given: { brief: message } } = await asked({ ...given, brief }, "code/task");
+      assert.ok(message.length <= MOST, `${header.length} and ${length}: ${message.length}`);
+      assert.ok(message.startsWith(header));
+      assert.equal(message === header + brief, whole, `${header.length} and ${length}`);
+      if (whole) continue;
+      const rest = message.slice(header.length);
       assert.match(rest, /^Read the complete instructions and evidence in `/);
       assert.equal(readFileSync(fileIn(rest), "utf8"), brief);
       assert.equal(statSync(fileIn(rest)).mode & 0o777, 0o400);
@@ -75,14 +76,15 @@ test("no message exceeds what T3 takes with its header, and a brief that does no
   }
 });
 
-test("a brief that is too long is shortened only if that makes it fit, else the whole one goes to the session's file", async () => {
+test("a brief that is too long is shortened only if that makes it fit behind its header, else the whole one goes to the session's file", async () => {
+  const header = `[EP: coder]\n[EP refs: ${deep}]\n`;
   const long = "log ".repeat(40_000);
-  assert.equal(shortened("short", () => assert.fail("nothing to shorten")), "short");
-  assert.equal(shortened(long, () => "tail"), "tail");
-  const brief = shortened(long, () => long.slice(4));
-  assert.equal(brief, long);
-  const { given } = await asked({ preset: "coder", brief });
-  assert.equal(readFileSync(fileIn(given.brief), "utf8"), long);
+  const sent = async (brief, compact) => (await asked({ preset: "coder", refs: deep, brief, compact })).given.brief.slice(header.length);
+  assert.equal(await sent("short", () => assert.fail("nothing to shorten")), "short");
+  assert.equal(await sent(long, () => "tail"), "tail");
+  const edge = "t".repeat(MOST - header.length);
+  assert.equal(await sent(long, () => edge), edge);
+  for (const still of [`${edge}t`, long.slice(4)]) assert.equal(readFileSync(fileIn(await sent(long, () => still)), "utf8"), long);
 });
 
 test("a session that writes counts as done only once its thread is idle, background tasks included", async (t) => {

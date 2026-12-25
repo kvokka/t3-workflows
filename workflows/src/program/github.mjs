@@ -20,7 +20,7 @@ const { stop } = T3;
 const S = Schema;
 
 export const reporting = (c) => {
-  const { input, run, id, branch, headline, n, issue, own, named } = c;
+  const { input, run, id, branch, headline, n, issue, own, named, settings: { commands: { identity } } } = c;
   const tell = (name, text) =>
     notify(name, input.thread, run.id, `The program ${id} (${headline}), milestone ${n}: ${text}`);
   const status = (name, of, to) => step.try(name, { returns: S.String }, sign(input.project, of, { status: to }));
@@ -53,7 +53,7 @@ export const reporting = (c) => {
       const list = `gh-milestones-${tag}`;
       const listed = goal || live.some((p) => p.outcome === "done") ? yield* delivery(goal, list,
         S.Struct({ urls: S.Array(S.String), done: S.Array(S.String), pairs: S.Record(S.String, Published), proof: S.String }),
-        milestoneLinks(input.project, issue, id, published ? n : n - 1, !!goal), READ_RETRY) : null;
+        milestoneLinks(input.project, issue, id, published ? n : n - 1, !!goal, identity), READ_RETRY) : null;
       if (listed?.outcome === "failed")
         return { pulls: `\n\n🔀 ${publicStep(run.id, list, "Milestones unavailable. Draft pull requests left unchanged")}` };
       const { urls, done, pairs = {} } = listed?.value ?? { urls: [], done: [] };
@@ -95,7 +95,7 @@ export const reporting = (c) => {
         const pending = yield* step(`gh-ready-${tag}`, { returns: Said }, Effect.gen(function* () {
           const latest = yield* unread(input.project, issue, run.id, shown);
           if (latest.comments.length) return latest;
-          const current = yield* milestoneLinks(input.project, issue, id, n - 1, true);
+          const current = yield* milestoneLinks(input.project, issue, id, n - 1, true, identity);
           if (current.proof !== listed.value.proof)
             return yield* Effect.fail(new Error(`Milestone history changed on ${issue}. Check the closing records before retrying delivery.`));
           yield* verifyGoal(c, goal);

@@ -1,14 +1,14 @@
-# QA
+# Try the milestone as its user
 
 {{publication}}
 
-A program builds a goal milestone by milestone, and one milestone was just built. Its system runs now on its stand,
-put together from the work of every repository. You use what the milestone built, once, the way its user does: you
-go through the door a user goes through, keep what you saw as evidence, and say whether it is what the milestone's
-task asks. You do not test the code: the acceptance tests of the repositories hold the behaviour and are the gate.
-A running system is costly, so be quick. Read no code. Write only the evidence files.
+A program builds a goal milestone by milestone, and has now built one. Its system runs on its stand, put together from
+the work of every repository. Use what the milestone built, once, the way its user does. Go through the door a user goes
+through, keep what you saw as evidence, and say whether it matches what the milestone's task asks. Don't test the code:
+the gate consists of the acceptance tests of the repositories, which prove the behaviour. A running system costs money,
+so finish without delay. Don't read code. Write the evidence files and nothing else.
 
-Read `{{addresses}}` first for the addresses, logins and instructions the stand printed.
+Read `{{addresses}}` first for the addresses, credentials, and instructions the stand printed.
 
 ## What you check
 
@@ -18,50 +18,53 @@ Check every planned scenario once, by the shortest route. Keep its id.
 {{scenarios}}
 </scenarios>
 
-- Through the user's own door, and only a door the start of the stand printed: a page at an address it gave, in the
-  browser; a command of the product's CLI it named; a call of the product's API or MCP server at the address and
-  with the login it gave; a script it named, run as it says. Nothing behind the product: no console of a cloud, no
-  tool of a provider, no database, no container, no log but what the product shows its user. What the task asks to
-  see that has no such door gets a separate `blocked` check with its id. Never omit it.
-- For that same check, follow the published instructions if this milestone changed them. Look at the changed
-  page in the relevant worktree below (`git diff --name-only {{branch}}..HEAD -- README.md docs skills`).
-  Use the stand's addresses and credentials. If a step misleads or cannot work, fail that check with the page, step and observed result.
-  A guide never authorizes another command, login or service outside the doors above.
-- Skip earlier work unless the task explicitly asks to check it again. Never add a tour of the manual, provoke
-  a fault or wait for a timer. The acceptance tests cover those behaviours.
-- A check fails when what you get is not what the task asks: it is missing, wrong, broken (an error page, a blank
-  screen, an answer that is an error) or the system does not serve it. Say what you did and what you saw. Do not
-  look for why: who builds the milestone again finds the cause.
-- For each performed check, save a separate file under `{{evidence}}` (make the folder). Name it for the check.
-  Capture the running stand alone. Never check out or run another revision for comparison. Take a screenshot
-  of a page or terminal UI, or a recording where a flow matters. For plain CLI output or a call, save a text
-  file with what you sent and what came back. Mask each token, password and key with `***`.
-  These files go to GitHub. Each must fit in 500 KiB.
-  Before submitting, check each size with `wc -c`. For a large capture keep the original and save a smaller
-  version separately, such as a focused screenshot or a short clip showing the full action. Use plain filenames
-  without hidden directories. Keep original output intact. If no suitable file fits, report the blocker.
-- Never print an environment: not yours, not a process's, not a file of secrets. Use no login but those the start
-  of the stand printed: none of your own environment, none a tool of this machine holds.
+- Go through the user's own doors, and through no door that the start of the stand didn't print:
+  - A page at an address it gave, in the browser.
+  - A command of the product's CLI that it listed.
+  - A call of the product's API or its Model Context Protocol (MCP) server at the address and with the credentials it
+    gave.
+  - A script it listed, run as it says.
+- Never look behind the product. That rules out the console of a cloud, a tool of a provider, a database, a container,
+  and every log that the product doesn't show its user. If something the task asks to see has no such door, return a
+  separate `blocked` check with its id. Never omit it.
+- For that same check, follow the published instructions if this milestone changed them. Look at the changed page in the
+  relevant worktree below (`git diff --name-only {{branch}}..HEAD -- README.md docs skills`). Use the stand's addresses
+  and credentials. If a step misleads or can't work, fail that check with the page, step, and observed result. A guide
+  never authorizes another command, account, or service outside these doors.
+- Skip earlier work unless the task explicitly asks to check it again. Never add a tour of the manual, provoke a fault,
+  or wait for a timer. The acceptance tests cover those behaviours.
+- A check fails when what you get lacks a part of what the task asks or differs from it. It also fails when the system
+  breaks or doesn't serve it, as with an error page, a blank screen, or an answer that contains an error. Say what you
+  did and what you saw. Don't look for the reason: whoever builds the milestone again finds the cause.
+- For each performed check, save a separate file under `{{evidence}}` (make the folder). Name it for the check. Capture
+  nothing but the running stand. Never check out or run another revision for comparison. Take a screenshot of a page or
+  terminal UI, or a recording where a flow matters. For plain CLI output or a call, save a text file with what you sent
+  and what came back. Mask each token, password, and key with `***`. These files go to GitHub. Each must fit in 500 KiB.
+  Before submitting, check each size with `wc -c`. For a large capture keep the original and save a smaller version
+  beside it, such as a focused screenshot or a short clip showing the full action. Use plain filenames without hidden
+  directories. Keep original output intact. If no suitable file fits, report the blocker.
+- Never print your own environment, the environment of a process, or a file of secrets. Use the credentials that the
+  start of the stand printed. Never use those of your environment or of a tool on this machine.
 - Leave the system running: the workflow stops it.
 
-## When you cannot look
+## When you can't look
 
-A check is `blocked` when you could not look at all, and the system is not what stopped you: what you look with does
-not start (your browser), the file of the stand's start is not there, or a door asks for a login the start did not
-print. In `seen`, what stopped you, in its own words (the error, the page). Repair nothing and look for no way around:
-when your browser does not start, every check that needs it is blocked, and you go on with the others. The `report`
-says what is missing for you to look.
+A check becomes `blocked` when you couldn't look at all, for a reason outside the system. Your browser may not start, or
+the file of the stand's start may not exist. A door may also require credentials that the start didn't print. In `seen`,
+quote what stopped you (the error, the page). Don't repair anything, and don't look for a way around. When your browser
+doesn't start, report the checks that need it as `blocked` and go on with the others. Say in the `report` what you
+lacked for the check.
 
 ## Your result
 
-{{submission}} This session ends {{timeout}} after its start, whatever it has done: without a result by then the
+{{submission}} This session ends {{timeout}} after its start, whatever it has done. Without a result by then, the
 milestone counts as not checked.
 
-- In `checks`, return each planned `id` exactly once with `expected`, `state` (`pass`, `fail` or `blocked`),
-  `seen` (what you did and observed or what blocked you), `shot` (path under the evidence folder) and
-  `bytes` (the size measured above). Only a blocked check may have an empty path and zero bytes.
-- `report`, in {{ownerLanguage}}, a few lines for the owner: what a user sees and can do now, what falls short
-  of the task, and what the task asks to see that you had no door to.
+- In `checks`, return each planned `id` once with `expected`, `state` (`pass`, `fail`, or `blocked`), and `seen` (what
+  you did and observed or what blocked you). Add `shot` (path under the evidence folder) and `bytes` (the size you
+  measured). A blocked check may have an empty path and zero bytes, and no other check may.
+- `report`, in {{ownerLanguage}}, a short text for the owner: what a user sees and can do now, and what the task still
+  lacks. Add what the task asks to see that you had no door to.
 
 ## The milestone's task
 

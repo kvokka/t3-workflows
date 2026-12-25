@@ -173,4 +173,4 @@ Pass these fields as JSON to `t3 workflow start review-loop`. Give paths in abso
 | `reviews` | `3` | The most reviews. A positive integer |
 | `roles` | [The settings](settings.md) | Other clients, models or efforts for `coder`, `reviewer` and `summarizer`, such as `{"reviewer":{"model":"sonnet"}}` |
 
-Workflows set `settings` and `parent` for each other. Leave both out.
+Workflows set `parent` for each other. Leave it out.

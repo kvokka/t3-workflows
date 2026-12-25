@@ -29,7 +29,7 @@ export const planOf = (ctx) =>
       ? `${input.parent.plan}\n\nCheck the plan against these program settings. Keep them out of tasks, questions and public reports.` : "";
     const prior = input.begun?.planAnswers;
     const { path } = places[PLATFORM];
-    const session = { project: input.project, workspace: inRepo(PLATFORM), refs: refs[PLATFORM] };
+    const session = { project: input.project, refs: refs[PLATFORM] };
     const tell = {
       runId: run.id,
       cwd: input.project,
@@ -38,7 +38,7 @@ export const planOf = (ctx) =>
       where: `The epic plans in the platform's worktree ${path}, on the branch ${branch}.`,
     };
     const turn = architectOf(tell, "the architect",
-      { ...session, ...sessionOf(settings, "architect"), title: `${headline} · architect` },
+      { ...session, workspace: inRepo(PLATFORM), ...sessionOf(settings, "architect"), title: `${headline} · architect` },
       prior ? `\n\n${privateHandoff(prior)}` : "");
     const scouts = yield* scoutsOf(ctx, turn);
     if (scouts.stop) return scouts;
@@ -95,6 +95,7 @@ export const planOf = (ctx) =>
         revise: "the plan",
         name: `plan-${n}`,
         session: { ...session, title: `${headline} · plan review ${reviewed}` },
+        reads: { repo: path, commit: head },
         brief: fill(prompts["plan-review"], {
           task, milestone,
           repos: neighboursOf(ctx, { planned: head }),

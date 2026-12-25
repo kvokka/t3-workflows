@@ -154,7 +154,9 @@ not planned, the program treats the milestone as dropped. If you close one as co
 Go on after a stop, a cancellation, the limit of `milestones`, or an [update of the workflows](install.md). Comment
 `/t3 resume` on the program's issue. This uses [the saved input](commands.md).
 
-To start by hand, give the ID with the same `project`, `goal`, `issue` and settings. Create a new key first.
+To start by hand, [check the program](connect.md#check-a-program-before-it-goes-on) first. The check shows whether an epic or
+a review loop builds the milestones, and the commit each repository goes on from. Then create a new key and give the ID
+with the same `project`, `goal`, `issue` and settings.
 
 ```sh
 t3 workflow start program --key "$key" \
@@ -169,8 +171,9 @@ t3 workflow start program --key "$key" \
   `the program <id> is still under way`. Resume a paused run instead. It cancels runs of an older workflow version itself.
 - **It keeps the repositories.** You can add one to `engineering/platform.toml`. Removing or renaming one stops the
   program.
-- **It moves to another server** with its branches on GitHub. Clone and connect the repositories there. Uncommitted
-  work, reports, and answers remain on the first server.
+- **It moves to another server** with its branches on GitHub. Clone and connect the repositories there, and give the new
+  server [the key](commands.md#keep-a-signed-and-sealed-copy) that signed the comments. Without that key a run counts
+  none of them as its own and refuses to go on. Uncommitted work, reports, and answers remain on the first server.
 
 GitHub takes 100 sub-issues for an issue. After that, start a new program with the same goal and `program/<id>` as
 `base`.
@@ -183,7 +186,7 @@ Pass these fields as JSON to `t3 workflow start program`. Give paths in absolute
 | --- | --- | --- |
 | `project` | Required | The main checkout of the platform repository, or of the product's one repository, registered as a project in T3 |
 | `goal` | Required | The path of a committed file in the repository, or the goal as text |
-| `issue` | A new issue | The address of the issue the program reports to |
+| `issue` | A new issue | The address of an issue in the repository of `project` that the program reports to |
 | `thread` | None | The ID of a T3 thread that keeps the reports |
 | `base` | `HEAD` of each checkout | The branch or commit the program starts from |
 | `autoMerge` | `true` | `false` shows you each passed milestone with something to see before the merge |

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { basename, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { signedBody } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -12,6 +13,7 @@ const { settle } = await import("../../workflows/src/program/merge.mjs");
 const { setupOf } = await import("../../workflows/src/program/places.mjs");
 const { resumeOf } = await import("../../workflows/src/program/resume.mjs");
 const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
+const { signOn } = await import("../../workflows/src/github/proof.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const issue = "https://github.com/o/shop/issues/1";
@@ -38,7 +40,10 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
   const platform = repo("shop", { files: { "t3.json": GATE, "engineering/platform.toml": mapOf("api").replace("api =", `${member} =`) }, origin: true });
   const api = repo("api", { files: { "t3.json": GATE }, origin: true });
   const paths = { platform, [member]: api }, origins = { platform: `${platform}.git`, [member]: `${api}.git` };
-  const initial = await setupOf(platform, branch, "main", "first", undefined, issue).run();
+  const settings = settingsFrom(sealed ? '[commands]\nidentity = "key"' : "", join(dir, "settings.toml"));
+  const { identity } = settings.commands;
+  for (const url of [issue, ticket]) await signOn(url, identity).run();
+  const initial = await setupOf(platform, branch, "main", "first", undefined, issue, { identity }).run();
   const repos = [], heads = {};
   for (const [name, path] of Object.entries(paths)) {
     git(path, "worktree", "remove", initial.places[name]);
@@ -49,12 +54,11 @@ const shop = async ({ sealed = false, member = "api" } = {}) => {
     git(path, "config", "push.followTags", "true");
     git(path, "tag", "-a", "demo", "-m", "local release");
   }
-  const settings = settingsFrom(sealed ? '[commands]\nidentity = "key"' : "", join(dir, "settings.toml"));
   const history = replay();
   const hooks = join(api, ".git", "hooks");
   git(api, "config", "core.hooksPath", hooks);
   return {
-    dir, hub, milestone, paths, origins, initial, repos, heads, history, identity: settings.commands.identity,
+    dir, hub, milestone, paths, origins, initial, repos, heads, history, identity,
     comments: milestone.comments, records: hub.issues.get(issue).comments,
     // A hook of the member's checkout, or none any more.
     hook: (name, script) => script ? writeFileSync(join(hooks, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 }) : rmSync(join(hooks, name)),
@@ -86,7 +90,7 @@ const elsewhere = (s) => {
   const platform = join(s.dir, "new/o/shop");
   return { platform, api: join(s.dir, "new/o/api"),
     resume: (id = "resume") => resumeOf("aaaa", branch, platform, undefined, issue, [], id, { identity: s.identity }).run(),
-    setup: (resumed, base) => setupOf(platform, branch, base, "resume", resumed, issue).run() };
+    setup: (resumed, base) => setupOf(platform, branch, base, "resume", resumed, issue, { identity: s.identity }).run() };
 };
 
 test("setup records the starting commits once on the program's issue, which hold whatever base is given later, and an edited record holds nothing", async () => {
@@ -164,7 +168,7 @@ test("a switch between branches at one commit needs its checkout hook to pass, a
 });
 
 test("a push the last origin refuses leaves the first one published, with no tag, no closing record and the milestone open, as a new T3 finds it", async () => {
-  const s = await halfway();
+  const s = await halfway({ sealed: true });
   assert.equal(git(s.origins.platform, "rev-parse", branch), s.heads.platform);
   assert.equal(git(s.paths.api, "rev-parse", branch), s.heads.api);
   assert.ok(!s.published("api"));
@@ -232,7 +236,7 @@ test("checks a merged milestone owes are sealed in its closing record with an id
   const replanned = await t3.resume();
   assert.deepEqual([replanned.attempt, replanned.deferred], [2, deferred]);
   // Planned again a second time: the attempt before left its word on the milestone's issue, and a branch each.
-  second.comments.push({ viewerDidAuthor: true, body: "<!-- t3 program aaaa m2.2 again -->" });
+  s.hub.comment(second.url, signedBody(s.identity, second.url, "<!-- t3 program aaaa m2.2 again -->"), { forged: true });
   const third = await t3.resume();
   assert.deepEqual([third.attempt, third.builds.map((r) => r.key)], [3, ["aaaa/m2.2", "aaaa/m2"]]);
   second.comments.pop();
@@ -241,7 +245,7 @@ test("checks a merged milestone owes are sealed in its closing record with an id
   assert.deepEqual([dropped.milestone, dropped.deferred], [3, deferred]);
 });
 
-test("without an identity the owed checks stay in the T3 that merged the milestone, and a recovery elsewhere refuses and says what to do", async () => {
+test("without an identity the owed checks stay in the T3 that merged the milestone, and a recovery elsewhere, which can prove no record, refuses and says what to do", async () => {
   const s = await shop();
   await s.settle();
   const closing = s.comments[0].body;
@@ -251,7 +255,7 @@ test("without an identity the owed checks stay in the T3 that merged the milesto
   assert.deepEqual([here.milestone, here.deferred], [2, deferred]);
   records.clear();
   const t3 = elsewhere(s);
-  await assert.rejects(t3.resume(), new RegExp(`Milestone 1 still owes stand checks, and only the T3 that merged it kept them: ${ticket}\\. Name them in a new program`));
+  await assert.rejects(t3.resume(), /This T3 server wrote no record of program\/aaaa on .*issues\/1 and cannot prove those it finds there\. Name the SSH key/);
   assert.equal(git(t3.platform, "branch", "--list", branch), "");
 });
 

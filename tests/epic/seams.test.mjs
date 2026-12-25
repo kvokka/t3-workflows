@@ -31,7 +31,7 @@ const connect = (platform) => ({ ".engineering-principles.toml": `platform = "${
 // is what a session writes. The rest of the result is what happened. `sessions` are by name, each with its preset, its
 // model, its whole brief and the text of its revision file. `loops` are by repository, each its input and that text.
 // `trees` is the order in which the worktrees were made, and `finished` and `peak` are of the reviews.
-const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, edit, files = {} } = {}) => {
+const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, edit, files = {}, paired = false } = {}) => {
   const { repo, cleanup } = sandbox("contracts");
   t.after(cleanup);
   records.clear();
@@ -72,8 +72,8 @@ const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, 
     if (name.endsWith("-review")) {
       seen.peak = Math.max(seen.peak, ++readers);
       assert.equal(active.size, readers);
-      if (name === "seam-1-review") await new Promise(setImmediate);
-      else await Promise.resolve();
+      // With `paired` the first review waits for one beside it, which shows whether two run at a time.
+      if (paired && !finished.length && readers === 1) for (let i = 0; i < 5000 && readers < 2; i++) await new Promise((next) => setTimeout(next, 1));
       readers--;
       finished.push(name);
     } else {
@@ -119,16 +119,15 @@ const build = async (...args) => {
 };
 
 test("independent seams are served, then used, then reviewed two at a time, and each side gets only its own instructions", async (t) => {
-  const { seams, trees, finished, peak, brief, sessions, loops } = await build(t, "simple");
-  assert.deepEqual(seams(), [
-    "seam-1-platform/serve", "seam-2-prices/serve", "seam-3-stock/serve",
-    "seam-1-web/use", "seam-1-mobile/use", "seam-1-review", "seam-2-review", "seam-3-review",
-  ]);
+  const { seams, trees, finished, peak, brief, sessions, loops } = await build(t, "simple", { paired: true });
+  assert.deepEqual(seams().slice(0, 5), ["seam-1-platform/serve", "seam-2-prices/serve", "seam-3-stock/serve", "seam-1-web/use", "seam-1-mobile/use"]);
+  // Each review first gets its copy of the code, so either of the first two can begin before the other.
+  assert.deepEqual([seams().slice(5, 7).sort(), seams().slice(7)], [["seam-1-review", "seam-2-review"], ["seam-3-review"]]);
   // The platform's worktree stands before the members' are made, and those are made together.
   assert.deepEqual(trees.slice(0, 2), ["+worktree-platform", "-worktree-platform"]);
   assert.deepEqual(trees.slice(2, 6).sort(), ["mobile", "prices", "stock", "web"].map((repo) => "+worktree-" + repo));
   assert.equal(peak, 2);
-  assert.deepEqual(finished, ["seam-2-review", "seam-3-review", "seam-1-review"]);
+  assert.equal(finished.length, 3);
   const summary = brief("summary");
   assert.match(summary, /review of the seam 1.*review of the seam 2.*review of the seam 3/s);
   assert.match(summary, /Leave publication and merge order to the workflow/);
@@ -268,7 +267,7 @@ test("with seam reviews turned off no seam is reviewed", async (t) => {
 
 test("a side cut short is tried once more with the same brief and the diagnostics, in a file where the message is too long", async (t) => {
   // Names of equal length keep the context fixed. The task fills the message, so that only the retry exceeds it.
-  const limit = 118_000;
+  const limit = 120_000 - 256; // room for the header, and for the retry's diagnostics only beyond it
   const { brief: short } = await build(t, "short");
   const task = "List items" + "x".repeat(limit - short("seam-1-web/use").length);
   const { sessions, loops } = await build(t, "retry", { answers: { "seam-1-web/use": null }, input: { task } });

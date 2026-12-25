@@ -1,35 +1,46 @@
 // Whether a run can start in a project, before it costs anything.
 //
 //   node bin/check-project.mjs [--workflow review-loop|epic|program] [--base <ref>] [--goal <file>]
+//     [--program <id> [--issue <address>]]
 //
 // For a review loop run it in the checkout the loop works in. For the others run it in the platform repository: they start
-// from its main checkout. It reads files, Git, T3 and GitHub, and changes nothing.
+// from its main checkout. With `--program` it looks at a program that goes on: the commits are those its branches, its
+// records and origin lead to. It reads files, Git, T3 and GitHub, and changes nothing. The pre-push hooks of the project
+// run, as at a push.
 // Each line says `ok`, `note` (it works, with this effect) or `fail` (what is missing and how to get it).
 // Exit code 0: a run can start. 1: something is missing. 2: wrong arguments.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
-import { commitOf, git, stateOf, TREE_STATUS, worktreesIn } from "../src/git/read.mjs";
+import { commitOf, git, worktreesIn } from "../src/git/read.mjs";
+import { goesOnFrom, programId } from "../src/program/preflight.mjs";
 import { budgetsIn } from "../src/project/budgets.mjs";
-import { checkRoadmap, goalFile } from "../src/project/goal.mjs";
-import { authorIn, checkPrograms, checkPush } from "../src/project/host.mjs";
-import { membersAt, nameOf, PLATFORM } from "../src/project/platform.mjs";
-import { checkPresets, connectedTo, NOT_INSTALLED } from "../src/project/principles.mjs";
+import { atCommit, loopBranchIn, stateIn } from "../src/project/checkout.mjs";
+import { checkRoadmap, goalFile, PRD } from "../src/project/goal.mjs";
+import { authorIn, checkPush } from "../src/project/host.mjs";
+import { ghRepoOf, membersAt, PLATFORM } from "../src/project/platform.mjs";
+import { connectedTo, presetsIn, sessionsIn } from "../src/project/principles.mjs";
+import { checkReaders } from "../src/project/reader.mjs";
+import { checkPrograms } from "../src/project/programs.mjs";
 import { gateIn, scriptsIn } from "../src/project/scripts.mjs";
 import { loadSettings, settingsPath } from "../src/settings/file.mjs";
 import { checkInstances } from "../src/settings/instances.mjs";
+import { presetOf, ROLES_OF } from "../src/settings/roles.mjs";
 import { LIST, namesIn, personalNames } from "../src/settings/trusted-users.mjs";
 
-const WORKFLOWS = ["review-loop", "epic", "program"];
 const OVERVIEW = "engineering/docs/platform/"; // where the prompts of `epic` send the sessions that plan
 
 const options = () => {
   const string = { type: "string" };
   try {
-    const { values } = parseArgs({ options: { workflow: { ...string, default: "review-loop" }, base: { ...string, default: "HEAD" }, goal: string } });
-    if (!WORKFLOWS.includes(values.workflow)) throw new Error(`--workflow must be one of ${WORKFLOWS.join(", ")}`);
-    if (values.goal !== undefined && values.workflow !== "program") throw new Error("--goal belongs to --workflow program");
+    const { values } = parseArgs({ options: { workflow: { ...string, default: "review-loop" }, base: string, goal: string, program: string, issue: string } });
+    const { workflow, goal, program, issue } = values;
+    if (!Object.hasOwn(ROLES_OF, workflow)) throw new Error(`--workflow must be one of ${Object.keys(ROLES_OF).join(", ")}`);
+    for (const [name, value] of Object.entries({ goal, program }))
+      if (value !== undefined && workflow !== "program") throw new Error(`--${name} belongs to --workflow program`);
+    if (program !== undefined && !programId.test(program)) throw new Error("--program must be the id of a program, as in its branch program/<id>");
+    if (issue !== undefined && program === undefined) throw new Error("--issue belongs to --program");
     return values;
   } catch (error) {
     console.error(error.message);
@@ -37,8 +48,8 @@ const options = () => {
   }
 };
 
-const run = (file, args, cwd) => new Promise((done, fail) => {
-  execFile(file, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
+const run = (file, args, cwd, env) => new Promise((done, fail) => {
+  execFile(file, args, { cwd, env, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
     error ? fail(new Error(error.code === "ENOENT" ? `${file} is not on PATH` : (stderr || stdout || error.message).trim().split("\n")[0])) : done(stdout));
 });
 
@@ -55,7 +66,7 @@ const check = async (what, body) => {
   }
 };
 
-const { workflow, base, goal } = options();
+const { workflow, base, goal, program, issue } = options();
 const alone = workflow === "review-loop";
 // T3 knows a project by its main checkout. A loop works in this one.
 const [main, here] = await worktreesIn(process.cwd())
@@ -65,12 +76,12 @@ const [main, here] = await worktreesIn(process.cwd())
     process.exit(1);
   });
 const project = alone ? here : main;
-let identity;
+let settings;
 
 await check("settings", async () => {
-  const { roles, instances, commands } = await loadSettings();
-  ({ identity } = commands);
-  await checkInstances(instances, Object.values(roles));
+  settings = await loadSettings();
+  const { roles, instances } = settings;
+  await checkInstances(instances, Object.fromEntries(ROLES_OF[workflow].map((role) => [role, roles[role]])));
   const file = settingsPath().replace(homedir(), "~");
   const source = existsSync(settingsPath()) ? file : `the defaults, without a file at ${file}`;
   return `${source}, coder ${roles.coder.model} on ${instances[roles.coder.client]}, reviewer ${roles.reviewer.model} on ${instances[roles.reviewer.client]}`;
@@ -86,36 +97,68 @@ const onGitHub = (what, body) => check(what, async () => {
   }
 });
 
-await check("programs", async () => (await checkPrograms({ github: workflow === "program", identity })).join(", "));
+const programsFor = async (github) => (await checkPrograms({ github, identity: settings?.commands.identity })).join(", ");
+if (await check("programs", () => programsFor(workflow === "program")) && workflow === "epic")
+  await onGitHub("programs for an issue", () => programsFor(true));
 
-const projects = { [PLATFORM]: project };
-if (!alone)
-  await check("repositories", async () => {
+// The repositories by name: the path, what a run starts from as Git resolves it there (`base`), and `why`, where a program
+// that goes on has it from.
+let projects = { [PLATFORM]: { path: project, base: base ?? "HEAD" } };
+const membersOf = () => Object.keys(projects).filter((name) => name !== PLATFORM);
+const route = () => `${membersOf().length ? "an epic" : "a review loop"} builds each milestone`;
+let known = true; // whether the map, or the history of the program, could be read
+if (program !== undefined)
+  known = await check("program", async () => {
+    const branch = `program/${program}`;
+    const found = await goesOnFrom(project, program, { base, goal, issue });
+    const whyOf = (name, { base: head, local, tip }) => {
+      if (!local && !tip) return found.records[name] ? `the recorded start, without a branch ${branch} yet` : "new to the program";
+      if (head !== local) return `${branch} on origin, which ${local ? "is ahead of" : "is missing in"} this clone`;
+      return `${branch} in this clone${tip === local ? "" : tip ? ", ahead of origin" : ", not on origin"}`;
+    };
+    projects = Object.fromEntries(Object.entries(found.projects).map(([name, source]) => [name, { ...source, why: whyOf(name, source) }]));
+    const recorded = Object.keys(found.records);
+    return [
+      `${found.issue} goes on, and ${route()}`,
+      ...(recorded.length ? [`note program: the starting records of ${recorded.join(", ")} are as GitHub shows them, not proven. ` +
+        "The run takes those that this T3 server wrote or the key of commands.identity signed"] : []),
+    ];
+  });
+else if (!alone)
+  known = await check("repositories", async () => {
     const { members } = await membersAt(project, base, { required: workflow === "epic" });
-    for (const [name, { path }] of Object.entries(members)) projects[name] = path;
-    const names = Object.keys(members);
-    if (!names.length) return "only this one, so a review loop builds each milestone";
-    const lines = [`${names.join(", ")} in local copies`];
-    if (!(await git(project, ["ls-tree", "-r", "--name-only", await commitOf(project, base), "--", OVERVIEW])).trim())
-      lines.push(`note repositories: ${OVERVIEW} holds no page, so the sessions that plan know the repositories by name alone`);
-    return lines;
+    for (const [name, { path }] of Object.entries(members)) projects[name] = { path, base: base ?? "HEAD" };
+    return membersOf().length ? `${membersOf().join(", ")} in local copies` : `only this one, so ${route()}`;
   });
+if (known && membersOf().length)
+  await check("overview", async () =>
+    (await git(project, ["ls-tree", "-r", "--name-only", await commitOf(project, projects[PLATFORM].base), "--", OVERVIEW])).trim()
+      ? OVERVIEW : `note overview: ${OVERVIEW} holds no page, so the sessions that plan know the repositories by name alone`);
 
-for (const [name, path] of Object.entries(projects)) {
+// `use(folder, commit)` with the files a run finds in a repository. A loop works in the checkout as it is.
+const filesAt = async ({ path, base: from }, use) => {
+  const commit = await commitOf(path, alone ? "HEAD" : from);
+  return alone ? use(path, commit) : atCommit(path, commit, (folder) => use(folder, commit));
+};
+// A program whose history is unknown has no commits to look at.
+for (const [name, source] of Object.entries(known || program === undefined ? projects : {})) {
+  const { path } = source;
   await check(`${name} commit`, async () => {
-    const head = await commitOf(path, base);
-    const { dirty } = stateOf(await git(path, TREE_STATUS), path);
-    const lines = [`${head} in ${path}`];
-    if (dirty) lines.push(`note ${name}: ${dirty} uncommitted paths stay out of the run` + (alone ? ". A loop in this checkout refuses to start until they are committed or stashed" : ""));
+    const lines = [`${await commitOf(path, source.base)} in ${path}${source.why ? `: ${source.why}` : ""}`];
+    const { dirty } = await stateIn(path);
+    if (dirty && !alone) lines.push(`note ${name}: ${dirty} uncommitted paths stay out of the run`);
     return lines;
   });
-  await check(`${name} CI`, async () => {
-    const commit = await commitOf(path, base);
-    const { ci, test } = await budgetsIn(path);
+  if (alone) await check(`${name} checkout`, async () => `clean, on ${await loopBranchIn(main, path, source.base)}`);
+  await check(`${name} CI`, () => filesAt(source, async (folder, commit) => {
+    const { ci, test } = await budgetsIn(folder);
     return `\`${await gateIn(path, commit)}\` within ${ci} seconds, one test within ${test}`;
-  });
+  }));
   await check(`${name} author`, () => authorIn(path));
-  if (!alone) await onGitHub(`${name} push`, async () => { await checkPush(path); return "its origin lets Git push"; });
+  if (!alone) await onGitHub(`${name} push`, async () => {
+    await checkPush(path);
+    return "a dry run reaches its origin with your credentials and passes the local hooks. Branch protection and hooks on the server show only at a real push";
+  });
   await check(`${name} in T3`, async () => {
     const registered = name === PLATFORM ? main : path;
     await run("t3", ["thread", "list", "--project", registered, "--json"], path).catch((error) => {
@@ -123,43 +166,43 @@ for (const [name, path] of Object.entries(projects)) {
     });
     return "registered";
   });
-  if (name !== PLATFORM)
-    await check(`${name} laws`, async () => {
-      await checkPresets(path, ["coder"]);
-      return await connectedTo(path, await commitOf(path, base), project) ? "connected to the platform"
-        : `note ${name}: .engineering-principles.toml names no platform and platformPath, so its sessions do not get the shared laws`;
-    });
+  if (settings) await check(`${name} laws`, () => filesAt(source, async (folder, commit) => {
+    const member = name !== PLATFORM;
+    const { said, note } = await presetsIn(folder, sessionsIn(settings, presetOf, { workflow, member, alone: known && !membersOf().length }));
+    const lines = [said, note && `note ${name} laws: ${note}`];
+    if (said && member && !await connectedTo(path, commit, project))
+      lines.push(`note ${name}: .engineering-principles.toml names no platform and platformPath, so its sessions do not get the shared laws`);
+    return lines.filter(Boolean);
+  }));
 }
-await check("laws", async () => {
-  const said = await checkPresets(project, ["coder", "utility"]);
-  return said === NOT_INSTALLED ? `note laws: ${said}` : said;
-});
+if (settings) await check("reviewers", () => checkReaders(settings, { workflow, alone: known && !membersOf().length }, project));
+else console.log("note laws: not checked, and neither are the reviewers, since the settings do not say which clients the sessions use");
 
-if (workflow === "program") {
+if (workflow === "program" && known) {
   await check("plan", async () => {
-    const commit = await commitOf(project, base);
+    const commit = await commitOf(project, projects[PLATFORM].base);
     await checkRoadmap(project, commit, goal);
     if (goal === undefined) return "the goal is a text";
     const found = await goalFile(project, goal, commit);
+    // A program removes this file with its last commit, once the goal is reached.
+    if (!found && program !== undefined && goal === PRD) return `${PRD} is gone at ${commit}, as after a goal that was reached`;
     if (!found?.text?.trim()) throw new Error(`${goal} is no file with text at ${commit}. Commit the goal first`);
     return `the goal is ${found.file}`;
   });
-  await check("stand", async () => (await scriptsIn(project, await commitOf(project, base))).some(({ name }) => name === "stack-up")
+  await check("stand", async () => (await scriptsIn(project, await commitOf(project, projects[PLATFORM].base))).some(({ name }) => name === "stack-up")
     ? "stack-up and stack-down" : "note stand: t3.json has no stack-up, so a milestone that asks for QA or end-to-end tests counts as not checked until one adds it");
 }
 if (!alone) {
+  // A run works with the repository of its origin on GitHub, whichever `gh` would choose in this folder.
+  const github = async (...args) => run("gh", args, project, { ...process.env, GH_REPO: await ghRepoOf(project) });
   await onGitHub("GitHub", async () => {
-    const { nameWithOwner, viewerPermission } = JSON.parse(await run("gh", ["repo", "view", "--json", "nameWithOwner,viewerPermission"], project));
+    const { nameWithOwner, viewerPermission } = JSON.parse(await github("repo", "view", await ghRepoOf(project), "--json", "nameWithOwner,viewerPermission"));
     if (!["ADMIN", "MAINTAIN", "WRITE"].includes(viewerPermission)) throw new Error(`gh may not write to ${nameWithOwner}`);
-    const origin = nameOf(await git(project, ["remote", "get-url", "origin"]));
-    const lines = [`${nameWithOwner}, where gh may write`];
-    if (origin.toLowerCase() !== nameWithOwner.toLowerCase())
-      lines.push(`note GitHub: the run pushes to ${origin}, its origin, and opens pull requests in ${nameWithOwner}. Choose the repository of gh with: gh repo set-default`);
-    return lines;
+    return `${nameWithOwner}, where gh may write`;
   });
   await onGitHub("trusted users", async () => {
     // From the default branch on GitHub, as a run reads it.
-    const remote = await run("gh", ["api", "-H", "Accept: application/vnd.github.raw+json", `repos/{owner}/{repo}/contents/engineering/${LIST}`], project)
+    const remote = await github("api", "-H", "Accept: application/vnd.github.raw+json", `repos/{owner}/{repo}/contents/engineering/${LIST}`)
       .catch((error) => { if (!error.message.includes("HTTP 404")) throw error; });
     const names = remote === undefined ? await personalNames() : namesIn(remote, `engineering/${LIST}`);
     const where = remote === undefined ? "your own list" : `engineering/${LIST}`;

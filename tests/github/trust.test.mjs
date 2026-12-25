@@ -7,8 +7,8 @@ import { fakeGitHub } from "../support/github.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands } from "../support/runtime.mjs";
 
-const { trustedIn, wroteAlone } = await import("../../workflows/src/github/trust.mjs");
-const { readRequest, untrusted } = await import("../../workflows/src/github/issues.mjs");
+const { strangerIn, trustedIn } = await import("../../workflows/src/github/trust.mjs");
+const { readIssue, readRequest, untrusted } = await import("../../workflows/src/github/issues.mjs");
 const { dir, cleanup } = sandbox("trust");
 after(cleanup);
 
@@ -26,8 +26,8 @@ const lists = async (project, personal, repository) => {
     asked = { cwd, line: args.join(" ") };
     return { data: { repository: repository === undefined ? { object: project === null ? null : { text: project, isTruncated: false } } : repository } };
   };
-  const trusted = await trustedIn("/repo").run();
-  assert.equal(asked.cwd, "/repo");
+  const trusted = await trustedIn("/o/shop").run();
+  assert.equal(asked.cwd, "/o/shop");
   assert.match(asked.line, /"HEAD:engineering\/trusted-users\.toml"/); // the default branch: a pull request cannot add its author
   return (...logins) => logins.filter(trusted);
 };
@@ -52,41 +52,51 @@ test("without either list nobody is trusted", async () => {
 test("a list that cannot be read as one is an error, never an empty list", async () => {
   for (const [bad, message] of [['github = ["owner"', /does not parse/], ['github = "owner"', /must be a list of usernames/], ['github = ["owner", 7]', /must be a list of usernames/],
     ['GitHub = ["owner"]', /unknown key GitHub\. The only key is github/]]) {
-    await assert.rejects(lists(bad), (error) => message.test(error.message) && error.message.includes("engineering/trusted-users.toml of /repo"));
+    await assert.rejects(lists(bad), (error) => message.test(error.message) && error.message.includes("engineering/trusted-users.toml of /o/shop"));
     await assert.rejects(lists(null, bad), (error) => message.test(error.message) && error.message.includes(folder));
   }
   await assert.rejects(lists(null, undefined, { object: { text: 'github = ["owner"]', isTruncated: true } }), /too long/);
   await assert.rejects(lists(null, 'github = ["owner"]', null), /shows no repository/);
 });
 
-test("a text counts as its author's only while nobody else edited it", () => {
+test("a text counts only while trusted people alone wrote it, whoever edited it last, and GitHub shows its whole history", () => {
   const trusted = (login) => login === "owner" || login === "friend";
-  const [owner, friend, stranger] = ["owner", "friend", "stranger"].map((login) => ({ login }));
-  for (const [text, expected] of [
-    [{ author: owner, editor: null, lastEditedAt: null }, true],
-    [{ author: owner, editor: owner, lastEditedAt: "now" }, true],
-    [{ author: owner, editor: friend, lastEditedAt: "now" }, true],
-    [{ author: owner, editor: stranger, lastEditedAt: "now" }, false],
-    [{ author: owner, editor: null, lastEditedAt: "now" }, false],
-    [{ author: stranger, editor: owner, lastEditedAt: "now" }, false],
-    [{ author: null, editor: null, lastEditedAt: null }, false],
-  ]) assert.equal(!!wroteAlone(trusted, text), expected, JSON.stringify(text));
+  const of = (login) => login && { login };
+  const text = (author, editors, { more = false, edits = editors.map((login) => ({ editor: of(login) })) } = {}) => ({
+    author: of(author), lastEditedAt: editors.length ? "now" : null, editor: of(editors.at(-1)) ?? null, userContentEdits: { nodes: edits, pageInfo: { hasNextPage: more } },
+  });
+  for (const [what, expected] of [
+    [text("owner", []), null],
+    [text("owner", ["owner", "friend", "owner"]), null],
+    [text("owner", ["owner", "stranger"]), "stranger"],
+    [text("owner", ["owner", "stranger", "owner"]), "stranger"], // the owner corrected a comma around the stranger's sentence
+    [text("stranger", ["owner"]), "stranger"],
+    [text(null, []), "somebody GitHub does not name"],
+    [text("owner", ["owner", null, "owner"]), "somebody GitHub does not name"],
+    [text("owner", ["owner"], { more: true }), "somebody GitHub does not name"],
+    [text("owner", ["owner"], { edits: [] }), "somebody GitHub does not name"],
+    [{ ...text("owner", ["owner"]), userContentEdits: null }, "somebody GitHub does not name"],
+  ]) assert.equal(strangerIn(trusted, what), expected, JSON.stringify(what));
 });
 
-test("an issue is a request only while trusted people wrote its title and its text; otherwise it names whose text it holds and gives none of it", async () => {
+test("an issue is a request only while trusted people wrote all of its title and its text; otherwise it names whose text it holds and gives none of it", async () => {
   const hub = fakeGitHub("https://github.com/o/shop");
   const url = `${hub.url}/issues/1`;
   const text = { title: "Export", body: "As a CSV file" };
-  const request = (fields) => (hub.issue(url, { ...text, ...fields }), readRequest("/repo", url).run());
+  const request = (fields) => (hub.issue(url, { ...text, ...fields }), readRequest("/o/shop", url).run());
   assert.deepEqual(await request({}), { url, text: "Export\n\nAs a CSV file", by: "owner" });
   assert.equal((await request({ body: "" })).text, "Export");
-  assert.equal((await request({ lastEditedAt: "now", editor: { login: "Owner" }, renamedBy: "owner" })).text, "Export\n\nAs a CSV file");
+  assert.equal((await request({ lastEditedAt: "now", edits: ["Owner", "owner"], renames: ["owner"] })).text, "Export\n\nAs a CSV file");
+  const nobody = "somebody GitHub does not name";
   for (const [fields, by] of [
     [{ author: { login: "stranger" } }, "stranger"],
-    [{ author: null }, "a deleted account"],
-    [{ lastEditedAt: "now", editor: { login: "stranger" } }, "stranger"],
-    [{ lastEditedAt: "now", editor: null }, "a deleted account"],
-    [{ renamedBy: "stranger" }, "stranger"],
+    [{ author: null }, nobody],
+    [{ lastEditedAt: "now", edits: ["stranger"] }, "stranger"],
+    [{ lastEditedAt: "now", edits: ["stranger", "owner"] }, "stranger"],
+    [{ lastEditedAt: "now", edits: [null, "owner"] }, nobody],
+    [{ lastEditedAt: "now", edits: ["owner"], cut: true }, nobody],
+    [{ renames: ["stranger"] }, "stranger"],
+    [{ renames: ["stranger", "owner"] }, "stranger"],
   ]) {
     const read = await request(fields);
     assert.deepEqual(read, { url, text: null, by });
@@ -94,7 +104,20 @@ test("an issue is a request only while trusted people wrote its title and its te
   }
 });
 
+test("the list, the issue and every call belong to the repository of the checkout's origin, whatever gh would choose", async () => {
+  const hub = fakeGitHub("https://github.com/o/shop");
+  const asked = [];
+  hub.on = (args, go, { env }) => (asked.push(env.GH_REPO), go());
+  const url = `${hub.url}/issues/1`;
+  await readRequest("/o/shop", url).run();
+  assert.deepEqual(new Set(asked), new Set(["o/shop"]));
+  asked.length = 0;
+  for (const other of ["https://github.com/o/api/issues/1", "https://github.com/o/shop-two/issues/1", "https://github.com/o/shop/pull/1", "1"])
+    for (const read of [readRequest, readIssue]) await assert.rejects(read("/o/shop", other).run(), /is no issue of o\/shop, the origin of \/o\/shop/);
+  assert.ok(!hub.calls.some((line) => line.includes("url=") && !line.includes(url)), "another repository's issue was read");
+});
+
 test("an address that is no issue is an error", async () => {
   commands.gh = (args) => ({ data: args.join(" ").includes("trusted-users.toml") ? { repository: { object: null } } : { resource: null } });
-  await assert.rejects(readRequest("/repo", "https://github.com/o/shop/pull/2").run(), /No issue at/);
+  await assert.rejects(readRequest("/o/shop", "https://github.com/o/shop/issues/2").run(), /No issue at/);
 });

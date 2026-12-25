@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
-  at, did, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL,
+  at, did, loseStore, made, on, removeFiles, replies, root, run, save, scene, signedMade, stage, startedWith, URL,
 } from "../support/commands.mjs";
 import { commands, fakeStep, records } from "../support/runtime.mjs";
 
@@ -44,7 +44,7 @@ test("a program saves its input once, with nothing of the run itself or in plain
   assert.deepEqual(records.get(`inputs/program/${id}/${id}ee ${URL}`), owner);
   stage.issue.comments.nodes.push(made(body));
   assert.deepEqual(await begin("bb", { program: id, milestones: 2, chain: { first: `${id}ee`, milestone: 7, report: "old" } }), []);
-  loseStore();
+  await loseStore();
   for (const go of ["/t3 resume", "/t3 Continue"]) {
     await on(go);
     assert.deepEqual(startedWith(), { ...again, ...owner });
@@ -57,7 +57,7 @@ test("without an identity T3's store alone keeps the input: a resume restores it
   assert.doesNotMatch(stage.issue.comments.nodes[0].body, /<!-- input /);
   await on("/t3 resume");
   assert.deepEqual(startedWith(), { ...again, ...owner });
-  loseStore();
+  await loseStore();
   await refused("/t3 resume", /has no settings of the program `a1b2c3d4`.*no sealed copy/);
 });
 
@@ -70,19 +70,24 @@ test("a sealed copy opens only with the identity of the settings", async () => {
 
 test("only a sealed input the run itself wrote, unedited and for that run, is restored", async () => {
   await ended(sealed);
-  loseStore();
+  await loseStore();
   const { nodes } = stage.issue.comments;
   const [saved] = nodes.splice(0);
-  nodes.push(made(`<!-- t3 program ${id} started aa -->`), made(saved.body, false));
+  nodes.push(await signedMade(`<!-- t3 program ${id} started aa -->`), made(saved.body, false));
   await refused("/t3 resume", /no settings/);
   nodes.push({ ...saved, lastEditedAt: "now" });
   await refused("/t3 resume", /no settings/);
-  nodes.push(made(saved.body.replace(/<!-- input [^ ]+ -->/, "<!-- input YmFk -->")));
+  // The account wrote it, and the public half of the key is enough to seal a text. Only the signature tells it.
+  const broken = saved.body.replace(/<!-- input [^ ]+ -->/, "<!-- input YmFk -->");
+  nodes.push(made(broken));
+  await refused("/t3 resume", /no settings/);
+  nodes.push(await signedMade(broken.replace(/^<!-- proof .+\n/, "")));
   await refused("/t3 resume", /Cannot restore/);
-  nodes.push(saved, made(`<!-- t3 program ${id} m7 report -->`), made(`<!-- input fake -->\n\n<!-- t3 program ${id} input dead -->`, false));
+  nodes.splice(1);
+  nodes.push(saved, await signedMade(`<!-- t3 program ${id} m7 report -->`), made(`<!-- input fake -->\n\n<!-- t3 program ${id} input dead -->`, false));
   await on("/t3 resume");
   assert.deepEqual(startedWith(), { ...again, ...owner });
-  nodes.push(made(saved.body.replace("input aa -->", "input bb -->")));
+  nodes.push(await signedMade(saved.body.replace(/^<!-- proof .+\n/, "").replace("input aa -->", "input bb -->")));
   await refused("/t3 resume", /Cannot restore/);
 });
 
@@ -153,7 +158,7 @@ test("a sealed input too large by its UTF-8 bytes, its JSON escaping or the over
     commands.sealed = 0;
     await assert.rejects(seal(huge), /stopped: .*shorter/);
     await assert.rejects(seal('"'.repeat(24_000)), /stopped: .*shorter/);
-    await assert.rejects(seal("private"), /failed for sealed input.*commands\.identity/);
+    await assert.rejects(seal("private"), /age cannot use the SSH key commands\.identity names/);
     commands.sealed = 45_000;
     await assert.rejects(seal("private"), /stopped: .*shorter/);
     assert.equal(told.length, 3);

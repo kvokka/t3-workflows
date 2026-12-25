@@ -6,11 +6,12 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const NETWORK = ["ls-remote", "fetch"];
+const CHECKOUT = ["worktree", "reset"];
 // `absent`: the exit code that means there is no such thing, answered with null.
 export const git = async (cwd, args, absent) => {
   try {
-    // A transfer over the network gets more time than a local read.
-    const timeout = NETWORK.includes(args[0]) ? 600_000 : 60_000;
+    // A transfer over the network and a checkout get more time than a local read.
+    const timeout = [...NETWORK, ...CHECKOUT].includes(args[0]) ? 600_000 : 60_000;
     return (await run("git", args, { cwd, timeout, maxBuffer: 64 << 20 })).stdout;
   } catch (cause) {
     if (absent && cause.code === absent) return null;

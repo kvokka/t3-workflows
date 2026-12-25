@@ -45,7 +45,7 @@ const platformHead = (stored) => stored.repos.find((r) => r.repo === PLATFORM)?.
 // `{ runId, passed, said }`, and the build's result with the platform at the commit the loop left.
 const loopOf = (c, stored, name, work, about) =>
   Effect.gen(function* () {
-    const { input: { project, thread }, run, settings, m, ticket, setup } = c;
+    const { input: { project, thread }, run, m, ticket, setup } = c;
     const worktree = setup.places[PLATFORM];
     const base = platformHead(stored);
     yield* title(`${m} · ${about} · ${c.milestone.title}`);
@@ -57,7 +57,7 @@ const loopOf = (c, stored, name, work, about) =>
       LOOP,
       `${run.id}/${name}`,
       {
-        project, worktree, base, ...loopLimits(c.input), ...work, issue: ticket, settings, ...(thread && { thread }),
+        project, worktree, base, ...loopLimits(c.input), ...work, issue: ticket, ...(thread && { thread }),
         parent: { branch: stored.branch, ...(refs && { refs }), ...(!c.milestone.fresh && setup.left && { begun: begunFor(setup.left, [PLATFORM]) }) },
       },
     );

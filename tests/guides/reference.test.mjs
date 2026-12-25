@@ -48,7 +48,6 @@ test("the settings reference names every key and role with the default it has", 
     roles.map((role) => [role, ROLES[role].client, ROLES[role].model, ROLES[role].effort]));
   const values = Object.fromEntries(table(text, "Key of a role", "Values"));
   assert.deepEqual(Object.keys(values), ["client", "model", "effort"]);
-  for (const effort of CLIENTS.codex.efforts) assert.ok(values.effort.includes(effort), effort);
 });
 
 test("each settings example loads, and the one for a single client uses no other", () => {

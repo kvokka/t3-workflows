@@ -16,8 +16,8 @@ const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
 const { repo, cleanup } = sandbox("findings");
 after(cleanup);
 const [platform, web] = ["platform", "web"].map((name) => repo(name));
-const heads = { platform: git(platform, "rev-parse", "HEAD") };
-fakeGitHub("https://github.com/o/shop"); // a question of the program's architect is also written on its issue
+const heads = Object.fromEntries(Object.entries({ platform, web }).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
+fakeGitHub("https://github.com/o/platform"); // a question of the program's architect is also written on its issue
 const epicPrompts = await readPrompts("epic", ["architect", "plan-review", "scout"], "French").run();
 const programPrompts = await readPrompts("program", ["milestone", "by-loop", "plan-review", "stand"], "French").run();
 const settings = await settingsOf({}, { id: "findings-test" }).run();
@@ -80,8 +80,8 @@ const epic = async (results, input = {}, choices = []) => {
   };
   const ctx = {
     input: { project: platform, ...input }, run: { id: "r" }, settings, refs: {}, branch: "main", headline: "h", prompts: epicPrompts,
-    places: { platform: { path: platform, base: heads.platform }, web: { path: web } },
-    repos: { platform: { path: platform, base: heads.platform }, web: { path: web, base: "start", repository: "o/web" } },
+    places: { platform: { path: platform, base: heads.platform }, web: { path: web, base: heads.web } },
+    repos: { platform: { path: platform, base: heads.platform }, web: { path: web, base: heads.web, repository: "o/web" } },
     names: ["web"], about: () => "", inRepo: () => ({}), worktrees: () => Effect.void, owner, log: [],
   };
   const result = await planOf(ctx).run();
@@ -95,8 +95,8 @@ const milestone = (results, input = {}, choices = []) => {
   const asking = (name, question, details) => respond(question, choices, details);
   return architect({
     input: { project: platform, goal: "g", autoMerge: false, ...input }, run: { id: "findings-test" }, settings, n: 1, headline: "h",
-    branch: "main", issue: "https://github.com/o/shop/issues/1", prompts: programPrompts,
-    setup: { loop: true, repos: {}, places: { platform }, planning: heads, bases: heads, worktree: platform },
+    branch: "main", issue: "https://github.com/o/platform/issues/1", prompts: programPrompts,
+    setup: { loop: true, repos: {}, places: { platform }, planning: { platform: heads.platform }, bases: heads, worktree: platform },
     where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };
@@ -105,19 +105,19 @@ const milestone = (results, input = {}, choices = []) => {
 const checkPlanningBriefs = (name) => {
   const { brief, returns } = calls[name];
   const { brief: review } = calls[`${name}-review-1`];
-  assert.match(brief, /State the decision in one sentence.*recommend one.*link the page that grants it and give the steps/s);
-  assert.match(brief, /proposed new obligations.*spending with its cost.*in `decisions`/s);
+  assert.match(brief, /State the decision in one sentence.*recommend one.*link\s+the page that grants it and give the steps/s);
+  assert.match(brief, /proposed new obligations.*spending with its cost.*in\s+`decisions`/s);
   assert.match(brief, /`decisions`, in French/);
   assert.doesNotMatch(brief, /`replies`/);
   assert.ok(!("replies" in returns.fields));
   assert.ok("replies" in calls[name.replace("-1", "-2")].returns.fields);
   for (const text of [brief, review]) {
-    assert.match(text, /12,000 changed lines.*tests included.*generated files/);
+    assert.match(text, /12,000 changed lines.*tests included.*generated files/s);
     assert.match(text, /background work.*10 minutes of silence/s);
   }
   assertReviewBrief(review);
   assert.match(review, /expense\s+that\s+nobody\s+asked\s+for/);
-  assert.doesNotMatch(review, /spending with its cost|link the page|French/);
+  assert.doesNotMatch(review, /spending with its cost|link\s+the page|French/);
 };
 
 test("an ambiguous plan goes back to the same architect before review or any work starts", async () => {
@@ -216,7 +216,7 @@ test("a milestone that is no work plan, or whose only reviewer gives nothing, en
   assert.match(asked[0], /milestone-1-review-1\/stuck-1.*timeout/s);
   assert.deepEqual(calls["milestone-1"].model, { instanceId: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] });
   assert.deepEqual(calls["milestone-1-review-1"].model, claude("opus"));
-  assert.deepEqual(await milestone({ "milestone-1": done(first) }, { planReviewers: [] }), { ...first, heads });
+  assert.deepEqual(await milestone({ "milestone-1": done(first) }, { planReviewers: [] }), { ...first, heads: { platform: heads.platform } });
 });
 
 test("a milestone with one review of several needs no retry: its task carries the findings, its note the missing reviewer", async () => {

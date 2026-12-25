@@ -76,7 +76,8 @@ T3.step = fakeStep((name, options, body) => {
   if (name in steps) return Effect.succeed(steps[name]);
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
-  if (name.endsWith("/checkout")) return Effect.succeed(null);
+  if (/\/(?:checkout|copy-gone)$/.test(name)) return Effect.succeed(null);
+  if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
@@ -129,6 +130,7 @@ commands.on = (file, args, opts) => {
 };
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { Kept, keptKey } = await import("../../workflows/src/loop/continue.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const saved = T3.store.entry(keptKey("loop-test"), Kept);
 const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git") };
 const run = (agents, results = {}, input = {}) => {
@@ -145,6 +147,7 @@ const run = (agents, results = {}, input = {}) => {
     "end-tree": clean,
     ...results,
   };
+  if (input.parent) records.set(`run-settings/${input.parent.run}`, settingsFrom("", "settings.toml"));
   return loop.body({ project, task: "paint it", ...input }, { id: "loop-test" }).run()
     .catch((cause) => cause instanceof Stopped ? cause.reason : Promise.reject(cause));
 };

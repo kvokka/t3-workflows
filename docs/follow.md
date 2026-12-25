@@ -109,8 +109,8 @@ To leave a question unanswered, withdraw it: `t3 workflow withdraw --run <run> -
 
 | Question | Its name | After you withdraw it |
 | --- | --- | --- |
-| The coder of a loop needs a decision | `owner-coder-<round>` | The next coder decides and reports the choice |
-| An architect needs a decision | `owner-<n>` in an epic, `owner-milestone-<n>` in a program | The architect decides and reports the choice |
+| The coder of a loop needs a decision | `owner-coder-<round>` | The next coder decides and reports the choice. One that a rule reserves for you stays undone |
+| An architect needs a decision | `owner-<n>` in an epic, `owner-milestone-<n>` in a program | The architect decides and reports the choice. One that a rule reserves for you stays undone |
 | A plan needs approval, or the architect and the reviewers disagree | `owner-<n>` in an epic, `owner-plan-<n>` in a program | The run builds the plan |
 | Loops of an epic failed | `owner-<n>` | The epic goes on with the work so far |
 | A milestone waits for your decision | `owner-merge-<n>` | The program ends without the merge |

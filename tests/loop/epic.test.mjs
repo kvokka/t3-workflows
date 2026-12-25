@@ -22,8 +22,8 @@ test("every new session names its preset and the revisions its parent chose, and
   await run({ "coder-1": { ...blocked, question: " ", requests: [] }, "coder-1-again": { ...handoffDone, process }, "reviewer-1": pass },
     {}, { parent: { ...parent, refs } });
   assert.deepEqual(calls, ["coder-1", "coder-1-again", "ci-1", "reviewer-1", "summary"]);
-  for (const [name, preset] of [["coder-1", "coder"], ["reviewer-1", "coder"], ["summary", "utility"]])
-    assert.ok(briefs[name].startsWith(`[EP: ${preset}]\n[EP refs: ${refs}]\n# `), name);
+  for (const [name, preset, starts] of [["coder-1", "coder", "# "], ["reviewer-1", "coder", "You work in a copy"], ["summary", "utility", "# "]])
+    assert.ok(briefs[name].startsWith(`[EP: ${preset}]\n[EP refs: ${refs}]\n${starts}`), name);
   assert.match(briefs["coder-1-again"], /^Do not redo the work/);
   await run(simple, {}, child);
   assert.match(briefs["coder-1"], /^\[EP: coder\]\n# /);

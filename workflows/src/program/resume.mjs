@@ -109,7 +109,7 @@ export const Resume = S.Struct({
 });
 export const resumeOf = (id, branch, project, base, issue, ended, self, { start, goal, identity } = {}) =>
   Effect.gen(function* () {
-    const { repos, projects, bodies } = yield* sourcesOf(project, branch, issue, base, { start, goal });
+    const { repos, projects, bodies } = yield* sourcesOf(project, branch, issue, base, { start, goal, identity });
     const heads = Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head]));
     const writes = Object.values(projects).filter(({ base: head, local, tip }) => head === tip && local !== tip);
     if (writes.length) yield* tryPromise(() => checkGates(projects));
@@ -141,7 +141,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
 
     // T3 has no continuation of a workflow run, so the position of the run that was cancelled cannot be taken up.
     // The milestone is planned again, and the work that run began is handed to the new plan.
-    const said = yield* ownComments(project, ticket);
+    const said = yield* ownComments(project, ticket, identity);
     // Its builds: the runs T3 knows, then those it does not, by the epics that wrote on the milestone's issue and the
     // branches a review loop gets.
     const known = attempts.filter((r) => attemptOf(r.key).n === n);
@@ -170,7 +170,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
       report:
         `Milestone ${n} did not end, and this run plans it again, under its number and on its issue ${ticket}: ${how}.` +
         (ended.length ? `\nThis run ended what could not go on:\n${bullets(ended)}` : "") +
-        `\n${recordsIn(yield* ownRecords(project, [ticket], self))}` +
+        `\n${recordsIn(yield* ownRecords(project, [ticket], self, identity))}` +
         `\nPublication may have stopped partway. Check each ${branch} for work already included.` +
         (epic ? `\n\n## The summary of its ${by}\n\n${epic.summary ?? ""}` : "") +
         // The milestone before this one, as the first attempt was told of it.

@@ -98,7 +98,7 @@ test("after a lost reply to the close the next run closes nothing twice, and che
   await assert.rejects(retry(), /Incomplete milestone history/);
   state(milestone, "CLOSED", "COMPLETED");
   const other = closureMark("aaaa", "m1", "merge", false, [{ repo: "platform", head: git(project, "rev-parse", "main") }], null);
-  milestone.comments.push({ viewerDidAuthor: true, body: other });
+  made.hub.comment(milestone.url, other);
   await assert.rejects(retry(), /Milestone history changed/);
   assert.ok(pulls[0].isDraft);
   milestone.comments.pop();

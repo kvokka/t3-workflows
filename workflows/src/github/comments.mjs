@@ -1,23 +1,27 @@
 // Comments on an issue: what trusted people wrote and no run has read, and what a run writes itself.
-import { exec } from "../engine/exec.mjs";
 import { inputFile } from "../engine/files.mjs";
-import { gh, json, marked } from "./gh.mjs";
+import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
 import { markerLine, unmarked } from "./markers.mjs";
-import { trustedIn, wroteAlone } from "./trust.mjs";
+import { digestOf, proven, vouchedFor } from "./proof.mjs";
+import { HISTORY, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
 
-// The comments on `issue` that our own login wrote, oldest first: anyone may write a marker.
-const own = (cwd, issue) =>
-  Effect.map(issueComments(cwd, issue, OWN), (r) => r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt));
-export const ownComments = (cwd, issue) => Effect.map(own(cwd, issue), (comments) => comments.map((c) => c.body));
+// The comments on `issue` that a run wrote, oldest first. `identity`: `proven` in proof.mjs.
+const own = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, OWN), (r) => proven(issue, r.comments.nodes, identity));
+// `known`: the first page of the comments, where the caller has it already.
+export const ownComments = (cwd, issue, identity, known) => Effect.map(
+  known && !known.pageInfo.hasNextPage ? proven(issue, known.nodes, identity) : own(cwd, issue, identity), (comments) => comments.map((c) => c.body));
+// What the account of the workflows says on `issue` under a marker, proven or not: for telling, never for acting on it.
+export const claimedComments = (cwd, issue) => Effect.map(issueComments(cwd, issue, OWN), (r) =>
+  r.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body)).map((c) => c.body));
 // What the workflows wrote on `issues`, as a file for a session of the run `runId`. The session gets this file because
 // it must not read the issues: anyone can write there.
-export const ownRecords = (cwd, issues, runId) =>
+export const ownRecords = (cwd, issues, runId, identity) =>
   Effect.gen(function* () {
     const parts = [];
     for (const issue of issues) {
-      const bodies = (yield* ownComments(cwd, issue)).filter(markerLine);
+      const bodies = (yield* ownComments(cwd, issue, identity)).filter(markerLine);
       parts.push(`# ${issue}`, ...bodies.map(unmarked));
     }
     return yield* inputFile(runId, parts.join("\n\n") + "\n");
@@ -26,13 +30,12 @@ export const ownRecords = (cwd, issues, runId) =>
 // A comment that is for the workflows alone (github-comment.mjs): no agent is given it, known command or not.
 export const isCommand = (body) => /^\s*\/t3(?=\s|$)/i.test(body);
 
-// What trusted people wrote on `issue` and no run has read: a run's own comment carries a marker. A reaction acknowledges
-// the original text, and a receipt identifies an edit. Commands and everyone else's comments are left out, and no agent
-// learns of them.
+// What trusted people wrote on `issue` and no run has read: a run's own comment carries a marker. Commands and everyone
+// else's comments are left out, and no agent learns of them.
 const commentsOf = (fields, issue = "") =>
   `query($url: URI!, $cursor: String) { resource(url: $url) { ... on Issue { ${issue} comments(first: 100, after: $cursor) { nodes { ${fields} } pageInfo { hasNextPage endCursor } } } } }`;
 const OWN = commentsOf("url body viewerDidAuthor lastEditedAt"); // what finding a run's own comment takes
-const COMMENTS = commentsOf("id url body createdAt viewerDidAuthor lastEditedAt author { login } editor { login } reactionGroups { content viewerHasReacted }", "title body viewerDidAuthor");
+const COMMENTS = commentsOf(`id url body createdAt viewerDidAuthor ${HISTORY} reactionGroups { content viewerHasReacted }`, "title body viewerDidAuthor");
 // Read every page in chronological order, including markers older than the newest page.
 export const issueComments = (cwd, issue, query = COMMENTS) =>
   Effect.gen(function* () {
@@ -54,36 +57,41 @@ export const issueComments = (cwd, issue, query = COMMENTS) =>
 export const COMMENT_BATCH = 20;
 export const Said = S.Struct({
   comments: S.Array(S.Struct({
-    id: S.String, lastEditedAt: S.NullOr(S.String), url: S.String, by: S.String,
+    id: S.String, digest: S.String, lastEditedAt: S.NullOr(S.String), url: S.String, by: S.String,
     at: S.String, body: S.String, whole: S.optional(S.String),
   })),
   remaining: S.Number,
 });
-export const revision = ({ id, lastEditedAt }) => lastEditedAt ? `${id}/${lastEditedAt}` : id;
-const receipt = (id) => T3.store.entry(`comment-edits/${id}`, S.String);
+// The exact text of a comment that was read. GitHub gives the time of an edit in seconds, and two edits can share one.
+export const revision = ({ id, digest }) => `${id}/${digest}`;
+const receipt = (id) => T3.store.entry(`comment-reads/${id}`, S.String);
 const eyes = (c) => c.reactionGroups.some((g) => g.content === "EYES" && g.viewerHasReacted);
-export const fresh = (comments, trusted, shown = new Set()) => {
-  const next = comments.filter((c) =>
-    !shown.has(revision(c)) && !(c.viewerDidAuthor && markerLine(c.body)) && !isCommand(c.body) &&
-    wroteAlone(trusted, c) && (c.lastEditedAt || !eyes(c)));
+// `read`: by the id of a comment, the digest a run has acknowledged. `shown`: the revisions this run has given out.
+export const fresh = (comments, trusted, read = new Map(), shown = new Set()) => {
+  const next = comments.map((c) => ({ ...c, digest: digestOf(c.body) })).filter((c) =>
+    !shown.has(revision(c)) && read.get(c.id) !== c.digest && !(c.viewerDidAuthor && markerLine(c.body)) && !isCommand(c.body) &&
+    strangerIn(trusted, c) === null &&
+    // A T3 without the receipt takes the reaction for it. That survives an edit, so an edited comment is read again.
+    (read.has(c.id) || c.lastEditedAt || !eyes(c)));
   const batch = next.slice(0, COMMENT_BATCH);
   return {
     comments: batch.map((c) => ({
-      id: c.id, lastEditedAt: c.lastEditedAt ?? null, url: c.url, by: c.author.login, at: c.createdAt, body: c.body.trim(),
+      id: c.id, digest: c.digest, lastEditedAt: c.lastEditedAt ?? null, url: c.url, by: c.author.login, at: c.createdAt, body: c.body.trim(),
     })),
     remaining: next.length - batch.length,
   };
 };
-// A reaction survives edits. A fresh T3 without the receipt safely re-reads an edited comment.
 export const unread = (cwd, issue, runId, shown) =>
   Effect.gen(function* () {
+    yield* ownUrl(cwd, issue);
     const trusted = yield* trustedIn(cwd);
     const { comments } = yield* issueComments(cwd, issue);
-    const seen = new Set(shown);
-    for (const c of comments.nodes)
-      if (c.lastEditedAt && eyes(c) && Option.getOrNull(yield* receipt(c.id).get) === c.lastEditedAt)
-        seen.add(revision(c));
-    const batch = fresh(comments.nodes, trusted, seen);
+    const read = new Map();
+    for (const { id } of comments.nodes) {
+      const digest = Option.getOrNull(yield* receipt(id).get);
+      if (digest) read.set(id, digest);
+    }
+    const batch = fresh(comments.nodes, trusted, read, shown);
     // Bound journal entries without asking the agent to fetch a potentially different revision.
     for (const message of batch.comments) {
       if (message.body.length <= 4000) continue;
@@ -93,31 +101,31 @@ export const unread = (cwd, issue, runId, shown) =>
     return batch;
   });
 
-const EDITS = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on IssueComment { id lastEditedAt } } }";
+const BODIES = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on IssueComment { id body } } }";
+const same = (node, { id, digest }) => node?.id === id && typeof node.body === "string" && digestOf(node.body) === digest;
 export const acknowledge = (cwd, messages) =>
   Effect.gen(function* () {
-    const latest = [...new Map(messages.map(({ id, lastEditedAt }) => [id, { id, lastEditedAt }])).values()];
+    const latest = [...new Map(messages.map(({ id, digest }) => [id, { id, digest }])).values()];
     let made = 0;
     for (let i = 0; i < latest.length; i += COMMENT_BATCH) {
       const batch = latest.slice(i, i + COMMENT_BATCH);
       const ids = batch.flatMap(({ id }) => ["-f", `ids[]=${id}`]);
-      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${EDITS}`, ...ids);
-      const current = new Set(data.nodes.filter(Boolean).map(revision));
-      made += yield* markRead(cwd, batch.filter((c) => current.has(revision(c))));
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${BODIES}`, ...ids);
+      made += yield* markRead(cwd, batch.filter((c) => data.nodes.some((node) => same(node, c))));
     }
     return made;
   });
 
 // GraphQL can return successful reactions alongside errors, even when gh exits nonzero.
-// Check each alias and the revision GitHub returned before recording its receipt.
+// Check each alias and the text GitHub returned before recording its receipt.
 export const markRead = (cwd, batch) =>
   Effect.gen(function* () {
     if (!batch.length) return 0;
     const variables = batch.map((_, i) => `$id${i}: ID!`).join(", ");
     const writes = batch.map((_, i) =>
-      `r${i}: addReaction(input: {subjectId: $id${i}, content: EYES}) { reaction { content } subject { id ... on IssueComment { lastEditedAt } } }`).join(" ");
+      `r${i}: addReaction(input: {subjectId: $id${i}, content: EYES}) { reaction { content } subject { id ... on IssueComment { body } } }`).join(" ");
     const ids = batch.flatMap(({ id }, i) => ["-f", `id${i}=${id}`]);
-    const result = yield* exec("gh", ["api", "graphql", "-f", `query=mutation(${variables}) { ${writes} }`, ...ids], cwd);
+    const result = yield* ghResult(cwd, ["api", "graphql", "-f", `query=mutation(${variables}) { ${writes} }`, ...ids]);
     let response;
     try {
       response = JSON.parse(result.stdout);
@@ -131,9 +139,8 @@ export const markRead = (cwd, batch) =>
     for (const [i, message] of batch.entries()) {
       const key = `r${i}`;
       const row = data[key];
-      if (errors.some((e) => e.path[0] === key) || row?.reaction?.content !== "EYES" ||
-          !row.subject || revision(row.subject) !== revision(message)) continue;
-      if (message.lastEditedAt) yield* receipt(message.id).set(message.lastEditedAt);
+      if (errors.some((e) => e.path[0] === key) || row?.reaction?.content !== "EYES" || !same(row.subject, message)) continue;
+      if (!isCommand(row.subject.body)) yield* receipt(message.id).set(message.digest);
       made++;
     }
     return made;
@@ -143,5 +150,5 @@ export const markRead = (cwd, batch) =>
 export const comment = (cwd, issue, mark, body) =>
   Effect.gen(function* () {
     const found = (yield* own(cwd, issue)).find((c) => markerLine(c.body) === mark);
-    return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", marked(body, mark));
+    return found ? found.url : yield* gh(cwd, "issue", "comment", issue, "--body", yield* vouchedFor(issue, marked(body, mark)));
   });

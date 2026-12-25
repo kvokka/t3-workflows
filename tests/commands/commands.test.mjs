@@ -1,14 +1,16 @@
 // The commands on an issue: who may give one, what starts, what a stop reaches and what a resume wakes, for programs.
 // The inputs a resume restores: saved.test.mjs. Epics and review loops: epic.test.mjs.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { after, test } from "node:test";
 import {
-  asked, at, cleanup, command, did, link, made, on, removeFiles, replies, root, run, scene, stage, startedWith, URL,
+  apiRepo, asked, at, cleanup, command, did, edit, link, made, on, removeFiles, replies, root, run, scene, stage, startedWith, URL,
 } from "../support/commands.mjs";
-import { records } from "../support/runtime.mjs";
+import { fakeStep, git, records } from "../support/runtime.mjs";
 
 after(removeFiles);
 const { successorKey } = await import("../../workflows/src/program/stop.mjs");
+const { settingsPath } = await import("../../workflows/src/settings/file.mjs");
 const { endStuck } = await import("../../workflows/src/program/resume.mjs");
 const tags = ["program-a1b2c3d4"];
 const issueOf = (...comments) => at(made("Goal.\n\n<!-- t3 program a1b2c3d4 -->"), comments);
@@ -31,15 +33,73 @@ test("a stranger, an edited comment, another repository, a pull request and a re
   };
   scene(at(made("Sell things.", false)));
   for (const body of ["/t3 program", "/t3 epic", "/t3 stop!", "/t3 resume", "/t3 nonsense"])
-    await skipped(body, { truth: { user: { login: "stranger" } } });
+    await skipped(body, { truth: { author: { login: "stranger" } } });
   await skipped("/t3 program", { action: "edited" });
   await skipped("/t3 program", { repo: "o/r" });
   await skipped("please stop");
   await skipped("/t3 program", { truth: { body: "What GitHub has is no command." } });
-  await skipped("/t3 program", { truth: { updated_at: "2025-01-01T02:00:00Z" } });
-  await skipped("/t3 program", { truth: { html_url: "https://github.com/o/shop/pull/3#issuecomment-7" } });
+  await skipped("/t3 program", { truth: { lastEditedAt: "2025-01-01T02:00:00Z" } });
+  // Edited in the second it was written.
+  await skipped("/t3 program", { truth: { lastEditedAt: "2025-01-01T01:00:00Z" } });
+  await skipped("/t3 program", { truth: { userContentEdits: { totalCount: 2 } } });
+  await skipped("/t3 program", { truth: { pullRequest: { url: "https://github.com/o/shop/pull/3" } } });
   stage.trusted = [];
   await skipped("/t3 program");
+});
+
+test("a checkout of another repository gets no command: nothing is read by its list, answered, started or stopped", async () => {
+  const live = [run("program", "r2", { tags })];
+  for (const [body, runs] of [["/t3 program", []], ["/t3 epic", []], ["/t3 stop!", live], ["/t3 resume", live]]) {
+    scene(issueOf(), runs);
+    writeFileSync(settingsPath(), `[commands.repositories]\n"o/shop" = ${JSON.stringify(apiRepo)}\n`);
+    await assert.rejects(on(body), /skipped: the checkout commands\.repositories names for o\/shop belongs to another repository/);
+    assert.deepEqual(stage.calls, []);
+  }
+});
+
+test("a checkout replaced while a command was paused gets nothing of it: no reaction, reply, start, stop or cancellation", async () => {
+  const origin = git(root, "remote", "get-url", "origin");
+  const live = [run("program", "r2", { tags }), run("epic", "e1", { key: "a1b2c3d4/m4", parent: "r2", status: "paused" })];
+  for (const [body, runs, steps] of [
+    ["/t3 epic", [], ["comment", "trusted", "seen", "reserve", "issue", "request", "start", "reply"]],
+    ["/t3 stop", live, ["seen", "stop", "reply"]],
+    ["/t3 stop!", live, ["stop", "cancel"]],
+    ["/t3 resume", live, ["stuck", "no-stop", "wake-e1", "reply"]],
+  ])
+    for (const paused of steps) {
+      scene(runs.length ? issueOf() : at(made("Sell things.", false)), runs);
+      // The run goes on after its pause at the step `paused`, whose body then finds another repository in the folder.
+      let before;
+      const play = fakeStep((_name, _options, effect) => effect);
+      const swap = (name) => Effect.sync(() => {
+        if (name !== paused) return;
+        before = did();
+        git(root, "remote", "set-url", "origin", git(apiRepo, "remote", "get-url", "origin"));
+      });
+      const swapped = Object.assign((name, options, effect) => play(name, options, Effect.andThen(swap(name), effect)), { try: play.try });
+      try {
+        await assert.rejects(on(body, { step: swapped }), /is no checkout of o\/shop any more/, `${body} at ${paused}`);
+      } finally {
+        git(root, "remote", "set-url", "origin", origin);
+      }
+      assert.deepEqual(did(), before, `${body} at ${paused}`);
+    }
+});
+
+test("a command edited after it was read starts, stops and wakes nothing", async () => {
+  for (const [body, runs] of [["/t3 epic", []], ["/t3 stop", [run("program", "r2", { tags })]], ["/t3 stop!", [run("program", "r2", { tags })]]])
+    for (const edited of [{ body: "/t3 program" }, { lastEditedAt: "2025-01-01T01:00:00Z" }]) {
+      scene(runs.length ? issueOf() : at(made("Sell things.", false)), runs);
+      await assert.rejects(on(body, { edited }), /was edited after it was read/);
+      assert.deepEqual(did(), ["seen"]);
+    }
+  // The last look comes right before the start.
+  scene(at(made("Sell things.", false)));
+  const play = fakeStep((_name, _options, effect) => effect);
+  const late = Object.assign((name, options, effect) => play(name, options,
+    name === "start" ? Effect.andThen(Effect.sync(() => edit({ body: "/t3 program" })), effect) : effect), { try: play.try });
+  await assert.rejects(on("/t3 epic", { step: late }), /was edited after it was read/);
+  assert.deepEqual(did(), ["seen"]);
 });
 
 test("an issue of a trusted person is the goal of a new program or the task of a new epic, and the reply carries the marker a later command finds it by", async () => {
@@ -107,7 +167,7 @@ test("a stop waits for the milestone and a shouted one does not: both find the r
   for (const soft of ["/t3 stop", "/t3 Stop\n"]) {
     await on(soft);
     assert.deepEqual(did(), ["seen", "reply"]);
-    assert.deepEqual([...records], [[`github-commands/${encodeURIComponent(URL)}`, 7],
+    assert.deepEqual([...records].filter(([key]) => !key.startsWith("records/")), [[`github-commands/${encodeURIComponent(URL)}`, 7],
       ["program-stops/r2", { url: `${URL}#issuecomment-7`, hard: false, command: 7 }]]);
   }
   for (const hard of ["/t3 stop!", "/t3 STOP", "/t3 STOP!!!!!!!!"]) {

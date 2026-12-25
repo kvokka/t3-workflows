@@ -38,7 +38,9 @@ leaves new ones, so add its output to `.gitignore`.
 
 ## Check the project
 
-The check tells you whether a run can start. It reads files, Git, T3, and GitHub, and leaves them unchanged.
+The check tells you whether a run can start. It reads files, Git, T3, and GitHub, and leaves them unchanged. To test
+your access, it starts a push as a dry run. Your `pre-push` hooks run during that push. To read another commit than that of
+the checkout, it creates a temporary worktree and removes it again.
 Run it in the checkout where a review loop will work. For `epic` and `program`, run it in the platform repository.
 Replace `../t3-workflows` with the path to your clone.
 
@@ -51,13 +53,15 @@ node ../t3-workflows/workflows/bin/check-project.mjs
 | `--workflow` | `review-loop`, `epic`, or `program` | `review-loop` |
 | `--base` | Branch or commit from which the run starts | `HEAD` |
 | `--goal` | File with the goal of a `program` | None |
+| `--program` | ID of a `program` to [go on with](#check-a-program-before-it-goes-on) | None |
+| `--issue` | Address of the issue of that program | The issue that T3 or GitHub shows for the ID |
 
 Each line starts with its result. In the lines, `platform` stands for the repository where you run the check.
 
 ```text
 ok   platform CI: `npm test` within 300 seconds, one test within 20
 ok   platform in T3: registered
-note laws: Engineering Principles is not installed here: sessions get no laws from it
+note platform laws: Engineering Principles is not installed here: sessions get no laws from it
 ```
 
 | Start | Meaning |
@@ -67,6 +71,14 @@ note laws: Engineering Principles is not installed here: sessions get no laws fr
 | `fail` | A run can't start. The line gives the cause. |
 
 The exit code 0 means that a run can start. With 1 the project lacks something, and with 2 an option has a wrong value.
+
+A review loop works in the checkout itself. The check fails there on a detached `HEAD`, on uncommitted or untracked
+files, and on a `--base` outside the branch. It can't see whether another run still holds the checkout. An `epic` and a `program` start from commits. The check then prints a `note` for
+uncommitted files.
+
+The line about the push tells you that `origin` answers, that your credentials let you write, and that the hooks on
+your machine accept the branch `t3-workflows/access-check`. A dry run can't show whether GitHub protects a branch or whether
+a hook on the server refuses the commits. You learn this at the first push of the run.
 
 ## Change the time limits
 
@@ -157,13 +169,14 @@ Now [start an epic](epic.md).
 | `[repositories]` | A short name for each member with its full name on GitHub. Begin the short name with a letter or digit, then use letters, digits, `_`, or `-`. |
 
 The name `platform` belongs to the platform repository. Short names have to differ in more than case, `-`, and `_`.
-Each clone needs a folder name of its own and an `origin` that matches the map.
+List every repository once, without the platform itself. Each clone needs a folder name of its own and an `origin` that
+matches the map. Write `repositoriesPath` before `[repositories]`, as a relative path. The check and every run refuse a map
+with another key.
 
 ### Use an issue on GitHub
 
 To start an epic with an issue, sign in with `gh auth login` on the server. The account needs write access to every
 repository. Keep the repositories under one owner, because each member gets an issue under that of the epic.
-If `gh` picks another repository than `origin`, run `gh repo set-default` in the clone.
 
 GitHub refuses a branch that changes `.github/workflows/` when the token lacks the scope `workflow`. If your epics or
 programs touch these files, add it.
@@ -185,7 +198,7 @@ platform = "octocat/shop"
 platformPath = "../shop"
 ```
 
-The check then prints `connected to the platform`.
+While a member lacks these keys, the check prints a `note` for it.
 
 ## Prepare a program
 
@@ -202,6 +215,25 @@ A [program](program.md) works in one repository or in a product with a map.
    ```sh
    node ../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal PRD.md
    ```
+
+### Check a program before it goes on
+
+A program [goes on](program.md#go-on-with-a-program) from its own branches, whatever your checkouts show. Give the check the
+ID of the program. The branch `program/<id>` shows it.
+
+```sh
+node ../t3-workflows/workflows/bin/check-project.mjs --workflow program --goal PRD.md --program <id>
+```
+
+```text
+ok   program: https://github.com/octocat/shop/issues/7 goes on, and an epic builds each milestone
+note program: the starting records of platform, api are as GitHub shows them, not proven. The run takes those that this T3 server wrote or the key of commands.identity signed
+ok   platform commit: 4f0c… in /code/shop: program/1a2b3c4d on origin, which is ahead of this clone
+ok   api commit: 90de… in /code/shop-api: the recorded start, without a branch program/1a2b3c4d yet
+```
+
+All further lines describe these commits. The check fetches commits that your clone lacks and moves no branch. If the program
+got an existing issue and T3 no longer knows it, add `--issue` with its address.
 
 ## Choose trusted users
 
@@ -223,4 +255,5 @@ github = ["octocat"]
 | The project has none | Those in your own list, `engineering-principles/trusted-users.toml` under `XDG_CONFIG_HOME`, or under `.config` in the home directory without that variable |
 | Neither exists | Nobody |
 
-A text loses its trust when somebody outside the list edits it.
+When somebody outside the list edits a text, it loses its trust. A later edit by a trusted user doesn't bring it back.
+If GitHub doesn't show the whole history of a text, a run withholds it too.

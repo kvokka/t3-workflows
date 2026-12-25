@@ -3,9 +3,11 @@ import { FAN_OUT } from "../engine/slots.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { checkPresets } from "../project/principles.mjs";
+import { checkPresets, checkPresetsAt, sessionsIn } from "../project/principles.mjs";
+import { EPIC } from "../runs/runs.mjs";
 import { QUIET, SCOUT_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
+import { presetOf } from "../settings/roles.mjs";
 import { sessionOf } from "../settings/run.mjs";
 import { Digest, PLANS } from "./schema.mjs";
 import { taskFor } from "./text.mjs";
@@ -14,10 +16,23 @@ const Selection = Schema.Struct({ repos: Schema.Array(Schema.String) });
 
 export const scoutsOf = (ctx, turn) =>
   Effect.gen(function* () {
-    const { run, settings, refs, branch, places, worktrees, repos, names, about, inRepo, prompts, headline, end } = ctx;
+    const { input, run, settings, refs, branch, places, worktrees, repos, names, about, prompts, headline, end } = ctx;
     const platform = places[PLATFORM].path;
+    // Whether Engineering Principles takes every session a member can get. The platform was asked before.
+    const sessions = sessionsIn(settings, presetOf, { workflow: EPIC, member: true, seamReview: input.seamReview });
+    const lawful = new Set([PLATFORM]);
+    const checkLaws = (list) => Effect.gen(function* () {
+      for (const name of list.filter((repo) => !lawful.has(repo))) {
+        lawful.add(name);
+        const at = { refs: refs[name] };
+        const laws = yield* step.try(`laws-${name}`, { returns: Schema.String, retry: READ_RETRY },
+          tryPromise(() => places[name] ? checkPresets(places[name].path, sessions, at) : checkPresetsAt(repos[name], sessions, at)));
+        if (laws.outcome === "failed") return yield* end(laws.reason);
+      }
+    });
     let candidates = names;
     if (names.length > 5) {
+      yield* checkLaws(names); // the selection already costs a session
       let brief = fill(prompts.select, { task: taskFor(ctx), repos: about(names), platform, branch, quiet: QUIET });
       for (let n = 1; ; n++) {
         const selection = yield* turn(`select-${n}`, Selection, brief);
@@ -32,17 +47,12 @@ export const scoutsOf = (ctx, turn) =>
     const scout = (selected, head) => Effect.gen(function* () {
       const fresh = selected.filter((name) => !found.has(name));
       yield* worktrees(fresh);
-      // The platform's own session was checked before the plan.
-      for (const name of fresh.filter((repo) => repo !== PLATFORM)) {
-        const laws = yield* step.try(`laws-${name}`, { returns: Schema.String, retry: READ_RETRY },
-          tryPromise(() => checkPresets(places[name].path, ["coder"], refs[name])));
-        if (laws.outcome === "failed") return yield* end(laws.reason);
-      }
+      yield* checkLaws(fresh);
       const results = yield* Effect.all(
         fresh.map((name) =>
           oneShot(run.id, `scout-${name}`, {
             project: repos[name].path,
-            workspace: inRepo(name),
+            reads: { repo: places[name].path, commit: name === PLATFORM ? head : places[name].base },
             ...sessionOf(settings, "scout"), refs: refs[name],
             title: `${headline} · scout ${name}`,
             timeout: SCOUT_TIMEOUT,

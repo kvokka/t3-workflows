@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { unedited, writtenOn } from "./github.mjs";
+import { signedBody, vouch } from "./records.mjs";
 import { GATE, mapOf, sandbox } from "./repos.mjs";
 import { commands, fakeStart, git, records, refused as failed } from "./runtime.mjs";
 
@@ -12,10 +14,12 @@ export { home, removeFiles };
 export const stage = { issue: null, runs: [], calls: [], trusted: null };
 const cancelled = new Set();
 export const cleanup = new Map();
+// The comment of the command as GitHub has it from now on.
+export const edit = (fields) => Object.assign(said, fields);
 export const replies = () => stage.calls.filter(([what]) => what === "reply").map(([, body]) => body);
 export const did = () => stage.calls.map(([what]) => what);
 export const startedWith = () => stage.calls.find(([what]) => what === "start")?.[2];
-let said;
+let said, editing;
 // T3 shows each run of the scenario, cancelled and cleaned up as the scenario left it, and wakes a paused one.
 commands.on = (file, args) => {
   if (file !== "t3") return;
@@ -38,13 +42,15 @@ commands.gh = (args) => {
     return { data: { resource: { subIssues: { nodes: [part] } } } };
   }
   if (line.startsWith("issue close")) return stage.calls.push(["close", args[2]]), "";
-  if (line.startsWith("api repos/")) return said;
+  if (line.startsWith("api repos/")) return { id: said.databaseId, node_id: said.id };
+  if (line.includes("node(id:")) return { data: { node: said } };
   if (line.includes("trusted-users.toml"))
     return { data: { repository: { object: stage.trusted && { text: `github = ${JSON.stringify(stage.trusted)}`, isTruncated: false } } } };
   if (line.includes("addReaction")) {
-    assert.ok(args.includes("id0=" + said.node_id));
+    assert.ok(args.includes("id0=" + said.id));
     stage.calls.push(["seen"]);
-    return { data: { r0: { subject: { id: said.node_id }, reaction: { content: "EYES" } } } };
+    if (editing) return Object.assign(said, editing), { data: { r0: { subject: { id: said.id, body: said.body }, reaction: { content: "EYES" } } } };
+    return { data: { r0: { subject: { id: said.id, body: said.body }, reaction: { content: "EYES" } } } };
   }
   if (line.startsWith("api graphql")) return { data: { resource: { ...stage.issue, url: URL } } };
   return failed(`unexpected: gh ${line}`);
@@ -70,6 +76,7 @@ Object.assign(T3, {
 
 export const { default: command } = await import("../../workflows/github-comment.mjs");
 const { EpicInput } = await import("../../workflows/src/epic/schema.mjs");
+const { signOn } = await import("../../workflows/src/github/proof.mjs");
 const { remember } = await import("../../workflows/src/github/saved-input.mjs");
 const { ProgramInput } = await import("../../workflows/src/program/keys.mjs");
 const { loadSettings, settingsPath } = await import("../../workflows/src/settings/file.mjs");
@@ -81,7 +88,7 @@ export const URL = "https://github.com/o/shop/issues/1";
 // The scene of a test, with nothing left of another. `identity`: the settings name a key, so inputs are sealed on the
 // issue too. Without it only T3's store keeps them.
 export const scene = (issue, runs = [], { identity = false } = {}) => {
-  Object.assign(stage, { issue, runs, calls: [], trusted: ["owner"] });
+  Object.assign(stage, { issue, runs, calls: [], trusted: ["owner"], lost: false, identity });
   cancelled.clear();
   cleanup.clear();
   records.clear();
@@ -97,7 +104,8 @@ export const asked = (body, { action = "created", repo = "o/shop" } = {}) => ({
 export const link = ({ id, workflow, key, parent }) => records.set(`children/${workflow}/${key}`, { id, workflow, key, parent });
 // What the workflow does on the comment `body`, with the engine's own steps; `truth` is what GitHub has in place of what
 // the request says. The store keeps the inputs of earlier runs and nothing of an earlier command.
-export const on = async (body, { truth = {}, result, planning = {}, ...request } = {}) => {
+// `step`: the engine's step in place of the usual one. `edited`: what the comment has once the command got its reaction.
+export const on = async (body, { truth = {}, result, planning = {}, step: played = step, edited, ...request } = {}) => {
   stage.calls = [];
   cancelled.clear();
   for (const key of [...records.keys()]) if (!key.startsWith("inputs/")) records.delete(key);
@@ -105,14 +113,16 @@ export const on = async (body, { truth = {}, result, planning = {}, ...request }
   for (const [id, answers] of Object.entries(planning)) records.set(`epic/${id}/answers`, answers);
   if (result) records.set("run-results/e1", result);
   stage.runs.filter((r) => r.parent).forEach(link);
-  said = { id: 7, node_id: "N7", html_url: `${URL}#issuecomment-7`, body, user: { login: "owner" },
-    created_at: "2025-01-01T01:00:00Z", updated_at: "2025-01-01T01:00:00Z", ...truth };
+  if (!stage.lost) for (const c of stage.issue?.comments.nodes ?? []) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body);
+  said = { ...writtenOn(URL, 7, body), ...truth };
+  T3.step = played;
+  editing = edited;
   await command.body(asked(body, request), { id: "run" }).run();
   return stage.calls;
 };
 export const made = (body, viewerDidAuthor = true) => ({ body, viewerDidAuthor });
 export const at = (body, comments = []) => ({
-  title: "A shop", author: { login: "owner" }, editor: null, lastEditedAt: null, timelineItems: { nodes: [] },
+  title: "A shop", ...unedited,
   ...body, comments: { pageInfo: { hasNextPage: false }, nodes: comments },
 });
 export const run = (workflow, id, more = {}) => ({ workflow, id, key: "k", tags: [], startedAt: "2025-01-01T00:00:10Z", endedAt: null, ...more });
@@ -121,11 +131,20 @@ export const run = (workflow, id, more = {}) => ({ workflow, id, key: "k", tags:
 export const save = async (workflow, id, input, run = id) => {
   const before = stage.calls;
   stage.calls = [];
-  await remember({ workflow, id, run, issue: URL }, workflow === "epic" ? EpicInput : ProgramInput, { project: root, ...input }, await loadSettings()).run();
+  const settings = await loadSettings();
+  await signOn(URL, settings.commands.identity).run();
+  await remember({ workflow, id, run, issue: URL }, workflow === "epic" ? EpicInput : ProgramInput, { project: root, ...input }, settings).run();
   const [body] = replies();
   stage.calls = before;
   assert.doesNotMatch(body, /private|token|thread|worktrees|autoMerge/);
   return made(body);
 };
-// A new T3, which knows the settings file and nothing of the runs before.
-export const loseStore = () => records.clear();
+// A comment of an earlier run, signed with the key the settings name in a scene with `identity`.
+export const signedMade = async (body) => made(await signedBody("~/.ssh/id_ed25519", URL, body));
+// A new T3, which knows the settings file and nothing of the runs before. What those wrote carries their signature.
+export const loseStore = async () => {
+  for (const c of stage.issue.comments.nodes)
+    if (stage.identity && c.viewerDidAuthor && !c.body.startsWith("<!-- proof ")) Object.assign(c, await signedMade(c.body));
+  records.clear();
+  stage.lost = true;
+};

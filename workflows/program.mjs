@@ -17,6 +17,7 @@ import { marker } from "./src/github/gh.mjs";
 import { abandon, sign } from "./src/github/issues.mjs";
 import { markerLine } from "./src/github/markers.mjs";
 import { cancelledPulls, forgetPulls, push } from "./src/github/pulls.mjs";
+import { signOn } from "./src/github/proof.mjs";
 import { ASKS } from "./src/github/questions.mjs";
 import { recordRestart, remember } from "./src/github/saved-input.mjs";
 import { planningOf } from "./src/planning/changes.mjs";
@@ -35,13 +36,15 @@ import { cancelHandoff, stopUrl, successorKey } from "./src/program/stop.mjs";
 import { goalPath, ROADMAP } from "./src/project/goal.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
-import { checkPresets } from "./src/project/principles.mjs";
+import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
+import { checkReaders } from "./src/project/reader.mjs";
 import { release } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
 import { finishWork, PROGRAM, startRun } from "./src/runs/runs.mjs";
 import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
 import { readPrompts } from "./src/sessions/prompts.mjs";
-import { settingsOf } from "./src/settings/run.mjs";
+import { presetOf } from "./src/settings/roles.mjs";
+import { forgetSettings, handOn, settingsOf } from "./src/settings/run.mjs";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -60,6 +63,7 @@ export default workflow(
         const id = input.program ?? end.id.slice(0, 8);
         if (end.outcome === "cancelled") yield* cancelHandoff(id, input.chain?.first ?? end.id, end.id);
         yield* finishWork(end, { children: true });
+        yield* forgetSettings(end.id);
         if (end.outcome !== "cancelled") {
           forgetAddress(end.id);
           return yield* Effect.andThen(forgetPulls(end.id), release(end.id));
@@ -84,6 +88,7 @@ export default workflow(
     Effect.gen(function* () {
       const input = { ...request };
       const settings = yield* settingsOf(input, run);
+      yield* handOn(run, settings);
       const { identity } = settings.commands;
       const invalid = invalidLimits(input);
       if (invalid) return yield* stop(invalid);
@@ -111,6 +116,7 @@ export default workflow(
       yield* T3.tags([tagOf(id)]);
       const read = yield* programIssue(input, id, name?.headline ?? "Program", run.id, settings);
       const issue = read.url;
+      yield* step("records", { returns: S.Void }, signOn(issue, identity));
       const going = input.program && !input.chain;
       // Recovery can stop before the owner's new settings reach the issue.
       if (going) yield* recordRestart(input.project, issue, id, run.id);
@@ -175,9 +181,21 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
-      const refs = setup.loop ? null : (yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx, "plan")))[PLATFORM];
-      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(() => checkPresets(setup.worktree, ["coder", "utility"], refs)));
+      const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx, "plan"));
+      const refs = plans[PLATFORM] ?? null;
+      // Every repository of the product, for the milestones that follow may give any of them a session.
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY }, tryPromise(async () => {
+        const said = [];
+        for (const [repo, place] of Object.entries(setup.places)) {
+          const sessions = sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, member: repo !== PLATFORM, alone: setup.loop });
+          said.push(`${repo}: ${await checkPresets(place, sessions, { refs: plans[repo] })}`);
+        }
+        return said.join("\n");
+      }));
       if (laws.outcome === "failed") return yield* end(laws.reason, undefined, publicStep(run.id, "laws", "Engineering Principles refuses a session"));
+      const readers = yield* step.try("readers", { returns: S.String, retry: READ_RETRY },
+        tryPromise(() => checkReaders(settings, { ...input, workflow: PROGRAM, alone: setup.loop }, setup.worktree)));
+      if (readers.outcome === "failed") return yield* end(readers.reason, undefined, publicStep(run.id, "readers", "A reviewer could write"));
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
       const again = resumed?.value.again ?? null;
       if (again)
@@ -292,7 +310,9 @@ export default workflow(
         said = stored
           ? `${stored.outcome}${failed ? "; its stand showed the task not done" + (stored.rest ? cut : "") : blocked ? `; ${blocked}` : ""}`
           : `its run ${built.runId} ${built.outcome} without an accepted result`;
-        outcome = stored ? `${failed ? "not done: " : blocked ? "not checked: " : `${stored.disposition}: `}${said}` : said;
+        // The outcome of a loop that passed begins with that word, the one of an epic does not.
+        const became = failed ? "not done" : blocked ? "not checked" : stored?.disposition;
+        outcome = !stored || said.startsWith(`${became}: `) ? said : `${became}: ${said}`;
         settled = yield* settle({
           ...qa,
           epic: setup.loop ? null : built.runId,

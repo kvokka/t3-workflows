@@ -1,10 +1,11 @@
 // A program gone on with in a new T3: no run, no store, and of its repository only what was pushed. GitHub alone says
-// where it stands, and only by the unedited records of the workflow's own account whose commits are on origin.
+// where it stands, and only by the unedited records signed with the key of the settings whose commits are on origin.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
+import { signedBody } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
@@ -18,6 +19,7 @@ const { closureError, closureMark } = await import("../../workflows/src/github/r
 const ISSUE = "https://github.com/o/shop/issues/1";
 const at = (n) => `${ISSUE}${n}`; // the issue of milestone `n`
 const branch = "program/aaaa";
+const identity = "/keys/ours";
 const folders = [];
 after(() => folders.forEach((cleanup) => cleanup()));
 T3.runs = () => Effect.succeed([]);
@@ -47,12 +49,13 @@ const moved = () => {
     milestone: (n, state = "CLOSED", stateReason = "COMPLETED") => hub.issue(at(n), {
       viewerDidAuthor: true, parent: ISSUE, title: `Milestone ${n}: a step`, body: `The task.\n\n<!-- t3 program aaaa m${n} -->`, state, stateReason,
     }),
-    say: (url, body, viewerDidAuthor = true) => hub.comment(url, body, { viewerDidAuthor }),
+    // `own`: what a run of the program wrote there. Else somebody wrote the same words without the key.
+    say: (url, body, own = true) => hub.comment(url, own ? signedBody(identity, url, body) : body, { forged: true }),
     unsay: (url) => hub.issues.get(url).comments.pop(),
     bases: (path) => `<!-- t3 program aaaa bases ${basePair("platform", { head: start, path })} -->`,
     proof: (n, fell, rest, heads = accepted) => closureMark("aaaa", `m${n}`, "merge", fell, heads, rest),
-    goesOn: () => resumeOf("aaaa", branch, project, undefined, ISSUE, [], "resume").run(),
-    prepare: (resumed) => setupOf(project, branch, undefined, "resume", resumed, ISSUE).run(),
+    goesOn: () => resumeOf("aaaa", branch, project, undefined, ISSUE, [], "resume", { identity }).run(),
+    prepare: (resumed) => setupOf(project, branch, undefined, "resume", resumed, ISSUE, { identity }).run(),
     pushOther: () => {
       git(old, "switch", "-qc", "sibling", start);
       git(old, "commit", "--allow-empty", "-qm", "other");
@@ -62,7 +65,7 @@ const moved = () => {
   };
   // The comments of the program's issue take two pages.
   hub.on = (args, go) => {
-    const reads = args.some((a) => a.includes("comments(first:"));
+    const reads = args.some((a) => a.includes("comments(first: 100, after:"));
     if (!reads || !args.includes(`url=${ISSUE}`)) {
       s.asked.history++;
       if (reads) s.duringClosure?.();
@@ -125,7 +128,7 @@ test("a merged milestone is followed by the next one, which hears what became of
 
 test("how a milestone fell and what it left come from its last closing record, which a long rest shortens and never loses", async () => {
   const s = moved();
-  const settled = (n) => settledAt(s.project, ISSUE, "aaaa", n).run();
+  const settled = (n) => settledAt(s.project, ISSUE, "aaaa", n, identity).run();
   assert.equal((await settled(1)).fell, true);
   assert.equal(s.asked.comments, 0);
   const rest = "remaining\n<details>open</details>\nwork";
@@ -205,7 +208,7 @@ test("a checkout of the program that is away stops the setup until it is back, a
 test("a milestone dropped or closed by hand is settled and fell on no stand", async () => {
   const s = moved();
   s.milestone(2, "CLOSED", "NOT_PLANNED");
-  assert.deepEqual(await settledAt(s.project, ISSUE, "aaaa", 2).run(), { fell: false });
+  assert.deepEqual(await settledAt(s.project, ISSUE, "aaaa", 2, identity).run(), { fell: false });
   const next = await s.goesOn();
   assert.equal(next.milestone, 3);
   assert.match(next.report, /^Milestone 2: dropped[^]*\n\n\(closed by hand\)$/);
@@ -223,33 +226,32 @@ test("a gap in the history, a closing without a record, an edited record and one
   proof.lastEditedAt = "later";
   await assert.rejects(s.goesOn(), /Cannot verify.*milestone 1/);
   proof.lastEditedAt = null;
-  proof.body = s.proof(1, true, null, [...s.accepted, ...s.accepted]);
+  const sign = (body) => { proof.body = signedBody(identity, at(1), body); };
+  sign(s.proof(1, true, null, [...s.accepted, ...s.accepted]));
   await assert.rejects(s.goesOn(), /Cannot verify.*milestone 1/);
   s.pushOther();
-  proof.body = s.proof(1, false, null, [{ repo: "platform", head: git(s.origin, "rev-parse", "sibling") }]);
+  sign(s.proof(1, false, null, [{ repo: "platform", head: git(s.origin, "rev-parse", "sibling") }]));
   await assert.rejects(s.goesOn(), /must be reachable/);
+  // The commits are the right ones. Only the signature tells that no run wrote this.
+  proof.body = s.proof(1, false, null);
+  await assert.rejects(s.goesOn(), /Cannot verify.*milestone 1/);
 });
 
-test("the whole history costs a query of the sub-issues and one of the last milestone, and one more only when the last comment is no closing record", async () => {
+test("the whole history costs a query of the sub-issues and one for the report, and one more for a milestone with over 100 comments", async () => {
   const s = moved();
   const count = async (settled) => {
     s.asked.history = 0;
     assert.equal((await s.goesOn()).milestone, settled + 1);
     return s.asked.history;
   };
-  const last = s.hub.issues.get(at(1)).comments;
-  last.length = 1;
-  for (const [body, more] of [[last[0].body, { viewerDidAuthor: false }], [last[0].body, { lastEditedAt: "later" }], ["A later comment", {}]]) {
-    s.hub.comment(at(1), body, more);
-    assert.equal(await count(1), 3);
-    s.unsay(at(1));
-  }
   s.hub.issues.delete(at(99));
   for (let n = 2; n <= 100; n++) {
     s.milestone(n);
     s.say(at(n), s.proof(n, false, null));
   }
   assert.equal(await count(100), 2);
+  for (let n = 0; n < 100; n++) s.hub.comment(at(7), "A question", { viewerDidAuthor: false });
+  assert.equal(await count(100), 3);
 });
 
 test("no answer of the remote is no word that it has no work", async () => {

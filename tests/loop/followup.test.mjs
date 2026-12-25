@@ -32,11 +32,15 @@ T3.stop = (reason) => Effect.fail(new Error(reason));
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { gapsOf } = await import("../../workflows/src/epic/text.mjs");
 const { board, declare } = await import("../../workflows/src/loop/board.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const gaps = gapsOf([{ number: 3, provider: "api", consumers: ["web"], sides: new Map([["web", { gaps: ["unit", "quantity"] }]]) }], "web");
 const epic = { id: "trial", working: ["web", "api"], repo: "web", platform: "/work/platform", gaps };
 const parent = { tag: "milestone", run: "parent", key: "child", branch: "main" };
 let briefs, models;
-beforeEach(() => records.clear());
+beforeEach(() => {
+  records.clear();
+  records.set("run-settings/parent", settingsFrom("", "settings.toml"));
+});
 const run = (id, input, move = false) => {
   briefs = {};
   models = {};
@@ -83,10 +87,10 @@ test("a brief carries the coder's own client part, and only the coder gets that 
     else assert.ok(!native.test(prompt) && /prompt cache lasts five minutes/.test(prompt));
     assert.match(prompt, /before-after:before-after.*full\s+commit SHAs/s);
     assert.match(prompt, /agent `helper`.*Check its evidence and diff yourself/s);
-    assert.match(prompt, /recorded decision of the owner is not revisited.*link the page that grants it and give the steps/s);
-    assert.match(briefs["reviewer-1"], /reopen a decision the project records only with new evidence/);
+    assert.match(prompt, /Never revisit an answer or a recorded decision of the owner.*link\s+the page that grants it and give the steps/s);
+    assert.match(briefs["reviewer-1"], /Never reopen a decision the project records without new evidence/);
     for (const name of ["reviewer-1", "summary"])
-      assert.doesNotMatch(briefs[name], new RegExp(`${native.source}|prompt cache|before-after:before-after|link the page`));
+      assert.doesNotMatch(briefs[name], new RegExp(`${native.source}|prompt cache|before-after:before-after|link\\s+the page`));
   }
 });
 
@@ -132,11 +136,11 @@ test("a loop of an epic gives its coder the board and the seam gaps, and its rev
   await declare("trial", "api", [{ id: "theme", to: "web", need: "palette", why: "colours" }], [], []).run();
   await run("gaps", { task: "Paint", parent: { ...parent, epic } });
   assert.deepEqual((await board("trial").run()).map((q) => q.id), ["theme", "seam-3-1"]);
-  assert.match(briefs["coder-1"], /allowed recipients are api.*Seam gaps to settle/s);
+  assert.match(briefs["coder-1"], /these recipients alone: api.*Seam gaps to settle/s);
   assert.doesNotMatch(briefs["coder-1"], /Verify the reasons/);
   for (const name of ["coder-1", "reviewer-1"]) assert.match(briefs[name], /This loop covers `web`.*`\/work\/platform`.*engineering\/laws/s);
   assert.match(briefs["reviewer-1"], /Verify the reasons.*refused: Use CSS.*seam-3-1.*seam-3-2: provided in response/s);
-  assert.doesNotMatch(briefs["reviewer-1"], /allowed recipients|In `answers`|Seam gaps to settle/);
+  assert.doesNotMatch(briefs["reviewer-1"], /these recipients alone|In `answers`|Seam gaps to settle/);
 });
 
 test("a tree that moves under the summary ends the run as not passed, at the head it has", async () => {

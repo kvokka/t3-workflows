@@ -14,6 +14,10 @@ export const t3Path = (...parts) => {
 export const runFiles = (id) => t3Path("workflow-files", id);
 export const ciLogs = (id) => join(runFiles(id), "ci");
 export const scratchFolder = (id) => join(runFiles(id), "scratch");
+// A session that only reads works in a copy of its own (`src/sessions/reading.mjs`). Its hook knows the copy by this path.
+export const readingFolder = (id) => join(scratchFolder(id), "reading");
+export const readingCopy = (id, name) => join(readingFolder(id), name.replaceAll("/", "-"));
+export const inReading = (cwd) => /[\\/]workflow-files[\\/][^\\/]+[\\/]scratch[\\/]reading(?:[\\/]|$)/.test(cwd);
 
 // The journal may point here until onEnd. Keep original evidence, logs and stand state outside.
 export const workingCopy = async (id, prefix) => {

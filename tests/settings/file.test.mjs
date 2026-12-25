@@ -110,26 +110,34 @@ test("one error lists the unknown keys of every level, and says where a known ke
   });
 });
 
-test("a role whose client, model and effort do not fit is refused, also when only one of them was changed", () => {
+test("a role without a known client, a model or an effort is refused by its key", () => {
   for (const [lines, error] of [
-    [['client = "claude"'], /roles\.coder\.model: gpt-6\.3-astra does not run on the client claude/],
-    [['model = "opus"'], /roles\.coder\.model: opus does not run on the client codex/],
-    [['model = "claude-opus-5-6"'], /roles\.coder\.model: claude-opus-5-6 does not run on the client codex/],
     [['client = "gemini"'], /roles\.coder\.client must be claude or codex/],
     [["model = 5"], /roles\.coder\.model must name a model/],
     [['model = " "'], /roles\.coder\.model must name a model/],
-    [['effort = "extreme"'], /roles\.coder\.effort must be one of low, .*ultra/],
-    [['client = "claude"', 'model = "opus"', 'effort = "ultra"'], /roles\.coder\.effort must be one of low, medium, high, xhigh, max\./],
+    [["effort = 3"], /roles\.coder\.effort must name an effort/],
+    [['effort = ""'], /roles\.coder\.effort must name an effort/],
   ]) assert.throws(() => read("[roles.coder]", ...lines), error);
   assert.throws(() => read("[roles]", 'coder = "opus"'), /roles\.coder must be a table/);
+});
+
+test("the address of T3 is http or https with a host and nothing after its path, in the form a link can start with", () => {
+  for (const [given, url] of [
+    ["https://t3.example.org", "https://t3.example.org/"], ["http://127.0.0.1:3773", "http://127.0.0.1:3773/"],
+    ["http://[::1]:3773/t3/", "http://[::1]:3773/t3/"], ["https:/t3.example.org/my t3", "https://t3.example.org/my%20t3"],
+  ]) assert.equal(read("[owner]", `t3_url = "${given}"`).url, url);
+  for (const given of [
+    "https://:", "https://", "http://:3773", "https://?x", "t3.example.org", "https://t3.example.org bad", "ftp://t3.example.org", "//t3.example.org",
+    "https://octocat@t3.example.org", "https://octocat:pass@t3.example.org", "https://t3.example.org/?a=b", "https://t3.example.org/?", "https://t3.example.org/#runs",
+    " ",
+  ]) assert.throws(() => read("[owner]", `t3_url = "${given}"`), /: owner\.t3_url must be an http or https address with a host/, given);
+  assert.throws(() => read("[owner]", "t3_url = 3773"), /owner\.t3_url must be/);
 });
 
 test("a value that cannot work is refused with its key", () => {
   for (const [lines, error] of [
     [['owner = "me"'], /owner must be a table/],
     [["[owner]", 'language = " "'], /owner\.language must name a language/],
-    [["[owner]", 't3_url = "t3.example.org"'], /owner\.t3_url must be an http or https address/],
-    [["[owner]", 't3_url = "http://t3 example"'], /owner\.t3_url must be an http or https address/],
     [["[instances]", 'codex = ""'], /instances\.codex must name a provider instance/],
     [["[commands]", 'identity = ""'], /commands\.identity must be the path of an SSH key/],
     [["[commands]", 'repositories = ["octocat/shop"]'], /commands\.repositories must be a table/],

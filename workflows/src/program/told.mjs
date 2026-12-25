@@ -4,7 +4,7 @@ import { validPublished } from "../evidence/comparison.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
 import { partsOf } from "../github/issues.mjs";
 import { epicIssue, epicMark, markerLine, milestoneMark, unmarked } from "../github/markers.mjs";
-import { seal, unseal } from "../github/saved-input.mjs";
+import { seal, unseal } from "../github/keys.mjs";
 import { MEMBER, PLATFORM } from "../project/platform.mjs";
 import { Deferred } from "./keys.mjs";
 import { verifyHeads } from "./publish.mjs";
@@ -14,7 +14,7 @@ export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => epicMark
 
 // The milestones of the program `id` on its `issue`: each with its number `n` and its issue.
 export const milestonesOf = (cwd, issue, id, links) =>
-  Effect.map(partsOf(cwd, issue, { last: true, links }), (parts) =>
+  Effect.map(partsOf(cwd, issue, { comments: true, links }), (parts) =>
     parts.flatMap((part) => {
       if (!part.viewerDidAuthor) return [];
       const mark = milestoneMark(part.body, id);
@@ -25,17 +25,14 @@ export const milestonesOf = (cwd, issue, id, links) =>
 // A report without the tables folded under it.
 const plain = (body = "") => unmarked(body).split("\n<details")[0].trim();
 
-const closure = (cwd, id, milestone) =>
+const closure = (cwd, id, milestone, identity) =>
   Effect.gen(function* () {
     const { n, url, stateReason } = milestone;
     const closing = (body) => {
       const mark = milestoneMark(body, id);
       return mark?.n === n && mark.action === "closed";
     };
-    // The closing record is normally last. Later comments require the full paginated read.
-    const last = milestone.comments?.nodes.at(-1);
-    const body = last?.viewerDidAuthor && !last.lastEditedAt && closing(last.body)
-      ? last.body : (yield* ownComments(cwd, url)).findLast(closing);
+    const body = (yield* ownComments(cwd, url, identity, milestone.comments)).findLast(closing);
     if (!body && stateReason === "NOT_PLANNED") return { closed: "", heads: [], fell: false, rest: null };
     const invalid = new Error(`Cannot verify the accepted commits of milestone ${n}: ${url}. Check its closing comment or reopen the milestone.`);
     if (!body) return yield* Effect.fail(invalid);
@@ -67,7 +64,7 @@ const sequence = (milestones, issue, { started = 0, settled = 0, final }) => Eff
 
 // GitHub links even closed issues through Closes. A milestone can have tasks from discarded builds.
 const completed = (part) => part.state === "CLOSED" && part.stateReason === "COMPLETED";
-export const milestoneLinks = (cwd, issue, id, settled, final) =>
+export const milestoneLinks = (cwd, issue, id, settled, final, identity) =>
   Effect.gen(function* () {
     const milestones = yield* sequence(yield* milestonesOf(cwd, issue, id, true), issue, { settled, final });
     const done = [];
@@ -75,7 +72,7 @@ export const milestoneLinks = (cwd, issue, id, settled, final) =>
     const records = [];
     for (const milestone of milestones) {
       if (!final && !completed(milestone)) continue;
-      const { epic, heads, record } = yield* closure(cwd, id, milestone);
+      const { epic, heads, record } = yield* closure(cwd, id, milestone, identity);
       records.push([milestone.url, milestone.stateReason, record]);
       if (!completed(milestone)) continue;
       for (const { repo, pair } of heads) if (pair) pairs[repo] = pair;
@@ -113,12 +110,12 @@ const reportOf = (id, milestone, { closed, fell, rest, record }, reports, writte
 
 // A stand needs only its predecessor's verdict. A new run recovering from GitHub also checks
 // every earlier merge, including repositories untouched by a later milestone or drop.
-export const settledAt = (cwd, issue, id, n) =>
+export const settledAt = (cwd, issue, id, n, identity) =>
   Effect.gen(function* () {
     const matches = (yield* milestonesOf(cwd, issue, id)).filter((m) => m.n === n);
     if (matches.length !== 1 || matches[0].state !== "CLOSED")
       return yield* Effect.fail(new Error(`Cannot verify the verdict of milestone ${n} on ${issue}`));
-    const closed = yield* closure(cwd, id, matches[0]);
+    const closed = yield* closure(cwd, id, matches[0], identity);
     return { fell: closed.fell };
   });
 
@@ -149,7 +146,7 @@ export const historyOf = (project, issue, id, milestones, projects, latestBuild,
     let previous = null, merged = null;
     for (const milestone of ordered) {
       if (milestone.state !== "CLOSED") break;
-      const closed = yield* closure(project, id, milestone);
+      const closed = yield* closure(project, id, milestone, identity);
       yield* verifyHeads(`program/${id}`, closed.heads, projects);
       previous = { milestone, closed };
       if (completed(milestone)) merged = previous;
@@ -157,5 +154,5 @@ export const historyOf = (project, issue, id, milestones, projects, latestBuild,
     if (!previous) return null;
     const { milestone, closed } = previous;
     const deferred = merged && (yield* owedOf(identity, id, merged.milestone, merged.closed.owed));
-    return { ...reportOf(id, milestone, closed, reports, yield* ownRecords(project, [milestone.url], self)), deferred };
+    return { ...reportOf(id, milestone, closed, reports, yield* ownRecords(project, [milestone.url], self, identity)), deferred };
   });

@@ -57,6 +57,57 @@ test("no prompt names a shared rule that has no file, and every slot that is lef
       for (const slot of slots(prompt)) assert.match(code, new RegExp(`\\b${slot}\\b\\s*[:,}]`), `${folder}/${name} names {{${slot}}}`);
 });
 
+// A brief as a session gets it: the shared rules in their places and every slot filled, the given ones with their value.
+const brief = (prompts, name, values = {}) => {
+  const [folder, file] = name.split("/");
+  const text = prompts[folder][file];
+  return fill(text, { ...Object.fromEntries([...slots(text)].map((slot) => [slot, `(${slot})`])), ...values }).replace(/\s+/g, " ");
+};
+// The coder of a loop gets the task of a milestone, an epic, a stand's repair or end-to-end tests inside its own brief.
+const TASKS = ["epic/repo-task", "program/task", "program/e2e", "program/e2e-red", "program/stand-red"];
+const coders = (prompts) => [
+  ...["The visitor list needs a colour.", ...TASKS.map((name) => brief(prompts, name))].map((task) => brief(prompts, "review-loop/coder", { task })),
+  brief(prompts, "epic/seam"),
+];
+
+test("a choice that a rule reserves for the owner stays undone in every coder's and architect's brief, and a summary gives it as open", async () => {
+  const prompts = Object.fromEntries(await all("English"));
+  for (const text of [...coders(prompts), ...["epic/architect", "program/milestone"].map((name) => brief(prompts, name))]) {
+    assert.match(text, /a law, a decision of the owner, or the \w+ (?:can reserve|reserves) a choice for the owner/i);
+    assert.match(text, /leave it undone/);
+  }
+  // Undone also when the choice is easy to take back, and when nobody answered. Then the work goes on without it, or stops.
+  const [loop] = coders(prompts);
+  assert.match(loop, /can reserve a choice for the owner, also one that you could take back\. Until the owner approves such a choice, leave it undone/);
+  assert.match(loop, /Finish all work that can go on without it\./);
+  assert.match(loop, /If the work can't go on without it, return `blocked` with the question\. Otherwise list it as open under "For the owner" and finish with `done`\./);
+  for (const text of [loop, ...["epic/architect", "program/milestone"].map((name) => brief(prompts, name))])
+    assert.match(text, /leave it undone, even if they never answered a question about it/);
+  for (const name of ["epic/summary", "review-loop/summary"])
+    assert.match(brief(prompts, name), /The choices the agents left undone because a law, a decision of the owner, or the \w+ reserves them for the owner\. Present each as (?:an )?open/, name);
+  assert.match(brief(prompts, "review-loop/reviewer"), /Such a choice blocks when the coder made it without the owner's approval\. It doesn't block when the coder left it undone/);
+});
+
+test("a coder makes a choice that no rule reserves and lists it, and its summary gives it as made", async () => {
+  const prompts = Object.fromEntries(await all("English"));
+  assert.match(coders(prompts)[0], /Make a choice yourself when no rule reserves it for the owner\. Take the option that costs least to take back\. List it under "For the owner" in your report/);
+  for (const name of ["epic/summary", "review-loop/summary"])
+    assert.match(brief(prompts, name), /The choices the agents made where the owner hadn't decided\. Present each as made/, name);
+});
+
+test("no sentence of any prompt lets an agent make a choice that a rule keeps for the owner", async () => {
+  const kept = /reserve[sd]?\b|rule keeps|owner's word\b/;
+  let found = 0;
+  for (const [folder, prompts] of await all("English"))
+    for (const name of Object.keys(prompts))
+      for (const sentence of brief({ [folder]: prompts }, `${folder}/${name}`).split(/(?<=[.:?!]) /)) {
+        if (!kept.test(sentence) || !/\bowner\b/.test(sentence)) continue;
+        found++;
+        assert.match(sentence, /\bundone\b|\bcan reserve\b|\bno rule reserves\b|alone starts the milestone anew/, `${folder}/${name}`);
+      }
+  assert.ok(found > 9);
+});
+
 test("a slot without a value stops the brief, and a value is never read for slots", () => {
   assert.equal(fill("{{a}} {{a}}", { a: "{{b}}$&" }), "{{b}}$& {{b}}$&");
   assert.equal(fill("{{a}}", { a: "" }), "");

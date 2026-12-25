@@ -6,18 +6,21 @@ import { commands, records, refused } from "../support/runtime.mjs";
 
 const { markRead } = await import("../../workflows/src/github/comments.mjs");
 const { marker } = await import("../../workflows/src/github/gh.mjs");
+const { digestOf } = await import("../../workflows/src/github/proof.mjs");
 const { milestoneIssue } = await import("../../workflows/src/program/issue.mjs");
 
 // A `gh` of a program's issue with `held` sub-issues, u1 the first, in a repository whose issue for milestone 1 is
 // `found`. One reaction has an error and a comment changes during the same request.
 const cwd = "/o/shop";
 let held, found;
-const row = (id, lastEditedAt = "read") => ({ reaction: { content: "EYES" }, subject: { id, lastEditedAt } });
+const row = (id, body = "read") => ({ reaction: { content: "EYES" }, subject: { id, body } });
 commands.gh = (args) => {
   const a = args.join(" ");
   if (a.includes("--json subIssues")) return { subIssues: { nodes: Array.from({ length: held }, (_, i) => ({ url: "u" + (i + 1) })) } };
-  if (a.startsWith("issue list")) return [{ url: found, title: "t", body: "<!-- t3 program abc m1 -->" }];
-  if (a.includes("viewerDidAuthor")) return { data: { resource: { viewerDidAuthor: true, url: found, title: "t", body: "<!-- t3 program abc m1 -->" } } };
+  if (a.includes("issues(first:")) {
+    const nodes = [{ viewerDidAuthor: true, url: found, title: "t", body: "<!-- t3 program abc m1 -->" }];
+    return { data: { repository: { issues: { nodes, pageInfo: { hasNextPage: false } } } } };
+  }
   if (a.startsWith("issue create")) return "new";
   if (a.includes("--json parent")) return { parent: { url: "program" } };
   if (a.includes("id0=offline")) return refused("", "Bad Gateway");
@@ -41,8 +44,9 @@ test("a milestone planned again has its place under a full issue; one opened who
 });
 
 test("only the comments GitHub marked as they were read count and are recorded, and none of a request it refused", async () => {
-  const batch = ["one", "bad", "race", "two"].map((id) => ({ id, lastEditedAt: "read" }));
+  const digest = digestOf("read");
+  const batch = ["one", "bad", "race", "two"].map((id) => ({ id, digest }));
   assert.equal(await markRead(cwd, batch).run(), 2);
-  assert.equal(await markRead(cwd, [{ id: "offline", lastEditedAt: "read" }]).run(), 0);
-  assert.deepEqual([...records], [["comment-edits/one", "read"], ["comment-edits/two", "read"]]);
+  assert.equal(await markRead(cwd, [{ id: "offline", digest }]).run(), 0);
+  assert.deepEqual([...records].filter(([key]) => key.startsWith("comment-reads/")), [["comment-reads/one", digest], ["comment-reads/two", digest]]);
 });

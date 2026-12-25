@@ -1,50 +1,54 @@
 // Issues: found by their marker, made once, kept under their parent and shown at the state of their work.
-import { exec } from "../engine/exec.mjs";
 import { comment } from "./comments.mjs";
-import { gh, json, marked } from "./gh.mjs";
+import { gh, ghResult, json, marked, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLine } from "./markers.mjs";
-import { trustedIn } from "./trust.mjs";
+import { signLike } from "./proof.mjs";
+import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
 
 export const Issue = S.Struct({ url: S.String, title: S.String, body: S.String, viewerDidAuthor: S.Boolean });
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url title body viewerDidAuthor } } }";
-const REQUEST = `query($url: URI!) { resource(url: $url) { ... on Issue { url title body lastEditedAt author { login } editor { login }
-  timelineItems(itemTypes: RENAMED_TITLE_EVENT, last: 1) { nodes { ... on RenamedTitleEvent { actor { login } } } } } } }`;
-export const readIssue = (cwd, url) =>
-  Effect.flatMap(json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${url}`), ({ data }) =>
-    data.resource?.url ? Effect.succeed(data.resource) : Effect.fail(new Error(`No issue at ${url}`)));
-// The request an issue makes, its title and body, when trusted people wrote both; else null, and whose text it holds.
+const REQUEST = `query($url: URI!) { resource(url: $url) { ... on Issue { url title body ${HISTORY} ${RENAMES} } } }`;
+const resource = (cwd, query, url) => Effect.gen(function* () {
+  yield* ownUrl(cwd, url);
+  const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`);
+  return data.resource?.url ? data.resource : yield* Effect.fail(new Error(`No issue at ${url}`));
+});
+export const readIssue = (cwd, url) => resource(cwd, ISSUE, url);
+// The request an issue makes, its title and body, when trusted people wrote all of both; else null, and whose text it
+// holds.
 export const Request = S.Struct({ url: S.String, text: S.NullOr(S.String), by: S.String });
 export const readRequest = (cwd, url) =>
   Effect.gen(function* () {
     const trusted = yield* trustedIn(cwd);
-    const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${REQUEST}`, "-f", `url=${url}`);
-    const issue = data.resource;
-    if (!issue?.url) return yield* Effect.fail(new Error(`No issue at ${url}`));
-    const renamed = issue.timelineItems.nodes.at(-1);
-    const people = [issue.author, ...(issue.lastEditedAt ? [issue.editor] : []), ...(renamed ? [renamed.actor] : [])];
-    const stranger = people.find((who) => !trusted(who?.login));
-    return stranger === undefined
+    const issue = yield* resource(cwd, REQUEST, url);
+    const stranger = strangerIn(trusted, issue);
+    return stranger === null
       ? { url: issue.url, text: `${issue.title}\n\n${issue.body}`.trim(), by: issue.author.login }
-      : { url: issue.url, text: null, by: stranger?.login ?? "a deleted account" };
+      : { url: issue.url, text: null, by: stranger };
   });
 // Why a run cannot take its task from an issue.
 export const untrusted = ({ url, by }) =>
   `${url} holds text of ${by}, who is not on the list of trusted users. Give the run its task, or add them to engineering/trusted-users.toml on the default branch`;
-// The issue of the repository of `cwd` that carries `mark` in its body; undefined when none. It is among the 100 newest,
-// which GitHub's search may not hold yet, or among those the search finds by the words of the marker, of any age.
+// The issue of the repository of `cwd` that carries `mark` in its body; undefined when none does. That it is absent
+// allows the caller to open one, so only the whole list may say so: a search lags behind, and the newest page can be
+// full of others' issues.
+const ISSUES = `query($owner: String!, $name: String!, $cursor: String) { repository(owner: $owner, name: $name) {
+  issues(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+    nodes { url title body viewerDidAuthor } pageInfo { hasNextPage endCursor } } } }`;
 export const foundIssue = (cwd, mark) =>
   Effect.gen(function* () {
-    const list = (...search) => json(cwd, "issue", "list", "--state", "all", "--limit", "100", "--json", "url,body", ...search);
-    const checked = new Set();
-    for (const args of [[], ["--search", `"${mark.replace(/<!--|-->/g, "").trim()}" in:body`]]) {
-      for (const { url, body } of yield* list(...args)) {
-        if (markerLine(body) !== mark || checked.has(url)) continue;
-        checked.add(url);
-        const issue = yield* readIssue(cwd, url);
-        if (issue.viewerDidAuthor && markerLine(issue.body) === mark) return issue;
-      }
+    const seen = new Set();
+    for (let cursor; ;) {
+      const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUES}`, "-F", "owner={owner}", "-F", "name={repo}",
+        ...(cursor ? ["-f", `cursor=${cursor}`] : []));
+      const { nodes, pageInfo } = data.repository.issues;
+      const found = nodes.find((issue) => issue.viewerDidAuthor && markerLine(issue.body) === mark);
+      if (found || !pageInfo.hasNextPage) return found;
+      cursor = pageInfo.endCursor;
+      if (!cursor || seen.has(cursor)) return yield* Effect.fail(new Error(`GitHub returned no next page of the issues for ${cwd}`));
+      seen.add(cursor);
     }
   });
 // An issue of the repository of `cwd` that a run opens for itself, found again by its marker.
@@ -57,12 +61,13 @@ export const ownIssue = (cwd, mark, title, body) =>
   });
 // The addresses of the sub-issues of `issue`, oldest first.
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
-// Recovery needs the closing record. Only publication needs the issues each build made.
-const LAST = "comments(last: 1) { nodes { body viewerDidAuthor lastEditedAt } }";
+// `comments`: with the first page of the comments of each, which holds the records of a milestone. `links`: with the
+// issues each build made, which only publication needs.
+const COMMENTS = "comments(first: 100) { nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage } }";
 const LINKS = "subIssues(first: 100) { nodes { url body viewerDidAuthor state stateReason } }";
-export const partsOf = (cwd, issue, { last, links } = {}) => {
+export const partsOf = (cwd, issue, { comments, links } = {}) => {
   const query = `query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) {
-    nodes { url title body viewerDidAuthor state stateReason ${last ? LAST : ""} ${links ? LINKS : ""} }
+    nodes { url title body viewerDidAuthor state stateReason ${comments ? COMMENTS : ""} ${links ? LINKS : ""} }
   } } } }`;
   return Effect.map(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
 };
@@ -75,17 +80,17 @@ const SET_STATUS = "mutation($issue: ID!, $status: ID!) { setIssueStatus(input: 
 export const sign = (cwd, issue, { type, status }) =>
   Effect.gen(function* () {
     const failed = [];
-    const read = yield* exec("gh", ["api", "graphql", "-f", `query=${SIGNS}`, "-f", `url=${issue}`], cwd);
+    const read = yield* ghResult(cwd, ["api", "graphql", "-f", `query=${SIGNS}`, "-f", `url=${issue}`]);
     const found = read.code === 0 ? JSON.parse(read.stdout).data?.resource : null;
     if (type && found?.issueType?.name !== type) {
-      const typed = yield* exec("gh", ["issue", "edit", issue, "--type", type], cwd);
+      const typed = yield* ghResult(cwd, ["issue", "edit", issue, "--type", type]);
       if (typed.code !== 0) failed.push(`the type ${type}: ${typed.out.trim()}`);
     }
     if (status) {
       const to = found?.repository.planningStatuses.nodes.find((s) => s.name === status);
       const set = !to ? { code: 1, out: read.code === 0 ? "the repository has no such status" : read.out }
         : found.status?.id === to.id ? { code: 0 }
-        : yield* exec("gh", ["api", "graphql", "-f", `query=${SET_STATUS}`, "-f", `issue=${found.id}`, "-f", `status=${to.id}`], cwd);
+        : yield* ghResult(cwd, ["api", "graphql", "-f", `query=${SET_STATUS}`, "-f", `issue=${found.id}`, "-f", `status=${to.id}`]);
       if (set.code !== 0) failed.push(`the status ${status}: ${set.out.trim()}`);
     }
     return failed.length > 0 ? yield* Effect.fail(new Error(failed.join("; "))) : issue;
@@ -102,6 +107,7 @@ export const subIssue = (cwd, parent, mark, title, body) =>
     const found = yield* foundIssue(cwd, mark);
     const text = [title.slice(0, 200), marked(body, mark)];
     const url = found?.url ?? (yield* gh(cwd, "issue", "create", "--title", text[0], "--body", text[1]));
+    yield* signLike(url, parent);
     // Creation can lose its reply before the parent is set.
     const { id, parent: held } = yield* json(cwd, "issue", "view", url, "--json", "parent,id");
     if (held === null) {

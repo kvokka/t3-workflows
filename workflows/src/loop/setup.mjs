@@ -1,6 +1,7 @@
 // The place a review loop works in: found, claimed and verified before its first session.
 import { exec } from "../engine/exec.mjs";
 import { git } from "../git/tree.mjs";
+import { unfit } from "../project/checkout.mjs";
 import { ancestor, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { LOOP } from "../runs/runs.mjs";
 
@@ -21,7 +22,7 @@ export const placeOf = (input, inherited, id) =>
     if (!(yield* worktrees(project)).some((entry) => entry.path === worktree)) return yield* refuse(`${worktree} is not registered in ${project}`);
     yield* claim(worktree, { id, parent: parent?.run, workflow: LOOP, key: parent?.key });
     const branch = yield* git(worktree, "branch", "--show-current");
-    if (!branch) return yield* refuse(`${worktree} has a detached HEAD: check out the working branch first`);
+    if (!branch) return yield* refuse(unfit(worktree, { branch }));
     if (parent && parent.branch !== branch) return yield* refuse(`Expected ${parent.branch} in ${worktree}, found ${branch}`);
     if (inherited && (inherited.common !== common || inherited.worktree !== worktree || inherited.branch !== branch))
       return yield* refuse(`Continue in ${inherited.worktree} on ${inherited.branch} in the original repository`);
@@ -29,7 +30,7 @@ export const placeOf = (input, inherited, id) =>
     const epic = parent?.epic;
     const { dirty } = yield* onBranch({ project, common, worktree, branch, base }, epic && !inherited ? epic.head ?? base : undefined);
     // Unfinished work belongs to a previous loop of the epic with a checkpoint, never to a completed seam.
-    if (dirty && !(epic && inherited)) return yield* refuse(`${worktree} has ${dirty} uncommitted paths: commit or stash them first`);
+    if (dirty && !(epic && inherited)) return yield* refuse(unfit(worktree, { branch, dirty }));
     // A stand repair can advance the review base. It cannot erase the original ancestry check.
     if (inherited && inherited.base !== base && !(yield* ancestor(worktree, inherited.base, base)))
       return yield* refuse(`Review base ${base} does not descend from saved base ${inherited.base} in ${worktree}`);

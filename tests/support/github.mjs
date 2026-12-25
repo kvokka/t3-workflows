@@ -2,7 +2,14 @@
 // its pull requests and its list of trusted users. A test seeds and reads them, and plays what its scenario adds.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { vouch } from "./records.mjs";
 import { commands } from "./runtime.mjs";
+
+// What GitHub shows of a text the owner wrote and nobody changed, and of their comment `id` on `issue` as a command is read.
+const none = { nodes: [], pageInfo: { hasNextPage: false } };
+export const unedited = { author: { login: "owner" }, editor: null, lastEditedAt: null, userContentEdits: none, timelineItems: none };
+export const writtenOn = (issue, id, body) => ({ id: `N${id}`, databaseId: Number(id), url: `${issue}#issuecomment-${id}`, body, author: { login: "owner" },
+  issue: { url: issue }, pullRequest: null, createdAt: "2025-01-01T01:00:00Z", lastEditedAt: null, userContentEdits: { totalCount: 0 } });
 
 const flag = (args, name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const variable = (args, name) => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1);
@@ -18,8 +25,10 @@ const pushed = (cwd, branch) => {
 // The repository at `url` ("https://github.com/o/<name>"), which answers `gh` from here on. An issue is known from its
 // first mention, with nothing in it. Fields of the result:
 // - `issues`: by address, each `{ id, url, title, body, viewerDidAuthor, state, stateReason, parent, comments, type,
-//   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one. `written`: every comment,
-//   in order.
+//   status }`. `issue(url, fields)` seeds one, `comment(url, body, fields)` a comment on one: by default one a run of
+//   this T3 wrote, with `forged: true` one that somebody else wrote under the same account. `written`: every comment, in
+//   order. `edits` of an issue or a comment and `renames` of an issue name who changed it, oldest first, null for
+//   somebody GitHub no longer names. With `cut: true` GitHub shows only a part of that history.
 // - `pulls`: the pull requests, as GitHub's GraphQL shows them. `statuses`: the repository's `{ id, name }`.
 // - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
 // - `calls`: every call, its arguments joined by a space.
@@ -31,14 +40,15 @@ export const fakeGitHub = (url) => {
   const next = () => hub.issues.size + hub.pulls.length + 1;
   hub.issue = (address, fields) => {
     const issue = { id: address, url: address, title: "", body: "", viewerDidAuthor: false, state: "OPEN", stateReason: null, parent: null, comments: [],
-      author: { login: "owner" }, editor: null, lastEditedAt: null, renamedBy: null, ...fields };
+      author: { login: "owner" }, lastEditedAt: null, edits: [], renames: [], ...fields };
     hub.issues.set(address, issue);
     return issue;
   };
-  hub.comment = (address, body, fields) => {
+  hub.comment = (address, body, { forged, ...fields } = {}) => {
     const id = String(hub.written.length + 1);
     const comment = { id, url: `${address}#issuecomment-${id}`, body, createdAt: "2025-01-01T00:00:00Z", viewerDidAuthor: true, lastEditedAt: null,
-      author: { login: "t3" }, editor: null, reactionGroups: [], ...fields };
+      author: { login: "t3" }, edits: [], reactionGroups: [], ...fields };
+    if (comment.viewerDidAuthor && !comment.lastEditedAt && !forged) vouch(address, body);
     at(address).comments.push(comment);
     hub.written.push(comment);
     return comment;
@@ -46,13 +56,22 @@ export const fakeGitHub = (url) => {
   const found = (id) => [...hub.issues.values()].flatMap((issue) => issue.comments).find((c) => c.id === id);
   const parts = (address) => [...hub.issues.values()].filter((issue) => issue.parent === address);
   const plain = ({ id, url, title, body, viewerDidAuthor, state, stateReason }) => ({ id, url, title, body, viewerDidAuthor, state, stateReason });
-  const part = (issue) => ({ ...plain(issue), comments: { nodes: issue.comments.slice(-1) }, subIssues: { nodes: parts(issue.url).map(plain) } });
+  const person = (login) => login && { login };
+  // As on GitHub, the history begins with the author's own text once somebody edited it.
+  const history = ({ author, lastEditedAt, edits, cut = false }) => {
+    const editors = edits.length ? edits : lastEditedAt ? [author?.login] : [];
+    const nodes = editors.length ? [{ editor: author }, ...editors.map((login) => ({ editor: person(login) }))] : [];
+    return { author, lastEditedAt, editor: person(editors.at(-1)) ?? null, userContentEdits: { totalCount: nodes.length, nodes: cut ? nodes.slice(-1) : nodes, pageInfo: { hasNextPage: cut } } };
+  };
+  const shown = ({ edits: _, cut: __, ...comment }) => comment;
+  const part = (issue) => ({ ...plain(issue), subIssues: { nodes: parts(issue.url).map(plain) },
+    comments: { nodes: issue.comments.slice(0, 100).map(shown), pageInfo: { hasNextPage: issue.comments.length > 100 } } });
   const whole = (issue) => ({
-    ...plain(issue), author: issue.author, editor: issue.editor, lastEditedAt: issue.lastEditedAt,
-    timelineItems: { nodes: issue.renamedBy ? [{ actor: { login: issue.renamedBy } }] : [] },
+    ...plain(issue), ...history(issue),
+    timelineItems: { nodes: issue.renames.map((login) => ({ actor: person(login) })), pageInfo: { hasNextPage: false } },
     issueType: issue.type ? { name: issue.type } : null, status: issue.status ? { id: issue.status } : null,
     repository: { planningStatuses: { nodes: hub.statuses } },
-    comments: { nodes: issue.comments, pageInfo: { hasNextPage: false } }, subIssues: { nodes: parts(issue.url).map(part) },
+    comments: { nodes: issue.comments.map((c) => ({ ...shown(c), ...history(c) })), pageInfo: { hasNextPage: false } }, subIssues: { nodes: parts(issue.url).map(part) },
   });
   const target = () => ({ id: url, url, defaultBranchRef: { name: "main" } });
   const pull = (address) => hub.pulls.find((p) => p.url === address) ?? assert.fail(`no pull request ${address}`);
@@ -71,7 +90,7 @@ export const fakeGitHub = (url) => {
       return { data: Object.fromEntries(ids.map((id, i) => {
         const subject = found(id);
         subject.reactionGroups = [{ content: "EYES", viewerHasReacted: true }];
-        return [`r${i}`, { reaction: { content: "EYES" }, subject: { id, lastEditedAt: subject.lastEditedAt } }];
+        return [`r${i}`, { reaction: { content: "EYES" }, subject: { id, body: subject.body } }];
       })) };
     }
     if (query.includes("nodes(ids:"))
@@ -84,10 +103,16 @@ export const fakeGitHub = (url) => {
       at(variable(args, "issue")).status = variable(args, "status");
       return { data: { setIssueStatus: { clientMutationId: null } } };
     }
+    if (query.includes("issues(first:")) return { data: { repository: { issues: page(variable(args, "cursor")) } } };
     return { data: { resource: whole(at(variable(args, "url"))) } };
   };
+  // The list of issues, the newest first and at most 100 to a page.
+  const page = (cursor = "0") => {
+    const all = [...hub.issues.values()].reverse().map(plain);
+    const end = Number(cursor) + 100;
+    return { nodes: all.slice(Number(cursor), end), pageInfo: { hasNextPage: end < all.length, endCursor: String(end) } };
+  };
   const issues = ([op, address, ...rest], args) => {
-    if (op === "list") return [...hub.issues.values()].map(({ url, body }) => ({ url, body }));
     if (op === "create") return hub.issue(`${url}/issues/${next()}`, { title: flag(args, "--title"), body: flag(args, "--body"), viewerDidAuthor: true }).url;
     const issue = at(address);
     if (op === "view") return { id: issue.id, parent: issue.parent && { url: issue.parent },

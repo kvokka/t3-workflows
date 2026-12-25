@@ -1,10 +1,11 @@
-// The settings of a run: read in its first step, kept in its journal, changed by its input and handed to its children.
+// The settings of a run: read in its first step, kept in its journal, changed by its input and handed to its children
+// through T3's store alone.
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, afterEach, test } from "node:test";
-import { sandbox } from "../support/repos.mjs";
-import { replay, validate } from "../support/runtime.mjs";
+import { GATE, sandbox } from "../support/repos.mjs";
+import { catalogs, commands, fakeStart, records, replay, validate } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("run-settings");
 after(cleanup);
@@ -14,10 +15,13 @@ T3.stop = (reason) => {
   return Effect.fail(new Error("stopped"));
 };
 const { runLink } = await import("../../workflows/src/engine/links.mjs");
-const { ROLES } = await import("../../workflows/src/settings/roles.mjs");
-const { sessionOf, settingsOf } = await import("../../workflows/src/settings/run.mjs");
+const { claim } = await import("../../workflows/src/runs/ownership.mjs");
+const { launch } = await import("../../workflows/src/runs/runs.mjs");
+const { ROLES, ROLES_OF } = await import("../../workflows/src/settings/roles.mjs");
+const { handOn, sessionOf, settingsOf } = await import("../../workflows/src/settings/run.mjs");
 const { settingsFrom, settingsPath } = await import("../../workflows/src/settings/file.mjs");
 const workflows = await Promise.all(["review-loop", "epic", "program"].map(async (name) => (await import(`../../workflows/${name}.mjs`)).default));
+const [loop, epic, program] = workflows;
 
 const file = settingsPath();
 const save = (...lines) => {
@@ -26,8 +30,14 @@ const save = (...lines) => {
 };
 afterEach(() => {
   rmSync(file, { force: true });
+  records.clear();
   stops.length = 0;
 });
+// Nothing of a refused run may start.
+const nothingStarts = () => {
+  T3.agent = { try: () => assert.fail("a session started") };
+  T3.start = () => assert.fail("a run started");
+};
 // Every pass over the first step of one run.
 const started = (input = {}, id = "run") => {
   const history = replay();
@@ -51,11 +61,104 @@ test("a run keeps the settings it started with, and a later edit reaches new run
   assert.equal((await started({}, "next").settle()).language, "Welsh");
 });
 
-test("a child takes its parent's settings as they are and never reads the file", async () => {
-  save("[owner]", 'language = "Dutch"', "[roles.reviewer]", 'effort = "max"');
-  const settings = await started().settle();
+test("no workflow takes settings in its input: a snapshot is refused before the run starts, also with a parent", () => {
+  const settings = settingsFrom("", file);
+  for (const { name, payload } of workflows) {
+    const input = { project: "/o/shop", [name === "program" ? "goal" : "task"]: "Export" };
+    assert.equal(validate(payload, input), true, name);
+    assert.match(validate(payload, { ...input, settings }), /unknown field settings/, name);
+  }
+  const parent = { run: "p", tag: "t", key: "p/m1" };
+  assert.match(validate(loop.payload, { project: "/o/shop", settings, parent: { ...parent, branch: "main" } }), /unknown field settings/);
+  assert.match(validate(epic.payload, { project: "/o/shop", settings, parent: { ...parent, plan: "", heads: {} } }), /unknown field settings/);
+});
+
+test("an invented parent ends at the reservation: its settings are not read and nothing else happens", async () => {
+  const project = repo("invented");
+  nothingStarts();
+  records.set("run-settings/p", settingsFrom("", file));
+  const before = structuredClone([...records]);
+  const parent = { run: "p", tag: "t", key: "p/m1" };
+  for (const [{ name, body }, more] of [[loop, { branch: "main" }], [epic, { plan: "", heads: {} }]]) {
+    const history = replay();
+    const input = { project, task: "Export", parent: { ...parent, ...more } };
+    await assert.rejects(history.run(body(input, { id: "stray" })), new RegExp(`No reservation for ${name} p/m1 from p to stray`));
+    assert.deepEqual([...history.journal.keys()], [], name);
+    // The reservation of another run is no proof either.
+    records.set(`children/${name}/p/m1`, { parent: "p", workflow: name, key: "p/m1", id: "real" });
+    await assert.rejects(replay().run(body(input, { id: "stray" })), /No reservation/, name);
+    records.delete(`children/${name}/p/m1`);
+  }
+  assert.deepEqual([...records], before);
+});
+
+test("a real child keeps the settings its parent started with, after an edit of the file, a restart and the end of the parent's record", async () => {
+  const project = repo("child", { files: { "t3.json": GATE } });
+  save("[owner]", 'language = "Dutch"', "[roles.coder]", 'model = "gpt-6-luna"');
+  await handOn({ id: "parent" }, await started({ roles: { reviewer: { model: "sonnet" } } }, "parent").settle()).run();
+  await claim(project, { id: "parent" }).run();
+  commands.runs = { parent: { run: { endedAt: null }, steps: [] } };
+  T3.runs = () => Effect.succeed([]);
+  let handed;
+  T3.start = fakeStart((_, input) => {
+    handed = input;
+    return { runId: "child" };
+  });
+  await launch({ run: "parent", tag: "m1" }, "loop-1", "review-loop", "parent/m1", { project, task: "Export", worktree: project, parent: { branch: "main" } }).run();
+  assert.ok(!("settings" in handed));
+
   save("this is no TOML");
-  assert.deepEqual(await started({ settings }, "child").settle(), settings);
+  const child = replay();
+  const sessions = [];
+  let interrupted = true;
+  T3.agent = child.agent((name, { brief, model }) => {
+    sessions.push([name, model.model]);
+    if (name === "reviewer-1" && interrupted) throw new Error("T3 restarted");
+    if (name === "summary") assert.match(brief, /in Dutch/);
+    return { outcome: "done", value: name === "coder-1" ? { status: "done", report: "ready", observations: [] }
+      : name === "summary" ? { summary: "done" } : { score: 9, findings: [], review: "", observations: [] } };
+  });
+  const play = () => child.run(loop.body(handed, { id: "child" }));
+  await assert.rejects(play(), /T3 restarted/);
+  assert.deepEqual([...child.journal.keys()].slice(0, 2), ["handoff/0", "settings"]);
+  save("[roles.reviewer]", 'model = "haiku"');
+  records.delete("run-settings/parent");
+  interrupted = false;
+  assert.equal((await play()).disposition, "passed");
+  assert.deepEqual(sessions, [["coder-1", "gpt-6-luna"], ["reviewer-1", "sonnet"], ["reviewer-1", "sonnet"], ["summary", "gpt-6.1-terra"]]);
+});
+
+test("a child whose parent left no settings stops with that reason and does not fall back to the file", async () => {
+  nothingStarts();
+  const project = repo("orphan");
+  records.set("children/review-loop/p/m1", { parent: "p", workflow: "review-loop", key: "p/m1", id: "orphan" });
+  const history = replay();
+  await assert.rejects(history.run(loop.body({ project, task: "Export", parent: { run: "p", tag: "t", key: "p/m1", branch: "main" } }, { id: "orphan" })), /stopped/);
+  assert.deepEqual([...history.journal.keys()], ["handoff/0", "settings"]);
+  assert.match(stops.pop(), /The run p that started this one left no settings for it/);
+});
+
+test("an epic and a program keep their settings, with the roles of their input, for the runs they start until they have ended", async () => {
+  const project = repo("parents");
+  nothingStarts();
+  save("[owner]", 'language = "Dutch"');
+  // Limits that are refused end each run right after its settings.
+  const input = { project, ciCycles: 0, roles: { reviewer: { effort: "max" } } };
+  const kept = (id) => records.get(`run-settings/${id}`);
+  for (const [{ body, onEnd }, more] of [[epic, { task: "Export" }], [program, { goal: "Export" }]]) {
+    const history = replay();
+    await assert.rejects(history.run(body({ ...input, ...more }, { id: "own" })), /stopped/);
+    assert.deepEqual([...history.journal.keys()], ["settings", "settings-kept"]);
+    assert.deepEqual([kept("own").language, kept("own").roles.reviewer], ["Dutch", { client: "claude", model: "opus", effort: "max" }]);
+    await onEnd({ project }, { id: "own", outcome: "stopped" }).run();
+    assert.equal(kept("own"), undefined);
+  }
+  // An epic of a program hands on what it got.
+  const settings = settingsFrom('[owner]\nlanguage = "Welsh"', file);
+  records.set("run-settings/p", settings);
+  records.set("children/epic/p/m1", { parent: "p", workflow: "epic", key: "p/m1", id: "own" });
+  await assert.rejects(replay().run(epic.body({ project, task: "Export", ciCycles: 0, parent: { run: "p", tag: "t", key: "p/m1", plan: "", heads: {} } }, { id: "own" })), /stopped/);
+  assert.deepEqual(kept("own"), settings);
 });
 
 test("the roles of the input go over the settings field by field, and the other roles stay", async () => {
@@ -69,14 +172,38 @@ test("the roles of the input go over the settings field by field, and the other 
 });
 
 test("settings or an input that cannot be used stop the run, and the reason names the key", async () => {
-  save("[roles.coder]", 'effort = "extreme"');
-  assert.match(await refused({}), /settings\.toml: roles\.coder\.effort must be one of/);
+  save("[roles.coder]", "effort = 3");
+  assert.match(await refused({}), /settings\.toml: roles\.coder\.effort must name an effort/);
+  save("[roles.coder]", 'model = "no-such-model"', "[roles.reviewer]", 'model = "claude-made-up"');
+  const both = await refused({});
+  assert.match(both, /roles\.coder\.model: codex has no model no-such-model/);
+  assert.match(both, /roles\.reviewer\.model: claudeAgent has no model claude-made-up/);
   save("");
-  assert.match(await refused({ roles: { coder: { client: "claude" } } }), /The run's input: roles\.coder\.model: gpt-6\.3-astra does not run on the client claude/);
-  const planReviewers = [{ effort: "max" }, { client: "codex" }, { model: "gpt-6.1-terra" }];
+  assert.match(await refused({ roles: { coder: { client: "gemini" } } }), /The run's input: roles\.coder\.client must be claude or codex/);
+  assert.match(await refused({ roles: { coder: { client: "claude" } } }), /roles\.coder\.model: claudeAgent has no model gpt-6\.3-astra/);
+  assert.match(await refused({ roles: { qa: { model: "gpt-6-luna", effort: "ultra" } } }), /roles\.qa\.effort: gpt-6-luna on codex takes .*max, not ultra/);
+  const planReviewers = [{ effort: "max" }, { client: "codex" }, { model: "haiku", effort: "ultra" }];
   const reason = await refused({ planReviewers });
   assert.doesNotMatch(reason, /planReviewers\[0\]/);
-  assert.match(reason, /planReviewers\[1\]\.model: opus does not run.*; planReviewers\[2\]\.model: gpt-6\.1-terra does not run/);
+  assert.match(reason, /planReviewers\[2\]\.effort: claude-haiku-5-5 .* not ultra/);
+  assert.match(reason, /planReviewers\[1\]\.model: codex has no model opus/);
+});
+
+test("a run checks the roles it can start sessions for, its reviewers of the plan included, and no other", async (t) => {
+  const { claudeAgent } = catalogs;
+  t.after(() => { catalogs.claudeAgent = claudeAgent; });
+  catalogs.claudeAgent = { ...claudeAgent, installed: false, status: "error" };
+  const codex = { client: "codex", model: "gpt-6.3-astra" };
+  const settle = (name, input) => replay().run(settingsOf(input, { id: name }, ROLES_OF[name]));
+  await settle("review-loop", { roles: { reviewer: codex } });
+  await assert.rejects(settle("review-loop", {}), /stopped/);
+  assert.match(stops.pop(), /instances\.claude: .*did not find the program of claude/);
+  const alone = { planReviewers: [codex], roles: { scout: codex, seam: codex, reviewer: codex } };
+  await settle("epic", alone);
+  await assert.rejects(settle("epic", { ...alone, planReviewers: undefined }), /stopped/);
+  const seams = { roles: { ...alone.roles, seam_reviewer: { client: "claude", model: "opus" } } };
+  await assert.rejects(settle("epic", { ...alone, ...seams }), /stopped/);
+  await settle("epic", { ...alone, ...seams, seamReview: false });
 });
 
 test("a role or field the input misspells is refused before the run starts, and never dropped", () => {
@@ -93,8 +220,7 @@ test("a role or field the input misspells is refused before the run starts, and 
 
 test("every workflow reads its settings first: unusable ones end it before a session, a child or a write", async () => {
   const project = repo("shop");
-  T3.agent = { try: () => assert.fail("a session started") };
-  T3.start = () => assert.fail("a run started");
+  nothingStarts();
   save("[roles.coder]", 'effort = "extreme"');
   for (const { name, body } of workflows) {
     const history = replay();
@@ -109,6 +235,8 @@ test("an instance T3 does not have, one of the other client and one turned off e
   mkdirSync(t3, { recursive: true });
   t.after(() => rmSync(t3, { recursive: true }));
   const providerInstances = { "claude-coder": { driver: "claudeAgent" }, "codex-coder": { driver: "codex", enabled: true }, idle: { driver: "codex", enabled: false } };
+  Object.assign(catalogs, { "claude-coder": { ...catalogs.claudeAgent, instanceId: "claude-coder" }, "codex-coder": { ...catalogs.codex, instanceId: "codex-coder" } });
+  t.after(() => { for (const id of ["claude-coder", "codex-coder"]) delete catalogs[id]; });
   writeFileSync(join(t3, "settings.json"), JSON.stringify({ workflowsEnabled: true, providerInstances }));
   save("[instances]", 'claude = "claude-coder"', 'codex = "codex-coder"');
   assert.deepEqual((await started().settle()).instances, { claude: "claude-coder", codex: "codex-coder" });
@@ -131,10 +259,10 @@ test("an instance T3 does not have, one of the other client and one turned off e
 test("a session gets the instance, model and effort of its role, a choice of its own over them, and the preset its duty needs", () => {
   const settings = settingsFrom('[instances]\nclaude = "claude-coder"\n[roles.reviewer]\neffort = "max"\n', file);
   assert.deepEqual(sessionOf(settings, "reviewer"), {
-    model: { instanceId: "claude-coder", model: "opus", options: [{ id: "effort", value: "max" }] }, preset: "coder",
+    client: "claude", model: { instanceId: "claude-coder", model: "opus", options: [{ id: "effort", value: "max" }] }, preset: "coder",
   });
   assert.deepEqual(sessionOf(settings, "plan_reviewer", { client: "codex", model: "gpt-6.3-astra" }), {
-    model: { instanceId: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] }, preset: "coder",
+    client: "codex", model: { instanceId: "codex", model: "gpt-6.3-astra", options: [{ id: "reasoningEffort", value: "high" }] }, preset: "coder",
   });
   const utility = Object.keys(ROLES).filter((role) => sessionOf(settings, role).preset === "utility");
   assert.deepEqual(utility, ["qa", "summarizer"]);

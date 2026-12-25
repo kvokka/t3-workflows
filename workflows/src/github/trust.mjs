@@ -9,7 +9,7 @@ const QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner
 
 // The person who runs the workflows trusts the people of their own list in every project. A project's list takes the
 // place of that one, also when it is empty. Without either list nobody is trusted.
-// `trusted(login)` for the repository of `cwd`.
+// `trusted(login)` for the repository that is the origin of `cwd`.
 export const trustedIn = (cwd) => Effect.gen(function* () {
   const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${QUERY}`, "-F", "owner={owner}", "-F", "name={repo}");
   if (!data?.repository) return yield* Effect.fail(new Error(`GitHub shows no repository for ${cwd}`));
@@ -20,6 +20,19 @@ export const trustedIn = (cwd) => Effect.gen(function* () {
   return (login) => typeof login === "string" && known.has(login.toLowerCase());
 });
 
-// A text is a trusted person's when they wrote it and no one else edited it since.
-export const wroteAlone = (trusted, { author, editor, lastEditedAt }) =>
-  trusted(author?.login) && (!lastEditedAt || trusted(editor?.login));
+// Everyone who changed a text: GitHub keeps each edit. The fields of a query that `strangerIn` reads.
+export const HISTORY = "author { login } editor { login } lastEditedAt userContentEdits(first: 100) { nodes { editor { login } } pageInfo { hasNextPage } }";
+export const RENAMES = `timelineItems(itemTypes: RENAMED_TITLE_EVENT, first: 100) {
+  nodes { ... on RenamedTitleEvent { actor { login } } } pageInfo { hasNextPage } }`;
+
+// Who of those that wrote a text is not trusted; null when all are. A sentence stays when a trusted person edits around it
+// later, so the last editor alone says nothing. What GitHub does not show in full counts as a stranger's.
+const UNKNOWN = "somebody GitHub does not name";
+export const strangerIn = (trusted, { author, editor, lastEditedAt, userContentEdits: edits, timelineItems: renames }) => {
+  const people = [author, ...(edits?.nodes ?? []).map((edit) => edit?.editor), ...(renames?.nodes ?? []).map((event) => event?.actor)];
+  if (lastEditedAt) people.push(editor);
+  const stranger = people.findIndex((who) => !trusted(who?.login));
+  if (stranger >= 0) return people[stranger]?.login ?? UNKNOWN;
+  const shown = (!lastEditedAt || edits?.nodes.length) && !edits?.pageInfo.hasNextPage && !renames?.pageInfo.hasNextPage;
+  return shown ? null : UNKNOWN;
+};

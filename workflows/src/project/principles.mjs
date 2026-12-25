@@ -1,13 +1,15 @@
 // Engineering Principles in a project: the plugin gives each session the laws of its preset. A run tells it which
 // revisions of the other repositories a task works with, and asks it before the first session whether a launch would hold.
-import { execFile } from "node:child_process";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "smol-toml";
 import { scratchFolder } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git, optional, textAt } from "../git/read.mjs";
-import { nameOf, PLATFORM } from "./platform.mjs";
+import { inCopy } from "./checkout.mjs";
+import { originOf, PLATFORM } from "./platform.mjs";
+import { instanceSettings, pluginIn } from "./profiles.mjs";
+import { call } from "./programs.mjs";
 
 const SETTINGS = ".engineering-principles.toml";
 
@@ -28,8 +30,7 @@ const connection = async (path, commit) => {
 export const connectedTo = async (path, commit, platform) => {
   const connected = await connection(path, commit);
   if (!connected) return false;
-  const origin = nameOf(await git(platform, ["remote", "get-url", "origin"], 2) ?? "");
-  return connected.platform.toLowerCase() === origin.toLowerCase();
+  return connected.platform.toLowerCase() === (await originOf(platform)).toLowerCase();
 };
 // The laws a repository takes from its platform, as the Git tree that holds them; "" without any. `checkout` is the
 // platform's worktree in an epic. Otherwise its default branch counts, as for a session that names no revision.
@@ -58,26 +59,63 @@ export const writeRefs = (runId, name, projects, refs) => tryPromise(async () =>
   return files;
 });
 
-const call = (file, args, cwd) => new Promise((done) => {
-  execFile(file, args, { cwd, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
-    done({ failed: !!error, absent: error?.code === "ENOENT", stdout, out: (stdout + stderr).trim() || error?.message }));
-});
-export const NOT_INSTALLED = "Engineering Principles is not installed here: sessions get no laws from it";
-// Whether the plugin would accept a session with these presets in `worktree`; what it says, or that it is not there.
-export const checkPresets = async (worktree, presets, refs) => {
-  const listed = await call("claude", ["plugin", "list", "--json"]);
-  if (listed.absent) return NOT_INSTALLED;
-  if (listed.failed) throw new Error(`Cannot tell whether Engineering Principles is installed. claude plugin list: ${listed.out}`);
-  const plugin = JSON.parse(listed.stdout).find(({ id, enabled }) => id.startsWith("engineering-principles@") && enabled);
-  if (!plugin) return NOT_INSTALLED;
-  const parts = new Set();
-  for (const preset of presets) {
-    const { failed, stdout, out } = await call("python3", ["-B", join(plugin.installPath, "hooks/session/start.py"),
-      "--project", worktree, "--check-preset", preset, ...(refs ? ["--refs", refs] : [])], worktree);
-    if (failed) throw new Error(`Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${out}`);
-    const policy = JSON.parse(stdout);
-    if (policy.interfaceVersion !== 1) throw new Error(`Unknown policy version ${policy.interfaceVersion} of Engineering Principles`);
-    for (const { name } of policy.split) parts.add(name);
-  }
-  return `Engineering Principles accepts ${presets.join(" and ")}` + (parts.size ? `. It sends in parts: ${[...parts].join(", ")}` : "");
+
+// The sessions a workflow starts in one repository, each as the client, the instance and the preset it runs with. The
+// architect, the reviewers of its plan and QA work in the platform alone. `member`: another repository of the product.
+// `alone`: a product of one, where a review loop builds each milestone. `presetOf` comes from `src/settings/roles.mjs`,
+// `planReviewers` and `seamReview` from the input of the run.
+export const sessionsIn = ({ roles, instances }, presetOf, { workflow, member, alone, planReviewers = [{}], seamReview = true }) => {
+  const plans = workflow !== "review-loop";
+  const names = [
+    ...(plans && !member ? ["architect", "plan_reviewer"] : []),
+    ...(plans && !alone ? ["scout", "seam", ...(seamReview ? ["seam_reviewer"] : [])] : []),
+    "coder", "reviewer", "summarizer",
+    ...(workflow === "program" && !member ? ["qa"] : []),
+  ];
+  return names.flatMap((name) => (name === "plan_reviewer" ? planReviewers : [{}]).map((choice) => {
+    const { client } = { ...roles[name], ...choice };
+    return { client, instance: instances[client], preset: presetOf(name) };
+  }));
 };
+
+export const NOT_INSTALLED = "Engineering Principles is not installed here: sessions get no laws from it";
+// Whether the plugin would take these sessions in `worktree`, each asked in the profile it runs in: `said`, null where no
+// profile has the plugin, and `note`, what a person should know. A refusal is an error.
+export const presetsIn = async (worktree, sessions, { refs } = {}) => {
+  const profiles = new Map();
+  for (const { client, instance, preset } of sessions) {
+    const key = `${client} ${instance}`;
+    profiles.set(key, { client, instance, presets: new Set([...profiles.get(key)?.presets ?? [], preset]) });
+  }
+  const instances = await instanceSettings();
+  const accepted = new Set();
+  const lacking = [];
+  const parts = new Set();
+  const asked = new Set(); // two profiles can share one installation
+  for (const { client, instance, presets } of profiles.values()) {
+    const root = await pluginIn(client, instance, worktree, instances);
+    if (!root) lacking.push(instance);
+    for (const preset of root ? presets : []) {
+      accepted.add(preset);
+      if (asked.has(`${root} ${preset}`)) continue;
+      asked.add(`${root} ${preset}`);
+      const { code, stdout, stderr } = await call("python3", ["-B", join(root, "hooks/session/start.py"),
+        "--project", worktree, "--check-preset", preset, ...(refs ? ["--refs", refs] : [])], { cwd: worktree });
+      if (code === "ENOENT") throw new Error(`On the instance ${instance}, Engineering Principles needs python3, which is not on the PATH of the T3 server`);
+      if (code !== 0)
+        throw new Error(`On the instance ${instance}, Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${(stdout + stderr).trim() || code}`);
+      const policy = JSON.parse(stdout);
+      if (policy.interfaceVersion !== 1) throw new Error(`Unknown policy version ${policy.interfaceVersion} of Engineering Principles on the instance ${instance}`);
+      for (const { name } of policy.split) parts.add(name);
+    }
+  }
+  if (!accepted.size) return { said: null, note: NOT_INSTALLED };
+  return {
+    said: `Engineering Principles accepts ${[...accepted].join(" and ")}` + (parts.size ? `. It sends in parts: ${[...parts].join(", ")}` : ""),
+    note: lacking.length ? `Engineering Principles is not in the profile of ${lacking.join(" and ")}: its sessions get no laws` : null,
+  };
+};
+// The same as one text, for the result of a step.
+export const checkPresets = async (...args) => Object.values(await presetsIn(...args)).filter(Boolean).join(". ");
+// The same for a repository that has no worktree of the run yet, at the commit the run starts from.
+export const checkPresetsAt = ({ path, base }, ...more) => inCopy(path, base, (copy) => checkPresets(copy, ...more));

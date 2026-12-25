@@ -1,8 +1,9 @@
 // The commands on a GitHub issue: what a comment asks for, and what was started on its issue before.
 import { EpicResult } from "../epic/schema.mjs";
 import { issueComments } from "../github/comments.mjs";
-import { gh } from "../github/gh.mjs";
+import { json } from "../github/gh.mjs";
 import { epicIssue, epicMark, markerParts } from "../github/markers.mjs";
+import { digestOf, proven } from "../github/proof.mjs";
 import { sealedInput } from "../github/saved-input.mjs";
 import { epicsIn } from "../program/told.mjs";
 import { EPIC, findRun, LOOP, PROGRAM, readResult } from "../runs/runs.mjs";
@@ -26,17 +27,25 @@ export const commandOf = (body) => {
   return { command: name === "continue" ? "resume" : [PROGRAM, EPIC, "resume"].includes(name) ? name : null };
 };
 
-// The comment `id` of `repo` as GitHub has it; `issue` is null on a pull request.
+// The comment `id` of `repo` as GitHub has it. `issue` is null on a pull request and once it was edited. The times of a
+// comment tell no edit of the same second, so its history does.
 export const Comment = S.Struct({
-  id: S.Number, node: S.String, url: S.String, at: S.String, login: S.String, body: S.String, issue: S.NullOr(S.String),
+  id: S.Number, node: S.String, digest: S.String, url: S.String, at: S.String, login: S.String, body: S.String, issue: S.NullOr(S.String),
 });
-export const readComment = (cwd, repo, id) =>
-  Effect.map(gh(cwd, "api", `repos/${repo}/issues/comments/${id}`), (text) => {
-    const c = JSON.parse(text);
-    const [on] = c.html_url.split("#");
-    return { id: c.id, node: c.node_id, url: c.html_url, at: c.created_at, login: c.user?.login ?? "", body: c.body,
-      issue: on.includes("/issues/") && c.created_at === c.updated_at && c.id === id ? on : null };
-  });
+const COMMENT = `query($id: ID!) { node(id: $id) { ... on IssueComment { databaseId url body createdAt lastEditedAt author { login }
+  issue { url } pullRequest { url } userContentEdits(first: 1) { totalCount } } } }`;
+export const readComment = (cwd, repo, id) => Effect.gen(function* () {
+  const { node_id: node } = yield* json(cwd, "api", `repos/${repo}/issues/comments/${id}`);
+  const { data: { node: c } } = yield* json(cwd, "api", "graphql", "-f", `query=${COMMENT}`, "-f", `id=${node}`);
+  if (c?.databaseId !== id) return yield* Effect.fail(new Error(`GitHub shows no comment ${id} of ${repo}`));
+  const edited = c.lastEditedAt || c.userContentEdits?.totalCount !== 0;
+  return { id, node, digest: digestOf(c.body), url: c.url, at: c.createdAt, login: c.author?.login ?? "", body: c.body,
+    issue: c.pullRequest || edited ? null : c.issue.url };
+});
+// The command still stands as it was read: nobody edited it since, or it does nothing.
+export const unedited = (cwd, repo, said) => Effect.flatMap(readComment(cwd, repo, said.id), (now) =>
+  now.issue === said.issue && now.digest === said.digest && now.login === said.login ? Effect.void
+    : Effect.fail(new Error(`${said.url} was edited after it was read. An edited command does nothing: write a new comment`)));
 
 // What was started on an issue, by the markers the runs leave: its body says it for good (an issue a run made), else
 // the newest start or saved input. A late terminal marker belongs only to its own attempt.
@@ -56,7 +65,8 @@ const startOf = (body) => {
   return workflow === PROGRAM && started && /^[\w-]+$/.test(started) ? { workflow, id, started } : null;
 };
 
-const foundIn = ({ viewerDidAuthor, body, comments }, trusted, stop) => Effect.gen(function* () {
+// `own`: those of the comments that a run wrote.
+const foundIn = ({ viewerDidAuthor, body, comments }, own, trusted, stop) => Effect.gen(function* () {
   const made = viewerDidAuthor ? madeFor(body) : null;
   const starts = new Set(), commands = new Map();
   const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
@@ -68,10 +78,9 @@ const foundIn = ({ viewerDidAuthor, body, comments }, trusted, stop) => Effect.g
       late = true;
       continue;
     }
-    if (c.lastEditedAt) continue;
-    if (stop && !late && c.id && trusted(c.author?.login))
+    if (stop && !late && c.id && !c.lastEditedAt && trusted(c.author?.login))
       commands.set(`github/${c.id}`, commandOf(c.body).command);
-    if (!c.viewerDidAuthor) continue;
+    if (!own.includes(c)) continue;
     const start = startOf(c.body);
     if (!start || (made && (made.workflow !== start.workflow || made.id !== start.id))) continue;
     const id = start.started ?? start.id;
@@ -105,15 +114,16 @@ export const epicOutcome = (id, run, marked) => Effect.gen(function* () {
 });
 
 // Every epic started on the issue, newest first, and its final disposition if recorded.
-export const readAsked = (cwd, url, trusted, stop) =>
+export const readAsked = (cwd, url, trusted, stop, identity) =>
   Effect.gen(function* () {
     const issue = yield* issueComments(cwd, url);
-    const ours = issue.comments.nodes.filter((c) => c.viewerDidAuthor && !c.lastEditedAt).map((c) => c.body);
-    const { found, boundary } = yield* foundIn(issue, trusted, stop);
+    const own = yield* proven(url, issue.comments.nodes, identity);
+    const ours = own.map((c) => c.body);
+    const { found, boundary } = yield* foundIn(issue, own, trusted, stop);
     const outcomes = new Set(ours.flatMap((body) => {
       const end = epicMark(body);
       return end?.outcome && found?.workflow === EPIC && end.id === found.id ? [end.outcome] : [];
     }));
     const outcome = outcomes.size > 1 ? "conflict" : [...outcomes][0] ?? null;
-    return { boundary, saved: found ? sealedInput(issue.comments.nodes, found) : null, found, epics: epicsIn(ours), outcome };
+    return { boundary, saved: found ? sealedInput(ours, found) : null, found, epics: epicsIn(ours), outcome };
   });

@@ -1,5 +1,6 @@
 // Which hints the sessions of a loop and of the planning get in their briefs: played agents over a temporary project.
 import assert from "node:assert/strict";
+import { basename } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { commit, project, report, rowsOf, session, stage, write } from "../support/hints.mjs";
@@ -62,7 +63,7 @@ const milestone = async (loop) => {
   planners();
   const head = git(project, "rev-parse", "HEAD");
   const result = await architect({
-    ...planning, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: "https://github.com/o/app/issues/1",
+    ...planning, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: `https://github.com/o/${basename(project)}/issues/1`,
     prompts: await readPrompts("program", ["milestone", "by-loop", "by-epic", "stand"], "English").run(),
     setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project },
   }).run();
@@ -112,7 +113,7 @@ test("each session of a loop gets the hints for what came up since the one befor
   assert.doesNotMatch(section("reviewer-2"), /No fixtures/);
   assert.match(section("coder-3"), /Currency mismatch/);
   assert.doesNotMatch(section("coder-3"), /No fixtures/);
-  for (const name of ["coder-1", "reviewer-2"]) assert.match(briefs.get(name), /only hints applicable.*unverified/s);
+  for (const name of ["coder-1", "reviewer-2"]) assert.match(briefs.get(name), /hints applicable to that subtask\s+and leave out the others.*unverified/s);
   assert.doesNotMatch(briefs.get("summary"), /Try a targeted filter/);
   assert.ok(!JSON.stringify([...records]).includes(mark));
   assert.ok(!JSON.stringify(saved.journal.get("hints-coder-2")).includes(mark));

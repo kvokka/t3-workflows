@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
+import { vouch } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
@@ -11,6 +12,8 @@ const { finishOf } = await import("../../workflows/src/epic/finish.mjs");
 const { folderFor, inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
 const { publishComparisons } = await import("../../workflows/src/evidence/publish.mjs");
 const { setPulls } = await import("../../workflows/src/github/pulls.mjs");
+const { revision } = await import("../../workflows/src/github/comments.mjs");
+const { digestOf } = await import("../../workflows/src/github/proof.mjs");
 const { closureMark } = await import("../../workflows/src/github/record.mjs");
 const { checkGoal } = await import("../../workflows/src/program/completion.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
@@ -25,6 +28,8 @@ const part = (n, body, repo = "shop") => ({
 });
 const task = (n, epic) => part(n, `<!-- t3 epic ${epic} api -->`, "api");
 const said = (id, body) => ({ id, url: issue, body, createdAt: "now", viewerDidAuthor: false, lastEditedAt: null, editor: null, author: { login: "owner" }, reactionGroups: [] });
+// A comment as a round of the architect has read it.
+const message = (c) => ({ ...c, digest: digestOf(c.body) });
 
 // GitHub, played for the repository of the folder a call is made in. Fields of the result: `pulls` by repository,
 // `comments` on the issue, `writes` to pull requests in order, `reports` on the issue, `statuses` how often its status was
@@ -36,10 +41,10 @@ const gitHub = (branch, origins) => {
     url: `https://github.com/o/${repo}/pull/3`, headRepository: { id: repo }, headRefName: branch, headRefOid: head,
     title: "", body: "", state: "OPEN", baseRefName: "main", isDraft: true,
   });
-  const milestones = (line) => {
+  const milestones = () => {
     if (hub.fail === "history") return refused("history unavailable");
     const nodes = hub.fail === "gap" ? [part(4, "<!-- t3 program demo m2 -->")] : hub.fail === "empty" ? [] : [
-      { ...part(2, "<!-- t3 program demo m1 -->"), comments: { nodes: [{ viewerDidAuthor: true, body: hub.proof }] },
+      { ...part(2, "<!-- t3 program demo m1 -->"),
         subIssues: { nodes: [
           task(3, "ce01"), task(7, "ce00"), { ...task(8, "ce01"), viewerDidAuthor: false }, part(9, "Manual"),
           { ...task(10, "ce01"), stateReason: "NOT_PLANNED" }, { ...task(11, "ce01"), state: "OPEN", stateReason: null },
@@ -49,7 +54,6 @@ const gitHub = (branch, origins) => {
       part(13, "Manual"),
     ];
     hub.histories++;
-    assert.match(line, /comments\(last: 1\).*viewerDidAuthor lastEditedAt/s);
     return { data: { resource: { subIssues: { nodes } } } };
   };
   const graphql = (args, repo, target) => {
@@ -72,10 +76,16 @@ const gitHub = (branch, origins) => {
       assert.ok(args.includes("url=" + current.url));
       return { data: { repository: target, resource: current } };
     }
-    if (line.includes("subIssues(first:") && line.includes("comments(last:")) return milestones(line);
+    if (line.includes("subIssues(first:")) return milestones();
+    if (line.includes(`url=${part(2).url}`)) {
+      vouch(part(2).url, hub.proof);
+      const closing = { url: "closing", body: hub.proof, viewerDidAuthor: true, lastEditedAt: null };
+      return { data: { resource: { comments: { nodes: [closing], pageInfo: { hasNextPage: false } } } } };
+    }
     if (line.includes("nodes(ids:")) return { data: { nodes: hub.comments } };
     if (line.includes("addReaction")) {
       Object.assign(hub.comments[0], { lastEditedAt: "later", editor: { login: "owner" }, body: "Edited during receipt",
+        userContentEdits: { nodes: [{ editor: { login: "owner" } }], pageInfo: { hasNextPage: false } },
         reactionGroups: [{ content: "EYES", viewerHasReacted: true }] });
       return { data: { r0: { subject: hub.comments[0], reaction: { content: "EYES" } } } };
     }
@@ -179,7 +189,7 @@ const accepted = async (t, type) => {
   const epic = { ...ctx, planned: bases.platform, task: "build", headline: "build", prompts: { summary: "" }, log: [], places, last, tickets: {},
     repos: places, plan: { title: "build", seams: [], repos: Object.keys(paths).map((repo) => ({ repo, task: "build", done: "built" })) } };
   hub.pulls.shop = hub.request("shop", heads.platform);
-  const land = (round, shown = [], read = []) => run(reporting(program).land(goal, "Built", round, new Set(shown), read));
+  const land = (round, shown = [], read = []) => run(reporting(program).land(goal, "Built", round, new Set(shown.map((c) => revision(message(c)))), read.map(message)));
   return {
     ...at, branch, heads, pair, goal, program, land, later: git(project, "commit-tree", `${heads.platform}^{tree}`, "-p", heads.platform, "-m", "later"),
     finish: () => type === "program" ? land(1) : run(finishOf(epic, "passed", "reviewed")),
@@ -296,7 +306,7 @@ test("program: a new comment of the owner takes every pull request back to draft
   assert.deepEqual([hub.statuses, hub.reports], [0, []]);
   assert.ok(hub.pulls.shop.isDraft && hub.pulls.api.isDraft);
   // The planner accepted a revised proposal. A fresh round has its own steps.
-  await land(2, ["new"]);
+  await land(2, [...hub.comments]);
   assert.ok(!hub.pulls.shop.isDraft && !hub.pulls.api.isDraft);
   assert.deepEqual(hub.writes, ["pr edit shop", "pr create api", "pr ready shop", "pr ready shop", "pr ready shop", "pr ready api"]);
 });
@@ -304,7 +314,7 @@ test("program: a new comment of the owner takes every pull request back to draft
 test("program: a single pull request that is ready and closes the shared issue goes back to draft when an instruction arrives late", async (t) => {
   const { goal, hub, paths, program, run } = await accepted(t, "program");
   const single = { ...program, own: true, setup: { ...program.setup, repos: {}, places: { platform: paths.platform } } };
-  const land = (round, shown = [], read = []) => run(reporting(single).land(goal, "Done", round, new Set(shown), read));
+  const land = (round, shown = [], read = []) => run(reporting(single).land(goal, "Done", round, new Set(shown.map((c) => revision(message(c)))), read.map(message)));
   hub.wrote = () => { if (!hub.pulls.shop.isDraft) hub.comments = [said("late", "More work")]; };
   hub.fail = "rollback";
   await assert.rejects(land(3), /rollback interrupted/);
@@ -316,7 +326,7 @@ test("program: a single pull request that is ready and closes the shared issue g
   assert.ok(hub.pulls.shop.isDraft && hub.pulls.shop.body.endsWith(`Part of ${issue}.`));
   assert.deepEqual(hub.pulls.shop.body.match(/^Closes .*$/gm), ["Closes https://github.com/o/shop/issues/2"]);
   // The owner edits the comment while its receipt is written.
-  const revised = await land(4, ["late"], hub.comments);
+  const revised = await land(4, [{ ...hub.comments[0] }], hub.comments);
   assert.equal(revised.pending.comments[0].body, "Edited during receipt");
   assert.ok(hub.pulls.shop.isDraft);
   assert.deepEqual([hub.statuses, hub.reports], [0, []]);

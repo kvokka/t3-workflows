@@ -142,7 +142,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       const sides = [s.provider, ...s.consumers];
       return oneShot(run.id, `seam-${s.number}-review`, {
         project: repos[s.provider].path,
-        workspace: inRepo(s.provider),
+        reads: { repo: places[s.provider].path, commit: heads[s.provider] },
         ...sessionOf(settings, "seam_reviewer"), refs: refs[s.provider],
         title: `${headline} · seam ${s.number} review`,
         timeout: REVIEW_TIMEOUT,

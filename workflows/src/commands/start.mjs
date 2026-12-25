@@ -77,7 +77,8 @@ const reserve = (issue, owner, key, going) => Effect.gen(function* () {
   return null;
 });
 
-export const dispatch = (owner, workflow, key, input) => unlessStopped(owner, key, Effect.gen(function* () {
+// `ready` is the last look at the command before its run starts. A run it has started already is found first.
+export const dispatch = (owner, workflow, key, input, ready) => unlessStopped(owner, key, Effect.gen(function* () {
   const entry = slot(input.issue);
   const held = yield* entry.update((current) => {
     const claim = Option.getOrNull(current);
@@ -88,6 +89,7 @@ export const dispatch = (owner, workflow, key, input) => unlessStopped(owner, ke
     return yield* Effect.fail(new Error(`Lost the start reservation for ${input.issue}`));
   const prior = yield* lookup(held.value);
   if (prior) return prior.id;
+  yield* ready;
   return yield* Effect.ensuring(startRun(workflow, key, input), Effect.orDie(cancelStopped(held.value)));
 }));
 

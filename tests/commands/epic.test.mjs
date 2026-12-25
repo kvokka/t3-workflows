@@ -109,7 +109,7 @@ test("the answers of its planning go on to the new epic and stay private", async
 
 test("a new T3, which knows none of the runs, goes on with an epic from its sealed input and what Git holds", async () => {
   await left({ identity: true });
-  loseStore();
+  await loseStore();
   stage.runs = [];
   await on("/t3 resume");
   const { begun, ...rest } = startedWith();
@@ -177,6 +177,6 @@ test("a review loop started on an issue is woken, cut and named by the commands 
 test("on an issue where nothing was started, a resume says so", async () => {
   scene(at(made("New", false)));
   await on("/t3 resume");
-  assert.match(replies()[0], /Nothing was started/);
+  assert.match(replies()[0], /Nothing this T3 can vouch for was started/);
   assert.deepEqual(did(), ["seen", "reply"]);
 });

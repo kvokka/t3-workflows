@@ -185,7 +185,12 @@ score has no part in it.
 
 A loop also runs in a project that nobody prepared for it.
 
-- **Place:** [coder.md](../../workflows/prompts/review-loop/coder.md).
+🧩 The procedure says what a coder does with an answer of the owner. It also says that a choice reserved for the owner
+remains undone until they approve it, even without the plugin. Engineering Principles says how to classify and record
+the owner's words, and the briefs leave that out.
+
+- **Place:** [coder.md](../../workflows/prompts/review-loop/coder.md) and
+  [owner-words.md](../../workflows/prompts/shared/owner-words.md).
 
 ### Issue of a program
 
@@ -218,6 +223,15 @@ Cite it and update the entry.
 | A milestone with uncommitted changes can't merge | The owner still sees its committed diff and can drop it or stop. A checkout on another branch [blocks publication too](../../tests/program/preview.test.mjs) | A comparison shows work that nobody accepted, or the owner changes the choices |
 | A platform pushed first doesn't pin what hosted CI reads | A queued job can read a later commit. The order makes the commit available. A member's CI must still request the platform's commit by its hash | The host guarantees both commits as a pair |
 | Epics and programs deliver through separate code | They share `delivery`, `pullRequest`, and `setPulls` of [pulls.mjs](../../workflows/src/github/pulls.mjs). An epic pushes the reviewed commits with the platform first. After its merges, a program skips published commits and reads new comments before it marks pull requests as ready. One function would need a flag per difference | Both push the same commits in the same order |
+
+### Provenance and access
+
+| Finding | Reason | Reopen when |
+| --- | --- | --- |
+| The account of the workflows proves nothing about a comment | Every agent on the machine writes with it, and anybody can copy a marker. A record counts when T3's store has its digest or the key of the settings signed it, as [github](../../tests/github/github.test.mjs) shows | GitHub names the program behind a comment, or the workflows get an account that no agent can use |
+| A trusted last editor doesn't clear a text | The sentence of a stranger stays when the owner corrects a comma beside it. The whole [history of edits](../../tests/github/trust.test.mjs) decides | GitHub shows who wrote each part of a text |
+| The time of an edit doesn't identify a text | GitHub gives it in seconds, and a second edit can come within the same one. So receipts hold a [digest](../../tests/github/github.test.mjs) | GitHub gives each revision an ID |
+| A hook keeps reviews from writing, and the modes of T3 don't | Supervised mode waits for a person until the session times out. In auto mode, a helper of Codex wrote a file after its automatic reviewer approved the command. The sandboxes of both clients need user namespaces, which containers often refuse. Tried on 2026-12-25 with T3 0.1.17, Claude Code 2.1.355, and Codex 0.180.0 | T3 offers a mode that reads and never asks |
 
 ### Plans, sessions, and stands
 

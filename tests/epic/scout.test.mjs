@@ -5,13 +5,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { fakeAgent, fakeStart, git, records, replay } from "../support/runtime.mjs";
+import { commands, fakeAgent, fakeStart, git, records, refused, replay } from "../support/runtime.mjs";
 
 T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
 const { begunBy } = await import("../../workflows/src/commands/resume.mjs");
 const { step } = T3;
-beforeEach(() => { T3.step = step; }); // replay() puts its own in place
+beforeEach(() => { // replay() puts its own in place
+  T3.step = step;
+  commands.on = null;
+});
 
 const head = (cwd) => git(cwd, "rev-parse", "HEAD");
 const commit = (cwd, file, text) => {
@@ -43,6 +46,32 @@ test("a gate repaired only in the working files does not pass for the committed 
   T3.agent = fakeAgent((name) => assert.fail(`unexpected session ${name}`));
   await assert.rejects(epic.body({ project: platform, task: "build" }, { id: "nocheck" }).run(), /b at .*t3.json has no script named ci/);
   assert.equal(git(platform, "branch", "--list", "epic/nocheck"), "");
+});
+
+test("laws that a member's sessions cannot get end the epic before its first session, however many repositories it has", async () => {
+  for (const members of [["a", "b", "c", "d"], ["a", "b", "c", "d", "e"]]) {
+    const paths = product(...members);
+    const last = members.at(-1);
+    // A member that names the platform gets the revisions the epic works with.
+    const base = commit(paths[last], ".engineering-principles.toml", 'platform = "o/platform"\nplatformPath = "../platform"\n');
+    const asked = [];
+    const id = `lawless${members.length}`;
+    commands.on = (file, args) => {
+      if (file === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
+      if (file !== "python3") return;
+      const [, , , folder, , preset, , refs] = args;
+      const repo = git(folder, "remote", "get-url", "origin").split("/").at(-1).replace(".git", "");
+      asked.push([repo, preset]);
+      if (repo === last) assert.deepEqual([head(folder), /^platform = "(.*)"$/m.exec(readFileSync(refs, "utf8"))[1]], [base, `epic/${id}`]);
+      return repo === last && preset === "utility" ? refused("unknown key platfrom") : { interfaceVersion: 1, split: [] };
+    };
+    T3.agent = fakeAgent((name) => assert.fail(`unexpected session ${name}`));
+    await assert.rejects(epic.body({ project: paths.platform, task: "build" }, { id }).run(),
+      ({ message }) => message.includes("refuses a session with the preset utility in ") && message.includes(`/${last}`) && message.endsWith(": unknown key platfrom"));
+    assert.deepEqual(asked, ["platform", ...members].flatMap((name) => ["coder", "utility"].map((preset) => [name, preset])));
+    // Before the architect's selection a member has no worktree, and the passing copy is gone.
+    if (members.length > 4) assert.equal(git(paths[last], "worktree", "list").split("\n").length, 1);
+  }
 });
 
 test("a stop at the next question leaves no commits, stashes or loops to recover, only the answers given", async () => {
@@ -111,6 +140,10 @@ const story = async () => {
     },
     agent: fakeAgent((name, options) => {
       calls.push([name, options]);
+      if (options.runtimeMode) {
+        const { workspace: { worktreePath: copy } } = options; // gone with the session
+        options.copy = { head: head(copy), branch: git(copy, "branch", "--show-current"), gate: readFileSync(join(copy, "t3.json"), "utf8") };
+      }
       // Move the main checkout both before and after the scout that the draft adds.
       if (name === "plan-4" || name === "plan-5") commit(b, "t3.json", `{"scripts":[],"moved":"${name}"}`);
       if (name === "plan-4") {
@@ -163,16 +196,13 @@ test("the architect keeps one thread, in which each answer and each scout's dige
   assert.equal(seen["owner-3"].kind, "plan");
 });
 
-test("each scout and the loop work in a worktree at the commit the epic started from, whatever its main checkout does later", async () => {
+test("each scout reads a copy of the commit the epic started from, and the loop works in a worktree there, whatever its main checkout does later", async () => {
   const { a, b, c, base, seen, loop } = await selected();
   for (const [name, project] of [["scout-a", a], ["scout-b", b]]) {
-    const { workspace } = seen[name];
     assert.equal(seen[name].project, project);
-    assert.notEqual(workspace.worktreePath, project);
-    assert.equal(readFileSync(join(workspace.worktreePath, "t3.json"), "utf8"), GATE);
-    assert.equal(git(workspace.worktreePath, "branch", "--show-current"), "epic/selected");
+    assert.deepEqual(seen[name].copy, { head: name === "scout-b" ? base : head(a), branch: "", gate: GATE });
   }
-  assert.equal(loop.worktree, seen["scout-b"].workspace.worktreePath);
+  assert.equal(git(loop.worktree, "branch", "--show-current"), "epic/selected");
   assert.equal(loop.base, base);
   assert.ok(!records.has("children/review-loop/selected/build/b"));
   assert.equal(head(loop.worktree), base);

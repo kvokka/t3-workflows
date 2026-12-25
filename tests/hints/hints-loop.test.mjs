@@ -9,7 +9,7 @@ import { commands, fakeAgent, fakeStart, git, records } from "../support/runtime
 
 const { loopsOf } = await import("../../workflows/src/epic/loops.mjs");
 const { claim } = await import("../../workflows/src/runs/ownership.mjs");
-const { settingsOf } = await import("../../workflows/src/settings/run.mjs");
+const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 
 const lint = { ...report, when: "Lint the acceptance module", action: "Run cargo clippy manually." };
@@ -50,6 +50,7 @@ test("a hint that a loop of an epic offers is in the brief of the next loop that
   });
   commands.runs.epic = { run: { endedAt: null }, steps: [] };
   await claim(place, { id: "epic" }).run();
+  records.set("run-settings/epic", settingsFrom("", "settings.toml"));
   // The loop that the wave starts runs when the wave first looks at it.
   let child;
   T3.start = fakeStart(({ name: workflow }, input, { key }) => {
@@ -63,7 +64,7 @@ test("a hint that a loop of an epic offers is in the brief of the next loop that
     return [child.row];
   });
   const { wave } = loopsOf({
-    input: {}, run: { id: "epic" }, settings: await settingsOf({}, { id: "epic" }).run(), refs: {}, id: "epic", branch, headline: "Filters",
+    input: {}, run: { id: "epic" }, refs: {}, id: "epic", branch, headline: "Filters",
     plan: { seams: [] }, planned: git(platform, "rev-parse", "HEAD"), repos: { app: { path: project } },
     places: { platform: { path: platform }, app: { path: place, base } },
     last: {}, tickets: {}, working: ["app"], log: [], end: (reason) => Effect.fail(new Error(reason)),

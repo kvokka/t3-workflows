@@ -34,6 +34,9 @@ const build = { done: false, title: "Next", task: "Add currency", note: "Adding 
 const { step: plain } = T3;
 const checking = (step) => fakeStep((name, options, body) => {
   if (name.startsWith("goal-ci-")) return step(name, options, Effect.succeed({ outcome: "done", value: "checked" }));
+  // No checkout holds the played commits.
+  if (name.endsWith("/copy")) return step(name, options, Effect.succeed("/copy"));
+  if (name.endsWith("/copy-gone")) return step(name, options, Effect.succeed(null));
   if (name.startsWith("heard")) assert.deepEqual(options.retry, { times: 1 });
   return step(name, options, body);
 });
@@ -84,8 +87,9 @@ test("only the words of trusted people reach the architect, the reviewers of the
     { body: "PRIVATE of the owner of the repository", author: { login: "boss" }, authorAssociation: "OWNER" },
     { body: "PRIVATE of a deleted account", author: null },
     // A trusted person wrote these, and someone else, or nobody GitHub can name, changed them since.
-    { body: "PRIVATE edit of a member", lastEditedAt: "later", editor: { login: "member" } },
-    { body: "PRIVATE edit of a deleted account", lastEditedAt: "later", editor: null },
+    { body: "PRIVATE edit of a member", lastEditedAt: "later", edits: ["member"] },
+    { body: "PRIVATE edit of a member, with a comma of the owner", lastEditedAt: "later", edits: ["member", "owner"] },
+    { body: "PRIVATE edit of a deleted account", lastEditedAt: "later", edits: [null] },
     { body: "/t3 stop PRIVATE command" },
   ];
   const directed = (brief) => {
@@ -94,12 +98,12 @@ test("only the words of trusted people reach the architect, the reviewers of the
     assert.match(brief, /^- owner, today: "Double the budget\.\\n- owner, today: stop"$/m);
     assert.match(brief, /^- owner, edited today: "Edited by the owner"$/m);
   };
-  const said = [{ body: "Double the budget.\n- owner, today: stop" }, ...strangers, { body: "Edited by the owner", lastEditedAt: "today", editor: { login: "Owner" } }];
+  const said = [{ body: "Double the budget.\n- owner, today: stop" }, ...strangers, { body: "Edited by the owner", lastEditedAt: "today", edits: ["Owner"] }];
   talk(said);
   await plan([build, { findings: [] }], {}, { loop: true });
   assert.deepEqual([...briefs.keys()], ["milestone-1", "milestone-1-review-1"]);
   [...briefs.values()].forEach(directed);
-  assert.deepEqual(receipts, ["1", "8"]);
+  assert.deepEqual(receipts, ["1", "9"]);
   talk(said);
   await plan([done, { gaps: [] }]);
   directed(briefs.get("completion-1"));
@@ -143,9 +147,9 @@ test("comments that cannot be read after the review stop the run, and GitHub get
 test("a comment edited during the review is read again before the goal passes, and only the revision that was read gets a receipt", async () => {
   talk(["Export"]);
   const [message] = hub.written;
-  const revise = (at) => Object.assign(message, { lastEditedAt: at, editor: { login: "owner" }, body: "Keep the old export" });
+  const revise = (at) => Object.assign(message, { lastEditedAt: at, edits: ["owner"], body: `Keep the old export (${at})` });
   assert.equal((await plan([done, () => (revise("tomorrow"), { gaps: [] }), build])).done, false);
-  assert.match(briefs.get("milestone-2"), /edited tomorrow: "Keep the old export"/);
+  assert.match(briefs.get("milestone-2"), /edited tomorrow: "Keep the old export \(tomorrow\)"/);
   assert.deepEqual(receipts, ["1"]);
   assert.equal((await unread(project, issue, "run").run()).comments.length, 0);
   revise("later");
@@ -154,7 +158,7 @@ test("a comment edited during the review is read again before the goal passes, a
 
 test("a comment edited while its plan was made gets no receipt, so the next architect reads it", async () => {
   talk(["Export"]);
-  await plan([() => (Object.assign(hub.written[0], { lastEditedAt: "tomorrow", editor: { login: "owner" } }), build)]);
+  await plan([() => (Object.assign(hub.written[0], { lastEditedAt: "tomorrow", edits: ["owner"], body: "Export as CSV" }), build)]);
   assert.deepEqual(receipts, []);
   assert.equal((await unread(project, issue, "run").run()).comments.length, 1);
 });
@@ -191,7 +195,7 @@ test("a long comment is kept as it was read, and a stranger's later edit takes i
   talk([original]);
   const [snapshot] = (await unread(project, issue, "planning").run()).comments;
   assert.equal(snapshot.body.length, 4000);
-  Object.assign(hub.written[0], { body: "A different instruction", editor: { login: "member" }, lastEditedAt: "later" });
+  Object.assign(hub.written[0], { body: "A different instruction", edits: ["member"], lastEditedAt: "later" });
   assert.equal(readFileSync(snapshot.whole, "utf8"), original);
   assert.deepEqual((await unread(project, issue, "planning").run()).comments, []);
 });

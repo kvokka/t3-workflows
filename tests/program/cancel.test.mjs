@@ -66,7 +66,7 @@ for (const workflow of ["epic", "review-loop"]) for (const reply of ["given", "l
   test(`a cancel after the start of ${workflow} with its reply ${reply} waits for its cleanup and leaves a parallel attempt alone`, async () => {
     lost = reply === "lost";
     const build = buildOf({
-      input: { project, goal: "Buy" }, run: { id: parent }, settings, id: "p", n: 1, m: "m1", branch: "program/p",
+      input: { project, goal: "Buy" }, run: { id: parent }, id: "p", n: 1, m: "m1", branch: "program/p",
       setup: { loop: workflow === "review-loop", worktree: project, places: { platform: project } },
       milestone: { task: "Pay", title: "Buy", heads: { platform: git(project, "rev-parse", "program/p") } }, prompts: { task: "{{task}}" },
     });
@@ -113,6 +113,7 @@ test("a child whose parent lost the reply to its start waits, and takes the chec
   const start = () => child({ run: parent, tag: "m1" }, "loop-1", "review-loop", key, work).run();
   lost = true;
   await claim(project, { id: parent }).run();
+  records.set(`run-settings/${parent}`, settings);
   await assert.rejects(start(), /reply lost/);
   let waits = 0;
   T3.sleep = () => Effect.promise(async () => {

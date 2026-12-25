@@ -5,7 +5,7 @@ import { Comparison, DESCRIPTION, Proposal, validPair } from "../evidence/compar
 import { limitFields } from "../runs/results.mjs";
 import { Parent } from "../runs/runs.mjs";
 import { Findings, validFindings } from "../sessions/findings.mjs";
-import { Choices, Settings } from "../settings/run.mjs";
+import { Choices } from "../settings/run.mjs";
 import { Answers, Gaps, Requests, Resolved, validDeclaration } from "./board.mjs";
 
 const S = Schema;
@@ -21,7 +21,6 @@ export const Payload = closed(S.Struct({
   issue: S.optional(S.String), // the issue of this work on GitHub: told when the run cannot go on by itself
   ...limitFields,
   roles: S.optional(Choices),
-  settings: S.optional(Settings), // of the run that starts this one
   // Set by the run that starts this one and waits for it. These are the branch it lends, the revision file of the
   // sessions, private notes on earlier work, follow-ups to a `continue`, and the part in an epic.
   parent: S.optional(S.Struct({

@@ -1,7 +1,7 @@
 // The program's branches and the worktrees its milestones are built in.
 import { tryPromise } from "../engine/step.mjs";
 import { git, tree } from "../git/tree.mjs";
-import { comment, ownComments } from "../github/comments.mjs";
+import { claimedComments, comment, ownComments } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { planningOf } from "../planning/changes.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
@@ -44,9 +44,13 @@ export const checkMap = ({ project }, head, setup) => tryPromise(async () => {
     if (path !== members[name].path) throw new Error(`Restore the place of ${name} in ${MAP}. Expected ${path}.`);
 });
 
-export const sourcesOf = (project, branch, issue, base, options) => Effect.gen(function* () {
-  const bodies = yield* ownComments(project, issue);
-  const records = yield* Effect.try({ try: () => basesFrom(branch, bodies), catch: (cause) => cause });
+export const sourcesOf = (project, branch, issue, base, { identity, ...options }) => Effect.gen(function* () {
+  const bodies = yield* ownComments(project, issue, identity);
+  const read = (from) => Effect.try({ try: () => basesFrom(branch, from), catch: (cause) => cause });
+  const records = yield* read(bodies);
+  if (!Object.keys(records).length && Object.keys(yield* read(yield* claimedComments(project, issue))).length)
+    return yield* Effect.fail(new Error(`This T3 server wrote no record of ${branch} on ${issue} and cannot prove those it finds there. ` +
+      "Name the SSH key that signed them as commands.identity in the settings, or start a new program from the branches."));
   const plan = yield* tryPromise(() => selectProjects(project, branch, records, base, options));
   return { ...plan, records, bodies };
 });
@@ -56,10 +60,10 @@ export const sourcesOf = (project, branch, issue, base, options) => Effect.gen(f
 // repository holds the builds of the whole program. All of it is made once and found again by the runs after.
 // A project whose map names no other repository is the whole product: no epic plans across repositories there, and a
 // review loop builds each milestone (`loop`).
-export const setupOf = (project, branch, base, id, resume, issue, { start, goal } = {}) =>
+export const setupOf = (project, branch, base, id, resume, issue, { start, goal, identity } = {}) =>
   Effect.gen(function* () {
     const { records, repos, projects, paths } =
-      yield* sourcesOf(project, branch, issue, base, { localOnly: true, resume, start, goal });
+      yield* sourcesOf(project, branch, issue, base, { localOnly: true, resume, start, goal, identity });
     yield* tryPromise(() => checkGates(projects));
     yield* accessOf(Object.values(projects).map(({ path }) => path), { pushes: true });
     // Publish the starting records before creating branches so a replay can distinguish

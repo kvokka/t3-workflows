@@ -5,7 +5,7 @@ import { Comparison } from "../evidence/comparison.mjs";
 import { limitFields } from "../runs/results.mjs";
 import { Parent } from "../runs/runs.mjs";
 import { draftResult } from "../sessions/findings.mjs";
-import { Choice, Choices, Settings } from "../settings/run.mjs";
+import { Choice, Choices } from "../settings/run.mjs";
 
 const S = Schema;
 
@@ -35,7 +35,6 @@ export const Payload = closed(S.Struct({
   worktrees: S.optional(S.Record(S.String, S.String)),
   begun: S.optional(Begun), // earlier work to go on with, apart from the owner's task
   ...buildOptions,
-  settings: S.optional(Settings), // of the program that starts this epic
   // Set by the program that starts this epic and waits for it: how it will run the milestone, and the commits it planned on.
   parent: S.optional(S.Struct({ ...Parent.fields, plan: S.String, heads: S.Record(S.String, S.String) })),
 }));

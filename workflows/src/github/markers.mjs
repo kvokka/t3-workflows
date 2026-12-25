@@ -7,8 +7,10 @@ export const markerLine = (body) => {
   return /^<!-- t3 [^\s<>]+(?: [^\s<>]+)* -->$/.test(line) ? line : "";
 };
 
+// The signature in front of a record (proof.mjs), an HTML comment like the marker.
+export const PROOF_LINE = /^<!-- proof ([A-Za-z0-9+/=]+) -->\n/;
 // What a comment of a workflow says to a reader.
-export const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).trim();
+export const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).replace(PROOF_LINE, "").trim();
 
 export const markerParts = (body) => markerLine(body).split(" ").slice(2, -1);
 

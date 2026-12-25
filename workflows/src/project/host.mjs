@@ -1,21 +1,8 @@
 // What a run needs of the machine it runs on. All of it is looked for before the first session: a program, an author or
 // an access that is missing would otherwise show only after the sessions were paid for.
-import { execFile } from "node:child_process";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
-
-const REQUIREMENTS = "https://github.com/kvokka/t3-workflows/blob/main/docs/install.md#requirements";
-const PROBE = `
-  for name; do command -v "$name" > /dev/null || { echo "$name is not on the PATH of the T3 server" >&2; exit 1; }; done
-  flock --version > /dev/null && exec timeout --verbose --kill-after=1 5 true`;
-
-// The programs a run starts. `flock` and `timeout` are tried with the options the runs give them.
-export const checkPrograms = ({ github, identity } = {}) => new Promise((done, fail) => {
-  const names = ["git", "t3", "tail", "flock", "timeout", ...(github ? ["gh"] : []), ...(identity ? ["age"] : [])];
-  execFile("sh", ["-c", PROBE, "sh", ...names], { timeout: 60_000 }, (error, stdout, stderr) => error
-    ? fail(new Error(`${stderr.trim() || `Cannot look for the programs of a run: ${error.message}`}. The versions that work: ${REQUIREMENTS}`, { cause: error }))
-    : done(names));
-});
+import { call, checkPrograms } from "./programs.mjs";
 
 // Whom Git names as the author of a commit in `path`.
 export const authorIn = async (path) => {
@@ -28,18 +15,27 @@ export const authorIn = async (path) => {
   }
 };
 
-// Whether a push from `path` to its origin would be let in. Nothing is sent, so the hooks that check what is pushed have
-// nothing to check.
+// Whether a push from `path` to its origin gets as far as a dry run can show. The origin has to answer, take the
+// credentials and let the account write. The pre-push hook of this machine has to agree. Nothing is sent, so the
+// protection of a branch and the hooks of the server show only at a real push. The dry run gets the time of a real push,
+// since a hook may run tests.
 const REF = "refs/heads/t3-workflows/access-check";
-export const checkPush = (path) => new Promise((done, fail) => {
-  execFile("git", ["push", "--dry-run", "--no-verify", "--no-follow-tags", "origin", `HEAD:${REF}`],
-    { cwd: path, timeout: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }, (error, _, stderr) => {
-      if (!error) return done();
-      const said = /^(?:fatal|error|remote): .*$/m.exec(stderr)?.[0] ?? error.message;
-      const help = said.includes("github.com") ? ". `gh auth setup-git` gives Git the account of gh" : "";
-      fail(new Error(`Git cannot push from ${path} to its origin: ${said}${help}`, { cause: error }));
-    });
-});
+const SECONDS = 600;
+const bare = (text) => text.replace(/\/\/[^/@\s]+@/g, "//"); // an address without the credentials it may hold
+export const checkPush = async (path) => {
+  const { code, stderr } = await call("sh", ["-c", 'exec timeout --verbose --kill-after=10 "$@"', "sh",
+    String(SECONDS), "git", "push", "--dry-run", "--no-follow-tags", "origin", `HEAD:${REF}`],
+  { cwd: path, timeout: 0, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  if (code === 0) return;
+  const lines = bare(stderr).split("\n").filter((line) => line.trim());
+  if (code === 124 || code === 137) throw new Error(`A push from ${path} to its origin takes longer than the ${SECONDS} seconds a run gives it, its pre-push hook included`);
+  const said = lines.find((line) => /^(?:fatal|remote): | ! \[/.test(line));
+  // Git says no more than this after a hook that refused.
+  if (!said && lines.at(-1)?.startsWith("error: failed to push some refs"))
+    throw new Error(`The pre-push hook of ${path} refuses a push to its origin: ${lines.slice(-4, -1).join(" · ") || "it gave no reason"}`);
+  const help = said?.includes("github.com") ? ". `gh auth setup-git` gives Git the account of gh" : "";
+  throw new Error(`Git cannot push from ${path} to its origin: ${said ?? lines.at(-1) ?? code}${help}`);
+};
 
 // Each repository of `paths` takes a commit and, with `pushes`, a push.
 export const accessOf = (paths, { pushes } = {}) => tryPromise(async () => {
