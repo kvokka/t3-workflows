@@ -39,6 +39,9 @@ your report, and the owner's answers. Independent review takes finished work wit
   folder, each at most 500 KiB. On every `done`, submit `comparison` with `base` and `head` (full commit SHAs), `format`
   (`png` or `txt`), and a public `description` of up to 180 characters. It takes letters, digits, spaces, and the marks
   `, . : ! ? … ( ) + − – — ' -`. Explain a missing capture in your report. Never push the files.
+- The workflow publishes the exact files the reviewer approved, and leaves out a pair that a Git hook would change. Let
+  no line of a `.txt` file end in a space, and end the file with one newline. If the change concerns such spaces or
+  blank lines, capture them as visible characters, such as with `cat -A`.
 
 ## Your choices and the owner's
 

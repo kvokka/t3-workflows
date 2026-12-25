@@ -131,7 +131,9 @@ consists of `before.png` and `after.png`, or `.txt` files for plain output, each
 that both show the stated commits and contain no private data. Without this approval the work goes back to a coder.
 
 A loop that you started keeps the pair on the server. The report links its files. An epic or a program pushes
-approved pairs to a branch of their own and shows them in the pull request.
+approved pairs to a branch of their own and shows them in the pull request. It publishes the exact files the reviewer
+saw. Some Git hooks cut the spaces at the end of a line. If a hook on the server changes a file, the pair stays on the
+server and the report gives this reason.
 
 The plugin `before-after` takes the pictures if the coder's client has it.
 
