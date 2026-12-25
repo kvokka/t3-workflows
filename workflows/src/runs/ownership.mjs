@@ -4,9 +4,9 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { exec } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
-import { commonDir, isAncestor } from "../git/read.mjs";
+import { commonDir, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { gitFor, tree } from "../git/tree.mjs";
+import { git, gitFor, tree } from "../git/tree.mjs";
 import { binding, byKey, settled, showRun } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -45,21 +45,31 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
     return yield* Effect.fail(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`));
 });
 
-const DETACHED = "(detached)"; // the branch in the status of Git
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
+// Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
+const rebasing = (worktree, branch) => Effect.gen(function* () {
+  for (const state of ["rebase-merge", "rebase-apply"]) {
+    const file = yield* git(worktree, "rev-parse", "--path-format=absolute", "--git-path", `${state}/head-name`);
+    if ((yield* tryPromise(() => readFile(file, "utf8").catch(optional)))?.trim() === `refs/heads/${branch}`) return true;
+  }
+  return false;
+});
 
 // A caller can accept unfinished work. Neither that nor a shared base authorizes another checkout. `creator`: who made the
-// worktree, where a workflow did. `detached`: also without a branch, as a session that was cut short leaves it in the
-// middle of a rebase. No branch of a person moves then.
-export const onBranch = ({ project, common, worktree, branch, base, clean, creator, detached }, head) => Effect.gen(function* () {
+// worktree, where a workflow did. `left`: the uncommitted paths have to be as in this `Tree`, none with `clean`. `rebase`:
+// also in the middle of a rebase of that branch, as a session that was cut short can leave it.
+export const onBranch = ({ project, common, worktree, branch, base, clean, left = clean ? { dirty: 0 } : undefined, creator, rebase }, head) => Effect.gen(function* () {
   if (project) {
     const actual = yield* verifyTree(project, worktree);
     if (common && actual !== common) return yield* Effect.fail(new Error(`Restore the original repository in ${worktree}`));
   }
   if (creator) yield* verifyMade(worktree, creator);
   const current = yield* tree(worktree);
-  if ((branch && current.branch !== branch && !(detached && current.branch === DETACHED)) || (head && current.head !== head) || (clean && current.dirty))
-    return yield* Effect.fail(new Error(`Expected ${clean ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}, found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths`));
+  const elsewhere = branch && current.branch !== branch && !(rebase && (yield* rebasing(worktree, branch)));
+  const changed = left && (current.dirty !== left.dirty || current.work !== left.work);
+  if (elsewhere || (head && current.head !== head) || changed)
+    return yield* Effect.fail(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
+      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
   return current;

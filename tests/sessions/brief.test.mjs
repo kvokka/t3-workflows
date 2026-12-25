@@ -14,7 +14,7 @@ mkdirSync(tmp);
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { default: program } = await import("../../workflows/program.mjs");
 const { handoff } = await import("../../workflows/src/loop/history.mjs");
-const { tooLarge } = await import("../../workflows/src/sessions/persist.mjs");
+const { persist, tooLarge } = await import("../../workflows/src/sessions/persist.mjs");
 
 const MOST = 120_000; // the characters T3 takes in a message
 const refs = "/home/me/refs/api.toml";
@@ -167,7 +167,7 @@ test("no session starts in another worktree at the place of its own: not after t
     if (maker) provenTo(shop, maker);
   };
   const replace = () => { git(project, "worktree", "remove", "--force", shop); place("personal"); };
-  const checkout = { project, worktree: shop, branch: "epic/x", creator: "epic/x-whole" };
+  const checkout = { project, worktree: shop, branch: "epic/x", creator: "epic/x-whole", at: { head: git(project, "rev-parse", "HEAD"), dirty: 0 } };
   const options = { preset: "coder", next, checkout };
   place("epic/x", "epic/x-whole");
   let started = [];
@@ -185,6 +185,51 @@ test("no session starts in another worktree at the place of its own: not after t
     return refused("Expected a nonempty list of tags");
   }), /was not created by epic\/x-whole/);
   assert.deepEqual([started, git(shop, "branch", "--show-current")], [["coder-1"], "personal"]);
+});
+
+test("a session goes on with what a session before it left, and with nothing else: a commit of a person after a start that failed, unfinished work after one that ran", async () => {
+  const project = repo("handed");
+  const place = { project, worktree: project, branch: "main" };
+  const start = git(project, "rev-parse", "HEAD");
+  const clean = () => {
+    if (existsSync(join(project, ".git/rebase-merge"))) git(project, "rebase", "--abort");
+    git(project, "switch", "-q", "main");
+    git(project, "reset", "-q", "--hard", start);
+    git(project, "clean", "-qf");
+  };
+  const file = () => writeFileSync(join(project, "personal"), "notes");
+  const commit = () => { file(); git(project, "add", "."); git(project, "commit", "-qm", "docs: mend"); };
+  const rebase = (branch) => {
+    commit();
+    if (branch) git(project, "switch", "-qC", branch);
+    git(project, "-c", "sequence.editor=sed -i 1s/pick/edit/", "rebase", "-qi", "HEAD~1");
+  };
+  const unstarted = { outcome: "failed", reason: "the agent could not be started: no sign-in" };
+  const cut = { outcome: "failed", reason: "the agent timed out", thread: { threadId: "writer" } };
+  for (const [change, after, goesOn] of [
+    [() => {}, unstarted, true], [commit, unstarted, true], [file, unstarted, false], [() => rebase(), unstarted, false],
+    [file, cut, true], [commit, cut, true], [() => rebase(), cut, true],
+    // No session leaves these behind that a next one could tell from the work of others.
+    [() => rebase("topic"), cut, false], [() => git(project, "switch", "-q", "--detach"), cut, false], [() => git(project, "switch", "-qC", "topic"), cut, false],
+  ]) {
+    clean();
+    const history = replay();
+    const ran = [];
+    T3.ask = () => Effect.sync(() => { change(); return { value: { choice: "again" } }; });
+    T3.agent = history.agent((name) => (ran.push(name), ran.length === 1 ? after : { outcome: "done", value: "done", thread: { threadId: "writer" } }));
+    const going = history.run(persist("coder-1", (name, more, thread, since) =>
+      attempt(`handed-${++runs}`, name, { client: "codex", preset: "coder", brief: `Paint it.${more}`, checkout: { ...place, at: { head: start, dirty: 0 }, since } }),
+    { runId: "handed", cwd: project, where: "", who: "" }));
+    const what = `${change} after ${after.reason}`;
+    if (goesOn) {
+      const { left } = await going;
+      assert.deepEqual([ran, left.head === git(project, "rev-parse", "HEAD"), left.dirty], [["coder-1", "coder-1-again"], true, git(project, "status", "--porcelain").split("\n").filter(Boolean).length], what);
+    } else {
+      await assert.rejects(going, /^Error: Expected .*main in /, what);
+      assert.deepEqual(ran, ["coder-1"], what);
+    }
+  }
+  clean();
 });
 
 test("a writer is not asked to mend what a person has to: hooks that lost their trust while it worked stay for the next session", async (t) => {

@@ -85,7 +85,7 @@ const scenario = (status, bare = false) => {
       assert.equal(name, "review-loop");
       const { ciCycles, reviews, worktree, parent } = input;
       assert.deepEqual({ ciCycles, reviews }, limits);
-      assert.deepEqual({ ...parent, key: plainKey(parent.key) }, { run: "parent", tag: "m1", key, branch: "milestone/parent-m1", lender: branch });
+      assert.deepEqual({ ...parent, key: plainKey(parent.key) }, { run: "parent", tag: "m1", key, branch: "milestone/parent-m1", head: git(worktree, "rev-parse", "HEAD"), lender: branch });
       assert.equal(input.base, git(project, "rev-parse", branch));
       s.build = input;
       s.building?.();

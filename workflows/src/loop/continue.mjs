@@ -1,5 +1,6 @@
 // How a run of review-loop.mjs continues an ended one: what a run keeps in the store for it, and what the new run takes
 // over.
+import { Tree } from "../git/tree.mjs";
 import { LOOP, readResult, settled, showRun } from "../runs/runs.mjs";
 import { Gaps } from "./board.mjs";
 import { locationFields, LoopResult } from "./schemas.mjs";
@@ -26,6 +27,7 @@ export const keptKey = (runId) => `review-loop/runs/${runId}`;
 export const Inherited = S.Struct({
   ...keptFields,
   ended: S.String, // how that run ended
+  left: S.optional(Tree), // the worktree at its end
 });
 
 // What a run that continues the ended run `runId` takes over.
@@ -39,5 +41,5 @@ export const inherit = (runId) =>
     const ended = result?.outcome ?? run.detail ?? run.status;
     const kept = yield* T3.store.entry(keptKey(runId), Kept).get;
     if (Option.isNone(kept)) return yield* Effect.fail(new Error(`run ${runId} ended before it had a place to work in`));
-    return { ...kept.value, ended };
+    return { ...kept.value, ended, ...(result?.left && { left: result.left }) };
   });

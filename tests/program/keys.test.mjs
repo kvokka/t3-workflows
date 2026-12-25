@@ -38,12 +38,12 @@ test("a milestone is a plan, a question, a stop or the end, and never two of the
 test("a blank question or stop beside a plan reaches neither GitHub nor the owner", async () => {
   T3.agent = fakeAgent(() => ({ outcome: "done", value: { ...plan, question: "  ", stop: " " } }));
   // The program's issue holds no comment, and the project has a stand.
-  const read = { heard: { comments: [], remaining: 0 }, stands: true, "milestone-1/checkout": null };
+  const read = { heard: { comments: [], remaining: 0 }, stands: true, "milestone-1/checkout": null, "milestone-1/left": { head: "h", branch: "program/p", dirty: 0 } };
   T3.step = fakeStep((name, _, body) => name in read ? Effect.succeed(read[name]) : body);
   const result = await architect({
     run: { id: "planner" }, input: { project: "/o/shop", goal: "CSV", planReviewers: [] }, issue: "https://github.com/o/shop/issues/1",
     settings: settingsFrom("", "settings.toml"),
-    setup: { loop: true, worktree: "/o/shop", places: {}, repos: {} }, prompts: { milestone: "" },
+    setup: { loop: true, worktree: "/o/shop", head: "h", places: {}, repos: {} }, prompts: { milestone: "" },
     publish: () => assert.fail("a blank question must not publish"),
     asking: () => assert.fail("a blank question must not reach the owner"),
   }).run();

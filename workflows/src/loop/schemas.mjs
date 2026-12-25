@@ -2,6 +2,7 @@
 import { Check } from "../ci/ci.mjs";
 import { closed } from "../engine/input.mjs";
 import { Comparison, DESCRIPTION, Proposal, validPair } from "../evidence/comparison.mjs";
+import { Tree } from "../git/tree.mjs";
 import { limitFields } from "../runs/results.mjs";
 import { Parent } from "../runs/runs.mjs";
 import { Findings, validFindings } from "../sessions/findings.mjs";
@@ -23,16 +24,17 @@ export const Payload = closed(S.Struct({
   roles: S.optional(Choices),
   // Set by the run that starts this one and waits for it. These are the branch it lends, the revision file of the
   // sessions, private notes on earlier work, follow-ups to a `continue`, and the part in an epic. `lender`: who made the
-  // worktree, left out for one of a person.
+  // worktree, left out for one of a person. `head`: the accepted commit it stands at, left out where a loop before this one
+  // says how it left the worktree.
   parent: S.optional(S.Struct({
     ...Parent.fields,
     branch: S.String,
+    head: S.optional(S.String),
     lender: S.optional(S.String),
     refs: S.optional(S.String),
     begun: S.optional(S.String),
     followUps: S.optional(S.Array(S.Struct({ source: S.Literals(["owner", "epic"]), text: S.String }))),
     epic: S.optional(S.Struct({
-      head: S.optional(S.String), // the accepted plan or seam commit, until a loop has saved its own checkpoint
       id: S.String, repo: S.String, working: S.Array(S.String), platform: S.String, gaps: Gaps,
     })),
   })),
@@ -89,7 +91,8 @@ export const ReviewResult = S.Struct({
 
 // `worktree` is the folder the run works in: the thread's worktree or the project's checkout.
 export const locationFields = { base: S.String, branch: S.String, worktree: S.String, common: S.String };
-export const Setup = S.Struct({ ...locationFields, project: S.String, creator: S.optional(S.String) });
+// `at`: the worktree as the run takes it over.
+export const Setup = S.Struct({ ...locationFields, project: S.String, creator: S.optional(S.String), at: Tree });
 
 // What the loop leaves for the run that waits for it.
 export const LoopResult = S.Struct({
@@ -98,6 +101,7 @@ export const LoopResult = S.Struct({
   worktree: S.NullOr(S.String),
   branch: S.NullOr(S.String),
   head: S.NullOr(S.String),
+  left: S.optional(Tree), // the worktree at the end
   comparison: S.optional(Comparison),
   score: S.NullOr(S.Number),
   summary: S.NullOr(S.String),

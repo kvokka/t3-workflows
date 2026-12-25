@@ -55,8 +55,8 @@ A step can run twice when T3 stops between the effect and the record of its resu
    earlier step can have aged by days. After a no, end the run, since a paused one keeps what it reserved.
 7. Start a child with `child` or `launch` from `src/runs/runs.mjs`, and a run that goes on after this one with `startNext`.
    They reserve its key first.
-8. Pass `checkout` to a session that writes in a worktree. `onBranch` with `creator` refuses another worktree in its place,
-   also after a pause of days. Pass `lender` to a child that gets a worktree of its parent.
+8. Pass `checkout` to a session that writes in a worktree, with the state it has to find there as `at`. Its result has the
+   state it left as `left`. `onBranch` with `creator` refuses another worktree in its place, also after a pause of days. Pass `lender` to a child that gets a worktree of its parent.
 9. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
    made there in another way.
 

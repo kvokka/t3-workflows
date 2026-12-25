@@ -1,6 +1,8 @@
 // How a review's findings weigh in planning: when a plan goes back to its architect, when the owner is asked about it and
 // what its builders are left. The same for an epic and for a milestone that a review loop builds.
 import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { provenTo, sandbox } from "../support/repos.mjs";
@@ -133,6 +135,27 @@ test("the architect gets no other turn once somebody put another worktree at the
     provenTo(platform, "main");
   }
   assert.deepEqual(Object.keys(calls), ["milestone-1", "milestone-1-review-1"]);
+});
+
+test("the architect of a program gets no other turn while somebody else's work lies in its worktree, committed or not", async () => {
+  const file = join(platform, "personal");
+  for (const [leave, found] of [
+    [() => writeFileSync(file, "notes"), /found main at \S+ with 1 uncommitted paths/],
+    [() => git(platform, "commit", "--allow-empty", "-qm", "docs: mine"), /found main at \S+ with 0 uncommitted paths/],
+  ]) {
+    const results = {
+      "milestone-1": done(first),
+      get "milestone-1-review-1"() { leave(); return block; },
+      "milestone-2": accepted(first),
+    };
+    try {
+      await assert.rejects(milestone(results), found);
+    } finally {
+      rmSync(file, { force: true });
+      git(platform, "reset", "-q", "--hard", heads.platform);
+    }
+    assert.deepEqual(Object.keys(calls), ["milestone-1", "milestone-1-review-1"]);
+  }
 });
 
 test("an ambiguous plan goes back to the same architect before review or any work starts", async () => {

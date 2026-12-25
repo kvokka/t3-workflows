@@ -65,7 +65,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       const name = `seam-${numbers[0]}-${repo}/${phase}`;
       // Each phase of a seam gets a new session, never the thread of the phase before. That thread would carry the
       // earlier phases' context and outlive the prompt cache between phases, which costs more than a full brief.
-      const start = (step, more, correction) =>
+      const start = (step, more, correction, since) =>
         attempt(run.id, step, {
           next: sessionsIn(settings, presetOf, { ...input, workflow: EPIC, member: repo !== PLATFORM }),
           ...(correction ? { thread: correction } : {
@@ -74,7 +74,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
             ...sessionOf(settings, "seam"), refs: refs[repo],
             title: `${headline} · ${label} ${repo}`,
           }),
-          checkout: { ...treeOf(ctx, repo), detached: true },
+          checkout: { ...treeOf(ctx, repo), at: { head: heads[repo], dirty: 0 }, since },
           timeout: SESSION_TIMEOUT,
           quiet: QUIET,
           returns: sideResult(previous, serves),

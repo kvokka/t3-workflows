@@ -48,7 +48,7 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       (stashes.length ? `, and what was not committed on it is in the stash ${stashes.map((s) => `\`${s.split(" ")[0]}\``).join(", ")}` : "") +
       `. Owner commits are binding.`
     );
-    return { from, begun };
+    return { from, begun, head: yield* git(path, "rev-parse", "HEAD") };
   });
 
 // `build(suffix, more, before)` of a run's context `c`: the run of the key `<id>/<m><suffix>`. `more` goes under the
@@ -62,7 +62,7 @@ export const buildOf = (c) => (suffix, more, before) =>
     const workflow = setup.loop ? LOOP : EPIC;
     const name = `${setup.loop ? "loop" : "epic"}-${n}${suffix.replace("/", "-")}`;
     const here = setup.loop && !before ? yield* step(`${name}/branch`, {
-      returns: S.Struct({ from: S.String, begun: S.String }),
+      returns: S.Struct({ from: S.String, begun: S.String, head: S.String }),
     }, branchFor(c, key)) : null;
     if (!setup.loop) yield* step(`${name}/places`, { returns: S.Void, retry: READ_RETRY },
       Effect.asVoid(Effect.all(Object.values(setup.places).map((path) => verifyMade(path, branch)))));
@@ -85,7 +85,7 @@ export const buildOf = (c) => (suffix, more, before) =>
               ...loopLimits(input),
               // The whole milestone is reviewed, the work begun before included: from the program's branch.
               ...(before ? { continue: before.built.runId, task: more } : { base: here.from, task: fill(prompts.task, { title: milestone.title, n, task }) }),
-              parent: { branch: loopBranch(key), lender: branch, ...(begun && { begun }) },
+              parent: { branch: loopBranch(key), head: here?.head ?? before.stored.repos.find((r) => r.repo === PLATFORM)?.head, lender: branch, ...(begun && { begun }) },
             }
           : {
               ...Object.fromEntries(Object.keys(buildOptions).filter((name) => name !== "roles" && input[name] !== undefined).map((name) => [name, input[name]])),

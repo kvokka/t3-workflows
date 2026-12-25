@@ -83,7 +83,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           disposition: passed ? "passed" : "stopped",
           outcome: passed ? `passed: ${reason}` : !reviewedHead ? reason :
             `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
-          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null,
+          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null, ...(at && { left: at }),
           ...(pair && { comparison: pair }),
           // A stopped loop can appear verbatim in a public question. Keep raw reports out.
           score, summary: passed && direct ? direct : summary,

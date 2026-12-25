@@ -110,7 +110,7 @@ test("a continuation takes over the place of the run it goes on from, and no oth
   const { project, worktree, alias, place } = scene("continued");
   const other = repo("neighbour");
   const setup = await place("first");
-  const { project: _, ...kept } = setup;
+  const { project: _, at: __, ...kept } = setup;
   records.set(keptKey("first"), { ...kept, task: "paint", feedback: "", gaps: [], history: [], evidence: [], answers: [], round: 1 });
   runs.first = cancelled([cleanup("completed")]);
   const previous = await inherit("first").run();
@@ -145,7 +145,9 @@ test("a program's build starts only on its milestone branch", async () => {
   const parent = { run: "builder", key: "builder", branch: "milestone/p-m1" };
   await assert.rejects(place("start", { parent, base: "HEAD" }), /Expected milestone\/p-m1 in .*, found topic/);
   git(worktree, "branch", "-m", "milestone/p-m1");
-  assert.equal((await place("start", { parent, base: "HEAD" })).branch, "milestone/p-m1");
+  // Nor at another commit than the one that its program accepted.
+  await assert.rejects(place("start", { parent: { ...parent, head: "0".repeat(40) }, base: "HEAD" }), /Expected milestone\/p-m1 in .* at 0{40}, found milestone\/p-m1/);
+  assert.equal((await place("start", { parent: { ...parent, head: git(worktree, "rev-parse", "HEAD") }, base: "HEAD" })).branch, "milestone/p-m1");
 });
 
 test("a child waits until its parent has recorded the start, and none but the reserved child gets in", async () => {
@@ -197,7 +199,7 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   writeFileSync(file, "seam");
   lend("feature", "loop");
   const parent = { run: "feature", key: "feature", branch: "epic/feature" };
-  const from = (head) => ({ base, parent: { ...parent, epic: { ...epic, head } } });
+  const from = (head) => ({ base, parent: { ...parent, epic, head } });
   await assert.rejects(place("loop", from(base)), /uncommitted/);
   git(worktree, "add", "uncommitted");
   git(worktree, "commit", "-qm", "feat: commit seam");
@@ -212,7 +214,19 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   await assert.rejects(place("other", seam), /belongs to run loop/);
   runs.loop = cancelled([cleanup("completed")]);
   lend("feature", "more");
-  await place("more", { parent: { ...parent, epic } }, checkpoint);
+  // The next loop finds the worktree as the one before left it, or as somebody has changed it since.
+  const goOn = (left) => place("more", { parent: { ...parent, epic } }, { ...checkpoint, left });
+  const left = await tree(worktree).run();
+  assert.deepEqual([left.head, left.dirty], [checkpoint.at.head, 1]);
+  await assert.rejects(goOn(checkpoint.at), /Expected a clean epic\/feature in .* at .* with 1 uncommitted paths/);
+  await assert.rejects(goOn({ ...left, head: base }), new RegExp(`Expected epic/feature in .* at ${base} with 1 uncommitted paths as they were, found epic/feature at ${left.head} with 1 uncommitted paths$`));
+  assert.deepEqual((await goOn(left)).at, left);
+  // Another text of the same file is another state.
+  writeFileSync(file, "unfinished lamp");
+  await assert.rejects(goOn(left), /with 1 uncommitted paths, changed since$/);
+  writeFileSync(file, "unfinished loop");
+  // A cancelled loop could not say it.
+  await goOn();
   assert.equal(readFileSync(file, "utf8"), "unfinished loop");
   assert.deepEqual(owners(), ["program", "feature", "more"]);
   await release("more").run();

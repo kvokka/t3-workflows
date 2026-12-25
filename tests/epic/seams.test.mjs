@@ -28,10 +28,10 @@ const connect = (platform) => ({ ".engineering-principles.toml": `platform = "${
 
 // The epic `id` over five repositories with `files` of their own, a task for each of `jobs` and the plan's `seams`.
 // `answers` holds what a session gives in place of a plain result, null for a session cut short, and `edit(name, path)`
-// is what a session writes. The rest of the result is what happened. `sessions` are by name, each with its preset, its
+// is what a session writes. `during(name)` happens while a review of the plan is at work. The rest of the result is what happened. `sessions` are by name, each with its preset, its
 // model, its whole brief and the text of its revision file. `loops` are by repository, each its input and that text.
 // `trees` is the order in which the worktrees were made, and `finished` and `peak` are of the reviews.
-const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, edit, files = {}, paired = false } = {}) => {
+const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, edit, during, files = {}, paired = false } = {}) => {
   const { repo, cleanup } = sandbox("contracts");
   t.after(cleanup);
   records.clear();
@@ -59,7 +59,8 @@ const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, 
     if (file) brief = readFileSync(file[1], "utf8");
     sessions.set(name, { preset, model, brief, whole: !file, file: refs, refs: refs && readFileSync(refs, "utf8") });
     if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
-    if (name === "plan-1-review-1") return { outcome: "done", value: { findings: [] } };
+    during?.(name);
+    if (name === "plan-1-review-1") return { outcome: "done", value: answers[name] ?? { findings: [] } };
     if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
     if (name === "plan-1") {
       edit?.(name, project);
@@ -105,7 +106,7 @@ const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, 
     assert.equal(name, "review-loop");
     assert.equal(active.size, 0);
     const { worktree, parent } = loop;
-    assert.equal(parent.epic.head, head(worktree));
+    assert.equal(parent.head, head(worktree));
     loops.set(parent.epic.repo, { ...loop, refs: parent.refs && readFileSync(parent.refs, "utf8") });
     records.set(`run-results/${parent.epic.repo}`, {
       disposition: "passed", outcome: "passed", summary: "done", score: 10,
@@ -126,12 +127,48 @@ const build = async (...args) => {
   return scene;
 };
 
-test("no session of a seam starts in a checkout that somebody moved to a branch of their own", async (t) => {
-  const scene = stage(t, "moved", { seams: [link("prices", ["web"])], jobs: ["prices", "web"], edit: (name) => {
-    if (name === "plan-1") git(scene.paths.prices, "switch", "-qc", "personal");
-  } });
-  await assert.rejects(scene.run(), /Expected epic\/moved in .*prices, found personal/);
-  assert.deepEqual([scene.seams(), scene.loops.size, git(scene.paths.prices, "branch", "--show-current")], [[], 0, "personal"]);
+// What somebody else does in the checkout `at`, and what Git then says of it.
+const strangers = {
+  "a file": [(at) => writeFileSync(join(at, "personal"), "notes"), /found epic\/\S+ at \S+ with 1 uncommitted paths/],
+  "a commit": [(at) => git(at, "commit", "--allow-empty", "-qm", "docs: mine"), /found epic\/\S+ at \S+ with 0 uncommitted paths/],
+  "a branch": [(at) => git(at, "switch", "-qc", "personal"), /found personal at/],
+  "no branch": [(at) => git(at, "switch", "-q", "--detach"), /found \(detached\) at/],
+};
+// The sessions commit whatever they find.
+const sweep = (at) => {
+  git(at, "add", ".");
+  if (git(at, "status", "--porcelain")) git(at, "commit", "-qm", "feat: sweep");
+};
+
+test("no session of a seam starts in a checkout where somebody else left a file, a commit, another branch or none", async (t) => {
+  for (const [what, [change, found]] of Object.entries(strangers))
+    // While the architect plans, before the first writer of the interface. Then before the one that uses it.
+    for (const [during, repo, before] of [["plan-1", "prices", []], ["seam-1-prices/serve", "web", ["seam-1-prices/serve"]]]) {
+      const id = `${what.replace(" ", "-")}-${repo}`;
+      const scene = stage(t, id, { seams: [link("prices", ["web"])], jobs: ["prices", "web"], edit: (name, path) => {
+        if (name === during) change(scene.paths[repo]);
+        if (name.startsWith("seam-")) sweep(path);
+      } });
+      const at = scene.paths[repo];
+      const said = await scene.run().then(assert.fail, ({ message }) => message);
+      assert.match(said, new RegExp(`^Expected a clean epic/${id.slice(0, 8)} in .*${repo} at .*${found.source}.*Move that away, then run t3 workflow resume ${id}$`), id);
+      assert.deepEqual([scene.seams(), scene.loops.size, git(at, "log", "--all", "--format=%s", "--grep=sweep")], [before, 0, ""], id);
+      if (what === "a file") assert.equal(git(at, "status", "--porcelain"), "?? personal", id);
+    }
+});
+
+test("the architect of an epic gets no other turn in a worktree where somebody else left something since the last one", async (t) => {
+  for (const [what, [change, found]] of Object.entries(strangers)) {
+    const id = `plan-${what.replace(" ", "-")}`;
+    const turns = [];
+    const scene = stage(t, id, { seams: [], jobs: ["prices"], answers: { "plan-1-review-1": { findings: [{ weight: "blocking", text: "Name the unit" }] } }, edit: (name, path) => {
+      if (!name.startsWith("plan-")) return;
+      turns.push(name);
+      if (name === "plan-1") git(path, "commit", "--allow-empty", "-qm", "docs: plan");
+    }, during: (name) => { if (name === "plan-1-review-1") change(scene.paths.platform); } });
+    await assert.rejects(scene.run(), new RegExp(`Expected a clean epic/${id.slice(0, 8)} in .*platform at .*${found.source}`), id);
+    assert.deepEqual(turns, ["plan-1"], id);
+  }
 });
 
 test("a session of a seam that was cut short in a rebase is followed by one that ends it", async (t) => {

@@ -44,9 +44,9 @@ export const ciState = () => ({
 });
 
 // One result per round: `green` with the `ciRun` the review is for, or `again` when the coder goes on (`returned` says
-// why). Else `exhausted` at the CI limit, `stalled` with `why`, and `stopped` with a `reason` that ends the run as it
-// is.
-export const ciPhase = (ci, round, c, { input, setup, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
+// why). After CI both have the worktree as the phase left it (`at`). Else `exhausted` at the CI limit, `stalled` with
+// `why`, and `stopped` with a `reason` that ends the run as it is. `at`: the worktree as the coder left it.
+export const ciPhase = (ci, round, c, { input, setup, at, budgets, fixed, ciCycles, logs, evidence, keep, retitle }) =>
   Effect.gen(function* () {
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
     const gate = input.ci ? fixed
@@ -68,16 +68,20 @@ export const ciPhase = (ci, round, c, { input, setup, budgets, fixed, ciCycles, 
         ci.error = ci.lastCi = ci.feedback = gate.reason;
         yield* keep(`gate-${round}`);
         if (ci.tested === ciCycles) return { outcome: "exhausted", returned: gate.reason };
-        const at = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
-        const next = JSON.stringify(["gate", at.head, at.dirty, gate.reason]);
-        if (ci.failure === next) return { outcome: "stalled", why: `The gate could not be read twice at ${at.head}` };
+        const now = yield* step(`gate-tree-${round}`, { returns: Tree, retry: READ_RETRY }, onBranch(setup));
+        const next = JSON.stringify(["gate", now.head, now.dirty, gate.reason]);
+        if (ci.failure === next) return { outcome: "stalled", why: `The gate could not be read twice at ${now.head}` };
         ci.failure = next;
         return { outcome: "again", returned: gate.reason };
       }
-      ciRun = yield* ciSlot(live(
-        `ci-${round}`,
-        { returns: Ci },
-        (prints) => ciOf(round, { ci: gate.value, project: !input.ci, logs, setup, budgets, prints }),
+      // The coder gets what CI finds in the tree as its own work. A step of its own, since CI that was cut short leaves files.
+      ciRun = yield* ciSlot(Effect.andThen(
+        step(`ci-${round}/checkout`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(onBranch({ ...setup, left: at }, at.head))),
+        live(
+          `ci-${round}`,
+          { returns: Ci },
+          (prints) => ciOf(round, { ci: gate.value, project: !input.ci, logs, setup, budgets, prints }),
+        ),
       ));
       ci.command = ciRun.ci;
       ci.lastCi = ciText(ciRun, budgets, true);
@@ -128,13 +132,14 @@ export const ciPhase = (ci, round, c, { input, setup, budgets, fixed, ciCycles, 
       }
       ci.failure = next;
       if (ci.tested === ciCycles) return { outcome: "exhausted", returned };
-      return { outcome: "again", returned: returned + " Only one retry is available for the same failure on this candidate." };
+      return { outcome: "again", at: ready, returned: returned + " Only one retry is available for the same failure on this candidate." };
     }
     ci.failure = undefined;
-    if (c.status === "done") return { outcome: "green", ciRun };
+    if (c.status === "done") return { outcome: "green", at: ready, ciRun };
     ci.green = ciRun;
     return {
       outcome: "again",
+      at: ready,
       returned: "Full CI passed. Finish the task and confirm readiness with done. The same clean commit and gate keep this result." +
         (ci.feedbackCycle === ci.tested ? " Another ci request without changes stops this loop." : ""),
     };

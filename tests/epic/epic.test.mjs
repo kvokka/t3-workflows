@@ -261,7 +261,7 @@ test("a loop whose setup failed starts again from its task, and one that kept a 
   assert.match(first.parent.begun, /owner decision.*API report/s);
   assert.doesNotMatch(first.parent.begun, /platform report/);
   assert.deepEqual(started.map((s) => s.parent.begun), [first.parent.begun, first.parent.begun, undefined, undefined]);
-  assert.deepEqual(first.parent.epic, { head: "initial", id: "trial", repo: "api", working: ["api"], platform, gaps: [] });
+  assert.deepEqual(first.parent.epic, { id: "trial", repo: "api", working: ["api"], platform, gaps: [] });
   assert.equal(again.continue, undefined);
   assert.equal(again.base, "initial");
   assert.equal(again.task, "paint");
@@ -270,7 +270,8 @@ test("a loop whose setup failed starts again from its task, and one that kept a 
   assert.deepEqual(continued.parent.followUps, [{ source: "owner", text: "add white" }]);
   assert.equal(last.continue, "attempt-2");
   assert.equal(last.base, undefined);
-  assert.equal(last.parent.epic.head, undefined);
+  // A loop that goes on finds the worktree as the one before left it.
+  assert.deepEqual(started.map((s) => s.parent.head), ["initial", "initial", undefined, undefined]);
   assert.deepEqual(last.parent.followUps, ["add white", "drop red"].map((text) => ({ source: "owner", text })));
 });
 

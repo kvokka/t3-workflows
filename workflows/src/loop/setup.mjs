@@ -28,12 +28,14 @@ export const placeOf = (input, inherited, id) =>
     if (inherited && (inherited.common !== common || inherited.worktree !== worktree || inherited.branch !== branch))
       return yield* refuse(`Continue in ${inherited.worktree} on ${inherited.branch} in the original repository`);
     const base = yield* git(worktree, "rev-parse", "--verify", "--end-of-options", `${input.base ?? inherited?.base ?? "HEAD"}^{commit}`);
-    const epic = parent?.epic;
-    const { dirty } = yield* onBranch({ project, common, worktree, branch, base, creator }, epic && !inherited ? epic.head ?? base : undefined);
-    // Unfinished work belongs to a previous loop of the epic with a checkpoint, never to a completed seam.
-    if (dirty && !(epic && inherited)) return yield* refuse(unfit(worktree, { branch, dirty }));
+    // Between the loops of an epic the worktree stays as the one before left it, with its unfinished work. A person can
+    // commit to one of their own before they continue a loop. A cancelled loop could not say how it left the worktree.
+    const unfinished = parent?.epic && inherited;
+    const left = unfinished ? inherited.left : undefined;
+    const at = yield* onBranch({ project, common, worktree, branch, base, creator, left }, left?.head ?? parent?.head);
+    if (at.dirty && !unfinished) return yield* refuse(unfit(worktree, { branch, dirty: at.dirty }));
     // A stand repair can advance the review base. It cannot erase the original ancestry check.
     if (inherited && inherited.base !== base && !(yield* ancestor(worktree, inherited.base, base)))
       return yield* refuse(`Review base ${base} does not descend from saved base ${inherited.base} in ${worktree}`);
-    return { base, branch, worktree, common, project, ...(creator && { creator }) };
+    return { base, branch, worktree, common, project, ...(creator && { creator }), at };
   });

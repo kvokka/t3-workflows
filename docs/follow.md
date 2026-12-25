@@ -81,6 +81,7 @@ Never cancel a paused run to make it go on. Resume it.
 | --- | --- | --- |
 | `<checkout> has 1 uncommitted paths: commit or stash them first.` | A review loop needs a clean checkout | Commit or stash, then start again with a new key |
 | `<checkout> belongs to run <run> (waiting)` | Another run works in this checkout | Let that run end, or use another worktree |
+| `The next session would take what somebody else left there for its own.` | Somebody changed the checkout while the run waited. A session commits what it finds there | Take that work out, such as with `git stash --include-untracked` or on a branch of its own. Restore the branch and the commit from the message, then resume the run |
 | A review runs for long, and its thread in T3 asks you to approve calls | In the profile of that Claude Code, the hook that permits reading didn't start. The review can't write meanwhile, and it ends after an hour | Read the error of the hook in the thread. Repair the profile, such as its shell or sandbox, cancel the run, and start again |
 | `not passed: CI limit reached`, `review limit reached`, or `no progress` | The loop used up its limit or failed twice in the same way | [Continue the loop](review-loop.md#continue-a-run) |
 | An epic ended `failed`, `stopped` or `cancelled` | The result or the reason names it | [Go on after an epic](epic.md#go-on-after-an-epic) |
@@ -127,7 +128,7 @@ After a confirmed interruption the session starts once more without a question.
 1. Open the thread of the failed step and check that it no longer works. A second session in the same checkout
    can damage the work of the first.
 2. Fix the cause, such as a provider without a valid sign-in. If Engineering Principles refuses a page of the
-   repository, commit a corrected page in the checkout of the run.
+   repository, commit a corrected page in the checkout of the run. At any other time leave that checkout alone.
 3. Answer `again`. For the title `Result missing or invalid` the same thread submits its result
    once more. In every other case a new session goes on with the work.
 

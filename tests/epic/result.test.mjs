@@ -155,7 +155,7 @@ test("with a task for the platform its loop reviews the architect's code from th
   assert.equal(result().disposition, "passed");
   const { base, parent } = loops.find((loop) => loop.parent.epic.repo === "platform");
   assert.equal(base, bases.platform);
-  assert.equal(git(platform, "diff", "--name-only", base, parent.epic.head), "service.js");
+  assert.equal(git(platform, "diff", "--name-only", base, parent.head), "service.js");
   assert.equal(headsOf(result()).platform, head(platform));
   assert.deepEqual(checked(), []);
 });

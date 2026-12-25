@@ -78,6 +78,7 @@ T3.step = fakeStep((name, options, body) => {
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
   if (/\/(?:checkout|copy-gone)$/.test(name)) return Effect.succeed(null);
+  if (name.endsWith("/left")) return Effect.succeed(clean);
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
   if (/^(ready|confirm|tree)-/.test(name)) return Effect.succeed(clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
@@ -132,7 +133,7 @@ commands.on = (file, args, opts) => {
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { Kept, keptKey } = await import("../../workflows/src/loop/continue.mjs");
 const saved = T3.store.entry(keptKey("loop-test"), Kept);
-const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git") };
+const setup = { base: "b", branch: "main", worktree: project, project, common: join(project, ".git"), at: clean };
 const run = (agents, results = {}, input = {}) => {
   writeGate("check");
   briefs = {};

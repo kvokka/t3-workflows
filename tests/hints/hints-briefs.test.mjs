@@ -67,7 +67,7 @@ const milestone = async (loop) => {
   const result = await architect({
     ...planning, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: `https://github.com/o/${basename(project)}/issues/1`,
     prompts: await readPrompts("program", ["milestone", "by-loop", "by-epic", "stand"], "English").run(),
-    setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project },
+    setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project, head },
   }).run();
   return { hints: section("milestone-1"), result };
 };
@@ -151,9 +151,10 @@ test("the architects of an epic and of a milestone get the same lasting hints, a
 test("planning goes without a hint whose file changed or that a run withdrew", async () => {
   await shared([offer("Repeated omission")], "origin", "next", "later");
   write("runner.sh", "changed");
-  await assert.rejects(milestone(false), /Expected a clean main/);
-  assert.equal(section("milestone-1"), "(none)");
+  commit("change the runner");
+  assert.equal((await milestone(false)).hints, "(none)");
   write("runner.sh", proof.join("\n"));
+  commit("restore the runner");
   assert.match((await milestone(false)).hints, /Repeated omission/);
   const retract = runOf("withdraw");
   const [note] = rowsOf(await retract.recall("coder-1").run());

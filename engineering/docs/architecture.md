@@ -114,7 +114,18 @@ A pool of T3 can't replace these reservations. It frees its slot when a run paus
 A worktree that a workflow creates has a `t3-workflow` file in its private Git directory with the creator and path.
 Before a run changes such a worktree or starts a session that writes there, it reads that proof. The child of a run gets
 the name of the creator as `lender` and checks the same proof. A worktree that a person lent has no such file, and the run
-checks its branch alone.
+checks its repository and branch.
+
+A session commits what it finds in its worktree, and days can pass before it starts. For this reason, `attempt` in
+`sessions/brief.mjs` records the commit and the uncommitted paths after each session that writes. The next session
+needs the same state. CI of a loop checks it too, since the next coder gets what CI found. A loop takes the state from its
+parent, or from the loop before it. `tree` in `git/tree.mjs` tells one state of a path from another by the size and the last
+change of its file. After a failed attempt, `persist` accepts more:
+
+| The attempt before | The next one accepts |
+| --- | --- |
+| Never started | New commits on the branch, by the person who mended the cause |
+| Worked and gave no result | Unfinished work on the branch, also in the middle of a rebase of this branch |
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of

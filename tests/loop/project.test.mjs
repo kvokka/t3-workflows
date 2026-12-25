@@ -91,17 +91,48 @@ test("an unchanged green checkpoint survives the loss of its temporary files, a 
   assert.deepEqual(calls, ["coder-1", "coder-2", "coder-3", "summary"]);
 });
 
-test("a branch that changes while the coder waits for a slot stops the run before its session", async () => {
+// The checkout changes by `change` while the run waits for a slot in the pool `pool` for the `nth` time.
+const meanwhile = async (pool, nth, change, action) => {
   const { within } = T3;
-  T3.within = (pool, options, run) => {
-    if (pool === "loop-session") git(project, "switch", "-qc", "personal-work");
-    return within(pool, options, run);
+  let waits = 0;
+  T3.within = (name, options, body) => {
+    if (name === pool && ++waits === nth) change();
+    return within(name, options, body);
   };
   try {
-    await assert.rejects(run("waiting"), /Expected main.*personal-work/);
-    assert.deepEqual(calls, []);
+    return await action();
   } finally {
     T3.within = within;
+  }
+};
+const strangers = {
+  "a file": () => write(project, "personal", "notes"),
+  "a commit": () => { write(project, "personal", "notes"); commit(project); },
+  "a branch": () => git(project, "switch", "-qc", "personal-work"),
+  "no branch": () => git(project, "switch", "-q", "--detach"),
+};
+const back = () => {
+  git(project, "switch", "-q", "main");
+  git(project, "reset", "-q", "--hard", "original");
+  git(project, "clean", "-qf", "personal");
+  if (git(project, "branch", "--list", "personal-work")) git(project, "branch", "-qD", "personal-work");
+};
+
+test("what somebody leaves in the checkout while a coder or CI waits for its slot stops the run before it, and no session commits it", async () => {
+  git(project, "tag", "original");
+  const swept = () => { git(project, "add", "."); if (git(project, "status", "--porcelain")) git(project, "commit", "-qm", "sweep"); };
+  for (const [what, change] of Object.entries(strangers)) {
+    // Before the first coder, before its CI, and before the coder that red CI starts.
+    for (const [pool, nth, before] of [["loop-session", 1, []], ["project-ci", 1, ["coder-1"]], ["loop-session", 2, ["coder-1"]]]) {
+      const id = `waiting-${what.replace(" ", "-")}-${pool}-${nth}`;
+      await assert.rejects(meanwhile(pool, nth, change, () => run(id, { ci: "exit 1", ciCycles: 2 }, () => {
+        swept();
+        return {};
+      })), pool === "project-ci" ? /Expected a clean main .*found/ : new RegExp(`Expected a clean main .*found .*Move that away, then run t3 workflow resume ${id}`), id);
+      assert.deepEqual(calls, before, id);
+      assert.equal(git(project, "log", "--all", "--format=%s", "--grep=sweep"), "", id);
+      back();
+    }
   }
 });
 

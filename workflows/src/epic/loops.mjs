@@ -82,10 +82,10 @@ export const loopsOf = (ctx) => {
                 ...(tickets[repo] ?? issue ? { issue: tickets[repo] ?? issue } : {}),
                 ...(input.thread && { thread: input.thread }),
                 parent: {
-                  branch,
+                  branch, ...(!next.continue && { head: heads[repo] }),
                   ...(places[repo].creator && { lender: places[repo].creator }),
                   ...(refs[repo] && { refs: refs[repo] }), ...(begun && { begun }), ...(followUps && { followUps }),
-                  epic: { id, repo, working, platform, gaps: pending, ...(!next.continue && { head: heads[repo] }) },
+                  epic: { id, repo, working, platform, gaps: pending },
                 },
               });
               return { repo, path, wait, source: next, gaps: pending };

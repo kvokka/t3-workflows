@@ -1,10 +1,11 @@
 // Git for the steps of a workflow: a command in a checkout, its state, and a copy of a pinned commit.
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { stateOf, TREE_STATUS } from "./read.mjs";
+import { changedIn, optional, stateOf, TREE_STATUS } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 
 const S = Schema;
@@ -23,8 +24,21 @@ export const gitRegistering = (options, worktree, cwd, ...args) =>
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
-export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number });
-export const tree = (cwd) => Effect.map(git(cwd, ...TREE_STATUS), (out) => stateOf(out, cwd));
+// `work` tells one state of the uncommitted paths from another, and a clean tree has none: what Git says of each, with the
+// size and the last change of its file.
+export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.String) });
+const workOf = (cwd) => Effect.flatMap(git(cwd, ...TREE_STATUS, "-z"), (out) => tryPromise(async () => {
+  const state = createHash("sha256").update(out);
+  for (const path of changedIn(out)) {
+    const file = await lstat(join(cwd, path), { bigint: true }).catch(optional);
+    state.update(`\0${file ? `${file.size}:${file.mtimeNs}` : "gone"}`);
+  }
+  return state.digest("hex");
+}));
+export const tree = (cwd) => Effect.gen(function* () {
+  const state = stateOf(yield* git(cwd, ...TREE_STATUS), cwd);
+  return state.dirty ? { ...state, work: yield* workOf(cwd) } : state;
+});
 
 // Give a command its own checkout of a pinned commit. No branch or worktree registration
 // survives the command and a parallel writer cannot change the files it reads.

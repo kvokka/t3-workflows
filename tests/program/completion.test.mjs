@@ -2,7 +2,7 @@
 // evidence, the CI of the final commits, the independent review of the goal, and the retirement of the PRD.md of a
 // platform.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -69,7 +69,7 @@ const product = () => {
   p.checks = (repo) => readFileSync(join(dir, "o", `${repo}.ci`), "utf8").trim().split("\n").length;
   p.plans = (goal, ...answers) => {
     Object.assign(p, { briefs: [], reviewed: [], sessions: [], landed: undefined, notice: undefined });
-    p.setup.planning = p.heads();
+    Object.assign(p.setup, { planning: p.heads(), head: p.heads().platform });
     T3.agent = fakeAgent((name, { brief, model, thread }) => {
       p.sessions.push({ name, brief, model, thread });
       if (name.startsWith("completion-")) {
@@ -181,6 +181,14 @@ test("a red CI goes to the architect before any review, a repair runs it again, 
   p.setup.bases.service = p.heads().service;
   assert.ok((await p.plans(text, done)).done);
   assert.equal(p.checks("service"), before);
+});
+
+test("files that the final CI leaves in the worktree go to the architect with its reason, and do not count as somebody else's", async () => {
+  const p = product();
+  commit(p.platform, { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: "touch leftover" }] }) });
+  const tidy = () => (rmSync(join(p.platform, "leftover")), plan);
+  assert.equal((await p.plans(text, done, tidy)).done, false);
+  assert.match(p.briefs[1], /platform CI.*failed/);
 });
 
 test("a green CI of the same commit and command is not run again, and one of another command is", async () => {

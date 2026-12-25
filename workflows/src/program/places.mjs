@@ -90,6 +90,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     return {
       planning: planning.value,
       worktree: places[PLATFORM],
+      head: projects[PLATFORM].base,
       // Only now have the stopped sessions' uncommitted changes reached their stashes.
       left: resume?.builds ? yield* leftOf(places, branch, resume.builds, id, "setup") : null,
       repos,

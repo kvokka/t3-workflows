@@ -177,7 +177,7 @@ export default workflow(
       const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
-      const { project: _, creator: __, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
+      const { project: _, creator: __, at: ___, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
       yield* keep("setup");
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
@@ -202,7 +202,8 @@ export default workflow(
       const workspace = workspaceOf(setup);
       const { recall, recordBrief, learn } = hintsOf({ input, run, setup, task });
       let blocking = [];
-      const session = ({ name, role, title: about, timeout, returns, prompt, context, more, correction, expected }) =>
+      let { at } = setup; // the worktree as the run left it
+      const session = ({ name, role, title: about, timeout, returns, prompt, context, more, correction, since, commit }) =>
         Effect.gen(function* () {
           const reviewer = role === "reviewer";
           const hints = correction ? "" : yield* recall(name, { error: ci.error, blocking });
@@ -212,8 +213,8 @@ export default workflow(
           }) + more;
           const full = correction ? more : render(context.ciResult);
           const action = attempt(run.id, name, {
-            checkout: { ...setup, clean: reviewer || !!expected, head: expected },
-            ...(reviewer ? { reads: { repo: setup.worktree, commit: expected } } : { next: sessions }),
+            checkout: { ...setup, at: reviewer ? { head: commit, dirty: 0 } : at, ...(!reviewer && { since }) },
+            ...(reviewer ? { reads: { repo: setup.worktree, commit } } : { next: sessions }),
             ...(correction ? { thread: correction } : {
               project: input.project, workspace, ...sessionOf(settings, role), refs: parent?.refs, title: `${headline} · ${about}`,
             }),
@@ -310,16 +311,16 @@ export default workflow(
         // Even short suites stay outside sessions because coders repeatedly ran everything when given discretion.
         const coded = yield* persist(
           `coder-${round}`,
-          (name, more, correction) => session({
-            name, more, correction, role: "coder", title: `coder r${round}`, timeout: CODER_TIMEOUT,
+          (name, more, correction, since) => session({
+            name, more, correction, since, role: "coder", title: `coder r${round}`, timeout: CODER_TIMEOUT,
             returns: coderResult(epic && { ...epic, gaps }, board), prompt: prompts.coder,
             context: { ...told(round, board), client: prompts[client].trim(), returned },
-            expected: round === 1 && !more && !inherited ? epic?.head : undefined,
           }),
           stuckOf(`the coder of round ${round}`),
         );
         if (coded === null) return yield* end(`the owner ended the run or withdrew the question when the coder of round ${round} gave no result`, setup);
         const c = coded.value;
+        at = coded.left;
         history.push(coderEntry(round, c));
         // Only this loop can withdraw its outgoing requests with an empty declaration.
         if (epic && (c.requests.length || c.answers?.length || board.some((q) => q.from === epic.repo)))
@@ -336,8 +337,9 @@ export default workflow(
           return yield* end("the owner ended the run", setup);
         }
 
-        const cycle = yield* ciPhase(ci, round, c, { input, setup, budgets, fixed: ciCommand, ciCycles, logs, evidence, keep, retitle });
+        const cycle = yield* ciPhase(ci, round, c, { input, setup, at, budgets, fixed: ciCommand, ciCycles, logs, evidence, keep, retitle });
         if (cycle.returned) returned = cycle.returned;
+        at = cycle.at ?? at;
         if (cycle.outcome === "stopped") return yield* end(cycle.reason, setup);
         if (cycle.outcome === "exhausted") return yield* exhausted("CI");
         if (cycle.outcome === "stalled") return yield* stalled(cycle.why);
@@ -372,7 +374,7 @@ export default workflow(
           first,
           (name, more, correction) => session({
             name, more, correction, role: "reviewer", title: `review ${reviewed}/${reviews}`, timeout: SESSION_TIMEOUT,
-            returns: ReviewResult, prompt: prompts.reviewer, context, expected: ciRun.head,
+            returns: ReviewResult, prompt: prompts.reviewer, context, commit: ciRun.head,
           }),
           stuckOf(`the reviewer of round ${round}`),
         );
@@ -390,6 +392,7 @@ export default workflow(
         yield* keep(`review-${round}`);
         yield* learn(review.name, r.observations, review.lookup);
 
+        // Nobody of the run writes during a review. The next coder starts only once the tree is as CI left it again.
         const now = yield* step(`tree-${round}`, { returns: Tree }, tree(setup.worktree));
         // The score is the owner's quick measure of where the work stands. It does not decide the pass: blocking
         // findings do.

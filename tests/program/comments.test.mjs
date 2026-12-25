@@ -45,7 +45,7 @@ const checking = (step) => fakeStep((name, options, body) => {
 const context = (more) => ({
   input: { project, goal: "Report" }, run: { id: "planning" }, settings: settingsFrom("", "settings.toml"),
   id: "p", issue, n: 2, branch: "program/p", headline: "Report", where: "", prompts,
-  setup: { worktree: project, bases: { platform: head }, planning: { platform: head }, repos: {}, places: { platform: project } },
+  setup: { worktree: project, head, bases: { platform: head }, planning: { platform: head }, repos: {}, places: { platform: project } },
   ...more,
 });
 

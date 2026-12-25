@@ -25,7 +25,7 @@ const { step } = T3;
 T3.step = fakeStep((name, opts, body) => {
   if (name === "inherit") return Effect.succeed({ outcome: "done", value: prior });
   if (name.startsWith("handoff/")) return Effect.succeed(true);
-  if (name === "setup") return Effect.succeed({ outcome: "done", value: setup });
+  if (name === "setup") return Effect.succeed({ outcome: "done", value: { ...setup, at: { branch: "main", head: git(project, "rev-parse", "HEAD"), dirty: 0 } } });
   return step(name, opts, body);
 });
 T3.subject = () => Effect.void;
@@ -167,10 +167,4 @@ test("with an issue the loop says there that it started, asks there, names it in
   assert.match(cancelled, /`issue` was cancelled.*Cancellation recorded.*<!-- t3 review-loop issue cancelled -->$/s);
   assert.doesNotMatch(cancelled, /PRIVATE/);
   assert.match(records.get("notifications/owner/issue/cancelled"), /`issue` was cancelled\n\nPRIVATE/);
-});
-
-test("a loop starts at the commit its epic hands it: another one stops it before its first coder", async () => {
-  git(project, "commit", "--allow-empty", "-qm", "test: move on");
-  await assert.rejects(run("moved", { task: "Paint", parent: { ...parent, epic: { ...epic, head: base } } }), /Expected a clean main.* at /);
-  assert.deepEqual(briefs, {});
 });
