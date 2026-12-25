@@ -190,20 +190,21 @@ def one(): (shared / "ran").touch()
   assert.deepEqual([survivors(), folders().length], [[], 1]);
 });
 
-test("another scenario starts beside one at work only while three processors are idle", () => {
+test("another scenario starts beside one at work only while three processors are idle for each of them", () => {
   // Each look at the machine gives the time and the idle seconds of all processors until then.
-  const asked = (...looks) => JSON.parse(execFileSync("python3", ["-I", "-B", "-c", `
+  const asked = (beside, ...looks) => JSON.parse(execFileSync("python3", ["-I", "-B", "-c", `
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import scheduler
 scheduler.Room.look = staticmethod(iter(json.loads(sys.argv[2])).__next__)
 room = scheduler.Room()
-print(json.dumps([room.left() for _ in range(${looks.length - 1})]))
+print(json.dumps([room.left(${beside}) for _ in range(${looks.length - 1})]))
 `, join(ENTRY, ".."), JSON.stringify(looks)], { encoding: "utf8" }));
-  assert.deepEqual(asked([10, 100], [11, 103]), [true]);
-  assert.deepEqual(asked([10, 100], [11, 102.9]), [false]);
-  assert.deepEqual(asked([10, 100], [10.5, 104], [11, 104]), [false, true], "half a second is too short to tell");
-  assert.deepEqual(asked([10, 100], [14, 116], [16, 118]), [true, false], "only the time since the last answer counts");
+  assert.deepEqual(asked(1, [10, 100], [11, 106]), [true]);
+  assert.deepEqual(asked(1, [10, 100], [11, 105.9]), [false], "the one at work can be quiet for a moment");
+  assert.deepEqual([asked(2, [10, 100], [11, 108.9]), asked(2, [10, 100], [11, 109])], [[false], [true]]);
+  assert.deepEqual(asked(1, [10, 100], [10.5, 107], [11, 107]), [false, true], "half a second is too short to tell");
+  assert.deepEqual(asked(1, [10, 100], [14, 126], [16, 132]), [true, false], "only the time since the last answer counts");
 });
 
 // T3's journal in SQLite, with the columns that the trial reads. `_write` makes all its changes at the same moment.

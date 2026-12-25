@@ -59,7 +59,9 @@ The review of cycle 5 at the commit in [status.toml](status.toml).
    itself at the start of a session there. After an update, start one session on that instance first.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. On a runner of GitHub, `mise run check` took 143 of its 300 seconds with the new trial, and up to 240 before. A scenario
-    of the trial takes up to 8 of its 20 seconds here, and up to 14 beside 18 busy processes.
+10. On a runner of GitHub, `mise run check` took 143 and 198 of its 300 seconds with the new trial, and up to 240 before.
+    A scenario of the trial takes up to 8 of its 20 seconds here, and up to 15 beside other builds with a load of 19 to 42.
+    At a load of 70 on nine processors, one of eleven still ran out of time. See the
+    [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.

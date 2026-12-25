@@ -45,7 +45,8 @@ AT_ONCE = max(1, os.process_cpu_count() // 4)
 class Room:
     """Whether the machine has room for one more scenario beside those at work.
 
-    Other work can hold the processors as well. Beside it, two scenarios took each other's time until both ran out of it."""
+    Other work can hold the processors as well. Beside it, two scenarios took each other's time until both ran out of it.
+    Those at work can be quiet for a moment. So there has to be room for all of them at their busiest."""
 
     def __init__(self):
         self.last = self.look()
@@ -56,13 +57,13 @@ class Room:
         idle, disk = map(int, Path("/proc/stat").read_text().split(maxsplit=6)[4:6])
         return time.monotonic(), (idle + disk) / os.sysconf("SC_CLK_TCK")
 
-    def left(self):
-        """Asked again within a second, it says no, since so short a time tells nothing."""
+    def left(self, beside):
+        """`beside`: how many are at work. Asked again within a second, it says no, since so short a time tells nothing."""
         (before, idle), (now, idle_now) = self.last, self.look()
         if now - before < 1:
             return False
         self.last = now, idle_now
-        return (idle_now - idle) / (now - before) >= BUSY
+        return (idle_now - idle) / (now - before) >= BUSY * (beside + 1)
 
 
 class Scene:
@@ -190,7 +191,7 @@ def main():
         if not waiting or not running:
             return bool(waiting)
         alone = running[0].name == ONCE or len(running) >= (at_once or AT_ONCE)
-        return not alone and bool(at_once or room.left())
+        return not alone and bool(at_once or room.left(len(running)))
 
     adopt()
     for number in SIGNALS:

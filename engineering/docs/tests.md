@@ -118,8 +118,8 @@ Each scenario has its own process, temporary home, projects, and T3 server. The 
 order. The kernel refuses their TCP connections to ports outside the range it gives out, so a mistake can't touch another
 T3 server.
 
-By default one scenario runs at a time for every four processors. Before a further one starts beside another, the trial
-waits until three processors have nothing to do. When other work holds them, two scenarios would take each other's time.
+By default one scenario runs at a time for every four processors. A second one starts once six processors have nothing to
+do, three for each of the two. When other work holds them, two scenarios would take each other's time.
 With `--at-once` the trial keeps to your number.
 
 In `mise run check`, the trial waits for the other checks. Beside them, its longest scenarios ran out of time.
@@ -147,8 +147,18 @@ commit `26b9197`:
 | 36 busy processes, in `mise run check` | 3.9 seconds | 12.5 seconds | 119 seconds |
 
 The other work ran in a control group of its own, as a build in another container does. The kernel shares the processors
-between such groups. Beside 18 busy processes in its own group, the trial ran out of time while it prepared. Measure again
-after an update of T3.
+between such groups. Beside 18 busy processes in its own group, the trial ran out of time while it prepared.
+
+In these runs a second scenario started once three processors had nothing to do. With six, the trial ran another six times
+on the same machine and day, beside other builds:
+
+| Load at the start | Longest scenario | Whole trial |
+| --- | --- | --- |
+| 19 to 42, in five trials | 8.1 to 14.9 seconds | 82 to 130 seconds |
+| 55 | `merged_milestone` ran out of time | 105 seconds |
+
+In the last one, the load reached 70 on the nine processors. T3's main thread worked for 3.8 seconds and waited 3.9. The
+scenario had come to the last report of its program. Measure again after an update of T3.
 
 ### After a failure
 
