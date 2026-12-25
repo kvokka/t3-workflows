@@ -126,18 +126,19 @@ test("the look takes and refuses an issue as the run does, with the same words, 
   T3.stop = (reason) => Effect.fail(new Error(reason));
   t.after(() => { T3.stop = undefined; });
   const at = (n, repo = "shop") => `https://github.com/o/${repo}/issues/${n}`;
-  // GitHub knows the first one by several addresses, and leads the one of a moved issue to its new place. A run opened the
-  // second one, and the third is a copy of it.
+  // GitHub knows the first one by several addresses, and the seventh and eighth are a moved issue and a pull request. A run
+  // opened the second one, and the third is a copy of it.
   const known = [`${at(1)}#issue-2345678`, at(1).replace("https://", "http://www."), at(1, "Shop")];
   hub.on = (args, go) => {
     const from = args.find((arg) => arg.startsWith("url="))?.slice(4);
-    return on(args, known.includes(from) || from === at(7) ? () => ({ data: { resource: hub.issues.get(from === at(7) ? at(9, "api") : at(1)) } }) : go);
+    const elsewhere = { [at(7)]: null, [at(8)]: { ...hub.issues.get(at(1)), url: at(8).replace("issues", "pull") } };
+    return on(args, known.includes(from) ? () => ({ data: { resource: hub.issues.get(at(1)) } }) : from in elsewhere ? () => ({ data: { resource: elsewhere[from] } }) : go);
   };
   hub.issue(at(9, "api"));
   hub.issue(at(2), { body: "Goal\n\n<!-- t3 program p -->", viewerDidAuthor: true });
   hub.issue(at(3), { body: "Goal\n\n<!-- t3 program p -->", viewerDidAuthor: true, forged: true });
-  const kept = [undefined, {}, { url: at(1) }, { url: at(2) }, { url: at(7) }, { url: at(9, "api") }];
-  const cases = kept.flatMap((home) => [undefined, at(1), ...known, at(2), at(3), at(9, "api"), `${at(1)}/x`].map((issue) => [home, issue]));
+  const kept = [undefined, {}, { url: at(1) }, { url: at(2) }, { url: at(7) }, { url: at(8) }, { url: at(9, "api") }];
+  const cases = kept.flatMap((home) => [undefined, at(1), ...known, at(2), at(3), at(7), at(8), at(9, "api"), `${at(1)}/x`].map((issue) => [home, issue]));
   // The last two have no origin on GitHub.
   for (const [i, [home, issue]] of [...cases, [undefined, undefined], [{}, undefined]].entries()) {
     if (i === cases.length) git(shop, "remote", "set-url", "origin", `${shop}.git`);
@@ -193,11 +194,6 @@ test("the look and the run find a program's issue by the same rule: by the first
   // One that a run made under another marker is out of the question.
   vouchIssue(own, "<!-- t3 program q -->");
   assert.equal((await both()).value.issue, "https://github.com/o/shop/issues/4");
-  // T3 knows the one that the run made, and somebody moved it to another repository since.
-  const made = "https://github.com/o/shop/issues/7", moved = hub.issue("https://github.com/o/api/issues/9");
-  vouchIssue(made, mark);
-  hub.on = (args, go) => args.includes(`url=${made}`) ? { data: { resource: moved } } : on(args, go);
-  assert.match((await both()).reason.message, /o\/api\/issues\/9 is no issue of o\/shop/);
 });
 
 test("a history that a run would refuse is refused here with the same words", async (t) => {

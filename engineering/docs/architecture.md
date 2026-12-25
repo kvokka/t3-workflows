@@ -186,8 +186,8 @@ the request arrived. `close` in `github/issues.mjs` stores how often people had 
 After one more reopening, a repeated close leaves the issue open. `adviseReopening` notes that the run asked a person to
 open it again. The next close then counts as the first one.
 
-GitHub leads the address of a moved issue to its new place. `resource` refuses an issue that belongs to another repository
-by now.
+After somebody deletes an issue or moves it to another repository, the GraphQL API of GitHub doesn't find its old address.
+A task then gets a new issue. By the address of an issue, GitHub also gives a pull request, which `resource` refuses.
 
 ## Sessions without write access
 

@@ -116,20 +116,22 @@ test("a program's own issue is found in the same way, and a task planned anew me
   }
 });
 
-test("an issue of the run that somebody moved to another repository is neither edited nor taken for the run's", async () => {
-  for (const open of [undefined, () => ownIssue("run", cwd, task, "Work", "Body").run()]) {
-    const { hub, real, start } = await cutOff(open);
-    await start();
-    // GitHub leads its address to the new place.
-    const moved = hub.issue("https://github.com/o/api/issues/9", { ...real, url: "https://github.com/o/api/issues/9" });
-    hub.on = (args, go) => args.includes(`url=${real.url}`) ? { data: { resource: moved } } : go();
-    hub.calls = [];
-    const elsewhere = /^Error: https:\/\/github\.com\/o\/api\/issues\/9 is no issue of o\/shop/;
-    await assert.rejects(start(), elsewhere);
-    // Nor does a run take its task from there.
-    await assert.rejects(readRequest(cwd, real.url).run(), elsewhere);
-    assert.deepEqual(hub.calls.filter((line) => /^issue |mutation/.test(line)), []);
-  }
+test("a task whose issue somebody deleted or moved to another repository gets a new one", async () => {
+  const { hub, real, start } = await cutOff();
+  await start();
+  // GitHub has nothing at its address any more, also after a move.
+  const { on } = hub;
+  hub.on = (args, go) => args.includes(`url=${real.url}`) ? { data: { resource: null } } : on(args, go);
+  hub.remove(real.url);
+  const next = `${hub.url}/issues/4`;
+  for (let again = 0; again < 2; again++) assert.equal(await start(), next);
+  assert.match(hub.issues.get(next).body, signed("Build it"));
+});
+
+test("a run takes no task from a pull request, which GitHub also gives by the address of an issue", async () => {
+  const hub = shop();
+  hub.on = (args, go) => args.includes(`url=${url}`) ? { data: { resource: { ...hub.issues.get(url), url: `${hub.url}/pull/1` } } } : go();
+  await assert.rejects(readRequest(cwd, url).run(), /^Error: https:\/\/github\.com\/o\/shop\/pull\/1 is no issue of o\/shop/);
 });
 
 test("where GitHub no longer shows the first text of an issue that could be the run's, nothing is opened or changed until a person decides", async () => {

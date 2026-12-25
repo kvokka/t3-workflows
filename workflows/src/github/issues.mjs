@@ -19,7 +19,7 @@ const resource = (cwd, query, url) => Effect.gen(function* () {
   yield* ownUrl(cwd, url);
   const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${url}`);
   if (!data.resource?.url) return yield* Effect.fail(new Error(`No issue at ${url}`));
-  // GitHub leads the address of a moved issue to its new place, which can be another repository.
+  // By the address of an issue, GitHub also gives a pull request.
   yield* ownUrl(cwd, data.resource.url);
   return data.resource;
 });
@@ -53,10 +53,8 @@ export const lookForIssue = (cwd, mark, identity) =>
     const known = yield* madeUnder(target, mark);
     if (known) {
       const { data } = yield* json(cwd, "api", "graphql", "-f", `query=${ISSUE}`, "-f", `url=${known}`);
-      if (data.resource?.url) {
-        yield* ownUrl(cwd, data.resource.url);
-        return { issue: data.resource };
-      }
+      // GitHub has nothing at the address of an issue that somebody deleted or moved to another repository.
+      if (data.resource?.url) return { issue: data.resource };
     }
     const seen = new Set();
     const issues = [];

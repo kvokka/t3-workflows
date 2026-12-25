@@ -42,17 +42,13 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const origin = await originOf(project);
   const why = astray({ id, given, kept, origin, cwd: project });
   if (why) throw new Error(why);
-  // GitHub leads the address of a moved issue to its new place.
-  const own = ({ url }) => {
-    const moved = foreignIssue(url, origin, project);
-    if (moved) throw new Error(moved);
-    return url;
-  };
   if (given || kept?.url) {
     // GitHub takes an address in any case and form. The records are under its own.
     const { resource: issue } = await ask(ISSUE, ["-f", `url=${given ?? kept.url}`]);
     if (!issue?.url) throw new Error(`No issue at ${given ?? kept.url}`);
-    own(issue);
+    // By the address of an issue, GitHub also gives a pull request.
+    const none = foreignIssue(issue.url, origin, project);
+    if (none) throw new Error(none);
     const other = switched({ id, issue: { url: issue.url, mark: await markIn(issue) }, kept });
     if (other) throw new Error(other);
     return issue.url;
@@ -62,8 +58,7 @@ const issueOf = async (project, id, env, given, kept, verify) => {
   const mark = ownMark(id);
   const REPOSITORY = ["-F", "owner={owner}", "-F", "name={repo}"];
   const known = issueMade(stored, env.GH_REPO, mark);
-  const found = known && (await ask(ISSUE, ["-f", `url=${known}`])).resource;
-  if (found?.url) return own(found);
+  if (known && (await ask(ISSUE, ["-f", `url=${known}`])).resource?.url) return known;
   const issues = await nodesOf(env, project, ISSUES, REPOSITORY, (data) => data.repository?.issues);
   for (const issue of claiming(issues, mark)) if (await markIn(issue) === mark) return issue.url;
   const at = beginningAt(env.GH_REPO, mark);

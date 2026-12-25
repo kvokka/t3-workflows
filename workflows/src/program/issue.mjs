@@ -97,12 +97,7 @@ export const programIssue = (input, id, headline, run, settings) => Effect.gen(f
   if (!input.chain && tooLarge(ProgramInput, input, settings))
     return yield* rejectSize("program", input, url, run);
   if (supplied) return supplied;
-  if (url) {
-    const read = yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url, settings.commands.identity));
-    // GitHub leads the address of a moved issue to its new place.
-    const moved = switched({ id, issue: read, kept: pinned });
-    return moved ? yield* T3.stop(moved) : read;
-  }
+  if (url) return yield* step("issue", { returns: Issue, retry: READ_RETRY }, readIssue(project, url, settings.commands.identity));
   // The step may have saved the URL but lost its journal result. A second run of the program can get here before it learns
   // that this one works, so one run at a time looks for the issue and opens it.
   return yield* T3.within("program-issue", { limit: 1 }, step("issue", { returns: Issue }, Effect.gen(function* () {
