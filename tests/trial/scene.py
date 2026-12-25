@@ -2,9 +2,12 @@
 
     python3 -I scene.py <file of scenarios> <name> <seconds>
 
-Beside its scenarios the file can have three functions. `_before` prepares what a scenario works with. `_after` checks
-what holds after each one. `_last_state` prints what a failure left. When the process enters the scenario, it writes the
-time of the monotonic clock to the file `entered`. Whoever started it stops it and all it left behind."""
+Beside its scenarios the file can have four functions. `_before` prepares what a scenario works with. `_after` checks
+what holds after each one. `_last_state` prints what a failure left. `_once` prepares what all scenarios have in common, in
+the folder `shared` beside theirs. scheduler.py runs it like a scenario, alone and before the others.
+
+When the process enters the scenario, it writes the time of the monotonic clock to the file `entered`. Whoever started it
+stops it and all it left behind."""
 
 import importlib.util
 from pathlib import Path
@@ -22,6 +25,7 @@ from limit import end_at  # noqa: E402
 BEFORE = 0.5
 WORK, ACCOUNT = 0.85, 0.94
 ENTERED = "entered"
+ONCE = "_once"
 
 
 def main():
@@ -37,14 +41,16 @@ def main():
 
     try:
         spec.loader.exec_module(scenarios)
-        hook("_before")
+        if name != ONCE:
+            hook("_before")
         entered = time.monotonic()
         end_at(entered + WORK * seconds)
         draft = Path(f"{ENTERED}.new")
         draft.write_text(str(entered))
         draft.replace(ENTERED)
         getattr(scenarios, name)()
-        hook("_after")
+        if name != ONCE:
+            hook("_after")
     except BaseException as error:
         end_at(entered + ACCOUNT * seconds)
         ours = [frame for frame in traceback.extract_tb(error.__traceback__) if Path(frame.filename).parent in (here, Path(file).parent)]

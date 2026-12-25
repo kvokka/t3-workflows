@@ -5,10 +5,11 @@ They run in any order and several at a time. What depends on each other stays in
 import json
 import subprocess
 
+from limit import wait_for
 from play import (
     DEFAULT_CODER, OTHER_CODER, STRANGER, TRUSTED, answer, assert_sealed, at_rest, check_all as _after,
-    checkpoint, coders, command, entered, last_state as _last_state, launch, open_issue, prepare as _before, reach,
-    released, reported, resume, runs, sessions, settled, show, store,
+    checkpoint, coders, command, last_state as _last_state, launch, look, look_around, open_issue, prepare as _before,
+    prepare_all as _once, reach, released, reported, resume, runs, sessions, store,
 )
 from server import api, base, configure, crash, home, run, shop, start
 
@@ -19,20 +20,21 @@ def lost_reply():
     Until then the child waits and starts no session."""
     (home / "lose").touch()
     parent = launch("program", "retry", project=str(shop), issue=open_issue(), goal="List orders", milestones=1, planReviewers=[], approvePlan=True)
-    data = checkpoint(parent, "paused")
-    child, = [row["runId"] for row in runs() if row["workflow"] == "epic"]
-    assert child in data["run"]["detail"], data["run"]
-    reservation, = store("children/")
-    assert reservation["value"]["parent"] == parent and reservation["value"]["id"] is None
-    settled(lambda data: any(s["name"] == "handoff/0" and s["result"] == "false" for s in data["steps"]), ("show", child))
+    row = checkpoint(parent, "paused")
+    child, = [row.id for row in runs("epic")]
+    assert child in row.detail, row.detail
+    reservation, = store("children/").values()
+    assert reservation["parent"] == parent and reservation["id"] is None, reservation
+    # Then it naps, and looks again after that.
+    wait_for(lambda: look(child).steps.get("handoff/0"), lambda step: step and step.result == "false")
     assert [(s["run"], s["name"], s["project"]) for s in sessions()] == [(parent, "milestone-1", str(shop))]
     resume(parent)
     checkpoint(child, "waiting", "owner-1")
-    reservation, = store("children/")
-    assert reservation["value"]["parent"] == parent and reservation["value"]["id"] == child, reservation
-    started, = [s for s in show(parent)[0]["steps"] if s["name"] == "epic-1/start"]
-    assert started["status"] == "completed" and started["attempts"] == 2, started
-    assert sorted(row["workflow"] for row in runs()) == ["epic", "program"]
+    reservation, = store("children/").values()
+    assert reservation["parent"] == parent and reservation["id"] == child, reservation
+    started = look(parent).steps["epic-1/start"]
+    assert started.status == "completed" and started.attempts == 2, started
+    assert sorted(row.workflow for row in runs()) == ["epic", "program"]
 
 
 def edited_settings():
@@ -44,7 +46,7 @@ def edited_settings():
     configure(f'[roles.coder]\nmodel = "{OTHER_CODER}"\n')
     answer(epic, "owner-1", "approve")
     checkpoint(epic, "completed")
-    loops = [row["runId"] for row in runs() if row["workflow"] == "review-loop"]
+    loops = [row.id for row in runs("review-loop")]
     assert len(loops) == 2 and coders(*loops) == {DEFAULT_CODER}, coders()
     after = launch("review-loop", "after", project=str(shop), task="List orders")
     checkpoint(after, "completed")
@@ -58,9 +60,8 @@ def after_restart():
     repeats. The stand comes up on the same commits, and the milestone merges on the answer given before."""
     issue = open_issue(api)
     parent = launch("program", "crash", project=str(api), issue=issue, goal="List orders", milestones=1, planReviewers=[])
-    _, questions = settled(
-        lambda data, _: at_rest(data["run"]) or data["run"]["detail"] == "owner-merge-1", ("show", parent), ("questions",),
-    )
+    checkpoint(parent, "waiting", "owner-merge-1")
+    questions = look_around().questions
     assert "Access required" in json.dumps(questions), questions
     assert (home / "stand").read_text().splitlines() == ["up", "down"]
     (home / "access").touch()
@@ -68,14 +69,14 @@ def after_restart():
     answer(parent, "owner-merge-1", "again")
     reach(parent, (home / "answered").exists)
     crash()
-    start()
+    start(again=True)
 
-    data, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
-    assert "limit of milestones" in data["run"]["detail"], data["run"]
-    assert sorted(r["workflow"] for r in rows) == ["program", "review-loop"], rows
-    steps = {s["name"]: s for s in data["steps"]}
+    row, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
+    assert "limit of milestones" in row.detail, row.detail
+    assert sorted(row.workflow for row in rows) == ["program", "review-loop"], rows
     for name, attempts in {"owner-merge-1": 1, "stack-1-2": 2, "merge-1": 1}.items():
-        assert steps[name]["attempts"] == attempts and steps[name]["status"] == "completed", steps[name]
+        step = row.steps[name]
+        assert step.attempts == attempts and step.status == "completed", (name, step)
     calls = [(s["run"], s["name"]) for s in sessions()]
     assert len(calls) == len(set(calls)), calls
     # The one CI run was at the commit that was merged.
@@ -91,12 +92,13 @@ def merged_milestone():
     (home / "access").touch()
     issue = open_issue()
     parent = launch("program", "merge", project=str(shop), issue=issue, goal="List orders", milestones=1, planReviewers=[])
-    data, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
-    assert "limit of milestones" in data["run"]["detail"], data["run"]
-    assert sorted(r["workflow"] for r in rows) == ["epic", "program", "review-loop", "review-loop"], rows
-    assert all(r["status"] == "completed" and r["result"]["disposition"] == "passed" for r in rows if r["runId"] != parent), rows
-    for loop in show(*(r["runId"] for r in rows if r["workflow"] == "review-loop")):
-        queued = {s["name"] for s in loop["steps"] if s["kind"] == "queue"}
+    row, rows = released(parent, "stopped", "worktrees/", "stands/", "children/", "run-settings/", "scratch/")
+    assert "limit of milestones" in row.detail, row.detail
+    assert sorted(row.workflow for row in rows) == ["epic", "program", "review-loop", "review-loop"], rows
+    built = [row for row in rows if row.id != parent]
+    assert all(row.status == "completed" and row.result["disposition"] == "passed" for row in built), built
+    for loop in (row for row in built if row.workflow == "review-loop"):
+        queued = {name for name, step in loop.steps.items() if step.kind == "queue"}
         assert {"@pool:loop-session", "@pool:project-ci"} <= queued, queued
     assert (base / "workflow-files/project-ci/0").is_file()
     branch = f"program/{parent[:8]}"
@@ -115,7 +117,6 @@ def merged_milestone():
 
 def program_command():
     """The architect of a program started by comment reads what a trusted person wrote on the issue, and nothing else."""
-    (home / "cancel").touch()  # the coders ask their owner, so that the program ends its work soon
     parent = command("program", (STRANGER, "stranger"), (TRUSTED, "owner"))
     architect = reach(parent, lambda: sessions(parent))[0]
     assert architect["project"] == str(shop) and TRUSTED in architect["brief"], architect
@@ -124,8 +125,8 @@ def program_command():
 def epic_command():
     """An epic by comment delivers a pull request in each repository."""
     parent = command("epic")
-    data = checkpoint(parent, "completed")
-    assert data["run"]["result"]["disposition"] == "passed", data["run"]
+    row = checkpoint(parent, "completed")
+    assert row.result["disposition"] == "passed", row.result
     assert {s["project"] for s in sessions(parent)} == {str(shop), str(api)}
     _, pulls = reported(f"epic/{parent[:8]}")
     assert pulls == ["o/shop", "o/api"], pulls
@@ -134,15 +135,13 @@ def epic_command():
 def _cancel(parent, loops):
     """Cancels the run once the coders of its loops ask their owner. It ends all it started, and only then frees what
     they held."""
-    rows, claims = settled(
-        lambda rows, _: sum(r["detail"] == "owner-coder-1" for r in rows) == loops or any(map(at_rest, rows)),
-        ("list",), ("store", "list", "worktrees/"),
-    )
-    started = [r["runId"] for r in rows if r["workflow"] == "review-loop"]
-    assert len(started) == loops and sorted(c["value"] for c in claims) == sorted([parent, loop] for loop in started), claims
+    now = wait_for(look_around, lambda now: sum(row.detail == "owner-coder-1" for row in now.runs) == loops or any(map(at_rest, now.runs)))
+    started = [row.id for row in now.runs if row.workflow == "review-loop"]
+    claims = [chain for key, chain in now.store.items() if key.startswith("worktrees/")]
+    assert len(started) == loops and sorted(claims) == sorted([parent, loop] for loop in started), claims
     run("t3", "workflow", "cancel", parent, "--reason", "Trial cancellation")
     _, rows = released(parent, "cancelled", "children/", "run-settings/", "scratch/")
-    assert len(rows) == loops + 1 and {r["status"] for r in rows} == {"cancelled"}, rows
+    assert len(rows) == loops + 1 and {row.status for row in rows} == {"cancelled"}, rows
 
 
 def cancelled_epic():
@@ -176,15 +175,15 @@ def active_writer():
     """A checkout stays reserved until the writer of a finished turn stopped, and the turn is not repeated."""
     (home / "writer").touch()
     rid = launch("review-loop", "writer", project=str(shop), task="List orders")
-    data = checkpoint(rid, "paused")
-    assert "Agent stop unconfirmed" in data["run"]["detail"], data["run"]
+    row = checkpoint(rid, "paused")
+    assert "Agent stop unconfirmed" in row.detail, row.detail
     held = f"worktrees{shop}"
-    assert store(held) == [{"key": held, "value": [rid]}]
+    assert store(held) == {held: [rid]}
     assert not (home / "ci").exists()
     (home / "writer").unlink()
     resume(rid)
-    data = checkpoint(rid, "completed")
-    assert data["run"]["result"]["disposition"] == "passed"
+    row = checkpoint(rid, "completed")
+    assert row.result["disposition"] == "passed", row.result
     assert not store(held)
     assert [s["name"] for s in sessions(rid)].count("coder-1") == 1
 
@@ -200,20 +199,19 @@ def orphaned_ci():
     # Kill only this scenario's server, leaving the checkout lock and CI intact.
     with (home / "server.log").open("a") as log:
         cancel = subprocess.Popen(["t3", "workflow", "cancel", rid, "--reason", "Trial crash"], stdout=log, stderr=log)
-    settled(lambda data: data["run"]["status"] == "cancelled", ("show", rid))
+    wait_for(lambda: look(rid).status, "cancelled".__eq__)
     crash()
     cancel.wait()  # The server died before replying. Its journal confirms the cancellation.
-    start()
+    start(again=True)
 
     checkpoint(rid, "cancelled")
-    state, = store("cancellation/" + rid)
-    assert state["value"] == "idle"
+    assert store("cancellation/" + rid) == {"cancellation/" + rid: "idle"}
     new = launch("review-loop", "after-crash", project=str(api), task="Follow up")
-    reach(new, lambda: entered(new, "setup"))  # where it waits for the checkout
+    reach(new, lambda: "setup" in look(new).steps)  # where it waits for the checkout
     held = f"worktrees{api}"
-    assert store(held) == [{"key": held, "value": [rid]}]
+    assert store(held) == {held: [rid]}
     (home / "finish-ci").touch()
-    data = checkpoint(new, "stopped")
-    assert "1 uncommitted paths" in data["run"]["detail"], data["run"]
+    row = checkpoint(new, "stopped")
+    assert "1 uncommitted paths" in row.detail, row.detail
     assert (api / "late").exists() and not sessions(new)
     assert not store(held)

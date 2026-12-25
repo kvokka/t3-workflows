@@ -1,12 +1,15 @@
 """The world of one scenario: a T3 server under the scenario's own HOME, the kernel's limits on the network, the played
 tools and the projects. scheduler.py gives the process of each scenario an empty HOME."""
 
+import contextlib
 import ctypes
 import json
 import os
 from pathlib import Path
 import shlex
 import shutil
+import signal
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -21,30 +24,23 @@ assert os.environ.keys() <= {"HOME", "TMPDIR", "PATH", "LC_CTYPE", MARK} and MAR
 home = Path(os.environ["HOME"])
 base = home / "server-data"
 workflows = base / "workflows"
+DATABASE = "userdata/statev2.sqlite"  # in `base`: what T3 keeps, the journal of the runs among it
 bin_dir = home / "bin"
 settings = home / ".config/t3-workflows/settings.toml"
-server = None  # the process of `start`
+shared = home.parent / "shared"  # what the scenarios of a trial have in common (`share`)
+process = None  # the T3 server at work
 # The product: its platform and the one member that engineering/platform.toml names. The member is a product of its own
 # for a run that starts there.
 shop = home / "o/shop"
 api = home / "o/api"
 
 
-def together(*commands, cwd=home, **env):
-    """What each of the commands prints. They run at the same time."""
-    started = [subprocess.Popen(args, cwd=cwd, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-               for args in commands]
-    said = []
-    for args, process in zip(commands, started):
-        stdout, stderr = process.communicate()
-        if process.returncode:
-            raise RuntimeError(f"{shlex.join(map(str, args))} in {cwd} exited {process.returncode}: {stderr or stdout}")
-        said.append(stdout.strip())
-    return said
-
-
-def run(*args, **options):
-    return together(args, **options)[0]
+def run(*args, cwd=home, **env):
+    """What the command prints."""
+    ended = subprocess.run(args, cwd=cwd, env={**os.environ, **env}, capture_output=True, text=True)
+    if ended.returncode:
+        raise RuntimeError(f"{shlex.join(map(str, args))} in {cwd} exited {ended.returncode}: {ended.stderr or ended.stdout}")
+    return ended.stdout.strip()
 
 
 def isolate():
@@ -80,14 +76,21 @@ def isolate():
     for tool in (source / "tests/trial/bin").iterdir():
         shutil.copy(tool, bin_dir)
     os.environ.update(
-        TRIAL_DOUBLES=str(base / "tests/trial"), T3CODE_HOME=str(base), T3CODE_WORKFLOWS=str(workflows),
+        T3CODE_HOME=str(base), T3CODE_WORKFLOWS=str(workflows),
         PATH=f"{bin_dir}:/usr/bin:/bin", USER="trial",
+        # T3 asks the login shell of its user for the PATH and waits for it. Without a name it takes the one of the person
+        # who runs the trial. With their Zsh that took a fifth of a start.
+        SHELL="/bin/bash",
         T3CODE_HOST="127.0.0.1", GIT_CONFIG_NOSYSTEM="1",
         T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD="false",
         T3CODE_TELEMETRY_ENABLED="false", T3CODE_OTEL_SDK_DISABLED="true",
     )
     (base / "userdata").mkdir(parents=True)
     (base / "userdata/settings.json").write_text('{"workflowsEnabled":true}')
+    # T3 keeps its compiled code here and uses it from its second start on.
+    cache = home / ".cache/t3code/compile-cache"
+    cache.parent.mkdir(parents=True)
+    cache.symlink_to(shared / "compile-cache")
 
 
 def install():
@@ -113,6 +116,12 @@ def install():
     inject("runs/ownership.mjs", "T3.sleep(", "nap(", "nap")
     # The played sessions take no time. Runs that wait for each other look sooner than they do for real ones.
     replace("runs/runs.mjs", "look: 5000", "look: 100")
+
+
+def play_github():
+    """Starts the played GitHub, which stays when the T3 server crashes."""
+    with (home / "github.log").open("w") as log:
+        subprocess.Popen(["node", base / "tests/trial/gh.mjs"], cwd=home, stdout=log, stderr=log, start_new_session=True)
 
 
 def configure(more=""):
@@ -172,29 +181,48 @@ def offer_models():
         draft.replace(file)
 
 
-def start():
+def serve(*projects):
     """Starts the server on the data of the scenario and waits until it listens."""
-    global server
-    shutil.rmtree(base / "caches", ignore_errors=True)  # so that `offer_models` sees what this start finds
+    global process
     with (home / "server.log").open("a") as log:
-        server = subprocess.Popen(
-            ["t3", "serve", "--host", "127.0.0.1", "--no-browser", str(shop)],
+        process = subprocess.Popen(
+            ["t3", "serve", "--host", "127.0.0.1", "--no-browser", *map(str, projects)],
             cwd=home, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
         )
 
     def listening():
-        assert server.poll() is None, "Server failed, see server.log"
+        assert process.poll() is None, "Server failed, see server.log"
         runtime = base / "userdata/server-runtime.json"
         if not runtime.exists():
             return False
         bound = json.loads(runtime.read_text())
-        assert bound["pid"] != server.pid or bound["host"] == "127.0.0.1", bound
-        return bound["pid"] == server.pid
+        assert bound["pid"] != process.pid or bound["host"] == "127.0.0.1", bound
+        return bound["pid"] == process.pid
 
     wait_for(listening)
+
+
+def share():
+    """Runs a server once and keeps what each new one would do again: its compiled code and its migrated database.
+
+    Together they take a third of the processor time of a first start."""
+    (shared / "compile-cache").mkdir(parents=True)
+    serve()
+    process.send_signal(signal.SIGTERM)
+    process.wait()
+    with contextlib.closing(sqlite3.connect(base / DATABASE)) as db:
+        db.execute("VACUUM INTO ?", (str(shared / "database"),))
+
+
+def start(*, again=False):
+    """Starts the server with the projects of the scenario, `again` after a crash."""
+    if not again:
+        shutil.copy(shared / "database", base / DATABASE)
+    shutil.rmtree(base / "caches", ignore_errors=True)  # so that `offer_models` sees what this start finds
+    serve(shop)
     offer_models()
 
 
 def crash():
-    server.kill()
-    server.wait()
+    process.kill()
+    process.wait()

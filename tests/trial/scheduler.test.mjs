@@ -1,6 +1,6 @@
 // The machinery of the scheduler trial, without a T3 server: its real entry point plays scenarios that a test writes.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
@@ -104,15 +104,15 @@ def stalled(): wait_for(lambda: "still waiting", lambda value: False)
 def hung(): subprocess.run(["sleep", "600"])
 def wrong(): assert 1 == 2, "not the same"
 def right(): pass
-`, ["--seed", "5"], { TEST_BUDGET_SECONDS: "3" });
+`, ["--seed", "5"], { TEST_BUDGET_SECONDS: "5" });
   assert.equal(code, 1, out);
   const told = Object.fromEntries(out.split(/^(?=FAILED|passed)/m).slice(1).map((part) => [part.split(" ")[1], part]));
   assert.match(told.stalled, /The time of the scenario is up\. Last seen: still waiting\n[^]*the run is at step 3/);
   assert.match(told.hung, /scenarios\.py.* in hung[^]*The time of the scenario is up[^]*the run is at step 3/);
   assert.match(told.wrong, /AssertionError: not the same[^]*the run is at step 3/);
   for (const name of ["stalled", "hung", "wrong", ...more]) {
-    assert.ok(Number(/in ([\d.]+) seconds after/.exec(told[name])[1]) <= 3, told[name]);
-    assert.match(told[name], new RegExp(`Repeat it with: env TEST_BUDGET_SECONDS=3 mise --cd \\S+ run trial --seed 5 --scenarios \\S+ ${name}\n`));
+    assert.ok(Number(/in ([\d.]+) seconds after/.exec(told[name])[1]) <= 5, told[name]);
+    assert.match(told[name], new RegExp(`Repeat it with: env TEST_BUDGET_SECONDS=5 mise --cd \\S+ run trial --seed 5 --scenarios \\S+ ${name}\n`));
   }
   assert.match(told.right, /^passed/);
   assert.match(out, new RegExp(`^1 passed, ${3 + more.length} failed[^]*^Repeat the whole order with: .* --seed 5 .* right stalled wrong$`, "m"));
@@ -128,26 +128,26 @@ def deaf():
 def right(): pass
 `, [], { TEST_BUDGET_SECONDS: "5" });
   assert.equal(code, 1);
-  const [, took] = /^FAILED deaf in ([\d.]+) seconds .*\n\nsaid before\nIt was killed at its deadline\./m.exec(out) ?? assert.fail(out);
-  assert.ok(Number(took) <= 5, out);
+  const [, stopped] = /^FAILED deaf in .*\n\nsaid before\nIt was killed at its deadline, after ([\d.]+) seconds\./m.exec(out) ?? assert.fail(out);
+  assert.ok(Number(stopped) <= 5, out);
   assert.match(out, /^passed right/m);
   assert.deepEqual(survivors(), []);
 });
 
 test("the preparation has a limit of its own, and the time of a scenario begins after it", async () => {
   const both = await run(`
-def _before(): time.sleep(0.8)
-def works(): time.sleep(2)
-`, [], { TEST_BUDGET_SECONDS: "3" });
+def _before(): time.sleep(1.2)
+def works(): time.sleep(3.5)
+`, [], { TEST_BUDGET_SECONDS: "5" });
   assert.equal(both.code, 0, both.out);
   const { out, code } = await run(`
 def _before(): time.sleep(600)
 def _last_state(): print("the server never listened")
 def never(): (shared / "ran").touch()
-`, [], { TEST_BUDGET_SECONDS: "3" });
+`, [], { TEST_BUDGET_SECONDS: "5" });
   assert.equal(code, 1);
   assert.match(out, /^FAILED never[^]*in _before[^]*time of the scenario is up\nthe server never listened\nIt did not get past its preparation\./m);
-  assert.ok(Number(/after ([\d.]+) of preparation/.exec(out)[1]) <= 1.5, out);
+  assert.ok(Number(/after ([\d.]+) of preparation/.exec(out)[1]) <= 2.5, out);
   assert.ok(!existsSync(join(dir, "ran")));
 });
 
@@ -166,14 +166,106 @@ def right(): pass
   assert.match(out, /^passed right/m);
 });
 
-test("a run whose own clean-up failed for good is reported at once", async () => {
+test("what the scenarios share is prepared once, before the first of them, and without it none runs", async () => {
   const { out, code } = await run(`
+def _once():
+    time.sleep(0.5)
+    Path("../shared").mkdir()
+    (shared / "once").open("a").write("1")
+def _before(): assert Path("../shared").is_dir()
+def one(): pass
+def two(): pass
+`, ["--at-once", "2"]);
+  assert.equal(code, 0, out);
+  assert.match(out, /^Prepared what the scenarios share in [^]*^2 passed, 0 failed/m);
+  assert.equal(readFileSync(join(dir, "once"), "utf8"), "1");
+  const failed = await run(`
+def _once(): raise ValueError("no server")
+def _last_state(): print("the log")
+def one(): (shared / "ran").touch()
+`);
+  assert.equal(failed.code, 1);
+  assert.match(failed.out, /^FAILED _once[^]*ValueError: no server\nthe log\n[^]*^No scenario can run without it: one\n[^]*^0 passed, 1 failed/m);
+  assert.ok(!existsSync(join(dir, "ran")));
+  assert.deepEqual([survivors(), folders().length], [[], 1]);
+});
+
+test("another scenario starts beside one at work only while three processors are idle", () => {
+  // Each look at the machine gives the time and the idle seconds of all processors until then.
+  const asked = (...looks) => JSON.parse(execFileSync("python3", ["-I", "-B", "-c", `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import scheduler
+scheduler.Room.look = staticmethod(iter(json.loads(sys.argv[2])).__next__)
+room = scheduler.Room()
+print(json.dumps([room.left() for _ in range(${looks.length - 1})]))
+`, join(ENTRY, ".."), JSON.stringify(looks)], { encoding: "utf8" }));
+  assert.deepEqual(asked([10, 100], [11, 103]), [true]);
+  assert.deepEqual(asked([10, 100], [11, 102.9]), [false]);
+  assert.deepEqual(asked([10, 100], [10.5, 104], [11, 104]), [false, true], "half a second is too short to tell");
+  assert.deepEqual(asked([10, 100], [14, 116], [16, 118]), [true, false], "only the time since the last answer counts");
+});
+
+// T3's journal in SQLite, with the columns that the trial reads. `_write` makes all its changes at the same moment.
+const JOURNAL = `
+import contextlib, sqlite3, threading, play
+def _write(*changes):
+    (play.base / "userdata").mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(play.base / play.DATABASE)) as db, db:
+        for change in changes: db.execute(change)
+def _tables(): _write(
+    "PRAGMA journal_mode = WAL",
+    "CREATE TABLE workflow_runs (run_id, workflow, status, detail, result_json, started_at, ended_at)",
+    "CREATE TABLE workflow_steps (run_id, name, kind, status, attempts, detail, result_json, started_at, ended_at)",
+    "CREATE TABLE workflow_store (key, value_json)",
+    "CREATE TABLE workflow_waits (run_id, name, request_json, signalled_at)")
+def _run(rid, workflow): return f"INSERT INTO workflow_runs VALUES ('{rid}', '{workflow}', 'running', NULL, NULL, '2026-12-25T10:00:00.000Z', NULL)"
+def _end(rid, status): return f"UPDATE workflow_runs SET status = '{status}', ended_at = 'now' WHERE run_id = '{rid}'"
+def _step(rid, name, status, attempts=1, detail=None):
+    ended, why = "NULL" if status == "running" else "'2026-12-25T10:00:02.000Z'", f"'{detail}'" if detail else "NULL"
+    return f"INSERT INTO workflow_steps VALUES ('{rid}', '{name}', 'step', '{status}', {attempts}, {why}, NULL, '2026-12-25T10:00:01.000Z', {ended})"
+`;
+
+test("a wait for one run ends with that run while another one keeps writing", async () => {
+  const { out, code } = await run(`${JOURNAL}
+@contextlib.contextmanager
+def _busy(*last):
+    """A command and the program it started. The program takes one step after the other, and meanwhile the command does the last things."""
+    _tables()
+    _write(_run("r1", "github-comment"), _run("r2", "program"))
+    over = threading.Event()
+    def work():
+        for n in range(10_000):
+            if over.is_set(): return
+            _write(_step("r2", f"step-{n}", "completed"), *(last if n == 20 else ()))
+            time.sleep(0.01)
+    program = threading.Thread(target=work)
+    program.start()
+    try: yield
+    finally:
+        over.set()
+        program.join()
+def ends():
+    with _busy(_end("r1", "completed"), _step("r1", "onEnd", "completed")):
+        assert play.checkpoint("r1", "completed").steps["onEnd"].attempts == 1
+        assert play.look("r2").status == "running"
+def asks():
+    with _busy("UPDATE workflow_runs SET status = 'waiting', detail = 'owner-1' WHERE run_id = 'r1'"):
+        play.checkpoint("r1", "waiting", "owner-1")
+def pauses():
+    with _busy("UPDATE workflow_runs SET status = 'paused', detail = 'offline' WHERE run_id = 'r1'"):
+        try: play.reach("r1", lambda: None)
+        except AssertionError as error: assert str(error) == "github-comment r1 is paused: offline"
+        else: raise ValueError("The run gives nothing any more")
+`, [], { TEST_BUDGET_SECONDS: "5" });
+  assert.equal(code, 0, out);
+});
+
+test("a run whose own clean-up failed for good is reported at once", async () => {
+  const { out, code } = await run(`${JOURNAL}
 def cancelled():
-    import play
-    play.everything, play.at_work = list, lambda ending: False
-    end = {"name": "onEnd", "kind": "step", "status": "failed", "attempts": 4, "detail": "Agents still running"}
-    row = {"runId": "r1", "workflow": "epic", "status": "cancelled", "detail": None, "endedAt": "now"}
-    play.ask = lambda *questions: [{"run": row, "steps": [end]}]
+    _tables()
+    _write(_run("r1", "epic"), _end("r1", "cancelled"), _step("r1", "onEnd", "failed", 4, "Agents still running"))
     play.checkpoint("r1", "cancelled")
 `);
   assert.equal(code, 1);
@@ -181,63 +273,43 @@ def cancelled():
   assert.ok(Number(/^FAILED cancelled in ([\d.]+)/m.exec(out)[1]) < 10, out);
 });
 
-test("several answers of T3 count only when they tell of the same state, and one always does", async () => {
-  const { out, code } = await run(`
-import play
-class _T3:
-    """Its run ends between the first two questions, or changes all the time."""
-    def __init__(self, restless=False): self.at_work, self.asked, self.restless = True, 0, restless
-    def everything(self): return self.at_work, self.asked if self.restless else None
-    def ask(self, *questions):
-        self.asked += 1
-        answers = [self.at_work]
-        self.at_work = False
-        return [*answers, "held"][:len(questions)] if self.asked == 1 else [self.at_work, "free"][:len(questions)]
-def _on(t3): play.everything, play.at_work, play.ask = t3.everything, lambda ending: False, t3.ask
-def several():
-    _on(t3 := _T3())
-    assert play.settled(lambda at_work, entry: True, "show", "store") == [False, "free"] and t3.asked == 2
-def single():
-    _on(t3 := _T3(restless=True))
-    assert play.settled(lambda at_work: True, "show") == [True] and t3.asked == 1
+test("a run has released what it held once the runs it started have cleaned up too", async () => {
+  const { out, code } = await run(`${JOURNAL}
+def _held(*last):
+    """An epic that ended, and a loop of it that still holds a checkout."""
+    _tables()
+    _write(_run("r1", "epic"), _run("r2", "review-loop"), _end("r2", "completed"), _end("r1", "completed"), _step("r1", "onEnd", "completed"),
+           "INSERT INTO workflow_store VALUES ('worktrees/shop', '[\\"r2\\"]')")
+    threading.Timer(0.5, _write, [_step("r2", "onEnd", "completed"), *last]).start()
+    return play.released("r1", "completed", "worktrees/")
+def released():
+    row, rows = _held("DELETE FROM workflow_store")
+    assert row.id == "r1" and [row.id for row in rows] == ["r1", "r2"], rows
+def kept():
+    try: _held()
+    except AssertionError as error: assert "worktrees/shop" in str(error), error
+    else: raise ValueError("The checkout is still reserved")
 `);
   assert.equal(code, 0, out);
 });
 
-// T3's journal with one run and the given steps of it: name, kind and whether it has ended.
-const JOURNAL = `
-import contextlib, sqlite3, play
-def _write(*steps):
-    (play.base / "userdata").mkdir(parents=True, exist_ok=True)
-    with contextlib.closing(sqlite3.connect(play.base / "userdata/statev2.sqlite")) as db, db:
-        db.executescript("""DROP TABLE IF EXISTS workflow_runs; DROP TABLE IF EXISTS workflow_steps; DROP TABLE IF EXISTS workflow_store;
-            CREATE TABLE workflow_runs (run_id, workflow, status, detail, started_at); CREATE TABLE workflow_store (key);
-            CREATE TABLE workflow_steps (run_id, name, kind, status, attempts, detail, started_at, ended_at)""")
-        db.execute("INSERT INTO workflow_runs VALUES ('r1', 'epic', 'running', NULL, '2026-12-25T10:00:00.000Z')")
-        db.executemany("INSERT INTO workflow_steps VALUES ('r1', ?, ?, ?, 1, NULL, '2026-12-25T10:00:01.000Z', ?)",
-                       [(name, kind, "completed" if ended else "running", "2026-12-25T10:00:02.000Z" if ended else None) for name, kind, ended in steps])
-`;
-
-test("T3 gets no question while a step is at work, and one that waits for another run is none", async () => {
+test("a look at all runs shows them at one moment", async () => {
   const { out, code } = await run(`${JOURNAL}
-import threading
-def _busy(*steps, ending=None):
-    _write(*steps)
-    return play.at_work(ending)
-def work():
-    assert _busy(("setup", "step", False)) and not _busy(("setup", "step", True))
-    assert not _busy(("loop-1/start", "step", True), ("loop-1", "step", False))
-    assert not _busy(("handoff/wait/0", "step", False)) and not _busy(("owner-1", "ask", False))
-    assert _busy(ending="r1") and _busy(("onEnd", "step", False), ending="r1") and not _busy(("onEnd", "step", True), ending="r1")
-def asks():
-    _write(("setup", "step", False))
-    ended = threading.Event()
-    def finish():
-        ended.set()
-        _write(("setup", "step", True))
-    play.ask = lambda *_: [ended.is_set()]
-    threading.Timer(1.2, finish).start()
-    assert play.settled(lambda _: True, "show") == [True]
+def moment():
+    _tables()
+    _write(_run("r1", "epic"), "INSERT INTO workflow_store VALUES ('status', '\\"running\\"')")
+    over = threading.Event()
+    def change():
+        while not over.is_set():
+            for status in ("waiting", "running"):
+                _write(f"UPDATE workflow_runs SET status = '{status}'", f"UPDATE workflow_store SET value_json = '\\"{status}\\"'")
+    changes = threading.Thread(target=change)
+    changes.start()
+    try: seen = [(now.runs[0].status, now.store["status"]) for now in (play.look_around() for _ in range(500))]
+    finally:
+        over.set()
+        changes.join()
+    assert {status for status, _ in seen} == {"waiting", "running"} and all(status == stored for status, stored in seen), seen
 `);
   assert.equal(code, 0, out);
 });
@@ -246,7 +318,8 @@ test("the account of a failure has the steps from the journal, also when no serv
   const { out, code } = await run(`${JOURNAL}
 _last_state = play.last_state
 def fails():
-    _write(("settings", "step", True), ("setup", "step", False))
+    _tables()
+    _write(_run("r1", "epic"), _step("r1", "settings", "completed"), _step("r1", "setup", "running"))
     raise ValueError("wrong")
 def early(): raise ValueError("too early")
 `);

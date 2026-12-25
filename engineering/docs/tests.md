@@ -111,11 +111,16 @@ real T3 servers and plays the agents and GitHub. It runs without an account and 
 | Run four scenarios in parallel | `mise run trial --at-once 4` |
 
 Run it on Linux with an x86-64 or ARM64 processor. The kernel must support Landlock rules for TCP, which came with Linux
-6.7. The trial stops at once on another system. The system has to supply `git`, `flock`, and `ssh-keygen` in `/usr/bin`.
+6.7. The trial stops at once on another system. The system has to supply `git`, `flock`, and `ssh-keygen` in `/usr/bin`,
+and `/bin/bash`.
 
 Each scenario has its own process, temporary home, projects, and T3 server. The trial prints the seed of its random
-order. By default one scenario runs at a time for every four processors. The kernel refuses their TCP
-connections to ports outside the range it gives out, so a mistake can't touch another T3 server.
+order. The kernel refuses their TCP connections to ports outside the range it gives out, so a mistake can't touch another
+T3 server.
+
+By default one scenario runs at a time for every four processors. Before a further one starts beside another, the trial
+waits until three processors have nothing to do. When other work holds them, two scenarios would take each other's time.
+With `--at-once` the trial keeps to your number.
 
 In `mise run check`, the trial waits for the other checks. Beside them, its longest scenarios ran out of time.
 
@@ -128,15 +133,30 @@ Before the entry, the trial prepares the projects and the T3 server. This has a 
 `TEST_BUDGET_SECONDS`. With the start inside the budget, the longest scenarios ran out of time on a busy machine. When a
 scenario kills its server, the second start counts in full.
 
-The preparation took 2.1 to 2.4 seconds on 2026-12-25, with T3 Code 0.1.17 on nine ARM64 cores. Beside other work it
-took up to 3.3 seconds. Measure again after an update of T3.
+Before all scenarios, the trial starts one T3 server and stops it again. It keeps the compiled code and the migrated
+database of that server for the others. A first start without them takes a third more processor time. This step has the
+limit of a scenario. After a failure here, the trial ends.
+
+Measured on 2026-12-25 with T3 Code 0.1.17 on nine ARM64 cores, `mise run trial --seed 2008277349` on the workflows of
+commit `26b9197`:
+
+| Other work on the machine | Longest preparation | Longest scenario | Whole trial |
+| --- | --- | --- | --- |
+| Little | 2.3 seconds | 7.7 seconds | 37 seconds |
+| 18 busy processes | 3.7 seconds | 13.9 seconds | 109 seconds |
+| 36 busy processes, in `mise run check` | 3.9 seconds | 12.5 seconds | 119 seconds |
+
+The other work ran in a control group of its own, as a build in another container does. The kernel shares the processors
+between such groups. Beside 18 busy processes in its own group, the trial ran out of time while it prepared. Measure again
+after an update of T3.
 
 ### After a failure
 
 The trial goes on with the other scenarios. For each failed one it prints the error, the end of the server's log, the
 runs with their steps, a folder, and the command that repeats it.
 
-1. Read the printed state.
+1. Read the printed state. It also says for how long T3's main thread worked and waited for a processor. A scenario that ran
+   out of time while the thread waited longer than it worked tells of a busy machine. Repeat it once the other work ends.
 2. For more, open `server.log` and `output` in the folder.
 3. Delete the folder. The trial deletes those of passed scenarios itself.
 
@@ -152,21 +172,22 @@ Add one when a guarantee depends on T3's journal, pools, or restarts.
 
 1. Write a function in `tests/trial/scenarios.py`. Its first sentence says what it proves.
 2. Do everything it depends on inside it. It must pass alone and in any order.
-3. Wait with `checkpoint`, `released`, `settled`, or `reach` of `play.py`. They ask T3 once its journal shows a pause
-   and no step at work, since each call of `t3` costs half a second of processor time.
+3. Wait with `checkpoint`, `released`, or `reach` of `play.py`. Read the runs with `look`, `runs`, and `store`. They take
+   everything from T3's journal, since each call of `t3` costs over half a second of processor time. A wait for one run
+   looks at that run alone, so another one that goes on can't delay it.
 4. Play new sessions in `fakes.mjs`.
 5. Run it alone. Then run the whole trial ten times beside other work.
 
 | File in `tests/trial/` | Purpose |
 | --- | --- |
 | `scenarios.py` | The scenarios |
-| `play.py` | Their actions on T3 and GitHub. It also has the checks after each one and prints the state of a failure |
-| `server.py` | The home of a scenario: projects, settings, models, T3 server, and the changes to the installed workflows |
-| `fakes.mjs`, `gh.mjs`, `bin/` | The played sessions, GitHub, and the programs on the `PATH` of the server |
+| `play.py` | Their actions on T3 and GitHub, and their look at the runs in T3's journal. It also has the checks after each one and prints the state of a failure |
+| `server.py` | The projects, settings, models, and T3 server in the home of a scenario, with the changes to the installed workflows. Also the start that all scenarios share |
+| `fakes.mjs`, `gh.mjs`, `bin/` | The played sessions, the process that plays GitHub, and the programs on the `PATH` of the server |
 | `scheduler.py`, `scene.py`, `limit.py`, `processes.py` | The order, the deadlines, the report, and the clean-up |
 
-`tests/trial/scheduler.test.mjs` proves the last row with invented scenarios and without T3. It belongs to `mise run
-test`.
+`tests/trial/scheduler.test.mjs` proves the last row and the waits of `play.py` with invented scenarios and without T3. It
+belongs to `mise run test`.
 
 ## Try real sessions
 

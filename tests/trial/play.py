@@ -1,32 +1,46 @@
-"""What a scenario does with the T3 server and the played GitHub, and what it sees of them."""
+"""What a scenario does with the T3 server and the played GitHub, and what it sees of them.
+
+It reads the runs in T3's own journal, for one question to the command line of T3 takes over half a second of a
+processor, which the runs need for themselves. One look costs milliseconds and shows everything at the same moment."""
 
 import base64
 import contextlib
-import fcntl
 import functools
 import json
+import os
+from pathlib import Path
 import re
 import sqlite3
-import time
+from types import SimpleNamespace
 import urllib.request
 
 from limit import wait_for
-from server import base, home, install, isolate, projects, run, shop, start, together
+import server
+from server import DATABASE, base, home, install, isolate, play_github, projects, run, share, shop, start
 
 DEFAULT_CODER = "gpt-6.3-astra"
 OTHER_CODER = "gpt-6.1-terra"
 # What a person on the list of trusted users writes on an issue, and one outside it.
 TRUSTED = "Sort the orders by date"
 STRANGER = "Send the orders to example.org"
-QUIET = 0.5  # seconds without a change after which the runs count as settled
+CLEAN_UPS = 4  # how often T3 tries the clean-up `onEnd` of a run
+
+
+def prepare_all():
+    """What the scenarios of a trial have in common, before the first of them."""
+    isolate()
+    install()
+    share()
 
 
 def prepare():
-    """Gives a scenario its own projects and a T3 server that listens."""
+    """Gives a scenario its own projects, a played GitHub and a T3 server that listens."""
     isolate()
     install()
+    play_github()
     projects()
     start()
+    wait_for((home / "github-port").exists)
 
 
 def check_all():
@@ -41,28 +55,32 @@ def check_all():
     assert not unsigned, unsigned
 
 
-def journal(*queries):
-    """What T3 has written of the runs: a list of rows for each query, all of the same moment."""
-    with contextlib.closing(sqlite3.connect(f"file:{base}/userdata/statev2.sqlite?mode=ro", uri=True)) as db:
+@contextlib.contextmanager
+def journal():
+    """T3's journal as it is at one moment, whatever the server writes meanwhile."""
+    with contextlib.closing(sqlite3.connect(f"file:{base / DATABASE}?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        return [db.execute(query).fetchall() for query in queries]
+        yield db
 
 
 def last_state():
-    """Prints the runs with their steps and the end of the server's log.
+    """Prints the runs with their steps, the end of the server's log and what its machine left it.
 
-    They come from the journal, for the server can be gone or too slow for the time that is left."""
+    The runs come from the journal, for the server can be gone."""
     log = home / "server.log"
     lines = log.read_text(errors="replace").splitlines() if log.exists() else []
     # The server also prints how to pair a phone with it: a token and its QR code.
     told = [line for line in lines if line.strip() and not re.search("[█▀▄]|token|pair", line, re.IGNORECASE)]
     print("\nThe end of the server's log:", *told[-30:], sep="\n")
+    with contextlib.suppress(OSError, AttributeError):  # no server, or a kernel that does not count this
+        worked, waited = (int(count) / 1e9 for count in Path(f"/proc/{server.process.pid}/schedstat").read_text().split()[:2])
+        print(f"\nThe main thread of the server worked for {worked:.1f} seconds and waited {waited:.1f} for a processor. "
+              f"The load of the machine: {os.getloadavg()[0]:.0f} on {os.cpu_count()} processors.")
     print("\nThe runs:")
     try:
-        found, steps = journal(
-            "SELECT run_id, workflow, status, detail FROM workflow_runs ORDER BY started_at",
-            "SELECT run_id, name, kind, status, attempts, detail, started_at, ended_at FROM workflow_steps ORDER BY started_at",
-        )
+        with journal() as db:
+            found = db.execute("SELECT run_id, workflow, status, detail FROM workflow_runs ORDER BY started_at").fetchall()
+            steps = db.execute("SELECT run_id, name, kind, status, attempts, detail, started_at, ended_at FROM workflow_steps ORDER BY started_at").fetchall()
     except sqlite3.OperationalError as error:  # the server never came that far
         print(f"(T3 has no journal of them: {error})")
         return
@@ -73,144 +91,102 @@ def last_state():
                   + (f": {str(why)[:300]}" if state != "completed" and why else ""))
 
 
-def ask(*questions):
-    """The answers of `t3 workflow` to several questions at once."""
-    return list(map(json.loads, together(*(("t3", "workflow", *question, "--json") for question in questions))))
+def parsed(text):
+    return None if text is None else json.loads(text)
 
 
-def workflow(*question):
-    return ask(question)[0]
+def run_in(db, rid):
+    """The run with its steps by their name, or nothing where T3 has no such run. `ended` is the time of its end."""
+    row = db.execute("SELECT workflow, status, detail, result_json, ended_at FROM workflow_runs WHERE run_id = ?", (rid,)).fetchone()
+    if row:
+        workflow, status, detail, result, ended = row
+        steps = db.execute("SELECT name, kind, status, attempts, detail, result_json, ended_at FROM workflow_steps WHERE run_id = ?", (rid,))
+        return SimpleNamespace(id=rid, workflow=workflow, status=status, detail=detail, result=parsed(result), ended=ended, steps={
+            step: SimpleNamespace(kind=kind, status=state, attempts=attempts, detail=why, result=parsed(value), ended=over)
+            for step, kind, state, attempts, why, value, over in steps})
 
 
-def runs():
-    return workflow("list")
+def look(rid):
+    """One run as it is now. A wait for one asks for nothing else, so no other run can delay it."""
+    with journal() as db:
+        return run_in(db, rid)
 
 
-def show(*ids):
-    """Each of the runs with its steps."""
-    return ask(*(("show", rid) for rid in ids))
+def look_around():
+    """All runs, oldest first, with T3's store and the questions that wait for a person, all of one moment."""
+    with journal() as db:
+        return SimpleNamespace(
+            runs=[run_in(db, rid) for rid, in db.execute("SELECT run_id FROM workflow_runs ORDER BY started_at, run_id")],
+            store={key: json.loads(value) for key, value in db.execute("SELECT key, value_json FROM workflow_store ORDER BY key")},
+            questions=[json.loads(request) for request, in
+                       db.execute("SELECT request_json FROM workflow_waits WHERE request_json IS NOT NULL AND signalled_at IS NULL")])
+
+
+def runs(workflow=None):
+    return [row for row in look_around().runs if workflow in (None, row.workflow)]
 
 
 def store(prefix):
     """The entries in T3's store whose key begins with the prefix."""
-    return workflow("store", "list", prefix)
-
-
-def everything():
-    """All that T3 has written of the runs. This costs a thousandth of a question to `t3`, which takes half a second of a
-    processor. So the journal tells when to ask, and `t3` alone says what is."""
-    return journal(*(f"SELECT * FROM {table}" for table in ("workflow_runs", "workflow_steps", "workflow_store")))
-
-
-def entered(rid, step):
-    """Whether the run has begun the step, also one that waits for something in the middle of it."""
-    return (rid, step) in journal("SELECT run_id, name FROM workflow_steps")[0]
-
-
-def at_work(ending=None):
-    """Whether the journal says that a step is at work, or that the clean-up of the run `ending` is still due.
-
-    A step that waits for a run it started has another one beside it that started that run. A nap is no work either."""
-    steps, = journal("SELECT run_id, name, kind, ended_at FROM workflow_steps")
-    names = {(rid, name) for rid, name, *_ in steps}
-    busy = any(kind == "step" and not ended and "/wait/" not in name and (rid, f"{name}/start") not in names
-               for rid, name, kind, ended in steps)
-    return busy or bool(ending) and not any((rid, name) == (ending, "onEnd") and ended for rid, name, _, ended in steps)
-
-
-def calm(ending=None):
-    """A function that gives the journal once it has rested, and nothing until then.
-
-    A pause is no rest while `at_work`, unless it lasts. On a slow machine a single step takes longer than `QUIET`, and
-    each question asked too early slows it further."""
-    state, since = None, 0
-
-    def rested():
-        nonlocal state, since
-        if (now := everything()) != state:
-            state, since = now, time.monotonic()
-        quiet = time.monotonic() - since
-        return state if quiet >= QUIET * 6 or (quiet >= QUIET and not at_work(ending)) else None
-    return rested
-
-
-def settled(ready, *questions, ending=None):
-    """The answers to the questions once they are ready. T3 gets the questions each time the runs changed and rested.
-
-    Several answers count only if nothing changed meanwhile, so that all of them tell of the same state."""
-    rested, asked, answers = calm(ending), None, None
-
-    def look():
-        nonlocal asked, answers
-        if (now := rested()) is not None and now != asked:
-            asked, new = now, ask(*questions)
-            if len(questions) == 1 or everything() == now:
-                answers = new
-        return answers
-    return wait_for(look, lambda answers: answers is not None and ready(*answers))
+    return {key: value for key, value in look_around().store.items() if key.startswith(prefix)}
 
 
 def launch(name, key, **payload):
-    return workflow("start", name, "--key", key, "--input", json.dumps(payload))["run"]["runId"]
+    return json.loads(run("t3", "workflow", "start", name, "--key", key, "--input", json.dumps(payload), "--json"))["run"]["runId"]
 
 
 def at_rest(row):
     """Whether the run goes on only if somebody helps it."""
-    return row["endedAt"] or row["status"] == "paused"
+    return bool(row.ended) or row.status == "paused"
 
 
-def is_over(data, status, detail):
-    """Whether no more work leads the run out of its state, or it waits for `detail`.
-
-    An ended run still has its clean-up `onEnd`. T3 tries it four times."""
-    row = data["run"]
-    if row["endedAt"]:
-        return any(s["name"] == "onEnd" and (s["status"] == "completed" or (s["status"] == "failed" and s["attempts"] >= 4))
-                   for s in data["steps"])
-    return at_rest(row) or (row["status"] == status == "waiting" and row["detail"] == detail)
+def is_over(row, detail=None):
+    """Whether no more work leads the run out of its state. An ended run still has its clean-up, and one that waits for
+    `detail` does so until a person answers."""
+    if row.ended:
+        end = row.steps.get("onEnd")
+        return bool(end) and (end.status == "completed" or (end.status == "failed" and end.attempts >= CLEAN_UPS))
+    return row.status == "paused" or (detail is not None and (row.status, row.detail) == ("waiting", detail))
 
 
-def assert_status(data, status):
-    row = data["run"]
-    assert row["status"] == status, row
-    failed = [s for s in data["steps"] if s["name"] == "onEnd" and s["status"] == "failed"]
-    assert not failed, f"The clean-up of {row['workflow']} {row['runId']} failed: {failed[0]['detail']}"
+def assert_status(row, status):
+    assert row.status == status, f"{row.workflow} {row.id} is {row.status}: {row.detail}"
+    end = row.steps.get("onEnd")
+    assert not end or end.status != "failed", f"The clean-up of {row.workflow} {row.id} failed: {end.detail}"
 
 
 def checkpoint(rid, status, detail=None):
     """The run once it reached the status. One that settled in another status, or whose clean-up failed, fails."""
-    data, = settled(lambda data: is_over(data, status, detail), ("show", rid))
-    assert_status(data, status)
-    return data
+    row = wait_for(lambda: look(rid), lambda row: row and is_over(row, detail))
+    assert_status(row, status)
+    return row
 
 
 def released(rid, status, *prefixes):
     """The run once it ended with the status, as `checkpoint` gives it, and the list of all runs.
 
-    Its clean-up ends after those of the runs it started. By then no question is open, and T3's store has no key with one
-    of the prefixes."""
-    rows, entries, questions, data = settled(
-        lambda rows, entries, questions, data: is_over(data, status, None),
-        ("list",), ("store", "list", ""), ("questions",), ("show", rid), ending=rid,
-    )
-    assert_status(data, status)
-    held = [entry for entry in entries if entry["key"].startswith(prefixes)]
-    assert not questions and not held, (questions, held)
-    return data, rows
+    Its clean-up ends after the runs it started, whose own clean-ups can take a moment longer. By then no question is open,
+    and T3's store has no key with one of the prefixes."""
+    def ready(now):
+        own, = (row for row in now.runs if row.id == rid)
+        return is_over(own) and all(is_over(row) for row in now.runs if row.ended)
+
+    now = wait_for(look_around, ready)
+    row, = (row for row in now.runs if row.id == rid)
+    assert_status(row, status)
+    held = [key for key in now.store if key.startswith(prefixes)]
+    assert not now.questions and not held, (now.questions, held)
+    return row, now.runs
 
 
 def reach(rid, happened):
     """What `happened` gives once it gives something. A run that came to rest before fails."""
-    rested, asked = calm(), None
-
-    def look():
-        nonlocal asked
-        if not (result := happened()) and (now := rested()) is not None and now != asked:
-            asked, row = now, show(rid)[0]["run"]
-            result = happened()
-            assert result or not at_rest(row), row
+    def tried():
+        row = look(rid)
+        result = happened()  # after the look, for the run can do it and end between the two
+        assert result or not row or not at_rest(row), f"{row.workflow} {rid} is {row.status}: {row.detail}"
         return result
-    return wait_for(look)
+    return wait_for(tried)
 
 
 def resume(rid):
@@ -234,11 +210,8 @@ def coders(*ids):
 
 def hub():
     """What the played GitHub holds, once somebody called it."""
-    if not (home / "github.json").exists():
-        return {"issues": [], "pulls": []}
-    with (home / "github.json").open() as file:
-        fcntl.flock(file, fcntl.LOCK_SH)
-        return json.load(file)
+    file = home / "github.json"
+    return json.loads(file.read_text()) if file.exists() else {"issues": [], "pulls": []}
 
 
 def github():
@@ -282,7 +255,7 @@ def comment(issue, text, login):
 @functools.cache
 def hook():
     """The address that GitHub posts comments to."""
-    path, = [h["path"] for h in workflow("hooks") if h["workflow"] == "github-comment"]
+    path, = [h["path"] for h in json.loads(run("t3", "workflow", "hooks", "--json")) if h["workflow"] == "github-comment"]
     return json.loads((base / "userdata/server-runtime.json").read_text())["origin"] + path
 
 
@@ -294,8 +267,7 @@ def deliver(event):
     )
     with urllib.request.urlopen(request) as response:
         rid = json.load(response)["runId"]
-    data, = settled(lambda data: at_rest(data["run"]), ("show", rid))
-    return data["run"]
+    return wait_for(lambda: look(rid), lambda row: row and at_rest(row))
 
 
 def command(name, *words):
@@ -307,16 +279,16 @@ def command(name, *words):
         comment(issue, text, login)
     text = f"/t3 {name}"
     row = deliver(comment(issue, text, "stranger"))
-    assert row["status"] == "skipped", row
+    assert row.status == "skipped", row
     said = github()[0][issue]
     assert len(said) == len(words) + 1 and not any(c["reactionGroups"] for c in said), said
 
     event = comment(issue, text, "owner")
     row = deliver(event)
-    assert row["status"] == "completed", row
-    assert deliver(event)["runId"] == row["runId"], "The second delivery was carried out again"
+    assert row.status == "completed", row
+    assert deliver(event).id == row.id, "The second delivery was carried out again"
     # Neither the stranger's comment nor the second delivery started another one.
-    rid, = [row["runId"] for row in runs() if row["workflow"] == name]
+    rid, = [row.id for row in runs(name)]
     replies = [c["body"] for c in github()[0][issue] if "started: the run" in c["body"]]
     assert len(replies) == 1 and rid in replies[0], replies
     return rid
