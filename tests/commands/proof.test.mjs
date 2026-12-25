@@ -118,11 +118,11 @@ test("a command on an issue that somebody detached reaches neither the program n
   const m4 = `${URL.slice(0, -1)}7`;
   const cases = [
     // The issue of the milestone, and the one that its epic made for a member.
-    [mark("program", id, "m4"), [[program]], [[], [other]], live(), {}, ["r2", "e1"]],
-    [mark("epic", "e1", "api"), [[m4, program]], [[], [other], [m4], [m4, other]], live(), {}, ["r2", "e1"]],
+    [mark("program", id, "m4"), [[program]], [[]], live(), {}, ["r2", "e1"]],
+    [mark("epic", "e1", "api"), [[m4, program]], [[], [m4, other]], live(), {}, ["r2", "e1"]],
     // The same where the run got the issue as its input, and for an epic that nobody but a person started.
-    [mark("program", id, "m4"), [[program]], [[], [other]], live(), { "run-settings/r2": given(program) }, ["r2", "e1"]],
-    [mark("epic", "e1", "api"), [[program]], [[], [other]], [run("epic", "e1", { status: "paused" })], { "run-settings/e1": given(program) }, ["e1"]],
+    [mark("program", id, "m4"), [[program]], [[other]], live(), { "run-settings/r2": given(program) }, ["r2", "e1"]],
+    [mark("epic", "e1", "api"), [[program]], [[]], [run("epic", "e1", { status: "paused" })], { "run-settings/e1": given(program) }, ["e1"]],
   ];
   for (const [body, attached, detached, runs, seed, reached] of cases)
     for (const above of [...attached, ...detached])

@@ -187,7 +187,7 @@ test("no session starts in another worktree at the place of its own: not after t
   assert.deepEqual([started, git(shop, "branch", "--show-current")], [["coder-1"], "personal"]);
 });
 
-test("a session goes on with what a session before it left, and with nothing else: a commit of a person after a start that failed, unfinished work after one that ran", async () => {
+test("a session goes on with what the run left in the checkout, and with nothing else: a commit of a person after a start that failed, unfinished work after one that ran", async () => {
   const project = repo("handed");
   const place = { project, worktree: project, branch: "main" };
   const start = git(project, "rev-parse", "HEAD");
@@ -206,6 +206,17 @@ test("a session goes on with what a session before it left, and with nothing els
   };
   const unstarted = { outcome: "failed", reason: "the agent could not be started: no sign-in" };
   const cut = { outcome: "failed", reason: "the agent timed out", thread: { threadId: "writer" } };
+  // A first session goes on with nothing at all.
+  for (const change of [file, commit, () => rebase(), () => git(project, "switch", "-q", "--detach"), () => git(project, "switch", "-qC", "topic")]) {
+    clean();
+    change();
+    const before = [git(project, "status", "--porcelain"), git(project, "rev-parse", "HEAD")];
+    const history = replay();
+    T3.agent = history.agent(() => assert.fail(`a session started after ${change}`));
+    await assert.rejects(history.run(attempt(`handed-${++runs}`, "coder-1", { client: "codex", preset: "coder", brief: "Paint it.", checkout: { ...place, at: { head: start, dirty: 0 } } })),
+      /^Error: Expected a clean main in .*found .*Move that away, then run t3 workflow resume handed-\d+$/);
+    assert.deepEqual([git(project, "status", "--porcelain"), git(project, "rev-parse", "HEAD")], before);
+  }
   for (const [change, after, goesOn] of [
     [() => {}, unstarted, true], [commit, unstarted, true], [file, unstarted, false], [() => rebase(), unstarted, false],
     [file, cut, true], [commit, cut, true], [() => rebase(), cut, true],

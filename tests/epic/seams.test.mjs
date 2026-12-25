@@ -127,48 +127,37 @@ const build = async (...args) => {
   return scene;
 };
 
-// What somebody else does in the checkout `at`, and what Git then says of it.
-const strangers = {
-  "a file": [(at) => writeFileSync(join(at, "personal"), "notes"), /found epic\/\S+ at \S+ with 1 uncommitted paths/],
-  "a commit": [(at) => git(at, "commit", "--allow-empty", "-qm", "docs: mine"), /found epic\/\S+ at \S+ with 0 uncommitted paths/],
-  "a branch": [(at) => git(at, "switch", "-qc", "personal"), /found personal at/],
-  "no branch": [(at) => git(at, "switch", "-q", "--detach"), /found \(detached\) at/],
-};
 // The sessions commit whatever they find.
 const sweep = (at) => {
   git(at, "add", ".");
   if (git(at, "status", "--porcelain")) git(at, "commit", "-qm", "feat: sweep");
 };
 
-test("no session of a seam starts in a checkout where somebody else left a file, a commit, another branch or none", async (t) => {
-  for (const [what, [change, found]] of Object.entries(strangers))
-    // While the architect plans, before the first writer of the interface. Then before the one that uses it.
-    for (const [during, repo, before] of [["plan-1", "prices", []], ["seam-1-prices/serve", "web", ["seam-1-prices/serve"]]]) {
-      const id = `${what.replace(" ", "-")}-${repo}`;
-      const scene = stage(t, id, { seams: [link("prices", ["web"])], jobs: ["prices", "web"], edit: (name, path) => {
-        if (name === during) change(scene.paths[repo]);
-        if (name.startsWith("seam-")) sweep(path);
-      } });
-      const at = scene.paths[repo];
-      const said = await scene.run().then(assert.fail, ({ message }) => message);
-      assert.match(said, new RegExp(`^Expected a clean epic/${id.slice(0, 8)} in .*${repo} at .*${found.source}.*Move that away, then run t3 workflow resume ${id}$`), id);
-      assert.deepEqual([scene.seams(), scene.loops.size, git(at, "log", "--all", "--format=%s", "--grep=sweep")], [before, 0, ""], id);
-      if (what === "a file") assert.equal(git(at, "status", "--porcelain"), "?? personal", id);
-    }
+test("no session of a seam starts in a checkout that somebody else has changed since the epic last looked: not the first writer, and not the next side", async (t) => {
+  // What else counts as a change: tests/sessions/brief.test.mjs.
+  for (const [id, during, repo, change, found, before] of [
+    ["planned", "plan-1", "prices", (at) => writeFileSync(join(at, "personal"), "notes"), "epic/planned at \\S+ with 1 uncommitted paths", []],
+    ["served", "seam-1-prices/serve", "web", (at) => git(at, "switch", "-q", "--detach"), "\\(detached\\) at", ["seam-1-prices/serve"]],
+  ]) {
+    const scene = stage(t, id, { seams: [link("prices", ["web"])], jobs: ["prices", "web"], edit: (name, path) => {
+      if (name === during) change(scene.paths[repo]);
+      if (name.startsWith("seam-")) sweep(path);
+    } });
+    const said = await scene.run().then(assert.fail, ({ message }) => message);
+    assert.match(said, new RegExp(`^Expected a clean epic/${id} in .*${repo} at .*found ${found}.*Move that away, then run t3 workflow resume ${id}$`), id);
+    assert.deepEqual([scene.seams(), scene.loops.size, git(scene.paths[repo], "log", "--all", "--format=%s", "--grep=sweep")], [before, 0, ""], id);
+  }
 });
 
 test("the architect of an epic gets no other turn in a worktree where somebody else left something since the last one", async (t) => {
-  for (const [what, [change, found]] of Object.entries(strangers)) {
-    const id = `plan-${what.replace(" ", "-")}`;
-    const turns = [];
-    const scene = stage(t, id, { seams: [], jobs: ["prices"], answers: { "plan-1-review-1": { findings: [{ weight: "blocking", text: "Name the unit" }] } }, edit: (name, path) => {
-      if (!name.startsWith("plan-")) return;
-      turns.push(name);
-      if (name === "plan-1") git(path, "commit", "--allow-empty", "-qm", "docs: plan");
-    }, during: (name) => { if (name === "plan-1-review-1") change(scene.paths.platform); } });
-    await assert.rejects(scene.run(), new RegExp(`Expected a clean epic/${id.slice(0, 8)} in .*platform at .*${found.source}`), id);
-    assert.deepEqual(turns, ["plan-1"], id);
-  }
+  const turns = [];
+  const scene = stage(t, "plans", { seams: [], jobs: ["prices"], answers: { "plan-1-review-1": { findings: [{ weight: "blocking", text: "Name the unit" }] } }, edit: (name, path) => {
+    if (!name.startsWith("plan-")) return;
+    turns.push(name);
+    git(path, "commit", "--allow-empty", "-qm", "docs: plan");
+  }, during: (name) => { if (name === "plan-1-review-1") writeFileSync(join(scene.paths.platform, "personal"), "notes"); } });
+  await assert.rejects(scene.run(), /Expected a clean epic\/plans in .*platform at .*found epic\/plans at \S+ with 1 uncommitted paths/);
+  assert.deepEqual(turns, ["plan-1"]);
 });
 
 test("a session of a seam that was cut short in a rebase is followed by one that ends it", async (t) => {
