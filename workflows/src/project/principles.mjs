@@ -9,7 +9,7 @@ import { git, optional, textAt } from "../git/read.mjs";
 import { inCopy } from "./checkout.mjs";
 import { codexHooks, hookRuns } from "./hooks.mjs";
 import { originOf, PLATFORM } from "./platform.mjs";
-import { instanceSettings, isPrinciples, pluginIn, profileOf } from "./profiles.mjs";
+import { instanceSettings, pluginIn, profileOf } from "./profiles.mjs";
 import { call } from "./programs.mjs";
 
 const SETTINGS = ".engineering-principles.toml";
@@ -79,15 +79,19 @@ export const sessionsIn = ({ roles, instances }, presetOf, { workflow, member, a
   }));
 };
 
-// Without its hooks the plugin gives a session nothing. Codex leaves them out until the person trusts them, and again
-// after each update of the plugin.
-const checkTrust = async (instance, worktree, instances) => {
+// The events at which the plugin gives a session its laws and checks its edits, by its guide for workflows
+// (standards/t3-workflows.md there), as Codex names them. A session that lacks one goes on without that part of it.
+const EVENTS = ["sessionStart", "userPromptSubmit", "subagentStart", "preToolUse", "postToolUse", "stop"];
+// Codex leaves hooks out until the person trusts them, and again after each update of the plugin.
+const checkHooks = async (instance, worktree, instances, plugin) => {
   const hooks = await codexHooks(profileOf("codex", instance, instances[instance]), instance, worktree);
-  const own = hooks.filter(({ pluginId }) => isPrinciples(pluginId));
-  if (!own.length || !own.every(hookRuns)) {
-    throw new Error(`On the instance ${instance}, Codex leaves out the hooks of Engineering Principles, since they are new, changed or turned off. ` +
-      "Its sessions would get no laws. Start codex with the home of this instance and trust them in /hooks");
-  }
+  const own = hooks.filter(({ pluginId }) => pluginId === plugin.id);
+  const refusal = (why, what) => new Error(`On the instance ${instance}, Codex ${why}. Its sessions would get no laws or only a part of them. ${what}`);
+  if (own.some((hook) => !hookRuns(hook)))
+    throw refusal("leaves out hooks of Engineering Principles, since they are new, changed or turned off",
+      "Start codex with the home of this instance and trust them in /hooks");
+  const missing = EVENTS.filter((event) => !own.some(({ eventName }) => eventName === event));
+  if (missing.length) throw refusal(`has no hook of Engineering Principles for ${missing.join(", ")}`, "Install the plugin there again and trust its hooks in /hooks");
 };
 
 export const NOT_INSTALLED = "Engineering Principles is not installed here: sessions get no laws from it";
@@ -105,9 +109,10 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
   const parts = new Set();
   const asked = new Set(); // two profiles can share one installation
   for (const { client, instance, presets } of profiles.values()) {
-    const root = await pluginIn(client, instance, worktree, instances);
-    if (!root) lacking.push(instance);
-    else if (client === "codex") await checkTrust(instance, worktree, instances);
+    const plugin = await pluginIn(client, instance, worktree, instances);
+    if (!plugin) lacking.push(instance);
+    else if (client === "codex") await checkHooks(instance, worktree, instances, plugin);
+    const { root } = plugin ?? {};
     for (const preset of root ? presets : []) {
       accepted.add(preset);
       if (asked.has(`${root} ${preset}`)) continue;

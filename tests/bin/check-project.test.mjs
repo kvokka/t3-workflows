@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { catalogs, git, principlesHook, readOnlyHook } from "../support/runtime.mjs";
+import { catalogs, git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
 
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const TOOL = join(import.meta.dirname, "../../workflows/bin/check-project.mjs");
@@ -48,7 +48,7 @@ esac\n`, 0o755);
   for (const client of ["claude", "codex"]) write(at("bin", client), `#!/bin/sh
 case "$*" in "plugin list --json${client === "codex" ? " --disable remote_plugin" : ""}") exec cat '${at(client)}';; esac
 test "$0 $*" = '${at("bin/codex")} app-server' && while read -r line; do case "$line" in *hooks/list*) cat '${at("hooks")}'; echo;; esac; done\n`, 0o755);
-  const reviews = (...hooks) => write(at("hooks"), JSON.stringify({ id: 2, result: { data: [{ hooks: [principlesHook, ...hooks] }] } }));
+  const reviews = (...hooks) => write(at("hooks"), JSON.stringify({ id: 2, result: { data: [{ hooks: [...principlesHooks, ...hooks] }] } }));
   reviews(readOnlyHook);
   write(at("claude"), JSON.stringify([{ id: "engineering-principles@o", enabled: true, installPath: at("plugin") }]));
   write(at("codex"), JSON.stringify({ installed: [{ pluginId: "engineering-principles@o", enabled: true, source: { path: at("plugin") } }] }));

@@ -38,8 +38,10 @@ export const commands = { gh: null, threads: {}, runs: {}, on: null, sealed: und
 // The hook of Codex that keeps its reviews from writing (src/project/reader.mjs), as a person set it up.
 export const readOnlyHook = { eventName: "preToolUse", enabled: true, trustStatus: "trusted", matcher: "*",
   command: `node '${join(import.meta.dirname, "../../workflows/bin/read-only.mjs")}'` };
-export const principlesHook = { eventName: "sessionStart", enabled: true, trustStatus: "trusted", pluginId: "engineering-principles@o" };
-commands.hooks = [readOnlyHook, principlesHook];
+// The hooks of Engineering Principles, one for each event it needs in Codex, as a person trusted them.
+export const principlesHooks = ["sessionStart", "userPromptSubmit", "subagentStart", "preToolUse", "postToolUse", "stop"].map((eventName) =>
+  ({ eventName, enabled: true, isManaged: false, trustStatus: "trusted", pluginId: "engineering-principles@o" }));
+commands.hooks = [readOnlyHook, ...principlesHooks];
 class Refusal {
   constructor(stderr, stdout, code) { Object.assign(this, { stderr, stdout, code }); }
 }

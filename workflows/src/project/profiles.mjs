@@ -105,9 +105,9 @@ export const profileOf = (client, instance, own = {}) => {
 };
 
 // The plugin, whatever the marketplace it came from.
-export const isPrinciples = (id) => Boolean(id?.startsWith("engineering-principles@"));
-// The folder of the plugin as a session of the instance in `cwd` has it, since a project can turn a plugin off. Null
-// where it has none. A client that does not answer says nothing about its plugins, so that is an error.
+const isPrinciples = (id) => Boolean(id?.startsWith("engineering-principles@"));
+// The plugin as a session of the instance in `cwd` has it, since a project can turn a plugin off: its `id` and the folder
+// `root`. Null where it has none. A client that does not answer says nothing about its plugins, so that is an error.
 export const pluginIn = async (client, instance, cwd, instances) => {
   const profile = profileOf(client, instance, instances[instance]);
   const { file, args, env, hidden } = profile;
@@ -127,5 +127,5 @@ export const pluginIn = async (client, instance, cwd, instances) => {
   }
   const found = plugins.find(({ id, enabled }) => isPrinciples(id) && enabled);
   if (found && !found.root) await failed("it names no folder for Engineering Principles");
-  return found?.root ?? null;
+  return found ? { id: found.id, root: found.root } : null;
 };

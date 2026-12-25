@@ -75,7 +75,7 @@ test("a run keeps the settings it started with: an edit of the file reaches the 
 test("a project whose sessions Engineering Principles refuses ends the run before its first session, with what the plugin said", async () => {
   const asked = [];
   const answers = (python) => (command, args) => {
-    if (command === "claude") return [{ id: "engineering-principles@engineering-principles", enabled: true, installPath: "/plugin" }];
+    if (command === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
     if (command !== "python3") return;
     asked.push(args.slice(1));
     return python(args.at(-1));

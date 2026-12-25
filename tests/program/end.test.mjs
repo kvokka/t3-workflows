@@ -187,7 +187,7 @@ test("a project whose laws Engineering Principles refuses to give a session ends
   T3.agent = p.history.agent((name) => assert.fail(`started ${name}`));
   const asked = [];
   commands.on = (file, args) => {
-    if (file === "claude") return JSON.stringify([{ id: "engineering-principles@market", enabled: true, installPath: "/plugin" }]);
+    if (file === "claude") return JSON.stringify([{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }]);
     if (file === "python3") return asked.push(args[args.indexOf("--check-preset") + 1]), refused("PRIVATE-law is missing");
   };
   await assert.rejects(p.play(), /Engineering Principles refuses a session with the preset coder.*PRIVATE-law is missing/);

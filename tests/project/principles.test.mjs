@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, principlesHook, refused } from "../support/runtime.mjs";
+import { commands, git, principlesHooks, refused } from "../support/runtime.mjs";
 
 const { checkPresetsAt, NOT_INSTALLED, presetsIn, sessionsIn } = await import("../../workflows/src/project/principles.mjs");
 const { TESTED } = await import("../../workflows/src/project/programs.mjs");
@@ -52,7 +52,7 @@ print('{"interfaceVersion": 1, "split": [{"name": "laws/' + preset + '.md"}]}')\
   const trust = (home, ...hooks) => write(at(home, "hooks"), JSON.stringify({ id: 2, result: { data: [{ hooks }] } }));
   const install = (home, { codex = false, enabled = true } = {}) => {
     list(home, codex, enabled);
-    if (codex) trust(home, principlesHook);
+    if (codex) trust(home, ...principlesHooks);
     refuse(home, "none", "");
   };
   const read = (name) => existsSync(at(name)) ? readFileSync(at(name), "utf8").split("\n").filter(Boolean) : [];
@@ -174,17 +174,43 @@ test("a refusal names the profile, the preset and the repository, and python3 is
 });
 
 test("a plugin whose hooks Codex leaves out would give no laws, so it stops the run and the reason says what to do", async (t) => {
-  const { install, shop, trust } = machine(t);
+  const { asked, install, shop, trust } = machine(t);
   install(".codex", { codex: true });
   const other = { eventName: "stop", enabled: true, isManaged: false, trustStatus: "untrusted", pluginId: "cards@o" };
-  trust(".codex", principlesHook, other);
+  trust(".codex", ...principlesHooks, other);
   assert.match((await presetsIn(shop, sessions())).said, /accepts coder/);
-  trust(".codex", { ...principlesHook, isManaged: true, trustStatus: "managed" });
+  trust(".codex", ...principlesHooks.map((hook) => ({ ...hook, isManaged: true, trustStatus: "managed" })));
   assert.match((await presetsIn(shop, sessions())).said, /accepts coder/);
-  for (const hooks of [[principlesHook, { ...principlesHook, trustStatus: "modified" }], [{ ...principlesHook, trustStatus: "untrusted" }], [{ ...principlesHook, enabled: false }], [other], []]) {
+  const before = asked().length;
+  const [first, ...rest] = principlesHooks;
+  // The plugin has several hooks for an event, and each brings a part of the laws.
+  for (const hooks of [[...principlesHooks, { ...first, trustStatus: "modified" }], [...rest, { ...first, trustStatus: "untrusted" }], [...rest, { ...first, enabled: false }]]) {
     trust(".codex", ...hooks);
-    await assert.rejects(presetsIn(shop, sessions()), /^Error: On the instance codex, Codex leaves out the hooks of Engineering Principles, .* trust them in \/hooks$/);
+    await assert.rejects(presetsIn(shop, sessions()), /^Error: On the instance codex, Codex leaves out hooks of Engineering Principles, .* trust them in \/hooks$/);
   }
+  assert.equal(asked().length, before);
+});
+
+test("each event the plugin needs has a hook of this plugin, or the run stops and names the event", async (t) => {
+  const { asked, install, shop, trust } = machine(t);
+  install(".codex", { codex: true });
+  const refused = (hooks, events) => {
+    trust(".codex", ...hooks);
+    return assert.rejects(presetsIn(shop, sessions()), ({ message }) => {
+      assert.ok(message.includes(`On the instance codex, Codex has no hook of Engineering Principles for ${events}. Its sessions would get no laws`), message);
+      return true;
+    });
+  };
+  const events = ["sessionStart", "userPromptSubmit", "subagentStart", "preToolUse", "postToolUse", "stop"];
+  for (const event of events) {
+    const others = principlesHooks.filter(({ eventName }) => eventName !== event);
+    await refused(others, event);
+    // Neither another plugin nor another copy of this one stands in for it.
+    for (const pluginId of ["cards@o", "engineering-principles@elsewhere"]) await refused([...others, { ...principlesHooks[0], eventName: event, pluginId }], event);
+  }
+  await refused([principlesHooks.at(-1)], events.slice(0, -1).join(", "));
+  await refused([], events.join(", "));
+  assert.deepEqual(asked(), []);
 });
 
 test("a plugin that answers in another format is named with its instance and what to update", async (t) => {

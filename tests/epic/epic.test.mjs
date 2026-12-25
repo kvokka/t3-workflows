@@ -112,7 +112,7 @@ test("laws that Engineering Principles cannot give a session end the epic before
   const asked = [];
   t.after(() => { commands.on = null; });
   commands.on = (file, args) => {
-    if (file === "claude") return [{ id: "engineering-principles@market", enabled: true, installPath: "/plugin" }];
+    if (file === "claude") return [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }];
     if (file !== "python3") return;
     asked.push(args.slice(1));
     return args.includes("utility") ? refused("no law is named by utility") : { interfaceVersion: 1, split: [] };
@@ -123,7 +123,7 @@ test("laws that Engineering Principles cannot give a session end the epic before
     ["/plugin/hooks/session/start.py", "--project", platform, "--check-preset", preset]));
   for (const args of asked) assert.match(args.slice(5).join(" "), /^--refs \/.*\/platform\.toml$/);
   // A member whose own configuration is broken stops the epic before its scout.
-  commands.on = (file, args) => file !== "python3" ? file === "claude" ? [{ id: "engineering-principles@market", enabled: true, installPath: "/plugin" }] : undefined
+  commands.on = (file, args) => file !== "python3" ? file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : undefined
     : args.includes(api) ? refused("unknown key platfrom") : { interfaceVersion: 1, split: [] };
   await assert.rejects(run("broken-member"), /refuses a session with the preset coder in .*api: unknown key platfrom/);
   assert.equal(sessions.size, 0);
