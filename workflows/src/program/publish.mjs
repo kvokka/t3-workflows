@@ -1,7 +1,8 @@
 // A milestone is recoverable only once each accepted commit is on the program branch in its own origin.
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { tipOf } from "../git/read.mjs";
+import { commonOf, registering } from "../git/registry.mjs";
+import { tipOf } from "../git/source.mjs";
 import { git, hasBranch } from "../git/tree.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { PLATFORM } from "../project/platform.mjs";
@@ -18,7 +19,8 @@ export const recover = (path, names) =>
     const refs = new Map(names.map((name) => [`refs/remotes/origin/${name}`, name]));
     // The owner may have rewritten a branch and pushed it by force. "+" takes its new tip into the tracking ref alone.
     const specs = [...refs].map(([ref, name]) => `+refs/heads/${name}*:${ref}*`);
-    const fetched = yield* exec("git", ["fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune", "--no-auto-maintenance",
+    const [flock, ...lock] = registering(yield* tryPromise(() => commonOf(path)), { reads: true, hooks: true });
+    const fetched = yield* exec(flock, [...lock, "git", "fetch", "--porcelain", "--verbose", "--no-tags", "--no-prune", "--no-auto-maintenance",
       "--no-write-fetch-head", "--refmap=", "origin", ...specs], path);
     if (fetched.code) return yield* Effect.fail(new Error(`git fetch origin in ${path}: ${fetched.out.trim()}`));
     for (const line of fetched.stdout.trimEnd().split("\n")) {

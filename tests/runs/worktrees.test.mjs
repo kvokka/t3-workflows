@@ -101,12 +101,12 @@ test("a worktree is made, borrowed and removed only once no other process has th
   const place = { path: project, worktree: kept("epic/held"), head };
   const branch = "epic/held";
   const made = () => worktreeOf(project, branch, head, undefined, { id: "held" }).run();
-  await assert.rejects(waitsFor(project, made, "the new worktree"), /setup in .* exited 1/);
+  await assert.rejects(waitsFor(project, made, "the new worktree", { changes: true }), /setup in .* exited 1/);
   writeFileSync(join(place.worktree, "ready"), "");
   await waitsFor(project, made, "the end of its setup");
   await waitsFor(project, () => worktreeOf(project, "epic/lent", head, place.worktree, { id: "held" }).run(), "the switch");
   git(place.worktree, "switch", "-q", branch);
-  await waitsFor(project, () => removeWorktree(place, branch, "held").run(), "the removal");
+  await waitsFor(project, () => removeWorktree(place, branch, "held").run(), "the removal", { changes: true });
   assert.equal((await worktreesIn(project)).length, 1);
 });
 

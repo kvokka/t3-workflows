@@ -2,17 +2,18 @@
 // and the copy goes with the session or with the run.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { keepSettings } from "../support/records.mjs";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, records, replay } from "../support/runtime.mjs";
+import { commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("reading");
 after(cleanup);
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { inputFile } = await import("../../workflows/src/engine/files.mjs");
+const { versions } = await import("../../workflows/src/engine/versions.mjs");
 const { withDetached } = await import("../../workflows/src/git/snapshot.mjs");
 const { finishWork, settled } = await import("../../workflows/src/runs/runs.mjs");
 const { openCopy } = await import("../../workflows/src/sessions/reading.mjs");
@@ -140,6 +141,65 @@ test("the next run on the checkout removes what a cancelled one left, whose end 
   keepSettings("given-up");
   await settled("given-up").run();
   assert.deepEqual([existsSync(copy), trees(shop.path).length, records.has("run-settings/given-up")], [false, 1, false]);
+});
+
+test("the end of a later run removes what a cancelled one left, or one that T3 retired, once its sessions and its loops have ended", async (t) => {
+  t.after(() => {
+    commands.runs = {};
+    records.clear();
+    T3.runs = undefined;
+    for (const name of ["notes.txt", "unknown"]) rmSync(join(process.env.HOME, ".t3/workflow-files", name), { recursive: true });
+  });
+  const shop = project();
+  const scratch = (id) => join(process.env.HOME, ".t3/workflow-files", id, "scratch");
+  const next = async () => {
+    for (const id of ["gave-up", "retired"]) if (existsSync(scratch(id))) utimesSync(scratch(id), 0, 0);
+    await finishWork({ id: "later", outcome: "completed" }).run();
+  };
+  const session = { name: "review", kind: "agent", threadId: "reader", status: "running" };
+  const end = { name: "onEnd", status: "failed", attempts: 3 };
+  const shown = (runId, version, steps) => () => ({ run: { runId, workflow: "epic", status: "cancelled", endedAt: "then", version }, steps });
+  commands.runs = { "gave-up": shown("gave-up", versions.epic, [session, end]), retired: shown("retired", 1, [{ ...session, status: "completed" }]) };
+  // Somebody keeps a note among the folders of the runs, and one run is unknown to T3.
+  writeFileSync(join(process.env.HOME, ".t3/workflow-files/notes.txt"), "mine");
+  mkdirSync(scratch("unknown"), { recursive: true });
+  utimesSync(scratch("unknown"), 0, 0);
+  commands.runs = { ...commands.runs, unknown: () => refused("no such run") };
+  const left = await opened("gave-up", shop);
+  // Its session is at work, and then T3 still has an attempt of its end to make.
+  await next();
+  session.status = "completed";
+  await next();
+  assert.ok(existsSync(left));
+  end.attempts = 4;
+  await next();
+  assert.deepEqual([existsSync(left), trees(shop.path).length], [false, 1]);
+  // T3 never ends a run whose version it no longer has, and a loop of that epic still reads its files.
+  const old = await opened("retired", shop);
+  records.set("children/review-loop/retired/build", { parent: "retired", workflow: "review-loop", key: "retired/build", id: "loop" });
+  const loops = [{ id: "loop", workflow: "review-loop", key: "retired/build", endedAt: null }];
+  T3.runs = () => Effect.succeed(loops);
+  await next();
+  assert.ok(existsSync(old));
+  loops[0].endedAt = "then";
+  await next();
+  assert.deepEqual([existsSync(old), trees(shop.path).length], [false, 1]);
+});
+
+test("a claim leaves the settings of a cancelled run to the attempts its end still has", async (t) => {
+  t.after(() => {
+    commands.runs = {};
+    records.clear();
+  });
+  const end = { name: "onEnd", status: "failed", attempts: 1 };
+  commands.runs = { retried: { run: { runId: "retried", workflow: "epic", status: "cancelled", version: 1 }, steps: [end] } };
+  records.set("cancellation/retried", "idle");
+  keepSettings("retried", "/keys/ours");
+  await settled("retried").run();
+  assert.ok(records.has("run-settings/retried"));
+  end.attempts = 4;
+  await settled("retried").run();
+  assert.ok(!records.has("run-settings/retried"));
 });
 
 test("the end of a run leaves what others put at the place of a copy, and removes its own files beside it", async (t) => {

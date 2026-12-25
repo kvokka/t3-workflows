@@ -1,5 +1,5 @@
 // A paused run needs its inputs after the container's temporary directory is gone.
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { tryPromise } from "./step.mjs";
@@ -32,6 +32,14 @@ export const inputFile = (runId, text) => tryPromise(async () => {
   return path;
 });
 
+// The runs that still have such files an hour after they last got one. A younger run is at work or about to end. What
+// else is in the folder of all runs, or cannot be read, belongs to nobody here.
+const LATE = 60 * 60_000;
+export const withScratch = async () => {
+  const ids = await readdir(t3Path("workflow-files")).catch(() => []);
+  const found = await Promise.all(ids.map((id) => stat(scratchFolder(id)).catch(() => null)));
+  return ids.filter((_, i) => found[i] && Date.now() - found[i].mtimeMs > LATE);
+};
 // `keep`: names in the folder that stay.
 export const discardCopies = async (id, keep = []) => {
   const folder = scratchFolder(id);

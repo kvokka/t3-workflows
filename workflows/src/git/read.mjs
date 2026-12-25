@@ -18,9 +18,11 @@ export const git = async (cwd, args, absent, under = []) => {
   } catch (cause) {
     if (absent && cause.code === absent) return null;
     if (cause.code === "ENOENT") throw new Error(`${file} is not on PATH, or the folder ${cwd} is gone`, { cause });
+    // The address of a remote can hold a password.
+    const said = cause.stderr?.trim().replace(/\/\/[^/@\s]+@/g, "//");
     if (NETWORK.includes(args[0]))
-      throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}`, { cause });
-    throw new Error(`git ${args[0]} in ${cwd}: ${cause.stderr?.trim() || cause.message}`, { cause });
+      throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}${said ? `: ${said}` : ""}`, { cause });
+    throw new Error(`git ${args[0]} in ${cwd}: ${said || cause.message}`, { cause });
   }
 };
 const line = async (...args) => (await git(...args))?.trim() ?? null;
@@ -39,7 +41,7 @@ export const stateOf = (stdout, cwd) => {
   return { head, branch, dirty: stdout.split("\n").filter((row) => row && !row.startsWith("#")).length };
 };
 
-const resolve = (cwd, ref) => line(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`], 1);
+export const resolve = (cwd, ref) => line(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`], 1);
 export const commitOf = async (cwd, base) => {
   const commit = await resolve(cwd, base);
   if (!commit) throw new Error(`the base "${base}" names no commit in ${cwd}`);
@@ -83,36 +85,4 @@ export const commonDir = async (cwd) => {
   const common = stdout.slice(prefix.length, -1);
   if (!isAbsolute(common)) throw new Error(`Expected an absolute path: ${common}`);
   return realpath(common);
-};
-
-// Use the advertised object even in a single-branch clone. Neither a tracking ref nor
-// FETCH_HEAD (which a concurrent fetch can change) says what origin holds.
-export const tipOf = async (cwd, branch) => {
-  const ref = `refs/heads/${branch}`;
-  const row = await line(cwd, ["ls-remote", "--exit-code", "origin", ref], 2);
-  if (!row) return null;
-  const [tip, name] = row.split("\t");
-  if (name !== ref || !/^[0-9a-f]{40}$/.test(tip)) throw new Error(`Unexpected origin response for ${ref} in ${cwd}`);
-  if (!await resolve(cwd, tip)) {
-    await git(cwd, ["fetch", "--no-tags", "--no-write-fetch-head", "--no-prune", "--no-auto-maintenance",
-      "--no-recurse-submodules", "--refmap=", "origin", ref]);
-    await commitOf(cwd, tip);
-  }
-  return tip;
-};
-
-// The commit a program's branch goes on from, by what is here, on origin and in the record of its start.
-export const selectSource = async (path, branch, record, base, { localOnly = false } = {}) => {
-  const local = await resolve(path, `refs/heads/${branch}`);
-  const tip = localOnly ? null : await tipOf(path, branch);
-  if (!record && (local || tip)) throw new Error(`Missing starting commit for existing ${branch} in ${path}`);
-  let head = local ?? tip;
-  if (local && tip && local !== tip && !await isAncestor(path, tip, local)) {
-    if (!await isAncestor(path, local, tip)) throw new Error(`${branch} in ${path} diverged from origin (${tip})`);
-    head = tip;
-  }
-  if (!head) head = await commitOf(path, record?.head ?? base ?? "HEAD");
-  else if (record.head !== head && !await isAncestor(path, record.head, head))
-    throw new Error(`The starting commit ${record.head} is not an ancestor of ${branch} in ${path}`);
-  return { local, tip, head };
 };

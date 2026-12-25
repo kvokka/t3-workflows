@@ -89,6 +89,24 @@ const checkRepeat = (file, args) => {
   const line = args.join(" ");
   if (WRITES[file]?.test(line)) never(`${file} ${line.slice(0, 80)}`);
 };
+// A Git command that reads or changes the registrations of the worktrees goes under their lock (src/git/registry.mjs).
+// Only one that reads them may share it.
+const REGISTRATIONS = /^git (?:worktree(?! -h)|switch|fetch)\b/, READS = /^git (?:worktree list|switch|fetch)\b/;
+const checkLock = (file, args) => {
+  const words = [file, ...args];
+  const at = words.findIndex((word, i) => word === "git" && REGISTRATIONS.test(`git ${words[i + 1]} ${words[i + 2]}`));
+  const commands = [at < 0 ? [] : [words.slice(0, at), words.slice(at).join(" ")]];
+  // What a shell runs: the script that forgets a registration, and the lines of one that makes a worktree.
+  if (file === "flock" && args.includes("sh")) commands.push([words.slice(0, words.indexOf("sh")), "a script"]);
+  for (const line of file === "sh" ? args.filter((arg) => arg.includes("\n")).join("\n").split("\n") : []) {
+    const command = line.search(/\bgit (?:worktree|switch|fetch)\b/);
+    if (command >= 0) commands.push([line.slice(0, command).split(" "), line.slice(command)]);
+  }
+  for (const [before, command] of commands.filter((each) => each.length)) {
+    assert.ok(before.includes("flock"), `no lock for ${command.slice(0, 80)}`);
+    assert.ok(READS.test(command) || !before.includes("--shared"), `a shared lock for ${command.slice(0, 80)}`);
+  }
+};
 // Any other command runs only as a script the test put on PATH, in its temporary folder: never the live `gh` or `t3`.
 const TMP = tmpdir();
 const played = (file) => file.startsWith(TMP) || process.env.PATH.split(delimiter).some((dir) => dir.startsWith(TMP) && existsSync(join(dir, file)));
@@ -104,6 +122,7 @@ const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
   const done = rest.pop();
   checkRepeat(file, args);
+  checkLock(file, args);
   // A test of GitHub alone names a checkout that is not there: `/o/shop` stands for one of `o/shop`.
   if (file === "git" && args.join(" ") === "remote get-url origin" && !existsSync(rest[0].cwd)) return done(null, `${rest[0].cwd}.git\n`, "");
   const seen = lookedAt(file, args);

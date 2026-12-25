@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
-const { git: runGit } = await import("../../workflows/src/git/tree.mjs");
+const { gitRegistering } = await import("../../workflows/src/git/tree.mjs");
 const { runScript } = await import("../../workflows/src/engine/exec.mjs");
 const { madeFor, prepareWorktree, worktreeOf, worktreePath } = await import("../../workflows/src/runs/worktrees.mjs");
 const { standOf, stopStands } = await import("../../workflows/src/program/stack.mjs");
@@ -128,7 +128,7 @@ test("while the old CI still runs, one other checkout starts at once and a third
 test("a git command whose hook writes waits for the orphan too", async () => {
   const cwd = project("hook");
   afterCheckout(retry);
-  await testCrash(cwd, () => runGit(cwd, "switch", "-c", "next").run());
+  await testCrash(cwd, () => gitRegistering({ reads: true, hooks: true }, cwd, cwd, "switch", "-c", "next").run());
 });
 
 test("cancellation stops the stand from a private snapshot, sharing the original checkout's lock", async () => {

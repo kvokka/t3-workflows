@@ -14,9 +14,10 @@ export const GATE = '{"scripts":[{"name":"ci","command":"true"}]}';
 export const mapOf = (...names) => names.length === 0 ? "" :
   `repositoriesPath = "../.."\n\n[repositories]\n${names.map((name) => `${name} = "o/${name}"`).join("\n")}\n`;
 
-// `act()` while another process has the worktrees of the repository `path` in hand. It has to wait for that one to finish.
-export const waitsFor = async (path, act, what) => {
-  const other = spawn("flock", [join(path, ".git"), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] });
+// `act()` while another process changes the worktrees of the repository `path`, or only reads them when `act` is to change
+// them itself (`changes`). It has to wait for that one to finish.
+export const waitsFor = async (path, act, what, { changes } = {}) => {
+  const other = spawn("flock", [...(changes ? ["--shared"] : []), join(path, ".git"), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] });
   await once(other.stdout, "data");
   let over = false;
   const acted = act().finally(() => { over = true; });

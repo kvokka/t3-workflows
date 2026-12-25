@@ -2,7 +2,7 @@
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { exec } from "../engine/exec.mjs";
-import { discardCopies, readingFolder } from "../engine/files.mjs";
+import { discardCopies, readingFolder, withScratch } from "../engine/files.mjs";
 import { live } from "../engine/live.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { versions } from "../engine/versions.mjs";
@@ -197,11 +197,30 @@ export const finishWork = ({ id, outcome }, { children = false } = {}) => Effect
     return yield* Effect.fail(new Error(`Agents still running: t3 workflow show ${id}`));
   yield* discard(id);
   if (cancelled) yield* cancelling(id).set("idle");
+  yield* discardLeft(id);
 });
 
 // A background writer can outlive every onEnd attempt. T3 runs onEnd once and retries it three
 // times; a restart can add to the count. After those, verify its whole outstanding chain without taking it over.
 const END_TRIES = 4;
+const gaveUp = (end) => end?.status === "failed" && end.attempts >= END_TRIES;
+// The next claim on the checkout removes what such a run left, or one that T3 retired. But nobody claims the folder that an
+// epic made for itself. So each run looks for them at its own end, which nothing here may fail. What cannot go yet waits
+// for the run after.
+const discardLeft = (self) => Effect.gen(function* () {
+  for (const id of yield* tryPromise(withScratch)) {
+    if (id === self) continue;
+    yield* Effect.catch(Effect.gen(function* () {
+      const { run, steps } = yield* showRun(id);
+      const end = steps.find((s) => s.name === "onEnd");
+      const cancelled = run.status === "cancelled";
+      if (run.endedAt === null || !(gaveUp(end) || (cancelled && retiredWithoutCleanup(run, end)))) return;
+      // Its loops read the files as well.
+      if ((yield* childrenOf(id)).some((child) => child.run?.endedAt === null)) return;
+      if (yield* checkAgents(steps, cancelled)) yield* Effect.andThen(discard(id), forgetSettings(id));
+    }), () => Effect.void);
+  }
+});
 const checkDrain = (id, end) => Effect.gen(function* () {
   const phase = Option.getOrNull(yield* cancelling(id).get);
   if (phase === "idle") return;
@@ -234,7 +253,7 @@ export const settled = (runId, { shown } = {}) =>
       const ready = !cancelled || retired || ["completed", "failed"].includes(end?.status);
       if (ready && (yield* checkAgents(steps, cancelled))) {
         // Its onEnd never runs, or gave up while a session was still at work.
-        if (retired || (cancelled && end?.status === "failed")) yield* Effect.andThen(discard(runId), forgetSettings(runId));
+        if (retired || (cancelled && gaveUp(end))) yield* Effect.andThen(discard(runId), forgetSettings(runId));
         return;
       }
       if (n >= 60) return yield* Effect.fail(new Error(`Cleanup pending: t3 workflow show ${runId}`));

@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
-import { selectSource } from "../git/read.mjs";
+import { selectSource } from "../git/source.mjs";
 import { markerLine, markerParts } from "../github/markers.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
 import { MAP, MEMBER, membersAt, PLATFORM } from "../project/platform.mjs";

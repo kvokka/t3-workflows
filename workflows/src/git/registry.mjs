@@ -1,5 +1,5 @@
 // A repository keeps one registration for each of its linked worktrees. Git fails when it reads them all while one of
-// them is made or removed, as `worktree add`, `list` and `switch` do (tried with Git 2.56.1). So a change waits for the
+// them is made or removed, as `worktree add`, `list`, `switch` and `fetch` do (tried with Git 2.56.1). So a change waits for the
 // other changes in the same repository and for the reads, and a read waits for the changes, in every run and process.
 import { realpath } from "node:fs/promises";
 import { git } from "./read.mjs";
@@ -8,8 +8,9 @@ import { git } from "./read.mjs";
 export const commonOf = async (cwd) =>
   realpath((await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).replace(/\n$/, ""));
 
-// What goes in front of a command that changes the registrations, or with `reads` only reads them. `hooks`: the command
-// can start a hook of the project, and a service that one leaves running must not keep the lock.
+// What goes in front of a command that changes the registrations, or with `reads` only reads them. `hooks`: the command can
+// start a hook of the project or a helper of Git, such as its credential cache. A service that one leaves running must not
+// keep the lock.
 export const registering = (common, { reads, hooks } = {}) =>
   ["flock", ...(reads ? ["--shared"] : []), ...(hooks ? ["--close"] : []), common];
 
