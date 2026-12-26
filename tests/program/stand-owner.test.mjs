@@ -1,6 +1,6 @@
 // What of a milestone's stand goes to the owner, and what is merged or dropped without a question.
 import assert from "node:assert/strict";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { commands, git, records, refused } from "../support/runtime.mjs";
@@ -232,21 +232,22 @@ test("a drop goes on after a stop between the stash of a session's work and the 
   assert.equal(s.git("rev-parse", "stash"), saved);
 });
 
-test("a drop waits on the milestone's branch while another repository lies in its worktree, which no stash takes", async (t) => {
+for (const place of ["part", "t3.json"]) test(`a drop waits on the milestone's branch while another repository lies at ${place} in its worktree, which no stash takes`, async (t) => {
   const s = stand(t);
   const at = s.milestone(1, all, UP);
-  const part = join(s.root, "part");
+  const part = join(s.root, place);
   s.loops["e2e-write-1"] = () => {
-    s.git("init", "-q", "part");
+    rmSync(part, { force: true }); // Git deletes a repository in the place of a file
+    s.git("init", "-q", place);
     git(part, "commit", "--allow-empty", "-qm", "feat: nested");
     writeFileSync(join(part, "pending"), "work");
     return false;
   };
   const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
-  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /The stash of milestone\/p-m1 in \S+ lacks 1 paths, such as another repository there\. Move them away, then resume the run/);
+  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /(?:part\/|t3\.json) in \S+ has uncommitted changes and is a repository of its own, which no stash takes\. Move it away, then resume the run/);
   assert.equal(s.git("branch", "--show-current"), at.stored.branch);
   assert.equal(readFileSync(join(part, "pending"), "utf8"), "work");
-  renameSync(part, join(s.dir, "part"));
+  renameSync(part, join(s.dir, "moved"));
   assert.equal(await drop(), "drop");
   assert.equal(s.git("branch", "--show-current"), PROGRAM);
 });

@@ -14,7 +14,7 @@ The [latest review](reviews/8.md) left three findings open. Each one holds, so t
 | 45 | `gh` gets the tokens of GitHub alone, and none shows in its results and errors. No text that a program prints for people has a credential of the server |
 | 46 | The last CI has the id of its run, and its error says that a change has to go. A question about a change by somebody else pauses the run, whichever step finds it |
 
-Independent reviews in nine rounds found the same mistakes elsewhere:
+Independent reviews in ten rounds found the same mistakes elsewhere:
 
 - A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
 - A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.

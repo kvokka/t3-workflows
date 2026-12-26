@@ -43,7 +43,8 @@ const unkept = (steps) => steps.slice(steps.findLastIndex(({ name, status }) => 
 const endsOf = (runId, steps) => Effect.gen(function* () {
   const ends = [];
   for (const { name, kind, threadId, endedAt } of unkept(steps)) {
-    if (kind === "agent" && /^(?:coder-|summary)/.test(name)) {
+    // A summary can also run where nobody knows the worktree. It then looks at none before it starts, and its end shows nothing.
+    if (kind === "agent" && (name.startsWith("coder-") || (name.startsWith("summary") && steps.some((step) => step.name === `${name}/checkout`)))) {
       if (!threadId) continue;
       // Somebody can have deleted a thread that the run had seen stop. Its step has the time then.
       const stopped = steps.some((step) => step.name === `${name}/idle` && step.status === "completed");

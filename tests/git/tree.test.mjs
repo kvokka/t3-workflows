@@ -140,10 +140,11 @@ test("uncommitted work that went after a moment counts by its own time, by that 
     assert.equal(await since(() => writeFileSync(at("built"), "")), false, `before: ${change}`); // this changes the folder of the checkout alone
     rmSync(at("built"));
   }
-  // A commit of something else has no part of that work.
-  assert.equal(await since(() => { git(path, "commit", "-qm", "docs: other", "--allow-empty"); rmSync(at("über")); }), true);
-  assert.equal(await since(() => {}), false);
   // Nobody can tell when another repository in the checkout changed.
   git(at("nested"), "commit", "--allow-empty", "-qm", "mine");
   assert.equal(await since(() => {}), true);
+  git(at("nested"), "reset", "-q", "--soft", "HEAD~");
+  // A commit of something else has no part of that work.
+  assert.equal(await since(() => { git(path, "commit", "-qm", "docs: other", "--allow-empty"); rmSync(at("über")); }), true);
+  assert.equal(await since(() => {}), false);
 });

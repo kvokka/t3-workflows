@@ -110,6 +110,12 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
   });
   return found === undefined ? null : textOf(found);
 });
+// The uncommitted paths of `state` that are repositories of their own.
+export const repositoriesIn = (cwd, { work = [] }) => tryPromise(async () => {
+  const found = [];
+  for (const { path } of work.map(partOf)) if (await isRepository(placeOf(cwd, path), await statsOf(placeOf(cwd, path)))) found.push(textOf(path));
+  return found;
+});
 // Whether a part of the uncommitted work at `at` is no longer in the later state `found` as it was.
 export const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));
 // The same for a part that somebody can have taken away or changed after `time`, whether or not a commit has it since. The status of
@@ -120,8 +126,8 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
   return yield* tryPromise(async () => {
     for (const { staged, path } of at.work.filter((one) => !found.work?.includes(one)).map(partOf)) {
       const file = placeOf(cwd, path);
-      // As above, nothing shows a change in another repository.
-      if ((staged && indexed) || await isRepository(file, await statsOf(file)) || await touched(cwd, path, time)) return true;
+      // As above, nothing shows a change in another repository, but a commit can have taken in that of a submodule.
+      if ((staged && indexed) || (found.head === at.head && await isRepository(file, await statsOf(file))) || await touched(cwd, path, time)) return true;
     }
     return false;
   });

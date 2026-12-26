@@ -230,8 +230,19 @@ test("the next loop keeps a draft that the cancelled summary changed", async () 
   const kept = await tree(worktree).run();
   write("draft", "from summary");
   const [agent] = cutAfter();
-  cancelled([{ name: "keep-ci-1", kind: "step", status: "completed" }, { ...agent, name: "summary" }], kept);
+  const steps = [{ name: "keep-ci-1", kind: "step", status: "completed" }, { name: "summary/checkout", kind: "step", status: "completed" }, { ...agent, name: "summary" }];
+  cancelled(steps, kept);
   assert.deepEqual(await goOn(), await tree(worktree).run());
+});
+
+test("a summary that looked at no worktree is no reason to take a file that somebody wrote before it", async () => {
+  const [agent] = cutAfter();
+  const summary = { name: "summary", kind: "agent", status: "completed", threadId: "summary", endedAt: new Date().toISOString() };
+  commands.threads.summary = { threadId: "summary", status: "completed", activeRunId: null, updatedAt: summary.endedAt };
+  cancelled([agent, summary]);
+  await setTimeout(20);
+  write("personal", "mine");
+  await assert.rejects(goOn(), /personal in \S+ is newer/);
 });
 
 test("a cancellation after coder-2/left still protects the draft it recorded", async () => {
@@ -273,6 +284,17 @@ test("the next loop keeps a link the cancelled coder pointed at its own checkout
   const kept = await tree(worktree).run();
   rmSync(link);
   symlinkSync(".", link);
+  cancelled(cutAfter(), kept);
+  assert.deepEqual(await goOn(), await tree(worktree).run());
+});
+
+test("a submodule whose new commit the cancelled coder had committed is no lost work", async () => {
+  git(worktree, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(`lib-${runs}`), "lib");
+  git(worktree, "commit", "-qm", "feat: add a part");
+  at = await tree(worktree).run();
+  git(join(worktree, "lib"), "commit", "--allow-empty", "-qm", "feat: update");
+  const kept = await tree(worktree).run();
+  git(worktree, "commit", "-qam", "feat: update the part");
   cancelled(cutAfter(), kept);
   assert.deepEqual(await goOn(), await tree(worktree).run());
 });
