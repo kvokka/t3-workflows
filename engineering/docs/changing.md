@@ -67,7 +67,8 @@ A step can run twice when T3 stops between the effect and the record of its resu
    state it left as `left`. `onBranch` with `creator` refuses another worktree in its place, also after a pause of days. Pass `lender` to a child that gets a worktree of its parent.
 9. After a session or a script, accept the state of the checkout through `leftBy`, `afterScript`, or `setUp`. They find out
    [who changed it](architecture.md#who-changed-a-checkout) after a stop. Pass the state they return to the next script as
-   its `check`. A second look would take what came between for the work of the run.
+   its `check`. A second look would take what came between for the work of the run. Give them the id of the run, since the
+   answer of a person counts for that run alone. An advice in an error has to work: try it in the test.
 10. Make a private file with `inputFile` or `workingCopy` of `src/engine/scratch.mjs`. The clean-up leaves a file that a run
    made there in another way.
 

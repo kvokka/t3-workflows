@@ -2,17 +2,18 @@
 // cannot go on. The accepted commit is on origin before the last report, and nothing after it is pushed: the scenarios
 // move the local branch at that boundary.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { startedBy } from "../support/records.mjs";
-import { sandbox } from "../support/repos.mjs";
+import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
 const { default: program } = await import("../../workflows/program.mjs");
 const { successorKey } = await import("../../workflows/src/program/stop.mjs");
+const { runFiles } = await import("../../workflows/src/engine/files.mjs");
 const { inspectPair } = await import("../../workflows/src/evidence/comparison.mjs");
 
 const { dir, repo, cleanup } = sandbox("program-end");
@@ -172,7 +173,7 @@ test("the last failed gate is told to the architect and named on the issue, and 
   });
   await assert.rejects(p.play(), /PRIVATE-diagnostic/);
   assert.match(briefs[1], /PRIVATE-diagnostic/);
-  assert.match(p.history.journal.get("goal-ci-3").value, /PRIVATE-diagnostic/);
+  assert.match(p.history.journal.get("goal-ci-3"), /PRIVATE-diagnostic/);
   assert.match(p.said().at(-1), /Final CI failed.*goal-ci-3.*run=abcd1234/);
   assert.ok(!p.hub.calls.some((call) => call.includes(dir) || call.includes("PRIVATE-diagnostic")));
 });
@@ -187,6 +188,57 @@ test("a failed setup leaves no branch to report: the issue names the step and ke
   assert.match(p.said().at(-1), /ended at milestone 1.*Setup failed.*\[setup\].*run=abcd1234/s);
   assert.equal(p.hub.pulls.length, 0);
   assert.ok(!p.hub.calls.some((call) => call.includes(dir) || call.includes("PRIVATE-setup")));
+});
+
+test("what only a person can say of a cut setup and of the last CI pauses the program, which goes on by the advice of the error", async (t) => {
+  const p = product({ ci: "echo checked >> ../ci" });
+  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: "echo checked >> ../ci" }, { name: "setup", command: `rm -f made; test ! -e ../cut || { rm ../cut; echo half > made; ${CRASH}; }`, runOnWorktreeCreate: true },
+  ] }));
+  git(p.project, "commit", "-qam", "setup");
+  git(p.project, "push", "-q", "origin", "HEAD");
+  const worktree = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
+  mkdirSync(dirname(worktree), { recursive: true });
+  writeFileSync(join(worktree, "../cut"), "");
+  // The machine goes down in the middle of the setup, before the step has a result.
+  const { step } = T3;
+  T3.step = Object.assign((name, options, body) => step(name, options, name === "setup" && !p.down
+    ? Effect.flatMap(body, () => (p.down = true, Effect.fail(new Error("the machine stopped")))) : body), { try: step.try });
+  await assert.rejects(p.play(), /the machine stopped/);
+  const briefs = [];
+  T3.agent = p.history.agent((name) => {
+    briefs.push(name);
+    return { outcome: "done", value: name.startsWith("completion") ? { gaps: [] }
+      : { done: true, note: "Export", coverage: [{ criterion: "gate", repo: "platform", file: "t3.json", line: 1 }] } };
+  });
+  const advice = () => p.play().then(assert.fail, ({ message }) => message);
+  const said = await advice();
+  const [, key] = /was cut short, so its 1 uncommitted paths.* then run t3 workflow resume abcd1234\. If all of it belongs to the run, first run t3 workflow store set '(\S+)' true$/.exec(said) ?? assert.fail(said);
+  assert.ok(!p.history.journal.has("setup") && !p.said().some((body) => body.includes("ended at milestone")));
+  records.set(key, true);
+  const { on } = commands;
+  t.after(() => { commands.on = null; });
+  let late = true;
+  const logs = join(runFiles(run.id), "ci", "platform");
+  rmSync(logs, { recursive: true, force: true }); // those of other tests
+  commands.on = (file, args, options) => {
+    if (late && file === "git" && args.includes("--porcelain=v2") && existsSync(logs)) {
+      const log = readdirSync(logs).map((folder) => join(logs, folder, "ci.log")).find((path) => existsSync(`${path}.ended`));
+      if (log) {
+        const then = new Date(Date.now() - 6000);
+        utimesSync(`${log}.ended`, then, then);
+        writeFileSync(join(worktree, "notes"), "mine");
+        late = false;
+      }
+    }
+    return on(file, args, options);
+  };
+  assert.match(await advice(), /A script in \S+ ended at \S+, and notes there is newer\. Move your work away, then run t3 workflow resume abcd1234$/);
+  assert.match(await advice(), /Expected a clean program\/abcd1234 in .*\. Move your work away, then run t3 workflow resume abcd1234$/);
+  assert.deepEqual([briefs, readFileSync(join(worktree, "notes"), "utf8")], [["milestone-1"], "mine"]);
+  rmSync(join(worktree, "notes"));
+  assert.equal((await p.play()).note.split("\n")[0], "Export");
+  assert.deepEqual(briefs, ["milestone-1", "completion-1"]);
 });
 
 test("a project whose laws Engineering Principles refuses to give a session ends the program before its first one", async () => {

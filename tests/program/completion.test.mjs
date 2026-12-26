@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { mapOf, provenTo, sandbox } from "../support/repos.mjs";
-import { assertReviewBrief, fakeAgent, git, records } from "../support/runtime.mjs";
+import { assertReviewBrief, beforeStep, fakeAgent, git, records } from "../support/runtime.mjs";
 
 const { checkedGate, ciOf } = await import("../../workflows/src/ci/ci.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
@@ -118,15 +118,19 @@ test("coverage that names no committed line of the program goes back to the arch
   assert.equal(p.reviewed.length, 0);
 });
 
-test("a member's checkout that is off the program's branch or not clean sends the goal back to the architect", async () => {
+test("a member's checkout that is off the program's branch or not clean waits for whoever changed it, and the architect gets no turn with it", async () => {
   const p = product();
+  const refused = async () => {
+    await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*\. Move your work away, then run t3 workflow resume test$/);
+    assert.equal(p.briefs.length, 1);
+  };
   write(p.service, "untracked.js", "only on disk");
-  assert.equal((await p.plans(text, done, plan)).done, false);
-  assert.match(p.briefs[1], /Expected a clean program/);
+  await refused();
   git(p.service, "stash", "-qu");
   git(p.service, "switch", "-q", "main");
-  assert.equal((await p.plans(text, done, plan)).done, false);
-  assert.match(p.briefs[1], /Expected a clean program/);
+  await refused();
+  git(p.service, "switch", "-q", branch);
+  assert.ok((await p.plans(text, done)).done);
 });
 
 test("a gap the completion review finds goes to the architect's next turn; a review that fails or does not fit ends the run", async () => {
@@ -186,12 +190,9 @@ test("a red CI goes to the architect before any review, a repair runs it again, 
 test("the architect gets no turn with what somebody left in the worktree before the final CI, which refused it", async () => {
   const p = product();
   const { step } = T3;
-  T3.step = Object.assign((name, options, body) => step(name, options, body), { try: (name, options, body) => {
-    if (name === "goal-ci-1") write(p.platform, "notes.md", "personal");
-    return step.try(name, options, body);
-  } });
+  beforeStep("goal-ci-1", () => write(p.platform, "notes.md", "personal"));
   try {
-    await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in .*with 1 uncommitted paths.*Move that away/);
+    await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in .*with 1 uncommitted paths\. Move your work away, then run t3 workflow resume test$/);
   } finally {
     T3.step = step;
   }

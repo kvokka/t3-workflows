@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { forPerson, tryPromise } from "../engine/step.mjs";
 import { changedIn, stateOf, statusIn, textOf, TREE_STATUS } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 
@@ -59,7 +59,7 @@ const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, 
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
 // For the `check` of a script that had to wait: whether the checkout is still as the run saw it.
 export const stillAt = (cwd, seen) => async () => {
-  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw new Error(`${cwd} changed while a script waited for its turn. Move your work away, then resume the run`);
+  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw forPerson(new Error(`${cwd} changed while a script waited for its turn. Move your work away, then resume the run`));
 };
 
 // Whether somebody touched one of these files after `time`, in milliseconds.

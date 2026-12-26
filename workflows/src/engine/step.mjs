@@ -70,7 +70,13 @@ export const step = (name, { returns, retry }, body) => {
   const { write, read } = stored(returns);
   return Effect.flatMap(T3.step(name, { returns: Schema.Json, retry }, Effect.flatMap(body, write)), read);
 };
-step.try = (name, { returns, retry }, body) => {
+// An error that waits for a person: it says what they have to do before the body runs again. That takes a paused run.
+export const forPerson = (cause) => Object.assign(cause, { forPerson: true });
+// `asks`: the body can meet such an error, which then pauses the run as in `step`. Every other failure is returned.
+step.try = (name, { returns, retry, asks }, body) => {
+  if (asks) return step(name, { returns: Schema.Struct({ outcome: Schema.Literals(["done", "failed"]), reason: Schema.optional(Schema.String), value: Schema.optional(returns) }), retry },
+    Effect.catch(Effect.map(body, (value) => ({ outcome: "done", value })), (cause) =>
+      cause.forPerson ? Effect.fail(cause) : Effect.succeed({ outcome: "failed", reason: cause.message })));
   const { write, read } = stored(returns);
   const tried = T3.step.try(name, { returns: Schema.Json, retry }, Effect.flatMap(body, write));
   return Effect.flatMap(tried, (ended) =>

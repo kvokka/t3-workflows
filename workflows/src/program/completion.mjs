@@ -1,7 +1,7 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { dirname, join } from "node:path";
 import { checkedGate, ciOfProject } from "../ci/ci.mjs";
-import { finalCI, passedCI } from "../ci/final.mjs";
+import { finalCI, passedCI, readyFor } from "../ci/final.mjs";
 import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
 import { step } from "../engine/step.mjs";
@@ -10,7 +10,6 @@ import { git, Tree } from "../git/tree.mjs";
 import { retirement } from "../planning/changes.mjs";
 import { goalPath, PRD, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { onBranch } from "../runs/ownership.mjs";
 import { checkMap } from "./places.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
@@ -91,17 +90,18 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
   });
 
 // CI of every repository the program changed, at the commits the goal is claimed for. A result the last loop or gate left
-// for the same commit and command counts.
+// for the same commit and command counts. The run has just seen each of them clean there or never worked in it. So a change is
+// of somebody else: it waits for them, and never for the architect, who would take it away.
 export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
   Effect.gen(function* () {
     const stepName = (repo) => repo === PLATFORM ? name : `${name}/${repo}`;
     // The log, or why CI failed with the worktree as it left that.
     const Checked = Schema.Struct({ red: Schema.optional(Schema.Struct({ reason: Schema.String, left: Tree })), log: Schema.String });
-    const check = (repo) => Effect.map(step.try(stepName(repo), { returns: Checked }, Effect.gen(function* () {
+    const check = (repo) => Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, Effect.gen(function* () {
       const head = heads[repo];
       const worktree = setup.places[repo];
       if (repo === PLATFORM) yield* checkMap(input, head, setup);
-      yield* onBranch({ worktree, branch, clean: true, creator: branch }, head);
+      yield* readyFor(run, { worktree, head, creator: branch }, branch);
       const ci = yield* ciOfProject(worktree, head);
       const proof = checkedGate(worktree, branch);
       const checked = Option.getOrNull(yield* proof.get);

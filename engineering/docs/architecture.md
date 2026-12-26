@@ -183,6 +183,13 @@ error, before a script or a session can overwrite it. The person can move the wo
 the run, with a command that sets `accepted/<run>/<state>` in the store to `true`. `acceptanceOf` reads it. It takes `true` alone
 for a yes, and that for this one state.
 
+The last CI of an epic and of a program needs a clean checkout at the accepted commit, also in its next attempt. For this
+reason, its error leaves that command out, and the change has to go. The architect of a program never gets this error, since a
+session could remove the work of a person.
+
+Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
+in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures.
+
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
 it knows every uncommitted path as its own. It doesn't look at ignored files, since a person can have to add one that a
@@ -252,6 +259,17 @@ A task then gets a new issue. The store keeps the address of each issue of a tas
 GitHub for each of them, and so does `check-project`. By the address of an issue, GitHub also gives a pull request, which `resource`
 refuses.
 
+### Credentials of the server
+
+The environment of the T3 server can have tokens, and the programs that a run starts inherit it. A program can print what it
+got. Its words go on to the page of the run, a session, or GitHub. `engine/secrets.mjs` knows a credential by the name of its variable:
+
+| Program | What it gets | What shows of its output |
+| --- | --- | --- |
+| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token |
+| `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
+| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. Every other text goes through `forPeople`, which removes the credentials |
+
 ## Sessions without write access
 
 Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforces this for a session and its helpers:
@@ -265,17 +283,6 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
    with `mv`, so such a copy keeps its files and loses its registration. A copy that this user can't read stays as well, and
    other reviews go on.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
-### Credentials of the server
-
-The environment of the T3 server can have tokens, and the programs that a run starts inherit it. A program can print what it
-got. Its words go on to the page of the run, a session, or GitHub. `engine/secrets.mjs` knows a credential by the name of its variable:
-
-| Program | What it gets | What shows of its output |
-| --- | --- | --- |
-| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token |
-| `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
-| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. Every other text goes through `forPeople`, which removes the credentials |
-
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
 3. Claude Code reads the hook from the settings in the copy. Codex takes hooks from a person alone, so `project/reader.mjs` looks

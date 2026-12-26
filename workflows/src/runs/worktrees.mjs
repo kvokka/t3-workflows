@@ -4,12 +4,12 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { exec, forgetTrace, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { forPerson, tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { git, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
-import { canonical, claim, madeFor, MARK, markOf, onBranch, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { asLeft, canonical, claim, madeFor, MARK, markOf, onBranch, privateDir, stillHere, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 import { acceptanceOf } from "./runs.mjs";
 
 export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
@@ -71,17 +71,17 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   const [file, trace] = ["t3-setup", "t3-setup-script"].map((name) => join(own, name));
   const place = { project: repo, worktree: path, branch };
   const ready = Effect.gen(function* () {
-    const found = yield* onBranch(place, base);
+    const found = yield* asLeft(owner.id, onBranch(place, base));
     const { begun, ended } = yield* traceOf(trace);
     const [kept, made] = yield* tryPromise(() => Promise.all([readFile(file, "utf8").then(JSON.parse, optional), stat(join(own, MARK))]));
     const since = begun ? ended : kept ? undefined : made.mtimeMs;
     const { work = [] } = found;
     const known = work.every((one) => kept?.work?.includes(one)) || (since !== undefined && !(yield* newerPath(path, since)));
     const { yes, command } = yield* acceptanceOf(owner.id, path, found);
-    if (!known && !yes) return yield* Effect.fail(new Error((begun && ended === undefined
+    if (!known && !yes) return yield* Effect.fail(forPerson(new Error((begun && ended === undefined
       ? `A script of the setup in ${path} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else. The next one could overwrite them. `
       : `${path} changed while its setup waited, and the scripts could overwrite that. `) +
-      `Move your work away, then run t3 workflow resume ${owner.id}. If all of it belongs to the run, first run ${command}`));
+      `Move your work away, then run t3 workflow resume ${owner.id}. If all of it belongs to the run, first run ${command}`)));
     yield* tryPromise(async () => {
       await writeFile(`${file}.new`, JSON.stringify(found));
       await rename(`${file}.new`, file);

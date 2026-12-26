@@ -182,7 +182,7 @@ export default workflow(
       const { tell, status, publish, land, end, asking } = reporting(ctx);
       yield* status("gh-status", issue, "In progress");
 
-      const placed = yield* step.try("setup", { returns: Setup }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
+      const placed = yield* step.try("setup", { returns: Setup, asks: true }, setupOf(input.project, branch, input.base, run.id, resumed?.value, issue, source));
       if (placed.outcome === "failed") return yield* end(placed.reason, undefined, publicStep(run.id, "setup", "Setup failed"));
       const setup = (ctx.setup = placed.value);
       const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx));

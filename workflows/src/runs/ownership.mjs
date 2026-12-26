@@ -4,7 +4,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
-import { step, tryPromise } from "../engine/step.mjs";
+import { forPerson, step, tryPromise } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
 import { git, headAt, newerPath, stillAt, tree } from "../git/tree.mjs";
@@ -47,13 +47,13 @@ export const madeFor = (path, creator) => Effect.gen(function* () {
 export const stillHere = ({ worktree, creator }, seen) => async () => {
   const dir = creator && (await read(worktree, ["rev-parse", "--absolute-git-dir"])).replace(/\n$/, "");
   if (creator && (await readFile(join(dir, MARK), "utf8").catch(optional)) !== markOf(worktree, creator))
-    throw new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then resume the run`);
+    throw forPerson(new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then resume the run`));
   await stillAt(worktree, seen)();
 };
 // A person can have put another worktree at the place of one that a workflow made.
 export const verifyMade = (path, creator) => Effect.gen(function* () {
   if (!(yield* madeFor(path, creator)))
-    return yield* Effect.fail(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`));
+    return yield* Effect.fail(forPerson(new Error(`${path} was not created by ${creator}, so nothing in it changes. Put that worktree back and retry. If it is gone, cancel this run, free the path and go on in a new run.`)));
 });
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
@@ -89,15 +89,22 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   return current;
 });
 
+// `effect` finds the checkout as the run `id` left it. Anything else there is of somebody who has to take it away. With
+// `command`, they can also say that it belongs to the run.
+const moveAway = (id, command) => `Move your work away, then run t3 workflow resume ${id}${command ? `. If all of it belongs to the run, first run ${command}` : ""}`;
+export const asLeft = (id, effect) => Effect.mapError(effect, (cause) =>
+  cause.forPerson ? cause : forPerson(new Error(`${cause.message}. ${moveAway(id)}`)));
+
 // The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. `at`: the checkout as
 // the script found it. Its files stay there, and nobody can tell them from what a person made meanwhile. What is newer than
-// its end can belong to somebody else, and so can a commit. Without that end the same goes for every change.
-export const afterScript = (id, place, at, trace) => Effect.gen(function* () {
+// its end can belong to somebody else, and so can a commit. Without that end the same goes for every change. `clean`: the
+// next attempt needs a clean checkout at the same commit, so nobody can leave a change there to the run.
+export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(function* () {
   const { worktree } = place;
   yield* privateDir(worktree); // the script can outlive its worker
-  const found = yield* onBranch(place);
+  const found = yield* asLeft(id, onBranch(place));
   if (isDeepStrictEqual(found, at)) return found;
-  const { yes, command } = yield* acceptanceOf(id, worktree, found);
+  const { yes, command } = clean ? {} : yield* acceptanceOf(id, worktree, found);
   if (yes) return found;
   const { ended } = yield* traceOf(trace);
   const late = ended === undefined ? null : yield* newerPath(worktree, ended);
@@ -106,7 +113,7 @@ export const afterScript = (id, place, at, trace) => Effect.gen(function* () {
   const why = found.head !== at.head ? `Expected ${worktree} at ${at.head} after a script, found ${found.head}`
     : late ? `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer`
     : `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
-  return yield* Effect.fail(new Error(`${why}. Move your work away, then run t3 workflow resume ${id}. If all of it belongs to the run, first run ${command}`));
+  return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
 });
 
 // The same for the checkout `found` that a run takes over from the run `id`, which was cut short. `at`: as that one last knew

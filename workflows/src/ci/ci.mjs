@@ -9,7 +9,7 @@ import { commitOf, optional, STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { afterScript, afterThis, onBranch, stillHere } from "../runs/ownership.mjs";
+import { afterScript, afterThis, asLeft, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -98,7 +98,7 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 // Without `at` it has to be clean at `head`, where the caller names that. `starting` tells the store before the script where
 // its log goes.
 const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
-  if (!at) return { start: yield* onBranch({ ...setup, clean: !!head }, head), starting: () => Effect.void };
+  if (!at) return { start: yield* (head ? asLeft(run, onBranch(setup, head)) : onBranch(setup)), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
   return { start: yield* (begun ? afterScript(run, setup, at, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
 });
@@ -107,6 +107,7 @@ const startOf = (run, name, setup, at, head) => Effect.gen(function* () {
 // loop. `head`: the commit that the last CI of a run is for. The result has the worktree that CI left (`left`).
 export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budgets, prints }) =>
   Effect.gen(function* () {
+    if (head) setup = { ...setup, clean: true };
     const { worktree } = setup;
     const folder = yield* folderOf(logs, `ci-${round}`);
     const { start, starting } = yield* startOf(id, `ci-${round}`, setup, at, head);
