@@ -149,8 +149,8 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     const given = secrets.filter((name) => env[name]);
     // Redirect the whole group so a shell reporting a killed script writes to its log.
     const script = `${trace ? mark(`"$2${BEGUN}"`) : ""}
-      ${log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
-      : given.length ? 'sh -c "$1" >&7 2>&8 5>&- 6>&- 7>&- 8>&-'
+      ${given.length ? `sh -c "$1" "$0" >&7 2>&${log ? 7 : 8} 5>&- 6>&- 7>&- 8>&-`
+      : log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
       : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$3" 5>&- 6>&-'}
       exit "$?"`;
     const slots = log && runFiles("project-ci");
@@ -174,8 +174,10 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     if (log) return { code, timedOut };
     const diagnostic = timedOut ? `Script reached its limit of ${seconds} seconds.` : stderr.trim();
     const streams = await Promise.all(files.map(async (file, i) => {
-      const result = await ending(file, !i && keep?.private).catch((cause) => ({ text: "", error: cause.message }));
-      if (keep) {
+      const gone = given.length && !await timeOf(file);
+      const result = gone ? { text: "", error: `The ${i ? "error output" : "output"} of the script could not be written without its credentials, so it is lost.` }
+        : await ending(file, !i && keep?.private).catch((cause) => ({ text: "", error: cause.message }));
+      if (keep && !gone) {
         const to = join(keep.folder, `${keep.name}.${i ? "log" : "out"}`);
         try {
           if (issue) throw new Error(issue);

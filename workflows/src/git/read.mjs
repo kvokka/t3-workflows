@@ -5,10 +5,11 @@ import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
 
-// The error of Node has all that Git and its hooks and helpers printed.
+// The error of Node has all that Git and its hooks and helpers printed to standard error. Some print the cause to the other stream.
 const execute = promisify(execFile);
 const run = (...command) => execute(...command).catch(({ code, signal, message, stdout = "", stderr = "" }) => {
-  throw Object.assign(new Error(forPeople(message)), { code, signal, stderr: forPeople(stderr.trim() || stdout) });
+  const said = stderr.trim() || stdout.trim().slice(-2000);
+  throw Object.assign(new Error(forPeople(stderr.trim() ? message : `${message.trim()}\n${said}`.trim())), { code, signal, stderr: forPeople(said) });
 });
 const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];

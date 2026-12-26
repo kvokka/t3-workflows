@@ -57,6 +57,15 @@ test("a hook or an alias of Git that prints its environment puts no credential i
   await refused(read(shop, ["-c", `alias.loud=!'${loud}' 1 2>&1 1>/dev/null`, "loud"]));
 });
 
+test("a Git status that fails before a script keeps the cause that Git printed to standard output", async (t) => {
+  const { stillAt } = await import("../../workflows/src/git/tree.mjs");
+  const bin = join(dir, "status");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "the disk is full $NPM_TOKEN"\nexit 1\n', { mode: 0o755 });
+  t.mock.property(process, "env", { ...process.env, PATH: `${bin}:${process.env.PATH}` });
+  await assert.rejects(stillAt(shop, {}, "run")(), /the disk is full \[secret\]$/);
+});
+
 test("a value of less than six characters is no secret, so a text keeps its words", async () => {
   for (const [value, said] of [["disk ", /the disk is full/], ["disk i", /the \[secret\]s full/]]) {
     process.env.CI_KEY = value;

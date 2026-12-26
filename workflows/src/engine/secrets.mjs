@@ -2,6 +2,7 @@
 // and its words reach the run's page, a session or GitHub. Plain Node, for the workflows and for the tools beside them.
 
 import { createWriteStream } from "node:fs";
+import { rename } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 
 // shortcut: a credential is known by the name of its variable; let the settings name more once one goes by another name.
@@ -20,7 +21,7 @@ export const hide = (text, secrets, by = "[secret]") => allForms(secrets).reduce
 export const forPeople = (text, env = process.env) => hide(text, credentialsIn(env)).replace(/\/\/[^/@\s]+@/g, "//");
 
 // Writes what comes from `from` to the file `to` without these secrets. One can lie across two chunks. The text goes byte by
-// byte, as it may have any encoding.
+// byte, as it may have any encoding. The file is there once it is whole.
 export const withhold = async (from, to, secrets) => {
   const forms = allForms(secrets).map((form) => Buffer.from(form).toString("latin1")).sort((a, b) => b.length - a.length);
   const longest = forms[0]?.length ?? 1;
@@ -33,7 +34,8 @@ export const withhold = async (from, to, secrets) => {
       rest = text.slice(end);
     }
     yield Buffer.from(rest, "latin1");
-  }, createWriteStream(to, { mode: 0o600 }));
+  }, createWriteStream(`${to}.new`, { mode: 0o600 }));
+  await rename(`${to}.new`, to);
 };
 
 // What a program printed as JSON. The error of the parser quotes the text, so a person gets the first line as they may read it.
