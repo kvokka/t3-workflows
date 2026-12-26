@@ -11,7 +11,7 @@ import { commands, git, records, refused } from "../support/runtime.mjs";
 const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { ciOf } = await import("../../workflows/src/ci/ci.mjs");
-const { forgetWord, lastWord, leftByChild, noted, takenAway, takenOver } = await import("../../workflows/src/runs/checkouts.mjs");
+const { forgetWord, lastWord, leftByChild, noted, stillAsLeft, takenAway, takenOver } = await import("../../workflows/src/runs/checkouts.mjs");
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { dir, repo, cleanup } = sandbox("checkouts");
 after(cleanup);
@@ -96,6 +96,16 @@ test("what a run saw of the checkout after the one it started counts for the nex
   assert.equal((await take()).dirty, 1);
 });
 
+test("a state that a person gave to the run is its last word from then on", async () => {
+  put("draft");
+  const at = await now();
+  rmSync(join(worktree, "draft"));
+  const same = () => stillAsLeft("epic", place(), at).run();
+  accept(await said(same()));
+  assert.equal((await same()).dirty, 0);
+  assert.deepEqual(await word(), { run: "epic", at: await now() });
+});
+
 test("the word of an unrelated run is none for a child that never began, and the checkout counts as its parent lent it", async () => {
   put("other");
   await noted("stranger", place(), await now()).run();
@@ -148,6 +158,22 @@ test("a recovery misses each file that somebody took out after the last word, an
   assert.deepEqual(await gone(), ["draft"]);
   commands.threads.writer = () => refused("no such thread");
   assert.deepEqual(await gone(), ["draft"], "nobody can tell when it ended");
+});
+
+test("a recovery misses an edit whose file somebody deleted, also where they staged that, and not one that the session deleted itself", async () => {
+  put("f", "edited\n");
+  put("new");
+  await noted("one", place(), await now()).run();
+  rmSync(join(worktree, "f"));
+  git(worktree, "add", "-N", "new");
+  rmSync(join(worktree, "new"));
+  assert.deepEqual((await gone()).sort(), ["f", "new"]);
+  git(worktree, "add", "-A");
+  assert.deepEqual((await gone()).sort(), ["f", "new"]);
+  await noted("one", place(), await now()).run();
+  assert.equal(await gone(), null);
+  git(worktree, "reset", "-q", "--hard");
+  assert.deepEqual(await gone(), ["f"], "the deletion is work as well");
 });
 
 test("a recovery misses staged work that somebody only took out of the index", async () => {

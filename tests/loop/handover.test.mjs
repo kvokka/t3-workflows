@@ -150,6 +150,16 @@ test("what a summary left is the last word on the worktree", async () => {
   assert.deepEqual(await wordOn(s), { run: s.id, at: await tree(s.project).run() });
 });
 
+test("a loop hands on what a person gave to it right before its end", async () => {
+  const s = scene({ ci: "echo made > output; exit 3", input: { ciCycles: 1 } });
+  const before = (go) => (name, ...rest) => name === "end-tree" ? Effect.andThen(Effect.sync(() => { T3.step = s.history.step; rmSync(s.at("output")); }), go(name, ...rest)) : go(name, ...rest);
+  T3.step = Object.assign(before(T3.step), { try: T3.step.try });
+  const { message } = await s.play().then(assert.fail, (cause) => cause);
+  records.set(/Put the files of the run back.* first run t3 workflow store set '(accepted\/[^']+)' true$/.exec(message)[1], true);
+  await assert.rejects(s.play(), /CI limit reached/);
+  assert.deepEqual(await wordOn(s), { run: s.id, at: { ...(await tree(s.project).run()), dirty: 0 } });
+});
+
 test("a loop knows the worktree from its setup on, and says who has it while a script or a session works there", async () => {
   const seen = [];
   const look = (s, name) => seen.push([name, records.get(wordKey(s.project))]);

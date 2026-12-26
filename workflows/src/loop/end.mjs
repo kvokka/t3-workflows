@@ -6,7 +6,7 @@ import { READ_RETRY, step } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { inspectPair, pairText } from "../evidence/comparison.mjs";
 import { Tree } from "../git/tree.mjs";
-import { lastWord, takenOver } from "../runs/checkouts.mjs";
+import { lastWord, noted, takenOver } from "../runs/checkouts.mjs";
 import { asRecorded } from "../runs/ownership.mjs";
 import { resultOf } from "../runs/runs.mjs";
 import { SUMMARY_TIMEOUT } from "../sessions/limits.mjs";
@@ -82,7 +82,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
       const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY },
-        recorded ? asRecorded(run.id, setup, recorded) : behind()) : null;
+        recorded ? Effect.tap(asRecorded(run.id, setup, recorded), (now) => noted(run.id, setup, now)) : behind()) : null;
       const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
       const result = yield* step("result", { returns: LoopResult }, Effect.gen(function* () {
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));

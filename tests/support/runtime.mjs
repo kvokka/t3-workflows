@@ -112,9 +112,11 @@ const checkLock = (file, args) => {
     const command = line.search(/\bgit (?:worktree|switch|fetch)\b/);
     if (command >= 0) commands.push([line.slice(0, command).split(" "), line.slice(command)]);
   }
+  // The shell of a command with a check takes that lock itself, before the check.
+  const [, shared] = /; flock (--shared )?9$/m.exec(file === "sh" ? args[1] : "") ?? [null, null];
   for (const [before, command] of commands.filter((each) => each.length)) {
-    assert.ok(before.includes("flock"), `no lock for ${command.slice(0, 80)}`);
-    assert.ok(READS.test(command) || !before.includes("--shared"), `a shared lock for ${command.slice(0, 80)}`);
+    assert.ok(before.includes("flock") || shared !== null, `no lock for ${command.slice(0, 80)}`);
+    assert.ok(READS.test(command) || !(before.includes("--shared") || shared), `a shared lock for ${command.slice(0, 80)}`);
   }
 };
 // Any other command runs only as a script the test put on PATH, in its temporary folder: never the live `gh` or `t3`.

@@ -26,6 +26,12 @@ const refuse = (message, advice) => { throw forPerson(withAdvice(forPeople(messa
 const AWAY = "Move it away";
 const EMPTIED = "Move it away and leave an empty folder in its place";
 
+// The folders above these paths.
+const foldersOf = (paths) => {
+  const folders = new Set();
+  for (const path of paths) for (let end = path.indexOf("/"); end > 0; end = path.indexOf("/", end + 1)) folders.add(path.slice(0, end));
+  return folders;
+};
 // What has to go before Git can write or delete the file `path`: that one, or the first above it that is no folder.
 const standingAt = async (cwd, path) => {
   const names = path.split("/");
@@ -123,8 +129,7 @@ const stashable = async (cwd, folder, env) => {
   const index = new Set(await indexOf(cwd, env));
   const known = new Set([...index, ...rows.map(({ path }) => path)]);
   // What lies in the way comes first, since no other advice helps before that has gone.
-  const folders = new Set();
-  for (const { path } of rows) for (let end = path.indexOf("/"); end > 0; end = path.indexOf("/", end + 1)) folders.add(path.slice(0, end));
+  const folders = foldersOf(rows.map(({ path }) => path));
   // One without a checkout has its parts in the folder itself, and a stash leaves out the empty ones.
   const has = async (at, ...names) => (await Promise.all(names.map((name) => statsOf(placeOf(cwd, `${at}/${name}`))))).every(Boolean);
   for (const at of folders) if (await has(at, ".git") || await has(at, "HEAD", "objects")) fails(at, "it is a repository of its own", AWAY);
@@ -191,11 +196,12 @@ const hasOwnWork = async (path) => {
 // Before the folder of a clean worktree goes, with all that Git ignores there.
 export const beforeRemoval = async (cwd) => {
   await nothingHidden(cwd, "hS");
-  for (const at of fields(await bytesOf(cwd, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]))) {
-    if (!at.endsWith("/")) continue;
-    for (const path of await repositoriesAt(cwd, at.slice(0, -1)))
-      if (await hasOwnWork(placeOf(cwd, path).toString())) refuse(`${nameOf(path)} in ${cwd} is a repository that can have work of its own`, AWAY);
-  }
+  const ignored = fields(await bytesOf(cwd, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]));
+  const found = [];
+  for (const at of ignored) if (at.endsWith("/")) found.push(...await repositoriesAt(cwd, at.slice(0, -1)));
+  // Git says nothing of a repository in a folder whose files it tracks here as well.
+  for (const at of foldersOf(await indexOf(cwd))) if (await statsOf(placeOf(cwd, `${at}/.git`))) found.push(at);
+  for (const path of found) if (await hasOwnWork(placeOf(cwd, path).toString())) refuse(`${nameOf(path)} in ${cwd} is a repository that can have work of its own`, AWAY);
   // Git removes no worktree with a submodule. The folder of one that nobody has fetched is empty, and Git says of no file in it.
   for (const row of fields(await bytesOf(cwd, ["ls-files", "-z", "--stage"]))) {
     if (!row.startsWith(SUBMODULE)) continue;

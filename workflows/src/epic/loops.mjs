@@ -9,8 +9,8 @@ import { Tree } from "../git/tree.mjs";
 import { Kept, keptKey } from "../loop/continue.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { leftByChild } from "../runs/checkouts.mjs";
-import { asLeft, asLeftOn, onBranch } from "../runs/ownership.mjs";
+import { leftByChild, stillAsLeft } from "../runs/checkouts.mjs";
+import { asLeft, onBranch } from "../runs/ownership.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { launch, LOOP, wavePoll } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
@@ -49,7 +49,7 @@ export const loopsOf = (ctx) => {
         const recorded = last[PLATFORM]?.left;
         const place = treeOf(ctx, PLATFORM);
         // A coder can have left it on another branch, where no loop can go on.
-        const there = recorded ? Effect.flatMap(asLeftOn(run.id, place, recorded), (now) => recovery ? Effect.succeed(now) : onBranch({ ...place, clean: true }, now.head))
+        const there = recorded ? Effect.flatMap(stillAsLeft(run.id, place, recorded), (now) => recovery ? Effect.succeed(now) : onBranch({ ...place, clean: true }, now.head))
           : onBranch({ ...place, clean: true }, heads[PLATFORM] ?? planned);
         const changed = yield* step.try(`laws-${tag}`, { returns: S.Boolean, retry: READ_RETRY, asks: true },
           Effect.flatMap(recorded?.dirty ? there : asLeft(run.id, there), ({ head }) =>

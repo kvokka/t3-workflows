@@ -1,7 +1,7 @@
 // What `/t3 resume` finds on an issue: the runs there that cannot go on by themselves, and the
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
-import { exec, quoted } from "../engine/exec.mjs";
+import { exec } from "../engine/exec.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { STATUS } from "../git/read.mjs";
 import { git, tree } from "../git/tree.mjs";
@@ -9,7 +9,7 @@ import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { forgetWord, stashName, uncommittedBy } from "../runs/checkouts.mjs";
+import { forgetWord, uncommittedBy } from "../runs/checkouts.mjs";
 import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
@@ -108,7 +108,7 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
           yield* shelve(cwd, current);
           yield* forgetWord(cwd, branch);
         } else if (current.dirty) return yield* Effect.fail(new Error(
-          `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward, or run git -C ${quoted(cwd)} stash push --include-untracked --message ${quoted(stashName(branch))}, then resume.\n` +
+          `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward, or move it away if the new epic can go on without it, then resume.\n` +
           (yield* git(cwd, ...STATUS, "--porcelain")),
         ));
       }

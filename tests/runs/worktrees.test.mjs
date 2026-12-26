@@ -307,8 +307,50 @@ test("the worktree of an epic stays while a repository that Git ignores there ha
     rmSync(outside, { recursive: true, force: true });
   }
   git(path, "clone", "-q", project, nested);
-  await remove();
+  // Git keeps such a one out of its status, since it tracks the files of the folder here as well.
+  mkdirSync(join(path, "src"));
+  writeFileSync(join(path, "src/app"), "work");
+  git(path, "add", "src");
+  git(path, "commit", "-qm", "feat: app");
+  const later = () => removeWorktree({ path: project, worktree: path, head: git(path, "rev-parse", "HEAD") }, branch, "test").run();
+  git(join(path, "src"), "init", "-q");
+  git(join(path, "src"), "add", ".");
+  git(join(path, "src"), "commit", "-qm", "docs: mine");
+  assert.equal(git(path, "status", "--porcelain"), "");
+  await assert.rejects(later(), /^Error: src in \S+ is a repository that can have work of its own$/);
+  rmSync(join(path, "src/.git"), { recursive: true });
+  await later();
   assert.equal(existsSync(path), false);
+});
+
+// A fetch in any worktree holds that lock.
+for (const [what, act] of [
+  ["another worktree at its place", ({ project, path }) => {
+    git(project, "worktree", "move", path, `${path}-kept`);
+    git(project, "worktree", "add", "-q", "-b", "personal", path);
+  }],
+  ["another branch", ({ path }) => git(path, "switch", "-qc", "personal")],
+  ["a repository of its own", ({ path }) => { git(path, "init", "-q", "built"); git(join(path, "built"), "commit", "-q", "--allow-empty", "-m", "docs: mine"); }],
+]) test(`a worktree that gets ${what} while its removal waits for a lock stays`, async () => {
+  const { project, kept, epic } = scene(`waiting-${what.split(" ").at(-1)}`);
+  const branch = "epic/test";
+  const path = kept(branch);
+  await setUp(epic, path);
+  writeFileSync(git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "built/\nmine\n");
+  const head = git(path, "rev-parse", "HEAD");
+  let acted = false;
+  const removed = () => {
+    const over = removeWorktree({ path: project, worktree: path, head }, branch, "test").run();
+    commands.on = (file, args) => {
+      if (acted || file !== "sh" || !args.includes("remove")) return;
+      acted = true;
+      setTimeout(50).then(() => { act({ project, path }); writeFileSync(join(path, "mine"), "personal"); });
+    };
+    return over;
+  };
+  await assert.rejects(waitsFor(project, removed, "the removal", { changes: true }).finally(() => { commands.on = null; }), /Another worktree took the place|changed while a script waited|can have work of its own/);
+  assert.ok(acted);
+  assert.equal(readFileSync(join(path, "mine"), "utf8"), "personal");
 });
 
 test("the worktree of an epic stays while the folder of a submodule that nobody fetched has a file", async () => {

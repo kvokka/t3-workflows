@@ -264,7 +264,8 @@ script needs.
 ### Work that Git would delete
 
 Git deletes a file it ignores, or a whole folder, without a word where it has to write a tracked file. `git/obstacles.mjs` looks for
-such a place. `gitAfter` runs that check once the command has the lock of the checkout, right before it. The error gives the
+such a place. `gitAfter` runs that check once the command has the lock of the checkout, right before it. With the
+[lock of the registrations](#worktrees-of-one-repository) the check comes after that one too. The error gives the
 path and the work for a person, and the run pauses until then.
 
 | Before | What waits for a person |
@@ -272,7 +273,7 @@ path and the work for a person, and the run pauses until then.
 | `git stash push` of uncommitted work (`shelve` in `program/places.mjs`) | Whatever Git ignores in the place of a tracked file or folder. Also what the stash doesn't take or can't bring back, see below |
 | `git switch` and a fast-forward | Whatever Git has no copy of where they write. They refuse a file themselves, but not what lies in the folder of a submodule that becomes a file. With `submodule.recurse`, they also write over what a submodule ignores |
 | `git merge` of a new plan into the branch of a milestone (`program/build.mjs`) | The same, by the tree that `git merge-tree` gives. A real merge doesn't keep to `--no-overwrite-ignore` |
-| `git worktree remove` after an epic (`runs/worktrees.mjs`) | Another repository, unless branches of its remotes contain each commit and it has nothing else of its own. Anybody can create a tag, so tags don't count. Also files in the folder of a submodule that nobody has fetched. The worktree then stays, and the report names it. All other files that Git ignores go |
+| `git worktree remove` after an epic (`runs/worktrees.mjs`) | Another repository, unless branches of its remotes contain each commit and it has nothing else of its own. It can lie in a folder that Git ignores or whose files it tracks. Anybody can create a tag, so tags don't count. Also files in the folder of a submodule that nobody has fetched. The worktree then stays, and the report names it. All other files that Git ignores go |
 
 A stash can't bring back these:
 

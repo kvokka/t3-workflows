@@ -62,6 +62,8 @@ export const takenOver = (self, place, word, { anyBranch } = {}) => Effect.gen(f
   yield* noted(self, place, found);
   return found;
 });
+// The same where the run knows the state `at` itself. Somebody can have said that another one belongs to the run.
+export const stillAsLeft = (self, place, at) => Effect.tap(asLeftOn(self, place, at), (now) => noted(self, place, now));
 // The same after the run `child`, which `self` started and waited for. `before`: the checkout as that one got it, for a child that never
 // began to work.
 export const leftByChild = (self, child, place, before) => Effect.gen(function* () {

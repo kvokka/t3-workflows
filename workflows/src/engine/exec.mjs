@@ -70,12 +70,15 @@ const mark = (path) => `(: >${path}) 2>/dev/null`;
 // killed, and that is no word of timeout.
 // `asked`: called with the shell once it has them all. The command begins when the shell reads a line, and not without this
 // process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it. `before`
-// and `behind`: lines that it runs around the command, the second one also after this process has gone.
-const writer = (lock, seconds, script, args, options, { slots, asked, ended, before = "", behind = "" } = {}) => execute("sh", [
+// and `behind`: lines that it runs around the command, the second one also after this process has gone. `shared`: another folder that the shell
+// locks after the checkout, `path`, for a command that `reads` alone or for one that changes something.
+const writer = (lock, seconds, script, args, options, { slots, asked, ended, shared, before = "", behind = "" } = {}) => execute("sh", [
   "-c", `set -e
     ${ended ? "ended=$1; shift" : ""}
+    ${shared ? "shared=$1; shift" : ""}
     exec 3<"$0"
     flock 3
+    ${shared ? `exec 9<"$shared"; flock ${shared.reads ? "--shared " : ""}9` : ""}
     ${slots ? takeSlot : ""}
     ${asked ? "echo ready; read -r go || exit 1" : ""}
     ${before}
@@ -86,10 +89,10 @@ const writer = (lock, seconds, script, args, options, { slots, asked, ended, bef
     ${behind}
     printf '%s' "$diagnostic" >&6
     exit "$status"`,
-  lock, ...(ended ? [ended] : []), ...(slots ? [slots] : []), String(seconds), "sh", "-c",
+  lock, ...(ended ? [ended] : []), ...(shared ? [shared.path] : []), ...(slots ? [slots] : []), String(seconds), "sh", "-c",
   // A script that exits on TERM can leave descendants ignoring it. Finish the group
   // before timeout exits and disarms its kill-after timer.
-  `exec 3<&- 4>&-
+  `exec 3<&- 4>&- 9<&-
    trap 'test "$PPID" -gt 1 && kill -KILL "-$PPID"' TERM
    ${script}`, ...args,
 ], options, asked && ((shell) => shell.stdout?.once("data", () => asked(shell.stdin))));
@@ -98,12 +101,13 @@ const writer = (lock, seconds, script, args, options, { slots, asked, ended, bef
 // does a wait for a lock. A shell runs a checkout under such a lock.
 export const execSeconds = (file, args) => ["gh", "flock", "sh"].includes(file) || (file === "git" &&
   ["clone", "fetch", "push", "ls-remote", "worktree", "checkout", "switch", "commit", "merge"].includes(args[0])) ? 600 : 60;
-// `check()`: as `runScript` takes it. What it threw comes back as `refusal`, and the command never began then.
-export const exec = (file, args, cwd, env, lock, { encoding, check } = {}) => Effect.promise(async () => {
+// `check()`: as `runScript` takes it. What it threw comes back as `refusal`, and the command never began then. `shared`: as `writer` takes it, for
+// a command whose `check` has to come after that lock too.
+export const exec = (file, args, cwd, env, lock, { encoding, check, shared } = {}) => Effect.promise(async () => {
   const writes = check || (file === "git" && (["add", "commit", "merge", "rm", "switch"].includes(args[0]) || (args[0] === "stash" && args[1] === "push")));
   const seconds = execSeconds(file, args);
   const turn = check && turnOf(check);
-  const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env }, turn)
+  const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env }, { ...turn, shared })
     : execute(file, args, { cwd, env, ...(encoding && { encoding }), timeout: seconds * 1000 });
   const ended = await command;
   if (turn?.refusal) return { code: 1, out: "", stdout: "", stderr: "", refusal: turn.refusal };

@@ -362,6 +362,31 @@ test("a side of a seam that left another branch waits for a person, and goes on 
   await assert.rejects(play(), /the consumer began/);
 });
 
+test("the repair of a side of a seam that the epic asked for counts as its own, also when the owner stops it later", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { platform, api } = stage(t);
+  const history = replay();
+  T3.agent = history.agent((name) => {
+    if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
+    if (name === "plan-1") return { outcome: "done", value: {
+      ...plan, repos: [...plan.repos, { repo: "platform", task: "use", done: "used" }],
+      seams: [{ provider: "api", consumers: ["platform"], need: "price", afterPrevious: false }],
+    } };
+    if (name.startsWith("seam-1-platform/use")) return { outcome: "failed", reason: "the agent could not be started: no seat" };
+    writeFileSync(join(api, "api.ts"), "export const price = 1;\n");
+    return { outcome: "done", value: { contracts: [{ seam: 1, summary: "price", files: ["api.ts"], checks: [] }] } };
+  });
+  T3.ask = () => Effect.succeed({ value: { choice: "stop" } });
+  const play = () => history.run(epic.body({ project: platform, worktrees: { platform, api }, task: "Build", planReviewers: [] }, { id: "repair" }));
+  await assert.rejects(play(), /The session seam-1-api\/serve left \S+api with 1 uncommitted paths\..*Leave it clean on epic\/repair, with that work committed there or taken out, then resume the run/);
+  git(api, "add", ".");
+  git(api, "commit", "-qm", "feat: price");
+  await assert.rejects(play(), /the owner ended the run/);
+  const { disposition, repos } = records.get("run-results/repair");
+  assert.deepEqual([disposition, repos.find(({ repo }) => repo === "api").head], ["stopped", git(api, "rev-parse", "HEAD")]);
+});
+
 test("an epic waits for a person who renamed the branch of a member that its program lent", async (t) => {
   const { platform, api } = stage(t);
   const { configOf } = await import("../../workflows/src/epic/config.mjs");

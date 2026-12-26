@@ -4,6 +4,7 @@ import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
+import { noted } from "../runs/checkouts.mjs";
 import { ancestor, asRecorded, onBranch } from "../runs/ownership.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { attempt, commitsOf, takeOver } from "../sessions/brief.mjs";
@@ -149,7 +150,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
       }));
       if (!problem) return head;
       return yield* step(`${name}/mended`, { returns: Schema.String, retry: READ_RETRY }, Effect.mapError(
-        Effect.map(onBranch({ ...place, base, clean: true }), (at) => at.head),
+        Effect.map(Effect.tap(onBranch({ ...place, base, clean: true }), (at) => noted(run.id, place, at)), (at) => at.head),
         (cause) => withAdvice(`The session ${name} left ${place.worktree} ${problem}. ${cause.message}`, `Leave it clean on ${branch}, with that work committed there or taken out`)));
     });
     const review = (s) => {

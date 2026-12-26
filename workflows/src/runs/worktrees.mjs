@@ -49,7 +49,7 @@ export const switchTo = (path, branch, from, creator) => Effect.gen(function* ()
       ${locked({ reads: true })} "$3" git switch --no-overwrite-ignore "$1"
       rmdir "$pending"
     fi
-  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path, { check: () => beforeMove(path, `refs/heads/${branch}`) });
+  `, "checkout", branch, from, common, creator ? markOf(path, creator) : ""], path, undefined, path, { check: () => beforeMove(path, `refs/heads/${branch}`), shared: { path: common, reads: true } });
   if (result.refusal) return yield* Effect.fail(result.refusal);
   if (result.code) return yield* Effect.fail(new Error(`git switch ${branch} in ${path} exited ${result.code}: ${result.out.trim()}`));
   return yield* onBranch({ worktree: path, branch, clean: true });
@@ -174,7 +174,8 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
   Effect.gen(function* () {
     yield* claim(worktree, { id });
     yield* verifyTree(path, worktree);
-    const owned = yield* madeFor(worktree, creatorOf(branch, { id }));
+    const creator = creatorOf(branch, { id });
+    const owned = yield* madeFor(worktree, creator);
     const current = yield* tree(worktree);
     if (!owned || current.branch !== branch)
       return yield* Effect.fail(new Error(`Cannot confirm ownership of ${worktree} on ${branch}`));
@@ -182,5 +183,10 @@ export const removeWorktree = ({ path, worktree, head }, branch, id) =>
       return yield* Effect.fail(new Error(`${worktree} changed since publication of ${head}`));
     // Nothing in a clean worktree needs that word any more.
     yield* forgetWord(worktree, branch);
-    return yield* gitRegistering({ check: () => beforeRemoval(worktree) }, worktree, path, "worktree", "remove", worktree);
+    // The wait for the locks can take long, and somebody can have changed the worktree or put another one there.
+    const check = async () => {
+      await stillHere({ worktree, creator }, current, id)();
+      await beforeRemoval(worktree);
+    };
+    return yield* gitRegistering({ check }, worktree, path, "worktree", "remove", worktree);
   });
