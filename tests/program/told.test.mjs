@@ -210,12 +210,13 @@ test("a checkout of the program that is away stops the setup until it is back, a
   assert.equal((await s.prepare(await s.goesOn())).worktree, tree);
   const fresh = await s.goesOn();
   renameSync(tree, tree + ".away");
-  await assert.rejects(s.prepare(fresh), /program-aaaa.*git worktree repair/);
+  await assert.rejects(s.prepare(fresh), /Missing worktree \S+program-aaaa\. Put it back there\. If it is gone for good, run git -C/);
   renameSync(tree + ".away", tree);
   const relocated = join(s.dir, "o", "relocated");
   git(s.project, "worktree", "move", tree, relocated);
+  await assert.rejects(s.prepare(fresh), /relocated has program\/aaaa, and the run works on it in \S+program-aaaa\. Move that worktree there/);
   renameSync(relocated, relocated + ".away");
-  await assert.rejects(s.prepare(fresh), /relocated.*git worktree repair/);
+  await assert.rejects(s.prepare(fresh), /Missing worktree \S+relocated\. Put it back there/);
   renameSync(relocated + ".away", relocated);
   git(s.project, "worktree", "remove", relocated);
   assert.equal((await s.prepare(fresh)).worktree, tree);

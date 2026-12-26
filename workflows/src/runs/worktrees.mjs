@@ -2,7 +2,7 @@
 // project's scripts, and removed only when they are the run's own.
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { exec, forgetTrace, runScript, traceOf } from "../engine/exec.mjs";
+import { exec, forgetTrace, quoted, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
@@ -120,7 +120,10 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     const listed = registered.find((entry) => entry.path === path);
     if (place !== undefined && !listed) return null;
     const occupied = listed ?? registered.find((entry) => entry.branch === branch);
-    if (occupied) yield* verifyTree(repo, occupied.path);
+    if (occupied) yield* asLeft(owner.id, Effect.mapError(verifyTree(repo, occupied.path), (cause) => cause.missing
+      ? Object.assign(cause, { lost: `${cause.lost}. If it is gone for good, run git -C ${quoted(repo)} worktree remove --force --force ${quoted(occupied.path)}` }) : cause));
+    if (place === undefined && occupied && !listed) return yield* Effect.fail(forPerson(new Error(`${occupied.path} has ${branch}, and the run works on it in ${path}. ` +
+      `Move that worktree there or switch it to another branch, then run t3 workflow resume ${owner.id}`)));
     yield* claim(path, owner);
     if (place && owner.parent) {
       if (!owner.lender) return yield* Effect.fail(new Error(`The run ${owner.parent} did not say who made ${path}`));

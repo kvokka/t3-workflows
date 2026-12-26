@@ -234,14 +234,18 @@ test("a loop pauses where somebody changed a file that it reads right after its 
     git(project, "clean", "-qfd");
     git(project, "restore", ".");
   }
+  records.clear();
+  const h = replay();
+  beforeStep("budgets", () => renameSync(project, `${project}.away`));
+  await assert.rejects(h.run(loop.body({ project, task: "Work" }, { id: "away" })), /Missing worktree .*\. Put it back there, then run t3 workflow resume away$/);
 });
 
-test("a loop pauses at its setup where the worktree that its parent lent is gone or belongs to another repository", async (t) => {
+test("a loop pauses at its setup where the worktree that its parent lent is gone or belongs to another repository, and later where it goes", async (t) => {
   const { step } = T3;
   t.after(() => { T3.step = step; });
   const { keepSettings } = await import("../support/records.mjs");
   const { provenTo } = await import("../support/repos.mjs");
-  const { replay } = await import("../support/runtime.mjs");
+  const { beforeStep, replay } = await import("../support/runtime.mjs");
   const h = replay();
   keepSettings("program");
   const worktree = join(tmp, `lent-${made}`);
@@ -253,16 +257,32 @@ test("a loop pauses at its setup where the worktree that its parent lent is gone
   const play = () => h.run(loop.body({ project, worktree, parent, task: "Work" }, { id: "child" }));
   const paused = async (why) => {
     await assert.rejects(play(), why);
-    await assert.rejects(play(), /Put the worktree of the run program back, then run t3 workflow resume child$/);
+    await assert.rejects(play(), /, then run t3 workflow resume child$/);
     assert.deepEqual([h.journal.has("setup"), records.has("run-results/child")], [false, false]);
   };
   renameSync(worktree, `${worktree}.away`);
-  await paused(/ENOENT/);
+  await paused(/Missing worktree \S+\. Put it back there, then run/);
   git(tmp, "clone", "-q", project, worktree);
   await paused(/is not a worktree of/);
   rmSync(worktree, { recursive: true });
   renameSync(`${worktree}.away`, worktree);
   provenTo(worktree, parent.lender);
+  // An error of Git is none of the person who has the worktree.
+  const { GIT_CONFIG_GLOBAL } = process.env;
+  t.after(() => { process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL; });
+  process.env.GIT_CONFIG_GLOBAL = join(tmp, "bad-config");
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[");
+  const { placeOf } = await import("../../workflows/src/loop/setup.mjs");
+  await assert.rejects(placeOf({ project, worktree, parent }, null, "child").run(), (cause) => /bad config/.test(cause.message) && !cause.forPerson);
+  process.env.GIT_CONFIG_GLOBAL = GIT_CONFIG_GLOBAL;
+  // They can also move it away right behind the setup.
+  beforeStep("ci-command", () => {
+    T3.step = step;
+    renameSync(worktree, `${worktree}.away`);
+  });
+  await assert.rejects(play(), /Missing worktree .*, then run t3 workflow resume child$/);
+  assert.equal(h.journal.has("ci-command"), false);
+  renameSync(`${worktree}.away`, worktree);
   code = () => ({});
   assert.equal((await play()).disposition, "passed");
 });

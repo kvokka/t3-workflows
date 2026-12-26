@@ -1,7 +1,7 @@
 // The comments on a program's issue: whose text reaches the architect, the reviewers of a plan and the completion
 // review. Also that a direction reaches a planning turn before the goal can pass or GitHub gets a receipt for it.
 import assert from "node:assert/strict";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -21,9 +21,11 @@ const head = "a".repeat(40);
 const url = "https://github.com/o/product", issue = url + "/issues/1";
 // The checkout is played: a clean tree of the program's branch, made by the program, that holds the report.
 writeFileSync(join(dir, "t3-workflow"), `program/p\n${project}`);
+mkdirSync(project, { recursive: true });
 commands.on = (file, args) => {
   if (file === "flock" && args.includes("--absolute-git-dir")) return dir;
   if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args) || args[0] === "workflow", file);
+  if (args[0] === "remote") return `${url}.git`;
   if (args.includes("status")) return `# branch.oid ${head}\0# branch.head program/p\0`;
   if (args[0] === "rev-parse") return args.includes("--git-path") ? `${head}\n${dir}\n${dir}\nHEAD` : head;
   if (args[0] === "cat-file") return "Report";

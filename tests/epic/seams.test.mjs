@@ -473,11 +473,11 @@ for (const when of ["plan-head-1", "laws-build"]) test(`a change that somebody m
   assert.equal(records.has("run-results/late"), false);
 });
 
-test("a change that spoils the laws of an epic right before it reads them pauses it", async (t) => {
+for (const [read, repo] of [["laws", "platform"], ["laws-web", "web"]]) test(`a change that spoils the laws of ${repo} right before an epic reads them pauses it`, async (t) => {
   const p = stage(t, "spoiled", { seams: [], jobs: ["web"] });
   t.after(() => { commands.on = null; });
-  beforeStep("laws", () => {
-    writeFileSync(join(p.paths.platform, ".engineering-principles.toml"), "[");
+  beforeStep(read, () => {
+    writeFileSync(join(p.paths[repo], ".engineering-principles.toml"), "[");
     commands.on = (file) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : file === "python3" ? refused("invalid laws") : undefined;
   });
   await assert.rejects(p.run(), /Expected a clean epic\/spoiled in .*\. Move your work away, then run t3 workflow resume spoiled$/);
@@ -491,6 +491,6 @@ test("a document that the architect of an epic left uncommitted goes back to tha
     if (name === "plan-2") sweep(p.paths.platform);
   } });
   await p.run();
-  assert.match(p.brief("plan-2"), /Planning left 1 uncommitted paths in \S+platform\. Commit what belongs to the plan/);
+  assert.match(p.brief("plan-2"), /Your last session left 1 uncommitted paths in \S+platform, .*Commit what belongs to the plan/);
   assert.deepEqual([...p.loops.keys()], ["web"]);
 });

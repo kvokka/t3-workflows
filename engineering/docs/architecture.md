@@ -178,13 +178,6 @@ A newer change belongs to somebody else. Functions in `git/tree.mjs` look for on
 The end of the machine also stops that shell, and the file doesn't appear. Every change since the start of the script can then
 belong to somebody else.
 
-The architect of a program also reads the worktrees of the other repositories. Its step keeps their branches and commits as
-`beside`. What the architect changed there goes back to it, and a later commit waits for the person who made it. An uncommitted file
-of the architect in its own worktree goes back to it too.
-
-The setup of a program can pause after it has made the branches. It keeps the first commit of each in `setup/<run>/began`. A
-later attempt compares them, since a commit by a person would otherwise become the start of the program.
-
 This can blame the wrong change, such as a file beside a deleted one. On doubt, the run pauses with the change in its
 error, before a script or a session can overwrite it. The person can move the work away. They can also say that it belongs to
 the run, with a command that sets `accepted/<run>/<state>` in the store to `true`. `acceptanceOf` reads it. It takes `true` alone
@@ -192,13 +185,23 @@ for a yes, and that for this one state.
 
 The last CI of an epic and of a program needs a clean checkout at the accepted commit, also in its next attempt. For this
 reason, its error leaves that command out, and the change has to go. The architect of a program never gets this error, since a
-session could remove the work of a person. What the CI itself left in a repository counts as a failure of that CI, also in the
-next attempt, as long as nobody has touched those files.
+session could remove the work of a person. It gets what CI itself left in a repository, with the failure of that CI.
+
+The architect of a program also reads the worktrees of the other repositories. The run keeps the state of each as `beside` and
+compares it before and after each session, like the worktree of the architect. What the architect changed or left uncommitted
+goes back to it. Whatever came later waits for the person who made it.
+
+The setup of a program can pause after it has made the branches. It keeps the first commit of each in `setup/<run>/began`. A
+later attempt compares them, since a commit by a person would otherwise become the start of the program.
+
+`onBranch` finds a file of a person by its content. It accepts a state with fewer uncommitted paths than the run left, since
+nobody has to move anything away there. After an edit of a file that a session left, the person has no way but to take it away.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't
-see such a failure, so `step.try` makes the second attempt of a read itself. `asLeft`
-in `runs/ownership.mjs` marks another state than the one the run left. An error of Git remains an ordinary failure.
+see such a failure, so `step.try` makes the second attempt of a read itself. `asLeft` in `runs/ownership.mjs` marks another
+state than the one the run left (`other`), and a worktree that somebody moved, deleted, or replaced (`lost`). An error of Git
+remains an ordinary failure.
 
 Steps also read files of a checkout, such as the CI command, the budgets, and the pages of the plugin. Somebody can change one
 of them right before that. For this reason, `unlessMoved` looks at the checkout after a failure. If it finds another state than
@@ -296,7 +299,7 @@ got. Its words go on to the page of the run, a session, or GitHub. `engine/secre
 
 | Program | What it gets | What shows of its output |
 | --- | --- | --- |
-| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token. What it prints goes into files without a name, which leave the disk with the last process that has them open. The shell of the script writes the clean text, also after the end of the server |
+| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token. What it prints goes into files without a name, which leave the disk with the last process that has them open. The shell of the script writes the clean text, also after the end of the server. If that fails, the run reports the loss of the text |
 | `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
 | Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. What goes on to a person or a session passes `forPeople`, which removes the credentials |
 

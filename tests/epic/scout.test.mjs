@@ -68,7 +68,8 @@ test("laws that a member's sessions cannot get end the epic before its first ses
     T3.agent = fakeAgent((name) => assert.fail(`unexpected session ${name}`));
     await assert.rejects(epic.body({ project: paths.platform, task: "build" }, { id }).run(),
       ({ message }) => message.includes("refuses a session with the preset utility in ") && message.includes(`/${last}`) && message.endsWith(": unknown key platfrom"));
-    assert.deepEqual(asked, ["platform", ...members].flatMap((name) => ["coder", "utility"].map((preset) => [name, preset])));
+    // A read that failed is repeated once.
+    assert.deepEqual(asked, ["platform", ...members, last].flatMap((name) => ["coder", "utility"].map((preset) => [name, preset])));
     // Before the architect's selection a member has no worktree, and the passing copy is gone.
     if (members.length > 4) assert.equal(git(paths[last], "worktree", "list").split("\n").length, 1);
   }

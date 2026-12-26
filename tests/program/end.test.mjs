@@ -2,7 +2,8 @@
 // cannot go on. The accepted commit is on origin before the last report, and nothing after it is pushed: the scenarios
 // move the local branch at that boundary.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
@@ -366,6 +367,8 @@ for (const [what, change, undo, asks] of [
   ["switches the branch", (place) => git(place, "switch", "-qc", "personal"), (place) => git(place, "switch", "-q", branch), /^Unexpected branch personal in .*\. Switch back,/],
   ["puts another worktree there", (place, { project }) => (git(project, "worktree", "remove", place), git(project, "worktree", "add", "-q", place, branch)),
     (place, { project }) => git(project, "worktree", "remove", place), /was not created by program\/abcd1234\. Put that worktree back/],
+  ["moves the worktree away", (place) => renameSync(place, `${place}.away`), (place) => renameSync(`${place}.away`, place), /^Missing worktree \S+\. Put it back there\./],
+  ["deletes the worktree", (place) => rmSync(place, { recursive: true }), (_place, _p, said) => execFileSync("sh", ["-c", /for good, run (git .*'), then run t3 workflow resume abcd1234$/.exec(said)[1]], { stdio: "pipe" }), /^Missing worktree/],
 ]) test(`a program that paused in its setup and finds that somebody ${what} asks them, and goes on from its first commit`, async () => {
   const p = product();
   writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
@@ -376,13 +379,12 @@ for (const [what, change, undo, asks] of [
   assert.match(await tried(p), /^Uncommitted changes/);
   rmSync(join(placeOf(p), "generated"));
   change(placeOf(p), p);
-  for (let i = 0; i < 2; i++) {
-    const said = await tried(p);
-    assert.match(said, asks);
-    assert.match(said, /then run t3 workflow resume abcd1234/i);
-  }
+  const said = await tried(p);
+  assert.match(said, asks);
+  assert.match(said, /then run t3 workflow resume abcd1234/i);
+  assert.equal(await tried(p), said);
   assert.ok(!p.history.journal.has("setup"));
-  undo(placeOf(p), p);
+  undo(placeOf(p), p, said);
   assert.match(await tried(p), /limit of milestones/);
   assert.doesNotMatch(git(p.origin, "log", "--format=%s", branch), /personal/);
   await program.onEnd(p.input, { id: run.id, outcome: "completed" }).run();
@@ -418,4 +420,26 @@ test("a commit that spoils the laws of the program right behind its setup waits 
   });
   assert.match(await tried(p), /^Expected a clean program\/abcd1234 in \S+ at \w+, found .*Move your work away, then run t3 workflow resume abcd1234$/);
   assert.ok(!p.history.journal.has("laws"));
+});
+
+test("a person who moves an overwritten roadmap away lets the program go on, and the architect hears of its loss", async (t) => {
+  const p = product();
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const roadmap = join(placeOf(p), "ROADMAP.md");
+  const briefs = [];
+  T3.agent = p.history.agent((name, { brief }) => {
+    briefs.push([name, brief]);
+    if (name === "milestone-1") writeFileSync(roadmap, "draft");
+    return { outcome: "done", value: { done: false, title: "Export", task: "Export", note: "" } };
+  });
+  beforeStep("plan-files-1", () => {
+    T3.step = step;
+    writeFileSync(roadmap, "mine");
+  });
+  assert.match(await tried(p), /Move your work away, then run t3 workflow resume abcd1234$/);
+  renameSync(roadmap, join(dir, "saved"));
+  assert.match(await tried(p), /limit of milestones/);
+  assert.equal(readFileSync(join(dir, "saved"), "utf8"), "mine");
+  assert.match(briefs.find(([name]) => name === "milestone-2")[1], /Your last session left 1 uncommitted paths in \S+, and 0 of them are there now/);
 });

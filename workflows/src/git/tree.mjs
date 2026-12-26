@@ -98,27 +98,30 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
   return found === undefined ? null : textOf(found);
 });
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
-// it. A commit tells nothing of this, since a branch can move to an old one and a commit can name any date. A move of HEAD
-// writes its own file or that of the branch. The files that a repository shares, of packed branches or of all, change for
-// other reasons too. If one of these is newer, Git's log of HEAD decides, whose dates have to be in order.
+// it. `switched`: whether another branch can have been checked out since. A commit tells nothing of this, since a branch can
+// move to an old one and a commit can name any date. A move of HEAD writes its own file or that of the branch. The files that a
+// repository shares, of packed branches or of all, change for other reasons too. If one of these is newer, Git's log of HEAD
+// decides, whose dates have to be in order.
 export const headAt = (cwd, time) => Effect.gen(function* () {
   const [now, pointer, shared, branch] = (yield* git(cwd, "rev-parse", "HEAD", "--git-path", "HEAD", "--git-common-dir", "--symbolic-full-name", "HEAD")).split("\n");
   const at = (...path) => statsOf(resolve(cwd, ...path));
-  const [own, others] = yield* tryPromise(async () => {
+  const [own, others, switched] = yield* tryPromise(async () => {
     const tables = await Promise.all([dirname(pointer), shared].map((folder) => at(folder, "reftable/tables.list")));
-    if (tables[1]) return [[], tables];
-    if (branch === "HEAD") return [[await at(pointer)], []]; // as in the middle of a rebase
+    if (tables[1]) return [[], tables, true];
+    const file = await at(pointer);
+    const switched = newer([file], time);
+    if (branch === "HEAD") return [[file], [], switched]; // as in the middle of a rebase
     const loose = await at(shared, branch);
-    return [[await at(pointer), loose], loose ? [] : [await at(shared, "packed-refs")]];
+    return [[file, loose], loose ? [] : [await at(shared, "packed-refs")], switched];
   });
   const written = newer(own, time);
-  if (!written && others.every(Boolean) && !newer(others, time)) return { head: now, now };
+  if (!written && others.every(Boolean) && !newer(others, time)) return { head: now, now, switched };
   const log = (yield* git(cwd, "reflog", "show", "--no-show-signature", "--date=unix", "--format=%H %gd", "HEAD", "--")).split("\n")
     .map((row) => /^(\w+) .*@\{(\d+)\}$/.exec(row)).filter(Boolean).map(([, commit, seconds]) => ({ commit, at: seconds * 1000 + 999 })); // whole seconds
   const then = log.findIndex(({ at }) => at <= time);
   const inOrder = log.slice(0, then + 2).every(({ at }, i, all) => !i || at <= all[i - 1].at);
   // A file of its own was written, so the log has to say by what.
-  return then >= 0 && inOrder && log[0].commit === now && (then > 0 || !written) ? { head: log[then].commit, now } : { now };
+  return then >= 0 && inOrder && log[0].commit === now && (then > 0 || !written) ? { head: log[then].commit, now, switched } : { now, switched };
 });
 
 // Give a command its own checkout of a pinned commit. No branch or worktree registration

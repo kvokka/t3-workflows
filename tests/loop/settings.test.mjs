@@ -1,13 +1,13 @@
 // What a loop settles before its first session: the settings of the person who runs it, and whether Engineering
 // Principles would take its sessions.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseKey } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
-import { commands, git, records, refused, replay } from "../support/runtime.mjs";
+import { beforeStep, commands, git, records, refused, replay } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("loop-settings");
 after(cleanup);
@@ -221,4 +221,23 @@ test("a project whose sessions Engineering Principles refuses ends the run befor
   const right = started("accepted");
   assert.equal((await right.pass()).disposition, "passed");
   await right.end();
+});
+
+test("a page that a person spoils behind the coder's session waits for them, and the coder never hears of it", async (t) => {
+  const page = join(project, "broken.md");
+  const { step: before } = T3;
+  t.after(() => { T3.step = before; commands.on = null; });
+  commands.on = (command) => command === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }]
+    : command === "python3" ? existsSync(page) ? refused("Expected a title in broken.md") : { interfaceVersion: 1, split: [] } : undefined;
+  const { pass, sessions, end } = started("spoiled");
+  const { step } = T3;
+  beforeStep("coder-1/laws-after", () => {
+    T3.step = step;
+    writeFileSync(page, "mine");
+  });
+  await assert.rejects(pass(), /Move that away, then run t3 workflow resume spoiled$/);
+  rmSync(page);
+  assert.equal((await pass()).disposition, "passed");
+  assert.deepEqual(sessions.map(([name]) => name), ["coder-1", "reviewer-1", "summary"]);
+  await end();
 });

@@ -84,8 +84,8 @@ export const planOf = (ctx) =>
         // What the architect left uncommitted is its own, and the architect gets it back. Anything later is of somebody else.
         const left = turn.left();
         const drafted = yield* step.try(`plan-head-${n}`, { returns: Schema.Struct({ head: Schema.String, refused: Schema.String }), retry: READ_RETRY, asks: true },
-          Effect.flatMap(asLeft(run.id, onBranch({ ...treeOf(ctx, PLATFORM), left }, left.head)), ({ head }) =>
-            Effect.map(epicChanges(places[PLATFORM], head, draft), (refused) => ({ head, refused: [unfinished(path, left), refused].filter(Boolean).join(" ") }))));
+          Effect.flatMap(asLeft(run.id, onBranch({ ...treeOf(ctx, PLATFORM), left }, left.head)), (now) =>
+            Effect.map(epicChanges(places[PLATFORM], now.head, draft), (refused) => ({ head: now.head, refused: [unfinished(path, left, now), refused].filter(Boolean).join(" ") }))));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         ({ head } = drafted.value);
         const errors = planErrors(draft, names);

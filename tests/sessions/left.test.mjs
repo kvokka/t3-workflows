@@ -355,12 +355,12 @@ test("a commit in a worktree beside the session belongs to it until its end, and
     process.env.GIT_COMMITTER_DATE = ago(2);
     const beside = repo(`${name}-member`);
     const at = paused(name);
-    at.checkout.at.beside = { [beside]: { branch: "main", head: git(beside, "rev-parse", "HEAD") } };
+    at.checkout.at.beside = { [beside]: { branch: "main", head: git(beside, "rev-parse", "HEAD"), dirty: 0 } };
     return { at, beside };
   };
   const quiet = scene("beside-own");
-  const own = await stopped(quiet.at, { commit: (at) => (work(at), work({ project: quiet.beside })) });
-  assert.deepEqual((await own.again()).beside, { [quiet.beside]: { branch: "main", head: git(quiet.beside, "rev-parse", "HEAD") } });
+  const own = await stopped(quiet.at, { commit: (at) => (work(at), work({ project: quiet.beside }), git(quiet.beside, "switch", "-qc", "side")) });
+  assert.deepEqual((await own.again()).beside, { [quiet.beside]: { branch: "side", head: git(quiet.beside, "rev-parse", "HEAD"), dirty: 0 } });
   const late = scene("beside-late");
   const { again } = await stopped(late.at);
   const before = git(late.beside, "rev-parse", "HEAD");
@@ -369,4 +369,16 @@ test("a commit in a worktree beside the session belongs to it until its end, and
   await assert.rejects(again(), ({ message }) => message.includes(`HEAD in ${late.beside} stood at ${before} then, and at ${head} since`) && message.includes("resume beside-late-run"));
   await accept(again);
   assert.equal((await again()).beside[late.beside].head, head);
+  // The same for a file and for another branch at the same commit.
+  for (const [name, change, undo, why] of [
+    ["file", (path) => writeFileSync(join(path, "personal"), "mine"), (path) => rmSync(join(path, "personal")), /personal in \S+-member is newer/],
+    ["branch", (path) => git(path, "switch", "-qc", "personal"), (path) => git(path, "switch", "-q", "main"), /-member can have gone from main to personal since/],
+  ]) {
+    const other = scene(`beside-${name}`);
+    const { again: next } = await stopped(other.at);
+    change(other.beside);
+    await assert.rejects(next(true), why);
+    undo(other.beside);
+    assert.deepEqual((await next(true)).beside[other.beside], other.at.checkout.at.beside[other.beside]);
+  }
 });

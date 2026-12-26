@@ -10,6 +10,7 @@ import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "..
 import { ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
+import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { PROGRAM } from "../runs/runs.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
@@ -56,12 +57,11 @@ export const architect = (c) =>
     });
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
-    const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo] }]));
+    const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));
     const turn = architectOf(tell, "the architect of the milestone",
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
         checkout: { worktree: setup.worktree, branch, creator: branch, at: { head: setup.heads[PLATFORM], dirty: 0, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
-    const reds = new Map(); // repository -> the last CI that failed there, by `finalGate`
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;
@@ -119,13 +119,14 @@ export const architect = (c) =>
           return back(last, said, said);
         }
         if (!draft.done && !prd) return {};
-        const goal = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY }, checkGoal(c, draft, files.heads));
+        const there = Effect.all(Object.entries(setup.places).map(([repo, worktree]) => asLeft(run.id, onBranch({ worktree, branch, creator: branch }, files.heads[repo]))));
+        const goal = yield* step.try(`goal-${k}`, { returns: Goal, retry: READ_RETRY, asks: true }, unlessMoved(there, checkGoal(c, draft, files.heads)));
         if (goal.outcome === "failed") return back(last, `The workflow refused this plan. ${goal.reason}`, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
         if (!draft.done) return {};
         const { prdDiff, ...reached } = goal.value;
-        const gate = yield* finalGate(c, reached, `goal-ci-${k}`, reds);
-        // The architect gets the worktree as CI left it, with the reason.
-        if (gate.left) turn.found(gate.left);
+        const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
+        // The architect gets the worktrees as CI left them, with the reason.
+        if (gate.outcome === "failed") turn.found(gate.left, gate.beside);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));
         const records = yield* step(`records-${k}`, { returns: S.String, retry: READ_RETRY },
           Effect.flatMap(milestonesOf(input.project, issue, id, settings.commands.identity), (all) => ownRecords(input.project, all.map((m) => m.url), run.id, settings.commands.identity)));
