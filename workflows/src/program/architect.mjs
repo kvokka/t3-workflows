@@ -10,7 +10,7 @@ import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "..
 import { ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
-import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, onBranch, unlessMoved, whileThere } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { PROGRAM } from "../runs/runs.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
@@ -47,9 +47,10 @@ export const architect = (c) =>
     const comments = () =>
       commentText(messages) || "(nothing new: what they said before is in the roadmap and the recorded decisions)";
 
+    const start = { branch, head: setup.heads[PLATFORM], dirty: 0 };
     // A milestone that needs a stand writes its scripts where there are none, so the architect is told their contract.
     const stands = yield* step("stands", { returns: S.Boolean, retry: READ_RETRY },
-      Effect.map(scriptsOf(setup.worktree), (scripts) => scripts.some(({ name }) => name === "stack-up")));
+      whileThere(asRecorded(run.id, { worktree: setup.worktree, creator: branch }, start), Effect.map(scriptsOf(setup.worktree), (scripts) => scripts.some(({ name }) => name === "stack-up"))));
     const session = { project: input.project, refs };
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,
@@ -60,7 +61,7 @@ export const architect = (c) =>
     const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));
     const turn = architectOf(tell, "the architect of the milestone",
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
-        checkout: { worktree: setup.worktree, branch, creator: branch, at: { head: setup.heads[PLATFORM], dirty: 0, beside } },
+        checkout: { worktree: setup.worktree, branch, creator: branch, at: { ...start, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {

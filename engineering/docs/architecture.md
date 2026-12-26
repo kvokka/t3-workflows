@@ -204,8 +204,8 @@ Nobody of a loop writes during a review, nor after its summary. A change at that
 A run keeps the state of a checkout after each session and script. Every step that relies on the checkout first compares it
 with that state, by `asRecorded` in `runs/ownership.mjs`, and goes on with what this gives. The rules for a branch, a base,
 or a clean tree judge the work of the run itself and come after that. A coder that switches the branch ends its loop, an
-architect gets its branch back, and neither turns into a question to a person. `loop/anytime` and `program/anytime` in the
-tests change the checkout before each step of a run.
+architect gets its branch back, and neither turns into a question to a person. The tests `loop/anytime`,
+`program/anytime`, and `program/stand-anytime` change the checkout before any step of a run.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't
@@ -214,8 +214,9 @@ see such a failure, so `step.try` makes the second attempt of a read itself. An 
 error of Git remains an ordinary failure, except for one in a folder that has gone.
 
 Steps also read files of a checkout, such as the CI command, the budgets, and the pages of the plugin. Somebody can change one
-of them right before that. For this reason, `unlessMoved` looks at the checkout after a failure. If it finds another state than
-the run left, the run pauses for the person. If not, the failure counts.
+of them right before that, and the step would then keep or refuse their words for the rest of the run. For this reason,
+`whileThere` looks at the checkout after each read. If it finds another state than the run left, the run pauses for the person.
+`unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where

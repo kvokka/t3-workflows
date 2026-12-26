@@ -46,7 +46,9 @@ const scene = (at, [make, undo] = []) => {
     make(project);
   });
   const play = () => history.run(loop.body({ project, task: "Work" }, { id })).then(({ disposition }) => disposition, ({ message }) => message);
-  return { names, play, project, end: () => loop.onEnd({ project, task: "Work" }, { id, outcome: "completed" }).run(), back: () => {
+  // What the run read of the project.
+  const kept = () => ["ci-command", "budgets", "laws", "readers", "gate-1", "gate-2"].map((name) => history.journal.get(name));
+  return { names, play, project, kept, end: () => loop.onEnd({ project, task: "Work" }, { id, outcome: "completed" }).run(), back: () => {
     there = false;
     stop();
     undo(project, "main");
@@ -62,11 +64,12 @@ const drafted = all.slice(all.indexOf("coder-1/laws-after"), all.indexOf("coder-
 
 const holds = async (what, change, steps) => {
   for (const at of steps) {
-    const { play, back, end, project } = scene(at, change);
+    const { play, back, end, project, kept } = scene(at, change);
     const said = await play();
     assert.match(said, /, then (?:run t3 workflow resume run-\d+|resume the run)/, `${what} before ${at}`);
     back();
     assert.equal(await play(), "passed", `${what} before ${at}, and takes it back`);
+    assert.deepEqual(kept(), plain.kept(), `${what} before ${at}, which is nothing the run keeps`);
     assert.equal(existsSync(draft(project)), true);
     await end();
   }

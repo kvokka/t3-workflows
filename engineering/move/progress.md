@@ -14,7 +14,7 @@ The [latest review](reviews/8.md) left three findings open. Each one holds, so t
 | 45 | `gh` gets the tokens of GitHub alone, and none shows in its results and errors. No text that a program prints for people has a credential of the server |
 | 46 | The last CI has the id of its run, and its error says that a change has to go. A question about a change by somebody else pauses the run, whichever step finds it |
 
-Independent reviews in six rounds found the same mistakes elsewhere:
+Independent reviews in seven rounds found the same mistakes elsewhere:
 
 - A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
 - A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.
@@ -27,8 +27,8 @@ Independent reviews in six rounds found the same mistakes elsewhere:
   too left one on the disk.
 
 A test covers each fix. Fixes for one place after another still left gaps between the steps. For this reason, a step now compares
-the checkout with the state that the run recorded last. The tests `loop/anytime` and `program/anytime` change the checkout
-before any step of a run. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
+the checkout with the state that the run recorded last. The tests `loop/anytime`, `program/anytime`, and
+`program/stand-anytime` change the checkout before any step of a run. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
 of comments in the store have a new form. No release had the old one, so nothing reads it.
 
 ### Next

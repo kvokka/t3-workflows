@@ -9,7 +9,7 @@ import files from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
-import { mock } from "node:test";
+import { afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { Schema as real } from "effect";
 import { plainKey } from "../../workflows/src/engine/keys.mjs";
@@ -366,6 +366,7 @@ export const beforeStep = (name, act) => {
 // Start each pass with a fresh name set. Only settled steps survive a restart. T3 also lists the `sessions` it has started,
 // and the time at which each step `ended`.
 let journalled;
+afterEach(() => { journalled = undefined; }); // no other test finds the steps of this one
 export const replay = () => {
   const journal = new Map();
   const seen = new Set();

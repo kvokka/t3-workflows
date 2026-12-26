@@ -4,7 +4,7 @@ import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { headAt, newerPath, Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { asLeft, asRecorded, DETACHED, onBranch, unlessMoved } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, DETACHED, lacks, onBranch, whileThere } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -22,9 +22,9 @@ const headerOf = ({ preset, refs }) => !preset ? "" : `[EP: ${preset}]\n${refs ?
 // plugin is asked before each new session, and after a commit for whoever can follow on it. `look`: finds out whether somebody
 // changed the worktree meanwhile, who can also be the cause of a refusal.
 const lawsFor = (name, { worktree, refs }, sessions, look = Effect.void) => step.try(name, { returns: Schema.String, retry: READ_RETRY, asks: true },
-  unlessMoved(look, tryPromise(() => checkPresets(worktree, sessions, { refs }))));
+  whileThere(look, tryPromise(() => checkPresets(worktree, sessions, { refs }))));
 const refusalFor = (name, { worktree, refs }, sessions, look = Effect.void) => step.try(name, { returns: Schema.NullOr(Schema.String), retry: READ_RETRY, asks: true },
-  unlessMoved(look, Effect.tap(tryPromise(() => refusalOf(worktree, sessions, { refs })), (refusal) => refusal ? look : Effect.void)));
+  whileThere(look, tryPromise(() => refusalOf(worktree, sessions, { refs }))));
 const unstarted = (reason) => ({ outcome: "failed", reason: `the agent could not be started: ${reason}` });
 const amend = (worktree, reason) =>
   `The plugin Engineering Principles would refuse further sessions in ${worktree} at your commit, so nobody could review or continue ` +
@@ -78,6 +78,7 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
     // Where Git doesn't show it, a session can have left the commit it began at. Then nobody's commit is there.
     const stood = head ?? (known?.head === later ? later : undefined);
     found = path ? `${path} in ${place} is newer`
+      : lacks(now, known) ? `a part of the work that the run had left uncommitted in ${place} before is gone or changed`
       : stood !== later || later !== now.head
         ? head ? `HEAD in ${place} stood at ${head} then, and at ${later} since` : `Git does not show where HEAD in ${place} stood then. It is at ${later} now`
       : known && known.branch !== now.branch && (switched ?? now.branch !== DETACHED) ? `${place} can have gone from ${known.branch} to ${now.branch} since` : null;

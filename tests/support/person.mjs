@@ -21,5 +21,12 @@ export const personal = {
   "writes a file": [(path) => writeFileSync(join(path, "mine"), "notes"), (path) => rmSync(join(path, "mine"))],
   commits: [(path) => git(path, "commit", "--allow-empty", "-qm", "personal"), (path) => git(path, "reset", "-q", "--soft", "HEAD~")],
   "switches the branch": [(path) => git(path, "switch", "-qc", "personal"), (path, branch) => git(path, "switch", "-q", branch)],
+  "edits its settings": [(path) => {
+    writeFileSync(join(path, "mise.toml"), "[env]\nCI_BUDGET_SECONDS = 1\n");
+    writeFileSync(join(path, "t3.json"), JSON.stringify({ scripts: ["ci", "stack-up", "stack-down"].map((name) => ({ name, command: "true" })) }));
+  }, (path) => {
+    rmSync(join(path, "mise.toml"));
+    git(path, "restore", "t3.json");
+  }],
   "moves it away": [(path) => renameSync(path, `${path}.away`), (path) => renameSync(`${path}.away`, path)],
 };

@@ -67,8 +67,9 @@ export const stand = (t, { members = [] } = {}) => {
     assert.ok(s.loops[id], `unexpected run ${id}`);
     s.started[id] = input;
     const result = s.loops[id]();
+    const at = { branch: s.git("branch", "--show-current"), head: s.git("rev-parse", "HEAD") };
     records.set(`run-results/${id}`, { disposition: result ? "passed" : "stopped", outcome: "its end", score: null, summary: `Report of ${id}`,
-      worktree: input.worktree, branch: s.git("branch", "--show-current"), head: s.git("rev-parse", "HEAD"), ...(typeof result === "object" && result) });
+      worktree: input.worktree, ...at, ...(!s.git("status", "--porcelain") && { left: { ...at, dirty: 0 } }), ...(typeof result === "object" && result) });
     runs.push({ id, key, workflow, title: id, status: "completed", endedAt: "then" });
     return { runId: id };
   });

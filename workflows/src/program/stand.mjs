@@ -20,7 +20,7 @@ import { marker } from "../github/gh.mjs";
 import { abandon } from "../github/issues.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { lawsChanged, PLATFORM } from "../project/platform.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { asRecorded, onBranch } from "../runs/ownership.mjs";
 import { childResult, loopLimits, loopPassed } from "../runs/results.mjs";
 import { child, LOOP } from "../runs/runs.mjs";
 import { begunFor } from "../sessions/brief.mjs";
@@ -68,8 +68,9 @@ const loopOf = (c, stored, name, work, about) =>
       { returns: S.NullOr(LoopResult), retry: READ_RETRY },
       childResult(loop, run.id, LoopResult, stored.branch, worktree),
     );
-    const { head, dirty } = yield* step(`${name}/head`, { returns: Tree },
-      onBranch({ project, worktree, branch: stored.branch, base }));
+    const place = { project, worktree, branch: stored.branch };
+    const { head, dirty } = yield* step(`${name}/head`, { returns: Tree }, Effect.andThen(
+      result?.left?.branch === stored.branch ? asRecorded(run.id, place, result.left) : Effect.void, onBranch({ ...place, base })));
     // The members were built under the laws of their plan.
     const laws = !setup.loop && (yield* step(`${name}/laws`, { returns: S.Boolean, retry: READ_RETRY }, tryPromise(() => lawsChanged(worktree, base, head))));
     const passed = loopPassed(result) && result.head === head && dirty === 0 && !laws;

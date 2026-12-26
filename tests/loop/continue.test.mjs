@@ -159,3 +159,13 @@ test("a loop that goes on hears why the one before ended without a credential", 
   commands.runs.cut.run.detail = `the provider failed with ${process.env.NPM_TOKEN}`;
   assert.equal((await inherit("cut", false).run()).ended, "the provider failed with [secret]");
 });
+
+test("a draft that a cancelled coder had committed is no lost work", async () => {
+  write("draft", "work");
+  const kept = await tree(worktree).run();
+  git(worktree, "add", "draft");
+  git(worktree, "commit", "-qm", "feat: finish the draft");
+  commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: new Date().toISOString() };
+  cancelled([{ name: "keep-ci-1", kind: "step", status: "completed" }, { name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }], kept);
+  assert.deepEqual(await goOn(), await tree(worktree).run());
+});

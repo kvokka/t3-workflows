@@ -6,13 +6,13 @@ import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
 import { publishComparisons } from "../evidence/publish.mjs";
-import { git, tree } from "../git/tree.mjs";
+import { git, Tree, tree } from "../git/tree.mjs";
 import { fitsMarker, gh, originOf } from "../github/gh.mjs";
 import { close } from "../github/issues.mjs";
 import { platformFirst, pushCommit } from "../github/pulls.mjs";
 import { closureMark } from "../github/record.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
+import { asRecorded, onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
 import { switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home } from "./places.mjs";
@@ -104,8 +104,11 @@ const mergeOf = (input, setup, branch, epic) =>
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;
   });
+const treesOf = ({ setup }) => Effect.map(Effect.all(Object.values(setup.places).map(tree)), (trees) =>
+  Object.fromEntries(Object.keys(setup.places).map((repo, i) => [repo, trees[i]])));
 // A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
-const homeAll = ({ input, run, setup, branch, stored }) =>
+// `asked`: how the run saw them last. Whatever came since is of somebody else, who takes it away before the stash.
+const homeAll = ({ input, run, setup, branch, stored }, asked) =>
   Effect.gen(function* () {
     // Check the entire set before shelving anything. A retry can find some trees already home.
     for (const [repo, worktree] of Object.entries(setup.places)) {
@@ -114,6 +117,7 @@ const homeAll = ({ input, run, setup, branch, stored }) =>
       yield* verifyMade(worktree, branch);
       const current = yield* tree(worktree);
       if (current.branch === branch && !current.dirty) continue;
+      if (asked[repo]) yield* asRecorded(run.id, { worktree, creator: branch }, asked[repo]);
       const saved = stored.repos.find((r) => r.repo === repo);
       yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` }, saved?.head);
     }
@@ -181,6 +185,11 @@ export const settle = (c) =>
       changesOf(c)) : {};
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
     // A failed writer or repair can leave a stand record and uncommitted work.
+    // The worktrees before the owner's question, which can take days. A build that passed left them clean at its commits, and one that
+    // stopped can have left its unfinished work.
+    const asked = !look ? null : stored.disposition === "passed"
+      ? Object.fromEntries(stored.repos.map(({ repo, head }) => [repo, { branch: stored.branch, head, dirty: 0 }]))
+      : yield* step(`trees-${at}`, { returns: S.Record(S.String, Tree), retry: READ_RETRY }, treesOf(c));
     const eligible = changed.length
       ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.asVoid(candidates(setup.places, branch, stored, false)))
       : null;
@@ -301,7 +310,7 @@ export const settle = (c) =>
       ));
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, true);
     } else {
-      yield* step(`home-${n}`, { returns: S.Number }, homeAll(c));
+      yield* step(`home-${n}`, { returns: S.Number }, homeAll(c, asked));
       const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, false);
     }

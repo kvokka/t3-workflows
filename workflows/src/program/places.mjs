@@ -9,7 +9,7 @@ import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
-import { asLeft, onBranch, unlessMoved, verifyMade } from "../runs/ownership.mjs";
+import { asLeft, onBranch, verifyMade, whileThere } from "../runs/ownership.mjs";
 import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
 import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
@@ -82,7 +82,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     if (!resume) yield* begun.set({ heads, repos });
     const places = {};
     // `read` takes files of the worktree that a person can change right before that.
-    const asMade = (name, read) => unlessMoved(asLeft(id, onBranch({ worktree: places[name], branch, clean: true, creator: branch }, heads[name])), tryPromise(read));
+    const asMade = (name, read) => whileThere(asLeft(id, onBranch({ worktree: places[name], branch, clean: true, creator: branch }, heads[name])), tryPromise(read));
     for (const [name, { path, base: head }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, head, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === PLATFORM)) ?? [];

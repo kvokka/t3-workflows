@@ -304,3 +304,48 @@ test("a loop that ends at its gate hands on the file that a person had accepted"
   const now = await tree(project).run();
   assert.deepEqual([records.get("run-results/edited").left, records.get("review-loop/runs/edited").at], [now, now]);
 });
+
+test("what the summary itself leaves ends the loop as not passed, and the next one finds it", async (t) => {
+  without(t);
+  for (const [id, outcome] of [["summed", undefined], ["timed", { outcome: "failed", thread: { threadId: "summary" }, reason: "the agent timed out" }]]) {
+    const { pass, end } = started(id);
+    await assert.rejects(pass((name) => {
+      if (name === "summary") draft("from the summary");
+      return name === "summary" ? outcome : undefined;
+    }), /the tree changed after the gate/);
+    const { disposition, left } = records.get(`run-results/${id}`);
+    assert.deepEqual([disposition, left], ["stopped", await tree(project).run()]);
+    rmSync(work);
+    await end();
+  }
+});
+
+test("a draft that a person deletes after the next session, while the server is down, does not go unnoticed", async (t) => {
+  without(t);
+  const { pass, journal } = started("lost-draft");
+  const { step } = T3;
+  beforeStep("coder-2/left", () => {
+    T3.step = step;
+    throw new Error("the server stopped");
+  });
+  await assert.rejects(pass((name) => { if (name === "coder-1") draft("work"); }), /the server stopped/);
+  const { now } = Date;
+  t.mock.method(Date, "now", () => now() + 60_000);
+  rmSync(work);
+  await assert.rejects(pass(), /a part of the work that the run had left uncommitted in \S+ before is gone or changed/);
+  assert.equal(journal.has("ci-2"), false);
+});
+
+test("a red loop gives its summary no file of a person", async (t) => {
+  without(t);
+  const { pass, sessions } = started("red", { ci: "false", ciCycles: 1 });
+  const { step } = T3;
+  beforeStep("summary/laws", () => {
+    T3.step = step;
+    draft("mine");
+  });
+  await assert.rejects(pass(), /Move your work away, then run t3 workflow resume red/);
+  assert.deepEqual([sessions.map(([name]) => name), records.has("run-results/red")], [["coder-1"], false]);
+  rmSync(work);
+  await assert.rejects(pass(), /CI limit reached/);
+});

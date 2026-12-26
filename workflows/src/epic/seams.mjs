@@ -1,10 +1,10 @@
 // Build the interfaces on both sides before the loops start. Only consumers may recur within a batch.
 import { FAN_OUT } from "../engine/slots.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
-import { asRecorded, onBranch } from "../runs/ownership.mjs";
+import { ancestor, asRecorded, onBranch } from "../runs/ownership.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { attempt, commitsOf, takeOver } from "../sessions/brief.mjs";
 import { QUIET, REVIEW_TIMEOUT, SESSION_TIMEOUT } from "../sessions/limits.mjs";
@@ -126,11 +126,7 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
           return yield* end("the owner ended the run or withdrew the question when a session of a seam gave no result");
         }
       }
-      // An agent's report alone cannot establish which commit the next side should read. The run saw what its session left.
-      const commits = yield* Effect.all(jobs.map(([repo], i) =>
-        step(`${turns[i].name}/head`, { returns: Schema.String, retry: READ_RETRY },
-          Effect.flatMap(asRecorded(run.id, treeOf(ctx, repo), results[i].left), ({ head }) =>
-            Effect.as(onBranch({ ...treeOf(ctx, repo), base: heads[repo], clean: true }, head), head)))), { concurrency: FAN_OUT });
+      const commits = yield* Effect.all(jobs.map(([repo], i) => commitOf(turns[i].name, repo, results[i].left)), { concurrency: FAN_OUT });
       for (const [i, [repo, group]] of jobs.entries()) {
         heads[repo] = commits[i];
         const { contracts } = results[i].value;
@@ -140,6 +136,21 @@ export const seamsOf = (ctx, { heads, criteria, neighbours }) =>
           if (phase === "use") for (const gap of built.gaps) s.gaps.push(`\`${repo}\`: ${gap}`);
         }
       }
+    });
+    // The commit that the next side reads, by what the run saw after the session `name`, whose report alone cannot establish it. No
+    // other session of that side comes, so a person has to mend what it left in the way.
+    const commitOf = (name, repo, left) => Effect.gen(function* () {
+      const place = treeOf(ctx, repo), base = heads[repo];
+      const { head, problem } = yield* step(`${name}/head`, { returns: Schema.Struct({ head: Schema.String, problem: Schema.optional(Schema.String) }), retry: READ_RETRY }, Effect.gen(function* () {
+        const now = yield* asRecorded(run.id, place, left);
+        const problem = now.branch !== branch ? `on ${now.branch}` : now.dirty ? `with ${now.dirty} uncommitted paths`
+          : now.head !== base && !(yield* ancestor(place.worktree, base, now.head)) ? `at ${now.head}, which does not descend from ${base}` : null;
+        return { head: now.head, ...(problem && { problem }) };
+      }));
+      if (!problem) return head;
+      return yield* step(`${name}/mended`, { returns: Schema.String, retry: READ_RETRY }, Effect.mapError(
+        Effect.map(onBranch({ ...place, base, clean: true }), (at) => at.head),
+        (cause) => withAdvice(`The session ${name} left ${place.worktree} ${problem}. ${cause.message}`, `Leave it clean on ${branch}, with that work committed there or taken out`)));
     });
     const review = (s) => {
       const sides = [s.provider, ...s.consumers];

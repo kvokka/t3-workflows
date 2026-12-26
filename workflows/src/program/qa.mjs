@@ -5,6 +5,7 @@ import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { commitEvidence, Copy, digest, FILE_LIMIT, original } from "../evidence/publish.mjs";
+import { PLATFORM } from "../project/platform.mjs";
 import { existingWorktree, QUIET, SESSION_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
 import { sessionOf } from "../settings/run.mjs";
@@ -63,6 +64,12 @@ export const evidence = (folder, checks) => Effect.gen(function* () {
   return hashes;
 });
 
+// The worktrees of the build, clean at its commits, for a session that works in the platform's.
+const seenOf = ({ setup }, { branch, repos }) => {
+  const states = Object.fromEntries(repos.map(({ repo, head }) => [repo, { branch, head, dirty: 0 }]));
+  return { ...states[PLATFORM], beside: Object.fromEntries(repos.filter(({ repo }) => repo !== PLATFORM).map(({ repo }) => [setup.places[repo], states[repo]])) };
+};
+
 // A failed capture needs a new session. Keep its result, files and diagnostics, and
 // check the same commits again before and after QA. Only a verified copy can reach push.
 export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(function* () {
@@ -76,6 +83,8 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
     const checked = yield* oneShot(c.run.id, `qa-${label}`, {
       project: input.project,
       workspace: existingWorktree(stand.cwd, stored.branch),
+      // Days can pass between the look before and the session.
+      checkout: { worktree: stand.cwd, branch: stored.branch, creator: c.branch, at: seenOf(c, stored) },
       ...sessionOf(settings, "qa"),
       title: `${c.headline} · QA ${label}`,
       timeout: SESSION_TIMEOUT,

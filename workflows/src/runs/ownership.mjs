@@ -112,13 +112,17 @@ export const asLeft = (id, effect, because = "") => Effect.catch(effect, (cause)
 // this gives. The rules for a branch, a base or a clean tree are for what the run itself left, so they come after it.
 export const asRecorded = (id, { project, common, worktree, creator, branch }, at, because) =>
   asLeft(id, onBranch({ project, common, worktree, creator, branch: at.branch ?? branch, left: at }, at.head), because);
-// Whether work that the run had left uncommitted at `at` is no longer in `found`, or is another one there.
-const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));
+// Whether work that the run had left uncommitted at `at` is no longer in `found`, or is another one there. On another commit it can
+// be a part of that.
+export const lacks = (found, at) => found.head === at?.head && !!at.work?.some((one) => !found.work?.includes(one));
 
-// `effect` reads files of the checkout that `look` looks at (`asLeft`). Somebody can change one of them right before that. So its
-// failure counts unless the look finds the checkout in another state than the run left. The change counts then.
+// `effect` relies on the checkout that `look` looks at, and somebody can change that right before. A failure counts unless the look
+// finds the checkout in another state than the run left. The change counts then.
 export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cause.forPerson ? Effect.fail(cause)
   : Effect.andThen(Effect.catch(look, (other) => other.forPerson ? Effect.fail(other) : Effect.void), Effect.fail(cause)));
+// The same for an `effect` that reads files there and changes none. It can succeed by the change as well, such as with a budget
+// that somebody has just edited, and the run would keep that.
+export const whileThere = (look, effect) => Effect.flatMap(unlessMoved(look, effect), (value) => Effect.as(look, value));
 
 // The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. `at`: the checkout as
 // the script found it. Its files stay there, and nobody can tell them from what a person made meanwhile. What is newer than

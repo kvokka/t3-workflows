@@ -3,6 +3,7 @@
 // `calls` and what a session had to correct in `corrections`. `steps` holds the results the scenario gave its steps. A
 // run that stops gives its reason. Each test starts with an empty store, no thread at work and no answer of the owner.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach } from "node:test";
@@ -39,6 +40,8 @@ const green = { ...clean, left: clean, ci: "check", stable: true, code: 0, timed
 const red = { ...green, code: 1, excerpt: "bad brush" };
 const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
 const moved = { ...clean, head: "new" };
+// With one new path, whose file is not there, as `tree` tells it from others.
+const edited = { ...clean, dirty: 1, work: [createHash("sha256").update("? edit\0gone").digest("hex").slice(0, 16)] };
 // What an epic hands the loop of one of its repositories.
 const epic = { id: "art", repo: "paint", working: ["paint", "client", "palette"], platform: "/platform", gaps: [] };
 const parent = { run: "parent", key: "child", tag: "art", branch: "main", epic };
@@ -67,6 +70,7 @@ T3.ask = () => Effect.sync(() => {
 });
 
 let briefs, sessions, steps, calls, corrections, override;
+let stands; // the tree of the checkout, as the last step gave it
 T3.step = fakeStep((name, options, body) => {
   if (/^(ci-\d+|check-\d+-\d+)$/.test(name)) {
     assert.equal(slot, "project-ci");
@@ -75,17 +79,21 @@ T3.step = fakeStep((name, options, body) => {
   if (name.includes("/diagnosis-")) return Effect.succeed({ dead: false, details: "invalid output" });
   if (steps[name] instanceof Error) return Effect.fail(steps[name]);
   if (name.startsWith("candidate-")) {
-    const at = steps[name] ?? clean; // the tree that the coder left
+    const at = stands = steps[name] ?? clean; // the tree that the coder left
     return Effect.succeed({ at, ...(at.branch !== clean.branch && { problem: `Expected ${clean.branch}, found ${at.branch}` }) });
   }
-  if (name in steps) return Effect.succeed(steps[name]);
+  if (name in steps) {
+    if (/^(?:ready|tree|gate-tree|end-tree)\b/.test(name)) stands = steps[name];
+    return Effect.succeed(steps[name]);
+  }
   if (name.startsWith("handoff/")) return Effect.succeed(true);
   if (name === "host") return Effect.succeed({ outcome: "done", value: "ready" });
   if (/\/checkout(?:\/\w+)?$/.test(name)) return Effect.succeed("");
   if (name.endsWith("/copy-gone")) return Effect.succeed(null);
+  if (/\/laws(?:-after)?$/.test(name)) return Effect.succeed({ outcome: "done", value: null });
   if (name.endsWith("/left")) return Effect.succeed(clean);
   if (name.endsWith("/copy")) return Effect.succeed(join(root, name)); // the commits of the stage are made up
-  if (/^(ready|tree|gate-tree)-/.test(name)) return Effect.succeed(clean);
+  if (/^(ready|tree|gate-tree)-/.test(name)) return Effect.succeed(stands = clean);
   if (/^ci-\d+$/.test(name)) return Effect.succeed({ ...green, ci: override ?? JSON.parse(readFileSync(join(project, "t3.json"))).scripts[0].command });
   if (name.startsWith("hints-")) return Effect.succeed({ outcome: "done", value: { shown: 0, invalidated: 0, hints: [] } });
   return step(name, options, body);
@@ -125,14 +133,13 @@ T3.agent = fakeAgent((name, { brief, model, thread, returns }) => {
   }
   return { outcome: "done", value: session.at(-1) };
 });
-// Engineering Principles is not installed. The only other command of a run is the read of its tree at the end, which
-// the scenario's `end-tree` answers.
+// Engineering Principles is not installed. The only other command of a run is the read of its tree.
 commands.on = (file, args, opts) => {
   if (file === "claude" || threadShow(file, args)) return;
   assert.equal(file, "git");
   assert.equal(opts.cwd, project);
   assert.ok(args.includes("--porcelain=v2"));
-  const { head, branch, dirty } = steps["end-tree"];
+  const { head, branch, dirty } = stands;
   return `# branch.oid ${head}\0# branch.head ${branch}\0${dirty ? "? edit\0" : ""}`;
 };
 const loop = (await import("../../workflows/review-loop.mjs")).default;
@@ -145,6 +152,7 @@ const run = (agents, results = {}, input = {}) => {
   calls = [];
   corrections = [];
   sessions = agents;
+  stands = clean;
   override = input.ci;
   steps = {
     setup: { outcome: "done", value: setup },
@@ -163,5 +171,5 @@ const goOn = (agents, kept, results = {}, input = {}) =>
 
 export {
   project, setup, saved, run, goOn, writeGate, owner, briefs, steps, calls, corrections,
-  blocked, done, feedback, pass, bug, clean, green, red, moved, suggestion, epic, parent,
+  blocked, done, edited, feedback, pass, bug, clean, green, red, moved, suggestion, epic, parent,
 };

@@ -38,7 +38,7 @@ import { hostOf } from "./src/project/host.mjs";
 import { PLATFORM } from "./src/project/platform.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
-import { asLeft, onBranch, release, unlessMoved } from "./src/runs/ownership.mjs";
+import { asLeft, onBranch, release, whileThere } from "./src/runs/ownership.mjs";
 import { invalidLimits } from "./src/runs/results.mjs";
 import { finishWork, PROGRAM, startNext } from "./src/runs/runs.mjs";
 import { begunFor, privateHandoff } from "./src/sessions/brief.mjs";
@@ -190,7 +190,7 @@ export default workflow(
       const refs = plans[PLATFORM] ?? null;
       // Every repository of the product, for the milestones that follow may give any of them a session.
       const homes = Effect.all(Object.entries(setup.places).map(([repo, worktree]) => asLeft(run.id, onBranch({ worktree, branch, clean: true, creator: branch }, setup.heads[repo]))));
-      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true }, unlessMoved(homes, tryPromise(async () => {
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true }, whileThere(homes, tryPromise(async () => {
         const said = [];
         for (const [repo, place] of Object.entries(setup.places)) {
           const sessions = sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, member: repo !== PLATFORM, alone: setup.loop });
@@ -200,7 +200,7 @@ export default workflow(
       })));
       if (laws.outcome === "failed") return yield* end(laws.reason, undefined, publicStep(run.id, "laws", "Engineering Principles refuses a session"));
       const readers = yield* step.try("readers", { returns: S.String, retry: READ_RETRY, asks: true },
-        unlessMoved(homes, tryPromise(() => checkReaders(settings, { ...input, workflow: PROGRAM, alone: setup.loop }, setup.worktree))));
+        whileThere(homes, tryPromise(() => checkReaders(settings, { ...input, workflow: PROGRAM, alone: setup.loop }, setup.worktree))));
       if (readers.outcome === "failed") return yield* end(readers.reason, undefined, publicStep(run.id, "readers", "A reviewer could write"));
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
       const again = resumed?.value.again ?? null;

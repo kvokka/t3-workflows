@@ -9,9 +9,10 @@ export const childResult = ({ runId, outcome }, reader, schema, branch, worktree
   const result = yield* readResult(runId, schema);
   const stopped = result?.disposition === "stopped";
   if (!result || (outcome !== "completed" && !(outcome === "stopped" && stopped))) return null;
-  // A loop stopped before setup has no checkout to report. A later stop reports where it actually ended.
+  // A loop stopped before setup has no checkout to report. A later stop reports where it actually ended, which can be another
+  // branch that its coder switched to.
   const unplaced = stopped && result.head === null && result.branch === null && result.worktree === null;
-  if (!unplaced && result.branch !== branch)
+  if (!stopped && result.branch !== branch)
     return yield* Effect.fail(new Error(`Expected ${branch} from ${runId}, found ${result.branch}`));
   if (!unplaced && worktree && result.worktree !== worktree)
     return yield* Effect.fail(new Error(`Expected ${worktree} from ${runId}, found ${result.worktree}`));

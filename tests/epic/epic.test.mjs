@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { loseKey } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
-import { beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeAgent, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 const issue = "https://github.com/o/platform/issues/1";
 const thread = "thread";
@@ -338,4 +338,35 @@ test("uncommitted work of a seam's provider that is gone waits for a person, and
   });
   beforeStep("seam-1-api/serve/head", () => rmSync(file));
   await assert.rejects(run("missing", { issue: undefined, task: "Build" }), /Put the files of the run back, then run t3 workflow resume missing/);
+});
+
+test("a side of a seam that left another branch waits for a person, and goes on once they have put it right", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { platform, api } = stage(t);
+  const history = replay();
+  T3.agent = history.agent((name) => {
+    if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
+    if (name === "plan-1") return { outcome: "done", value: {
+      ...plan, repos: [...plan.repos, { repo: "platform", task: "use", done: "used" }],
+      seams: [{ provider: "api", consumers: ["platform"], need: "price", afterPrevious: false }],
+    } };
+    if (name === "seam-1-platform/use") throw new Error("the consumer began");
+    git(api, "switch", "-qc", "side");
+    return { outcome: "done", value: { contracts: [{ seam: 1, summary: "price", files: [], checks: [] }] } };
+  });
+  const play = () => history.run(epic.body({ project: platform, worktrees: { platform, api }, task: "Build", planReviewers: [] }, { id: "branch" }));
+  await assert.rejects(play(), /The session seam-1-api\/serve left \S+api on side\..*Leave it clean on epic\/branch, with that work committed there or taken out, then resume the run/);
+  git(api, "switch", "-q", "epic/branch");
+  await assert.rejects(play(), /the consumer began/);
+});
+
+test("an epic waits for a person who renamed the branch of a member that its program lent", async (t) => {
+  const { platform, api } = stage(t);
+  const { configOf } = await import("../../workflows/src/epic/config.mjs");
+  const heads = Object.fromEntries(Object.entries({ platform, api }).map(([name, path]) => [name, git(path, "rev-parse", "HEAD")]));
+  git(api, "branch", "-m", "personal");
+  await assert.rejects(configOf(platform, "main", heads, "child").run(), (cause) => cause.forPerson && /found no such branch\. Move that branch back, then run t3 workflow resume child$/.test(cause.message));
+  git(api, "branch", "-m", "main");
+  assert.deepEqual(Object.keys((await configOf(platform, "main", heads, "child").run()).repos), ["platform", "api"]);
 });

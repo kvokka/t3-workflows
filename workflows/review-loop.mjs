@@ -31,7 +31,7 @@ import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
-import { asRecorded, awaitHandoff, release, unlessMoved } from "./src/runs/ownership.mjs";
+import { asRecorded, awaitHandoff, release, whileThere } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
 import { attempt, commitsOf, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
@@ -181,7 +181,7 @@ export default workflow(
       const { project: _, creator: __, at: taken, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
       at = taken;
       yield* keep("setup");
-      const reading = (effect) => unlessMoved(asRecorded(run.id, setup, taken), effect);
+      const reading = (effect) => whileThere(asRecorded(run.id, setup, taken), effect);
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");

@@ -4,7 +4,7 @@ import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { checkPresets, checkPresetsAt, sessionsIn } from "../project/principles.mjs";
-import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
+import { asLeft, onBranch, whileThere } from "../runs/ownership.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { QUIET, SCOUT_TIMEOUT } from "../sessions/limits.mjs";
 import { oneShot } from "../sessions/persist.mjs";
@@ -27,7 +27,7 @@ export const scoutsOf = (ctx, turn) =>
         lawful.add(name);
         const at = { refs: refs[name] };
         const laws = yield* step.try(`laws-${name}`, { returns: Schema.String, retry: READ_RETRY, asks: true }, places[name]
-          ? unlessMoved(asLeft(run.id, onBranch({ ...treeOf(ctx, name), clean: true }, places[name].base)), tryPromise(() => checkPresets(places[name].path, sessions, at)))
+          ? whileThere(asLeft(run.id, onBranch({ ...treeOf(ctx, name), clean: true }, places[name].base)), tryPromise(() => checkPresets(places[name].path, sessions, at)))
           : tryPromise(() => checkPresetsAt(repos[name], sessions, at)));
         if (laws.outcome === "failed") return yield* end(laws.reason);
       }

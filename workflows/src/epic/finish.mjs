@@ -75,7 +75,11 @@ export const finishOf = (ctx, disposition, outcome) =>
     const rest = plan?.rest?.trim() || null;
     // A summary needs a history to tell: seams or loops in the log after the plan. Without one the outcome says it all.
     if (plan && log.length > 1) {
+      // What the run knows of the platform by now, undefined where a loop could not say how it left that.
+      const platform = repos.find((r) => r.repo === PLATFORM);
+      const at = disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : last[PLATFORM]?.result?.left;
       const summed = yield* oneShot(run.id, "summary", {
+        ...(at && { checkout: { ...treeOf(ctx, PLATFORM), at } }),
         project: input.project,
         workspace: existingWorktree(places[PLATFORM].path, branch),
         ...sessionOf(settings, "summarizer"), refs: refs[PLATFORM],

@@ -31,7 +31,7 @@ import { PLATFORM } from "./src/project/platform.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
 import { writeRefs } from "./src/project/refs.mjs";
-import { asLeft, awaitHandoff, onBranch, release, unlessMoved } from "./src/runs/ownership.mjs";
+import { asLeft, awaitHandoff, onBranch, release, whileThere } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopPassed } from "./src/runs/results.mjs";
 import { EPIC, findRun, finishWork } from "./src/runs/runs.mjs";
 import { worktreeOf } from "./src/runs/worktrees.mjs";
@@ -164,11 +164,11 @@ export default workflow(
       const refsAt = (name, refs) => step(name, { returns: S.Record(S.String, S.String) }, writeRefs(run.id, repos, refs));
       ctx.refs = yield* refsAt("refs-plan", Object.fromEntries(names.map((name) => [name, name === PLATFORM ? branch : repos[name].base])));
       const platform = asLeft(run.id, onBranch({ ...treeOf(ctx, PLATFORM), clean: true }, places[PLATFORM].base));
-      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true }, unlessMoved(platform, tryPromise(() =>
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true }, whileThere(platform, tryPromise(() =>
         checkPresets(places[PLATFORM].path, sessionsIn(settings, presetOf, { ...input, workflow: EPIC }), { refs: ctx.refs[PLATFORM] }))));
       if (laws.outcome === "failed") return yield* end(laws.reason);
       const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY, asks: true },
-        unlessMoved(platform, tryPromise(() => checkReaders(settings, { ...input, workflow: EPIC }, places[PLATFORM].path))));
+        whileThere(platform, tryPromise(() => checkReaders(settings, { ...input, workflow: EPIC }, places[PLATFORM].path))));
       if (readers?.outcome === "failed") return yield* end(readers.reason);
 
       const planning = yield* planOf(ctx);

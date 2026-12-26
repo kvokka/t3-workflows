@@ -171,3 +171,15 @@ test("a worktree that took the place of the program's pauses it before anything 
   await assert.rejects(ask(), /was not created by program\/p/);
   assert.equal(git(origin, "branch", "--list", branch), "");
 });
+
+test("a file that a person writes during the question about a milestone waits for them, and goes into no stash of the build", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, {});
+  const end = { stored: { ...at.stored, disposition: "stopped" }, shown: null, failed: false, blocked: null, next: { changes: [] } };
+  const notes = join(s.root, "notes");
+  await assert.rejects(s.settle(at, end, () => {
+    writeFileSync(notes, "private");
+    return "drop";
+  }), /with 1 uncommitted paths\. Move your work away, then run t3 workflow resume/);
+  assert.deepEqual([s.git("stash", "list"), readFileSync(notes, "utf8")], ["", "private"]);
+});

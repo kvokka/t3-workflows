@@ -50,11 +50,11 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
       const reviewedHead = approved?.ciRun.head;
       const direct = approved && directReport(input, run.id, history, approved);
       let summary = null;
-      let summed;
+      let recorded = left; // the checkout as the run last saw it, undefined where nobody can tell
       let checkpoint;
       if (setup && !direct && history.length === (summarized?.through ?? 0)) summary = summarized?.text ?? null;
       else if (setup && !direct) {
-        const head = reviewedHead ?? (yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head)));
+        const head = reviewedHead ?? left?.head ?? (yield* step("end-head", { returns: S.String }, Effect.map(tree(setup.worktree), (at) => at.head)));
         const render = (ci) => fill(prompts.summary, {
           outcome: reviewedHead ? `CI and review covered ${head} (${reason})` : reason,
           ...setup, head, task, program,
@@ -62,23 +62,24 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           history: rounds(run.id, history, summarized, input.continue),
           ci,
         });
-        summed = yield* loopSlot(oneShot(run.id, "summary", {
+        const summed = yield* loopSlot(oneShot(run.id, "summary", {
           project: input.project,
           workspace: workspaceOf(setup),
           ...sessionOf(settings, "summarizer"), refs: input.parent?.refs,
           title: `${headline} · summary`,
           // What it changes is the work of that session, and what comes later waits for whoever made it.
-          ...(reviewedHead && { checkout: { ...setup, at: left } }),
+          ...(left && { checkout: { ...setup, at: left } }),
           timeout: SUMMARY_TIMEOUT,
           returns: SummaryResult,
           brief: render(lastCi),
           compact: () => render(feedback),
         }));
         summary = summed.outcome === "done" ? summed.value.summary : `(no summary: ${summed.notice})`;
+        if (left) recorded = summed.left;
         if (summed.outcome === "done") checkpoint = { through: history.length, text: summary, run: run.id };
       }
-      const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY }, reviewedHead
-        ? asRecorded(run.id, setup, summed?.left ?? left) : tree(setup.worktree)) : null;
+      const at = setup ? yield* step("end-tree", { returns: Tree, retry: READ_RETRY },
+        recorded ? asRecorded(run.id, setup, recorded) : tree(setup.worktree)) : null;
       const passed = reviewedHead && at.branch === setup.branch && at.head === reviewedHead && !at.dirty;
       const result = yield* step("result", { returns: LoopResult }, Effect.gen(function* () {
         if (checkpoint) yield* T3.store.entry(keptKey(run.id), Kept).update((saved) => ({ ...saved.value, summarized: checkpoint }));
@@ -90,7 +91,7 @@ export const ending = ({ input, run, settings, prompts, workspaceOf, history, an
           disposition: passed ? "passed" : "stopped",
           outcome: passed ? `passed: ${reason}` : !reviewedHead ? reason :
             `not passed: the tree changed after the gate (${setup.branch} ${reviewedHead} to ${at.branch} ${at.head}, ${at.dirty} uncommitted paths)`,
-          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null, ...(left && { left }),
+          worktree: setup?.worktree ?? null, branch: at?.branch ?? null, head: at?.head ?? null, ...(recorded && { left: at ?? recorded }),
           ...(pair && { comparison: pair }),
           // A stopped loop can appear verbatim in a public question. Keep raw reports out.
           score, summary: passed && direct ? direct : summary,

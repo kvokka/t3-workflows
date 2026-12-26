@@ -32,7 +32,7 @@ stored results. The code between the steps runs once more after each pause and r
   what a program says to people. A program that you start in another way needs `forPeople` from `src/engine/secrets.mjs`. Read
   its JSON with `parsed`, since an error of `JSON.parse` quotes the text.
 - Begin a step that relies on a checkout with `asRecorded` and the last state the run has of it, and go on with the state it gives.
-  Wrap the reading of a file there into `unlessMoved` with the same look. `src/runs/ownership.mjs` has both. A change by
+  Wrap the reading of a file there into `whileThere` with the same look. `src/runs/ownership.mjs` has both. A change by
   somebody else then pauses the run. The step returns any other failure.
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
   again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.

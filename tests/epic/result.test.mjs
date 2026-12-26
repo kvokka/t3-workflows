@@ -299,3 +299,28 @@ test("a member that somebody moves away while the epic plans pauses it until the
   await run();
   assert.equal(result().disposition, "passed");
 });
+
+test("a loop that ended on another branch goes to the owner once a person has switched back", async (t) => {
+  const { api, run, result } = stage(t, "wrong", { ask: { choice: "stop" }, loop: ({ path }) => {
+    git(path, "switch", "-qc", "side");
+    return { status: "stopped", disposition: "stopped", branch: "side", left: { branch: "side", head: head(path), dirty: 0 } };
+  } });
+  await assert.rejects(run(), /Expected epic\/wrong in \S+api .*found side/);
+  git(api, "switch", "-q", "epic/wrong");
+  await assert.rejects(run(), /owner ended/);
+  assert.equal(result().disposition, "stopped");
+});
+
+test("an epic that passed starts no summary with a file that somebody wrote", async (t) => {
+  const { platform, briefs, run, result } = stage(t, "summary");
+  const { step } = T3;
+  beforeStep("summary/laws", () => {
+    T3.step = step;
+    write(platform, "mine", "notes");
+  });
+  await assert.rejects(run(), /Move your work away, then run t3 workflow resume summary/);
+  assert.equal(briefs.has("summary"), false);
+  rmSync(join(platform, "mine"));
+  await run();
+  assert.equal(result().disposition, "passed");
+});

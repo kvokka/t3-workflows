@@ -75,10 +75,12 @@ export const checkTurn = (name, result) => {
   return step(`${name}/stopped`, { returns: Schema.Void, retry: READ_RETRY }, confirmStop(id));
 };
 
-// A session with no recovery question still has to leave the checkout idle.
+// A session with no recovery question still has to leave the checkout idle. `left`: the state of the checkout after it, undefined
+// where nobody can tell what a session that failed did there.
 export const oneShot = (runId, name, options) =>
   Effect.map(Effect.tap(attempt(runId, name, options), (result) => checkTurn(name, result)),
-    (result) => result.outcome === "done" ? result : { outcome: "failed", notice: publicFailure(runId, name, result) });
+    (result) => result.outcome === "done" ? result
+      : { outcome: "failed", notice: publicFailure(runId, name, result), left: result.thread ? result.left : options.checkout?.at });
 
 // A parallel review can supply its first attempt once all reviewers have answered. `start(name, more, thread, since)` makes
 // an attempt. `more` goes to the end of its brief. A `thread` gives its own result again. `since` says what the attempts

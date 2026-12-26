@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  blocked, briefs, calls, clean, done, epic, feedback, green, moved, owner, parent, pass, run, saved, suggestion,
+  blocked, briefs, calls, clean, edited, done, epic, feedback, green, moved, owner, parent, pass, run, saved, suggestion,
 } from "../support/review-loop.mjs";
 import { records } from "../support/runtime.mjs";
 
@@ -66,7 +66,7 @@ test("a request that arrives after the first read of the board is answered on th
   assert.match(await reply({}, 1, handoffDone), /reply limit reached.*swatches/);
   assert.deepEqual(calls, ["coder-1", "ci-1", "coder-2", "summary"]);
   for (const results of [
-    { "candidate-2": { ...clean, dirty: 1 } }, { "candidate-2": moved }, { "gate-2": { outcome: "done", value: "new" } },
+    { "candidate-2": edited }, { "candidate-2": moved }, { "gate-2": { outcome: "done", value: "new" } },
   ]) assert.match(await reply(results), /CI limit reached/);
   assert.match(await reply({ "gate-2": { outcome: "failed", reason: "invalid gate" } }), /invalid gate/);
   assert.match(await reply({ "candidate-2": { ...clean, branch: "other" } }), /Expected main, found other/);

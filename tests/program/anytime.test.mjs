@@ -32,6 +32,7 @@ for (const [i, [what, change]] of Object.entries(personal).entries()) test(`a pr
     assert.match(await tried(p), /, then (?:run t3 workflow resume abcd1234|resume the run)/, at);
     back();
     assert.match(await tried(p), /limit of milestones/, at);
+    for (const name of ["laws", "readers", "stands"]) assert.equal(p.history.journal.get(name), walked.p.history.journal.get(name), `${name} after a change before ${at}`);
     assert.doesNotMatch(git(p.origin, "log", "--all", "--format=%s"), /personal/, at);
   }
 });

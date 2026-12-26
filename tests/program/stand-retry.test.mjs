@@ -162,3 +162,24 @@ test("a dirty checkout leaves the outcome of the tests unknown, and neither clea
   await stopStands("run1").run();
   assert.ok(!records.has("stands/run1/p-m1"));
 });
+
+test("a commit that a person makes after the writer of the tests waits for them, and goes to no remote", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { e2e: { write: "Check CSV", run: { mode: "none" } } });
+  s.loops["e2e-write-1"] = () => (s.commit("check", "test"), true);
+  s.before["e2e-write-1/head"] = () => s.commit("private", "mine");
+  await assert.rejects(s.check(at), /Move your work away, then (?:run t3 workflow resume|resume the run)/);
+  assert.doesNotMatch(git(`${s.root}.git`, "log", "--all", "--format=%s"), /private/);
+});
+
+test("QA waits for a person who switches a member behind its last look", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  const at = s.milestone(1, { qa: scenarios }, UP);
+  s.before["qa-1-1/laws"] = () => git(s.repos.api, "switch", "-qc", "personal");
+  await assert.rejects(s.check(at), /Move your work away, then run t3 workflow resume/);
+  assert.deepEqual(Object.keys(s.briefs), []);
+  git(s.repos.api, "switch", "-q", at.stored.branch);
+  s.before = {};
+  s.restart();
+  assert.equal((await s.check(at)).failed, false);
+});
