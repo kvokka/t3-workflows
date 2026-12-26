@@ -2,12 +2,12 @@
 import { plainKey } from "../engine/keys.mjs";
 import { EpicResult } from "../epic/schema.mjs";
 import { issueComments } from "../github/comments.mjs";
-import { json } from "../github/gh.mjs";
+import { json, marker } from "../github/gh.mjs";
 import { epicIssue, epicMark, markerParts } from "../github/markers.mjs";
 import { readRequest, untrusted } from "../github/issues.mjs";
-import { madeAs, proven } from "../github/proof.mjs";
+import { madeAs, placeOf, proven } from "../github/proof.mjs";
 import { digestOf } from "../github/proven.mjs";
-import { commentIn } from "../github/said.mjs";
+import { byPlace, commentIn } from "../github/said.mjs";
 import { sealedInput } from "../github/saved-input.mjs";
 import { trustedIn } from "../github/trust.mjs";
 import { epicsIn } from "../program/told.mjs";
@@ -83,25 +83,26 @@ const startOf = (body) => {
   return workflow === PROGRAM && started && /^[\w-]+$/.test(started) ? { workflow, id, started } : null;
 };
 
-// `mark`: the marker a run made the issue under, if one did. `own`: the comments that runs wrote (`proven`), in the order in which
-// runs said them first. An attempt has the place of its first word there, and the last attempt is the newest, wherever GitHub
-// shows its comments. `stop`: the comment of a waiting stop, for which a start behind it counts only on proof.
-const foundIn = ({ comments: { nodes } }, mark, own, trusted, stop) => Effect.gen(function* () {
+// What a run can say of its start on the issue. The place of an attempt is that of its first word, also where that is gone.
+const marksOf = ({ workflow, id, started = id }) => workflow === LOOP ? [marker(LOOP, id, "started")] : ["started", "input"].map((what) => marker(workflow, id, what, started));
+// `mark`: the marker a run made the issue at `url` under, if one did. `own`: the comments that runs wrote (`proven`). The last attempt
+// is the newest, wherever GitHub shows its comments. `stop`: the comment of a waiting stop, for which a start behind it counts
+// only on proof.
+const foundIn = (url, { comments: { nodes } }, mark, own, trusted, stop) => Effect.gen(function* () {
   const made = madeFor(mark);
   const attempts = new Map();
-  for (const { body, first } of own) {
+  for (const { body } of own) {
     const start = startOf(body);
-    if (!start || (made && (made.workflow !== start.workflow || made.id !== start.id))) continue;
-    const id = start.started ?? start.id;
-    const known = attempts.get(id);
-    attempts.set(id, { start, ...known, first: Math.min(first, known?.first ?? first) });
+    const id = start?.started ?? start?.id;
+    if (!start || attempts.has(id) || (made && (made.workflow !== start.workflow || made.id !== start.id))) continue;
+    attempts.set(id, { id, start, ...(yield* placeOf(url, marksOf(start))) });
   }
   const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
   const at = stop ? nodes.findIndex((c) => c.id === stop.node) : -1;
   const before = at < 0 ? nodes : nodes.slice(0, at);
   let found = made;
   if (at >= 0) boundary.marked = made?.id;
-  for (const [id, { start, first }] of attempts) {
+  for (const { id, start, first } of [...attempts.values()].sort(byPlace)) {
     if (at >= 0 && first > commentIn(nodes[at].url)) {
       // A queued stop can precede the start reply on GitHub. A later marker
       // needs T3's earlier timestamp and a start by a command on this issue.
@@ -135,7 +136,7 @@ export const readAsked = (cwd, url, trusted, stop, identity) =>
     const issue = yield* issueComments(cwd, url);
     const own = yield* proven(url, issue.comments.nodes, identity);
     const ours = own.map((c) => c.body);
-    const { found, boundary } = yield* foundIn(issue, yield* madeAs(url, issue, identity), own, trusted, stop);
+    const { found, boundary } = yield* foundIn(url, issue, yield* madeAs(url, issue, identity), own, trusted, stop);
     const outcomes = new Set(ours.flatMap((body) => {
       const end = epicMark(body);
       return end?.outcome && found?.workflow === EPIC && end.id === found.id ? [end.outcome] : [];

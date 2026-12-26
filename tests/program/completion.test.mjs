@@ -381,3 +381,21 @@ test("a CI command that somebody changes right behind the look at the checkout w
   if (p.briefs[1]) assert.match(p.briefs[1], /Working files differ/);
   assert.equal(p.briefs.length,1);
 });
+
+test("a budget that somebody changes right behind the look at the checkout waits for them as well", async (t) => {
+  const p = product();
+  const { commands } = await import("../support/runtime.mjs");
+  const { step } = T3;
+  t.after(() => { T3.step = step; commands.on = null; });
+  beforeStep("goal-ci-1/service", () => {
+    commands.on = (file, args) => {
+      if (file !== "git" || !args.includes("--porcelain=v2")) return;
+      commands.on = null;
+      const before = git(p.service, ...args);
+      write(p.service, "mise.toml", "[env]\nCI_BUDGET_SECONDS = 0\n");
+      return before;
+    };
+  });
+  await assert.rejects(p.plans(text, done, plan), /Expected a clean .*Move your work away/);
+  assert.equal(p.briefs.length, 1);
+});

@@ -4,7 +4,7 @@
 // cannot go on. What is looked at on the stand, and what follows, is stand.mjs.
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { runScript } from "../engine/exec.mjs";
+import { quoted, runScript } from "../engine/exec.mjs";
 import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
@@ -68,7 +68,7 @@ const ran = (stand, name, command, prints, seen) =>
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
       env: stand.env, lock: stand.lock,
       check: seen && (async () => { for (const { place, tree } of seen.trees) await stillHere(place, tree, seen.run)(); }),
-      secrets: BUILD_ENV.map((name) => stand.env[name]).filter(Boolean),
+      secrets: BUILD_ENV,
       prints: prints && ((...files) => files.forEach(prints)),
       keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
     });
@@ -80,8 +80,6 @@ const ran = (stand, name, command, prints, seen) =>
     };
   });
 export const addresses = (stand) => stand.addresses ?? join(printedIn(stand), "stack-up.out");
-// A word of a `sh -c` line: a name the architect gave reaches the shell as one argument, whatever it holds.
-export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 // The start of a shell line that runs a command as the stand does: in its environment and no other. So a start that
 // fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;

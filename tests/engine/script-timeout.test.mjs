@@ -103,7 +103,7 @@ test("a secret given to a script is gone from its result and its kept files, als
   const keep = { folder: join(tmp, "kept"), name: "stack-build" };
   const before = (64 << 10) - 10; // the size of a read, but for the start of the secret
   const ran = await runScript(`head -c ${before} /dev/zero | tr '\\0' x; printf '%s после\\n' "$SECRET"; echo "https://x:$SECRET@host" >&2; exit 1`,
-    cwd, { env: { ...process.env, SECRET: secret }, secrets: [secret], keep }).run();
+    cwd, { env: { ...process.env, SECRET: secret }, secrets: ["SECRET"], keep }).run();
   const files = ["out", "log"].map((end) => readFileSync(join(keep.folder, `stack-build.${end}`), "utf8"));
   assert.equal(files[0], `${"x".repeat(before)}[secret] после\n`);
   assert.equal(files[1], "https://x:[secret]@host\n");
@@ -114,7 +114,7 @@ test("a secret given to a script is gone from its result and its kept files, als
 test("a secret in the form of JSON or of an address is gone from a kept file as well", async () => {
   const secret = 'synthetic "value"/1';
   const keep = { folder: join(tmp, "forms"), name: "stack-build" };
-  await runScript(`printf '%s\\n' '${JSON.stringify(secret)}' 'https://host/?p=${encodeURIComponent(secret)}'`, cwd, { secrets: [secret], keep }).run();
+  await runScript(`printf '%s\\n' '${JSON.stringify(secret)}' 'https://host/?p=${encodeURIComponent(secret)}'`, cwd, { env: { ...process.env, SECRET: secret }, secrets: ["SECRET"], keep }).run();
   assert.equal(readFileSync(join(keep.folder, "stack-build.out"), "utf8"), '"[secret]"\nhttps://host/?p=[secret]\n');
 });
 

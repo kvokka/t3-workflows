@@ -11,7 +11,7 @@ const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const noted = (issue, change) => records.set(recordsKey(issue), { ...records.get(recordsKey(issue)), ...change });
 // The entry of the store for the comment `url` with the text `body`: what it says, and the request that brought it.
-export const requestOf = (body, url) => [digestOf(markerLine(body) || body), { digest: digestOf(body.trimEnd()), after: commentIn(url) - 1, url }];
+export const requestOf = (body, url) => [digestOf(markerLine(body) || body), { after: commentIn(url) - 1, turn: 0 }, { digest: digestOf(body.trimEnd()), after: commentIn(url) - 1, url }];
 // The runs on this T3 wrote the comment `url` with the text `body` on `issue`, or made the issue itself under the marker `mark`.
 export const vouch = (issue, body, url) => {
   const { said = [] } = records.get(recordsKey(issue)) ?? {};

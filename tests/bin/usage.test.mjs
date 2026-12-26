@@ -1,6 +1,6 @@
 // The counts of tokens, context and hints (bin/usage.mjs), on a database with T3's tables. Each test fills one of its own.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { mock, test } from "node:test";
@@ -426,4 +426,18 @@ test("the report keeps the version of T3 and leaves out a credential that T3 pri
   const cli = execFileSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p", file], {cwd:projects, env, encoding:"utf8"});
   assert.match(cli, /t3 v0/);
   assert.equal(cli.includes(env.NPM_TOKEN), false);
+});
+
+test("what T3 prints beside its version shows no credential, whether it works or fails", (t) => {
+  const { db, projects } = program(t);
+  const file = join(projects, "state.sqlite");
+  db.prepare("VACUUM INTO ?").run(file);
+  for (const code of [0, 1]) {
+    writeFileSync(join(projects, "t3"), `#!/bin/sh\necho "t3 v0"\necho "disk full $NPM_TOKEN" >&2\nexit ${code}\n`, { mode: 0o755 });
+    const { status, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p", file],
+      { cwd: projects, env: { HOME: projects, PATH: projects, NPM_TOKEN: "synthetic-version" }, encoding: "utf8" });
+    assert.equal(status, code);
+    assert.doesNotMatch(stderr, /synthetic/);
+    if (code) assert.match(stderr, /disk full \[secret\]/);
+  }
 });

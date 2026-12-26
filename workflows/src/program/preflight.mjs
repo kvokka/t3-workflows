@@ -2,6 +2,7 @@
 // the run. This is the same choice for bin/check-project.mjs, which has none of T3's globals. It counts the same records
 // (src/github/proven.mjs) and refuses with the same words. It fetches commits that origin has and this clone lacks. It
 // moves no ref and writes nothing on GitHub or in T3's store.
+import { parsed } from "../engine/secrets.mjs";
 import { verifier } from "../github/keys.mjs";
 import {
   beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
@@ -17,7 +18,7 @@ export { programId } from "./bases.mjs";
 const read = async (file, args, options) => {
   const { code, stdout, stderr } = await call(file, args, options);
   if (code !== 0) throw new Error(code === "ENOENT" ? `${file} is not on PATH` : `${file} ${args.slice(0, 2).join(" ")}: ${lastLine(stderr || stdout) || code}`);
-  return JSON.parse(stdout);
+  return parsed(`${file} ${args.slice(0, 2).join(" ")}`, stdout);
 };
 // Every page of a connection of GitHub, whose place in an answer `of` names.
 const nodesOf = async (env, cwd, query, variables, of) => (await read("gh", ["api", "graphql", "--paginate", "--slurp", "-f", `query=${query}`, ...variables], { cwd, env }))

@@ -404,8 +404,8 @@ test("a task keeps one issue and its signature whatever people wrote around the 
   const around = () => { issue.body = `From the owner.\n${issue.body}\n\nThanks.`; };
   issue.body = "Rewritten";
   assert.equal(await update("run", "Task", "/O/Shop"), real);
-  const records = [[recordsKey("https://github.com/Octo/Shop/issues/2"), { digests: [], mark: task }]];
-  for (const [target, found] of [["octo/shop", ["https://github.com/Octo/Shop/issues/2"]], ["octo/shop-api", []], ["git.example.org/octo/shop", []]])
+  const records = [[recordsKey("https://github.com/Octo/Shop/issues/2"), { mark: task }]];
+  for (const [target, found] of [["Octo/shop", ["https://github.com/octo/shop/issues/2"]], ["octo/shop-api", []], ["git.example.org/octo/shop", []]])
     assert.deepEqual(issuesMade(records, target, task), found);
   for (const [run, lost] of [["run", false], ["keyless", false], ["run", true]]) {
     around();

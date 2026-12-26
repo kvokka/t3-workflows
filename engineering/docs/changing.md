@@ -29,7 +29,10 @@ stored results. The code between the steps runs once more after each pause and r
 - Derive each value between steps from the input and from stored results.
 - Put the field a reader needs first. T3 shows the start of a result in the row of its step.
 - Keep credentials and the output of `stack-up` out of results. `exec` and `call` take the credentials of the server out of
-  what a program says to people. A program that you start in another way needs `forPeople` from `src/engine/secrets.mjs`.
+  what a program says to people. A program that you start in another way needs `forPeople` from `src/engine/secrets.mjs`. Read
+  its JSON with `parsed`, since an error of `JSON.parse` quotes the text.
+- Wrap the reading of a file in a checkout into `unlessMoved` with `asLeft`, both from `src/runs/ownership.mjs`. A change by
+  somebody else then pauses the run. The step returns any other failure.
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
   again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
 - The T3 server starts a process for each command, and the larger the server, the longer that takes. Ask Git once for what

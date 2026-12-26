@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
+import { forPeople } from "../engine/secrets.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
 import { changedIn, stateOf, statusIn, textOf, TREE_STATUS } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
@@ -16,7 +17,7 @@ const S = Schema;
 const under = (before, worktree, cwd, args) => {
   const [file, ...line] = [...before, "git", ...args];
   return Effect.flatMap(exec(file, line, cwd, undefined, worktree), (r) =>
-    r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`git ${args.join(" ")}: ${r.out.trim()}`)),
+    r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(forPeople(`git ${args.join(" ")}: ${r.out.trim()}`))),
   );
 };
 // Git can create or remove a different checkout than the one it runs in.

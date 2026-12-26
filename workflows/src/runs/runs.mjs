@@ -5,6 +5,7 @@ import { exec, traceOf } from "../engine/exec.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
 import { live } from "../engine/live.mjs";
 import { closeScratch, removeScratch, scratchOf } from "../engine/scratch.mjs";
+import { forPeople, parsed } from "../engine/secrets.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { versions } from "../engine/versions.mjs";
 import { removeDetached } from "../git/snapshot.mjs";
@@ -15,6 +16,7 @@ export const LOOP = "review-loop";
 export const EPIC = "epic";
 export const PROGRAM = "program";
 
+const told = (one) => one.detail ? { ...one, detail: forPeople(one.detail) } : one;
 // T3 lists newest first. A known run can be on any page, even with its key prefix or tag.
 export const runsOf = (filter, until) =>
   Effect.gen(function* () {
@@ -22,16 +24,19 @@ export const runsOf = (filter, until) =>
     const limit = 500;
     for (;;) {
       const page = yield* T3.runs({ ...filter, limit, before: runs.at(-1)?.id });
-      runs.push(...page);
+      runs.push(...page.map(told));
       if (page.length < limit || (until && page.some(until))) return runs;
     }
   });
 export const findRun = (filter, match) => Effect.map(runsOf(filter, match), (runs) => runs.find(match));
 
-// Only the CLI gives a run's steps and whether its version is retired.
+// Only the CLI gives a run's steps and whether its version is retired. What T3 says of a failure is for people.
 export const showRun = (runId) =>
   Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"]), (shown) =>
-    shown.code === 0 ? Effect.succeed(JSON.parse(shown.stdout)) : Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`)),
+    shown.code === 0 ? tryPromise(async () => {
+      const { run, steps, ...more } = parsed("t3 workflow show", shown.stdout);
+      return { ...more, run: told(run), steps: steps.map(told) };
+    }) : Effect.fail(new Error(`t3 workflow show ${runId}: ${shown.out.trim()}`)),
   );
 
 // Inside a step: a run of another workflow started, and not waited for. The latest version of it is taken, and the same
@@ -182,7 +187,7 @@ export const idle = (thread, id) =>
 export const lastWordOf = (id, busy = Effect.void) => Effect.gen(function* () {
   if (!id) return yield* Effect.fail(new Error("Cannot verify the agent stop without its thread id"));
   const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "0"]);
-  const thread = shown.code === 0 ? JSON.parse(shown.stdout).thread : null;
+  const thread = shown.code === 0 ? parsed("t3 thread show", shown.stdout).thread : null;
   if (idle(thread, id)) return thread.updatedAt;
   if (thread) yield* busy;
   return yield* Effect.fail(new Error(`Agent stop unconfirmed. Check t3 thread show ${id} before resuming.`));

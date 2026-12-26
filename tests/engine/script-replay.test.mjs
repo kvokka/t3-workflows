@@ -45,6 +45,8 @@ const worker = `
   import { prepareWorktree } from "${new URL("../../workflows/src/runs/worktrees.mjs", import.meta.url)}";
   const cwd = process.cwd();
   if (process.argv[1] === "setup") await prepareWorktree(cwd, "program/new", git(cwd, "rev-parse", "HEAD"), undefined, { id: "run" }).run();
+  else if (process.argv[1].includes("GH_TOKEN")) await runScript(process.argv[1], cwd, { env: { HOME: process.env.HOME, PATH: process.env.PATH, GH_TOKEN: "synthetic-build" },
+    seconds: 10, secrets: ["GH_TOKEN"], keep: { folder: cwd + "-logs", name: "stack-build" } }).run();
   else await runScript(process.argv[1], cwd, { seconds: Number(process.argv[2]), log: process.argv[3] }).run();
 `;
 // Runs `script` in `cwd` (or sets a worktree up) in a worker of its own, which dies once the script has begun.
@@ -83,6 +85,14 @@ test("a script waits for the orphan a killed worker left in its checkout, also w
     const result = await runScript(retry, alias, { log: join(tmp, "alias.log") }).run();
     assert.equal(result.code, 0);
   });
+});
+
+test("a build whose worker was killed leaves no credential in its files, which its own shell cleans", async () => {
+  const cwd = project("build");
+  await testCrash(cwd, () => runScript(retry, cwd).run(), { script: `echo "to $GH_TOKEN"; echo "from $GH_TOKEN" >&2; ${hold}` });
+  const logs = `${cwd}-logs`;
+  const [folder, ...more] = readdirSync(logs);
+  assert.deepEqual([more, ["out", "err"].map((file) => readFileSync(join(logs, folder, file), "utf8"))], [[], ["to [secret]\n", "from [secret]\n"]]);
 });
 
 test("after a cancellation the next run gets the checkout only once the orphaned CI has left it, and replays no command", async () => {

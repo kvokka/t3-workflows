@@ -164,3 +164,10 @@ test("an edit after the question blocks the whole merge of the milestone, its fi
   assert.equal(git(api, "rev-parse", PROGRAM), from);
   assert.match(s.git("status", "--porcelain"), /unfinished/);
 });
+
+test("a worktree that took the place of the program's pauses it before anything is published or asked", async (t) => {
+  const { s, ask, origin, branch } = stopped(t, {}, LOGIN);
+  rmSync(join(s.root, ".git/t3-workflow"));
+  await assert.rejects(ask(), /was not created by program\/p/);
+  assert.equal(git(origin, "branch", "--list", branch), "");
+});

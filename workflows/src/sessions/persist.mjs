@@ -2,7 +2,7 @@
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { exec } from "../engine/exec.mjs";
 import { publicStep, runLink } from "../engine/links.mjs";
-import { forPeople } from "../engine/secrets.mjs";
+import { forPeople, parsed } from "../engine/secrets.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { questions } from "../github/questions.mjs";
 import { confirmStop, idle, stopUnconfirmed } from "../runs/runs.mjs";
@@ -36,7 +36,7 @@ const diagnosis = ({ thread, reason }) =>
     const shown = yield* exec("t3", ["thread", "show", id, "--json", "--messages", "20"]);
     const details = `${reason}, in the thread ${id}.`;
     if (shown.code !== 0) return { details: `${details} Its thread cannot be read.`, dead: false };
-    const { thread: state, error, messages = [] } = JSON.parse(shown.stdout);
+    const { thread: state, error, messages = [] } = parsed("t3 thread show", shown.stdout);
     const dead = idle(state, id) && state.status === "failed";
     const said = messages.filter((m) => m.role === "assistant").slice(-3)
       .map((m) => `> ${m.text.replaceAll("\n", "\n> ")}`).join("\n>\n").slice(-4000);

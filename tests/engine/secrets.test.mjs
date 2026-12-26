@@ -88,3 +88,23 @@ test("the author of the commits is told without a credential", async (t) => {
   await history.run(step("access", {returns:Schema.String}, accessOf([shop])));
   assert.equal(history.journal.get("access").includes(SECRETS.NPM_TOKEN), false);
 });
+
+test("an error of Git has no password of the address that a command took", async (t) => {
+  const { publish } = await import("../../workflows/src/evidence/publish.mjs");
+  const { commands, refused } = await import("../support/runtime.mjs");
+  t.after(() => { commands.on = null; });
+  commands.on = (file, args) => file !== "git" ? undefined
+    : args[0] === "remote" ? `https://octocat:${SECRETS.NPM_TOKEN}@github.com/o/shop.git` : args[0] === "push" ? refused("remote: quota exceeded") : undefined;
+  const { message } = await publish(shop, { path: shop, head: "HEAD" }, "qa/demo/m1").run().then(assert.fail, (cause) => cause);
+  assert.match(message, /^git push .* https:\/\/github\.com\/o\/shop\.git HEAD:refs\/heads\/qa\/demo\/m1: remote: quota exceeded$/);
+});
+
+test("an answer that is no JSON is named by its first line, without a credential", async (t) => {
+  const { commands } = await import("../support/runtime.mjs");
+  const { confirmStop, showRun } = await import("../../workflows/src/runs/runs.mjs");
+  const { startedSessions } = await import("../../workflows/src/engine/executions.mjs");
+  t.after(() => { commands.on = null; });
+  commands.on = (file) => file === "t3" ? `warning: ${SECRETS.NPM_TOKEN} is old\n{}` : undefined;
+  for (const call of [() => showRun("one"), () => confirmStop("one"), () => startedSessions("one")])
+    await assert.rejects(call().run(), /^Error: t3 (?:workflow|thread) show answered with something else than JSON: warning: \[secret\] is old$/);
+});

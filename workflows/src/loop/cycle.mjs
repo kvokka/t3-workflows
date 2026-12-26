@@ -5,7 +5,7 @@ import { live } from "../engine/live.mjs";
 import { ciSlot } from "../engine/slots.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { Tree, tree } from "../git/tree.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
 
 const S = Schema;
 
@@ -50,7 +50,8 @@ export const ciPhase = (ci, round, c, { input, run, setup, at, budgets, fixed, c
   Effect.gen(function* () {
     // Check the candidate's gate even for a confirmation. A review always sends work back through CI.
     const gate = input.ci ? fixed
-      : yield* step.try(`gate-${round}`, { returns: S.String, retry: READ_RETRY }, ciOfProject(setup.worktree));
+      : yield* step.try(`gate-${round}`, { returns: S.String, retry: READ_RETRY, asks: true },
+        unlessMoved(asLeft(run.id, onBranch({ ...setup, left: at }, at.head)), ciOfProject(setup.worktree)));
     let ciRun = null;
     if (ci.green) {
       const now = yield* step(`confirm-${round}`, { returns: Tree, retry: READ_RETRY }, tree(setup.worktree));

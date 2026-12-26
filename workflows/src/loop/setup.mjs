@@ -1,5 +1,6 @@
 // The place a review loop works in: found, claimed and verified before its first session.
 import { exec } from "../engine/exec.mjs";
+import { parsed } from "../engine/secrets.mjs";
 import { git } from "../git/tree.mjs";
 import { unfit } from "../project/checkout.mjs";
 import { afterCut, ancestor, asLeft, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
@@ -15,16 +16,16 @@ export const placeOf = (input, inherited, id) =>
     if (!input.worktree && input.thread) {
       const shown = yield* exec("t3", ["thread", "show", input.thread, "--json"]);
       if (shown.code !== 0) return yield* refuse(`t3 thread show ${input.thread}: ${shown.out.trim()}`);
-      path = JSON.parse(shown.stdout).thread.worktreePath ?? input.project;
+      path = parsed("t3 thread show", shown.stdout).thread.worktreePath ?? input.project;
     }
     const project = yield* canonical(input.project);
     const worktree = yield* canonical(path);
     const common = yield* verifyTree(project, worktree);
     if (!(yield* worktrees(project)).some((entry) => entry.path === worktree)) return yield* refuse(`${worktree} is not registered in ${project}`);
     yield* claim(worktree, { id, parent: parent?.run, workflow: LOOP, key: parent?.key });
-    const branch = yield* git(worktree, "branch", "--show-current");
+    // The run that lends a worktree says which branch it handed over (`onBranch` below).
+    const branch = parent?.branch ?? (yield* git(worktree, "branch", "--show-current"));
     if (!branch) return yield* refuse(unfit(worktree, { branch }));
-    if (parent && parent.branch !== branch) return yield* refuse(`Expected ${parent.branch} in ${worktree}, found ${branch}`);
     if (inherited && (inherited.common !== common || inherited.worktree !== worktree || inherited.branch !== branch))
       return yield* refuse(`Continue in ${inherited.worktree} on ${inherited.branch} in the original repository`);
     const base = yield* git(worktree, "rev-parse", "--verify", "--end-of-options", `${input.base ?? inherited?.base ?? "HEAD"}^{commit}`);

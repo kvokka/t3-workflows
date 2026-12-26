@@ -74,9 +74,10 @@ const answer = (file, args, options) => {
   if (what !== "workflow" || verb !== "show") return;
   // A run also looks at itself. T3 has it at work, with the steps of its journal where the test keeps one (`replay`).
   const shown = Object.hasOwn(commands.runs, id) && given(commands.runs, id, args);
-  if (shown?.run || shown instanceof Refusal || (shown && !journalled)) return shown;
+  const at = { runId: id, status: "running", endedAt: null };
+  if (shown?.run || shown instanceof Refusal || (shown && !journalled)) return shown instanceof Refusal ? shown : { run: at, ...shown };
   if (!shown && !journalled && played(file)) return;
-  return { run: { runId: id, status: "running", endedAt: null }, ...shown, steps: journalled?.() ?? [] };
+  return { run: at, ...shown, steps: journalled?.() ?? [] };
 };
 // T3 repeats a step with `retry` by itself, so such a step only reads. The name of the one whose body runs, if any.
 const repeated = new AsyncLocalStorage();

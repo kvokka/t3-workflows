@@ -53,7 +53,7 @@ const moved = () => {
         body: own ? signedIssue(identity, url, body) : body, state, stateReason });
     },
     // `own`: what a run of the program wrote there. Else somebody wrote the same words without the key.
-    say: (url, body, own = true) => hub.comment(url, own ? signedBody(identity, url, body) : body, { forged: true }),
+    say: (url, body, own = true) => hub.comment(url, own ? signedBody(identity, url, body, hub.written.length) : body, { forged: true }),
     unsay: (url) => hub.issues.get(url).comments.pop(),
     bases: (path) => `<!-- t3 program aaaa bases ${basePair("platform", { head: start, path })} -->`,
     proof: (n, fell, rest, heads = accepted) => closureMark("aaaa", `m${n}`, "merge", fell, heads, rest),

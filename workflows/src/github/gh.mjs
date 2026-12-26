@@ -15,7 +15,7 @@ import { foreignIssue } from "./proven.mjs";
 
 const BODY_MOST = 65_536; // the characters GitHub takes in a body
 export const BODY_LIMIT = 60_000; // those of a text that a run writes
-const PROOF = 2000; // for the signature in front of a record (proof.mjs)
+const PROOF = 2200; // for the signature and the hidden line that a comment gets as well (proof.mjs)
 
 // The origin of a checkout: its `owner/repository`, and what `gh` calls it. Git expands `insteadOf` aliases.
 export const originOf = (cwd) => Effect.map(git(cwd, "remote", "get-url", "origin"), (origin) => ({ name: nameOf(origin), target: ghRepoAt(origin) }));
@@ -33,7 +33,8 @@ export const signedIn = (cwd) => Effect.gen(function* () {
   const { code, stdout, stderr, out } = yield* exec("gh", ["auth", "token", "--hostname", parts.length > 2 ? parts[0] : "github.com"], cwd, envWith(tokensOf()));
   const token = stdout.trim();
   // It prints the token as a line of one word, and can do so before it fails.
-  const said = hide(stderr, token.split("\n").filter((line) => /^\S+$/.test(line))).trim() || (token ? "" : out.trim());
+  const words = token.split("\n"), one = (line) => /^\S+$/.test(line);
+  const said = hide(stderr, words.filter(one)).trim() || (token ? hide(words.filter((line) => !one(line)).join("\n"), words.filter(one)) : out.trim());
   if (code !== 0) return yield* Effect.fail(new Error(`gh auth token: ${said || `it exited with ${code}`}`));
   if (!/^\S+$/.test(token)) return yield* Effect.fail(new Error(`gh auth token: ${token ? "it gave more than one word, and a token is one" : said || "it gave none"}`));
   return { cwd, origin, token };
@@ -47,7 +48,8 @@ export const ghResult = (at, args, known) => Effect.gen(function* () {
   const named = args[0] !== "api" || args.some((arg) => /\{(?:owner|repo)\}/.test(arg));
   const tokens = tokensOf(token);
   const { code, out, stdout } = yield* exec("gh", args, cwd, { ...envWith(tokens), ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }) });
-  const shown = (text) => hide(text, Object.values(tokens));
+  // A number is no token, and an answer in JSON can have the same digits.
+  const shown = (text) => hide(text, Object.values(tokens).filter((value) => !/^\d+$/.test(value)));
   return { code, out: shown(out), stdout: shown(stdout) };
 });
 const said = (args) => (r) =>

@@ -3,6 +3,7 @@
 // says so. Each time a body begins it gets a name here, which a step can put into its result.
 import { randomUUID } from "node:crypto";
 import { exec } from "./exec.mjs";
+import { parsed } from "./secrets.mjs";
 
 const executions = new Map();
 // `id`: the name of the present execution. `begun`: the sessions that this process knows T3 has started. `again`: the
@@ -20,6 +21,6 @@ export const endExecution = (runId) => executions.delete(runId);
 // The sessions with a look at their worktree (sessions/brief.mjs) that T3 has started in this run, by its own list.
 export const startedSessions = (runId) => Effect.flatMap(exec("t3", ["workflow", "show", runId, "--json"]), ({ code, stdout, out }) => {
   if (code !== 0) return Effect.fail(new Error(`t3 workflow show ${runId}: ${out.trim()}`));
-  const names = new Set(JSON.parse(stdout).steps.map(({ name }) => name));
+  const names = new Set(parsed("t3 workflow show", stdout).steps.map(({ name }) => name));
   return Effect.succeed([...names].filter((name) => names.has(`${name}/checkout`)));
 });

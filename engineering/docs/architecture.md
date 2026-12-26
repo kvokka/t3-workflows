@@ -164,7 +164,7 @@ step has paused while another session of it still works. Days later a person can
 | --- | --- |
 | Session | The end of its step in T3's journal or the last word of its thread, whichever came first, and five seconds more. T3 also moves the last word on for a pin or a new title. It counts alone once a look had found the thread still at work (`busyAfter`), since background work goes on after the step |
 | Script | The time of the file `<trace>.ended`. The shell that holds the locks makes it right after the script, also when somebody killed the script or it reached its limit. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
-| Setup of a new worktree | The end of its last script. The files `t3-setup` with the state before a script and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
+| Setup of a new worktree | The end of its last script. The files `t3-setup` with the state before a script and the trace `t3-setup-script` lie in the private Git directory, beside `t3-base` with the first commit. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
 
 A newer change belongs to somebody else. Functions in `git/tree.mjs` look for one:
 
@@ -190,6 +190,10 @@ session could remove the work of a person.
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. `asLeft`
 in `runs/ownership.mjs` marks another state than the one the run left. An error of Git remains an ordinary failure.
+
+Steps also read files of a checkout, such as the CI command, the budgets, and the pages of the plugin. Somebody can change one
+of them right before that. For this reason, `unlessMoved` looks at the checkout after a failure. If it finds another state than
+the run left, the run pauses for the person. If not, the failure counts.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -229,20 +233,23 @@ refuses to choose. The run leaves the issues alone, and its error names them for
 `<!-- said <word> <after> <turn> -->`. This makes the text of a request unlike any other. The store gets its digest before the
 request goes out. A comment with this text shows that GitHub has carried out the request, and every copy comes later.
 
-The first comment that fits a request belongs to it. The store keeps the address from the first look that finds it. A command or
-another run can look first. If two looks find different comments, the earlier comment decides. From then on, a copy takes the
-place of no comment that somebody edited or deleted.
+The first comment with the text of a request belongs to it. The store keeps the address from the first look that finds it. A
+command or another run can look first. If two looks find different comments, the earlier comment decides. From then on, a copy
+takes the place of no comment that somebody edited or deleted.
 
-A person can remove the first text of an edited comment from its history. Nobody knows then whether a run wrote it. For this
-reason, later comments don't count for that request, and the run says it again.
+A person can remove the first text of an edited comment from its history. Nobody knows then whether a run wrote it. This leaves a
+doubt for each request without an address. The run then ignores later comments for that request and says it again. It doesn't
+take a doubt for a proof of anything.
 
 GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
 It has the same words and doesn't change the order.
 
 The numbers in the line give this order. `after` stands for the newest comment before the first request for the same marker,
-and `turn` tells apart those that had the same one. Both remain when a run says something again. The signature covers them, so a
-new T3 knows the order too. GitHub can carry out a request late, and a run repeats a comment that a person deleted. In each
-case, a command finds the newest start.
+and `turn` counts those that had the same one. The store gives each turn once. Two T3 servers can give the same one, and the
+marker decides then. All this remains when a run says something again. The signature covers it, so a new T3 knows the order too.
+
+An attempt of an epic or a program has the place of its first word, also after a deletion of that comment. GitHub can carry out a
+request late, and a run repeats a comment that a person deleted. In each case, a command finds the newest start.
 
 A person can sign `gh` in with another account at any moment. For this reason, `signedIn` in `github/gh.mjs` takes the token
 once for a look and the write that follows from it. The store then has the account that wrote.
@@ -280,7 +287,7 @@ got. Its words go on to the page of the run, a session, or GitHub. `engine/secre
 
 | Program | What it gets | What shows of its output |
 | --- | --- | --- |
-| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token |
+| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token. The shell of the script cleans its files, also after the end of the server |
 | `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
 | Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. What goes on to a person or a session passes `forPeople`, which removes the credentials |
 
@@ -346,7 +353,7 @@ workflows never delete a value marked *stays*.
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
-| `records/<issue>` | `github` | What runs said on the issue, in the order of the first requests: the digest of the marker, and the number of the newest comment from before. Each request stands there with the digest of its text, the same number for itself, its account, and the address of its comment. `seen` marks an address that a look found. The marker of an issue that a run made also stands here | Stays |
+| `records/<issue>` | `github` | What runs said on the issue, in the order of the first requests: the digest of the marker, and its place in the order. Each request stands there with the digest of its text, the newest comment before it, its account, and the address of its comment. `seen` tells whether a look found that address by the text or left a doubt. The marker of an issue that a run made also stands here | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
 | `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each with its account, and the number of texts before it | Until the text has what the run needs |

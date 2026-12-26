@@ -17,14 +17,18 @@ export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit
 // The lock of the registrations, before the folder that carries it: Git reads or changes them and then starts a hook.
 const locked = (options) => registering("", { ...options, hooks: true }).slice(0, -1).join(" ");
 
+// The commit that a new worktree began at, until its setup is over. The branch can move meanwhile, and a program takes its tip.
+const BASE = "t3-base";
 // Git leaves a locked registration even when post-checkout fails. Record success
 // under the same flock as the add, even if the worker waiting for its reply dies.
 const addWorktree = (repo, path, branch, setupLock, creator) => Effect.gen(function* () {
   yield* Effect.promise(() => mkdir(path, { recursive: true }));
   const common = yield* tryPromise(() => commonOf(repo));
   const result = yield* exec("sh", ["-eC", "-c", `
+    base=$(git rev-parse "refs/heads/$3")
     ${locked()} "$5" git worktree add --lock --reason "$1" "$2" "$3"
     dir=$(git -C "$2" rev-parse --absolute-git-dir)
+    printf %s "$base" >"$dir/${BASE}"
     printf %s "$4" >"$dir/${MARK}"
   `, "setup", setupLock, path, branch, markOf(path, creator), common], repo, undefined, path);
   if (result.code) return yield* Effect.fail(new Error(`git worktree add ${path} exited ${result.code}: ${result.out.trim()}`));
@@ -71,7 +75,8 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   const [file, trace] = ["t3-setup", "t3-setup-script"].map((name) => join(own, name));
   const place = { project: repo, worktree: path, branch };
   const ready = Effect.gen(function* () {
-    const found = yield* asLeft(owner.id, onBranch(place, base));
+    const began = (yield* tryPromise(() => readFile(join(own, BASE), "utf8").catch(optional)))?.trim();
+    const found = yield* asLeft(owner.id, onBranch(place, began ?? base));
     const { begun, ended } = yield* traceOf(trace);
     const [kept, made] = yield* tryPromise(() => Promise.all([readFile(file, "utf8").then(JSON.parse, optional), stat(join(own, MARK))]));
     const since = begun ? ended : kept ? undefined : made.mtimeMs;
@@ -90,7 +95,8 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
     return found;
   });
   let at = yield* ready;
-  for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
+  // A script can change the file that lists them.
+  for (const script of (yield* tryPromise(() => scriptsIn(path, base))).filter((s) => s.runOnWorktreeCreate)) {
     const ran = yield* runScript(script.command, path, { trace, check: stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at, owner.id) });
     if (ran.code !== 0) {
       const said = `${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`;
@@ -102,7 +108,7 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   }
   // Both callers check the tree again once the lock is gone, so none follows the last script here.
   yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
-  yield* tryPromise(() => rm(file, { force: true }));
+  yield* tryPromise(() => Promise.all([file, join(own, BASE)].map((path) => rm(path, { force: true }))));
 });
 
 // Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,

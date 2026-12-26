@@ -1,7 +1,7 @@
 // What becomes of a milestone's work once its stand was checked. First the owner looks at it on that stand when they
 // are to see it. Then it is merged into the program's branches or dropped, and its issues are closed with what became
 // of it.
-import { exec } from "../engine/exec.mjs";
+import { exec, quoted } from "../engine/exec.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
@@ -17,7 +17,7 @@ import { switchTo } from "../runs/worktrees.mjs";
 import { closingOf, ownerPreview } from "./keys.mjs";
 import { checkMap, home } from "./places.mjs";
 import { publishHeads, verifyHeads } from "./publish.mjs";
-import { addresses, printed, quoted, standDown, standHeads, standUp } from "./stack.mjs";
+import { addresses, printed, standDown, standHeads, standUp } from "./stack.mjs";
 import { keepOwed, settledAt } from "./told.mjs";
 
 const S = Schema;
@@ -182,7 +182,7 @@ export const settle = (c) =>
     const changed = stored?.repos.filter((r) => bases[r.repo]) ?? [];
     // A failed writer or repair can leave a stand record and uncommitted work.
     const eligible = changed.length
-      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY }, Effect.asVoid(candidates(setup.places, branch, stored, false)))
+      ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.asVoid(candidates(setup.places, branch, stored, false)))
       : null;
     const unavailable = eligible?.outcome === "failed";
     const { stand, up, blocker } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });

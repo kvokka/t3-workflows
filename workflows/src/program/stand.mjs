@@ -7,6 +7,7 @@
 // when an epic built only part of it (`rest`): then the milestone did not fit one epic. Nothing is built again where
 // the stand could not be checked: the project has no script for it, a stack script lacked what no code gives, or QA
 // could not look. What becomes of either is merge.mjs's.
+import { quoted } from "../engine/exec.mjs";
 import { runLink } from "../engine/links.mjs";
 import { discardCopy } from "../engine/scratch.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
@@ -26,7 +27,7 @@ import { begunFor } from "../sessions/brief.mjs";
 import { tagOf, testsToRun } from "./keys.mjs";
 import { refsOf } from "./places.mjs";
 import { capture, checkLine } from "./qa.mjs";
-import { bare, prepareStand, prerequisite, printed, quoted, runE2E, standDown, standHeads, standTrees, upOf } from "./stack.mjs";
+import { bare, prepareStand, prerequisite, printed, runE2E, standDown, standHeads, standTrees, upOf } from "./stack.mjs";
 
 const { title } = T3;
 const S = Schema;

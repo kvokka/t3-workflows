@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
 import { runFiles } from "./files.mjs";
-import { allForms, forPeople, withoutCredentials } from "./secrets.mjs";
+import { forPeople, withhold, withoutCredentials } from "./secrets.mjs";
 import { CI_LIMIT } from "./slots.mjs";
 import { tryPromise } from "./step.mjs";
 
@@ -40,6 +41,10 @@ const takeSlot = `
   shift
 `;
 
+// A word of a shell line, whatever it holds.
+export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
+const WITHHOLD = fileURLToPath(new URL("../../bin/withhold.mjs", import.meta.url));
+
 // Makes the empty file whose path is the word `path` of a shell. Where it can't, the command is worth more than its trace.
 const mark = (path) => `(: >${path}) 2>/dev/null`;
 
@@ -48,8 +53,9 @@ const mark = (path) => `(: >${path}) 2>/dev/null`;
 // Only the command gets the original streams. Close the locks before starting it. The shell itself would call a command
 // killed, and that is no word of timeout.
 // `asked`: called with the shell once it has them all. The command begins when the shell reads a line, and not without this
-// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it.
-const writer = (lock, seconds, script, args, options, { slots, asked, ended } = {}) => execute("sh", [
+// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it. `clean`:
+// a line that it runs behind that, also after this process has gone.
+const writer = (lock, seconds, script, args, options, { slots, asked, ended, clean = "" } = {}) => execute("sh", [
   "-c", `set -e
     ${ended ? "ended=$1; shift" : ""}
     exec 3<"$0"
@@ -60,6 +66,7 @@ const writer = (lock, seconds, script, args, options, { slots, asked, ended } = 
     status=0
     diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
     ${ended ? `${mark('"$ended"')} || :` : ""}
+    ${clean}
     printf '%s' "$diagnostic" >&6
     exit "$status"`,
   lock, ...(ended ? [ended] : []), ...(slots ? [slots] : []), String(seconds), "sh", "-c",
@@ -89,24 +96,6 @@ export const afterOthers = (path, file, args) => Effect.promise(async () => {
 
 // A script of a project gets the server's environment without its credentials. One that needs a secret loads it itself.
 const projectEnv = () => withoutCredentials(process.env);
-// The secrets a script was given, taken out of a file it wrote before anyone reads it. One can lie across two chunks.
-const withhold = async (file, secrets) => {
-  const forms = allForms(secrets);
-  if (!forms.length) return;
-  const longest = forms[0].length;
-  await pipeline(createReadStream(file, "latin1"), async function* (chunks) {
-    let rest = "";
-    for await (const chunk of chunks) {
-      const text = forms.reduce((all, form) => all.replaceAll(form, "[secret]"), rest + chunk);
-      const end = Math.max(0, text.length - longest + 1);
-      yield Buffer.from(text.slice(0, end), "latin1");
-      rest = text.slice(end);
-    }
-    yield Buffer.from(rest, "latin1");
-  }, createWriteStream(`${file}.clean`, { mode: 0o600 }));
-  await rename(`${file}.clean`, file);
-};
-
 // A service can inherit the script's output files without keeping a pipe open.
 const SCRIPT_SECONDS = 60 * 60;
 // The end of a file: at most `most` bytes of it, none before the offset `from`. `size` is of the whole file.
@@ -147,7 +136,7 @@ export const forgetTrace = async (trace) => {
   for (const kind of [BEGUN, ENDED]) await rm(trace + kind, { force: true });
 };
 // A wrapper that fails before the script starts gives no result of the script: with `log` it is thrown, or a coder would
-// be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep. `check()`: throws where the script
+// be sent to mend it. `secrets`: the variables of `env` whose values nothing that the script prints may keep. `check()`: throws where the script
 // may not begin, and the error then has `unstarted`, as any other where the script never began. A wait for a lock or a place can take an hour, so it runs after that. A
 // script whose worker is gone by then never begins.
 export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, trace = log, check, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
@@ -168,11 +157,14 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
       answer.on("error", () => {}); // the shell is gone, which its exit tells
       await check().then(() => answer.end("go\n"), (cause) => { refusal = cause; answer.end(); });
     });
-    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED });
+    const given = secrets.filter((name) => env[name]);
+    const clean = given.length ? `${[process.execPath, WITHHOLD, given.join(","), ...files].map(quoted).join(" ")} >/dev/null 2>&1 || rm -f ${files.map(quoted).join(" ")}` : "";
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED, clean });
     if (refusal) throw Object.assign(refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
-    if (secrets.length) for (const file of files) await withhold(file, secrets);
+    // Once more where somebody killed that shell.
+    if (given.length) for (const file of files) await withhold(file, given.map((name) => env[name])).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
     if ((log || check) && unstarted) throw Object.assign(new Error(`Could not run the script in ${cwd}: ${unstarted}`), { unstarted: true });
     if (log) return { code, timedOut };

@@ -95,6 +95,11 @@ const moveAway = (id, command) => `Move your work away, then run t3 workflow res
 export const asLeft = (id, effect) => Effect.mapError(effect, (cause) =>
   cause.other ? forPerson(new Error(`${cause.message}. ${moveAway(id)}`)) : cause);
 
+// `effect` reads files of the checkout that `look` looks at (`asLeft`). Somebody can change one of them right before that. So its
+// failure counts unless the look finds the checkout in another state than the run left. The change counts then.
+export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cause.forPerson ? Effect.fail(cause)
+  : Effect.andThen(Effect.catch(look, (other) => other.forPerson ? Effect.fail(other) : Effect.void), Effect.fail(cause)));
+
 // The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. `at`: the checkout as
 // the script found it. Its files stay there, and nobody can tell them from what a person made meanwhile. What is newer than
 // its end can belong to somebody else, and so can a commit. Without that end the same goes for every change. `clean`: the

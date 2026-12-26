@@ -31,7 +31,7 @@ import { MILESTONE_KEY } from "./src/program/keys.mjs";
 import { hostOf } from "./src/project/host.mjs";
 import { checkPresets, sessionsIn } from "./src/project/principles.mjs";
 import { checkReaders } from "./src/project/reader.mjs";
-import { awaitHandoff, release } from "./src/runs/ownership.mjs";
+import { asLeft, awaitHandoff, onBranch, release, unlessMoved } from "./src/runs/ownership.mjs";
 import { invalidLimits, loopLimits } from "./src/runs/results.mjs";
 import { finishWork, LOOP } from "./src/runs/runs.mjs";
 import { attempt, commitsOf, privateHandoff, takeOver } from "./src/sessions/brief.mjs";
@@ -181,20 +181,21 @@ export default workflow(
       const { project: _, creator: __, at: taken, ...place } = setup; // what `keep` stores: a continuation is given the rest anew
       at = taken;
       yield* keep("setup");
+      const reading = (effect) => unlessMoved(asLeft(run.id, onBranch({ ...setup, left: taken }, taken.head)), effect);
       // The gate of the branch the run works on: its t3.json, not the project checkout's, which may be behind.
       if (input.ci !== undefined && parent) return yield* end("ci is a standalone override only");
       if (input.ci !== undefined && !input.ci.trim()) return yield* end("ci must be a nonblank command");
       const ciCommand = input.ci
         ? { outcome: "done", value: input.ci }
-        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY }, ciOfProject(setup.worktree));
+        : yield* step.try("ci-command", { returns: S.String, retry: READ_RETRY, asks: true }, reading(ciOfProject(setup.worktree)));
       if (ciCommand.outcome === "failed") return yield* end(ciCommand.reason);
       ci.command = ciCommand.value;
-      const budgetRead = yield* step.try("budgets", { returns: Budgets }, budgetsOf(setup.worktree));
+      const budgetRead = yield* step.try("budgets", { returns: Budgets, asks: true }, reading(budgetsOf(setup.worktree)));
       if (budgetRead.outcome === "failed") return yield* end(budgetRead.reason);
       const budgets = budgetRead.value;
       const sessions = sessionsIn(settings, presetOf, { workflow: LOOP });
-      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY },
-        tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs })));
+      const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true },
+        reading(tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs }))));
       if (laws.outcome === "failed") return yield* end(laws.reason);
       // The run that starts another one has looked for it.
       const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY },

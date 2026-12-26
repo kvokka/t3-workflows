@@ -10,13 +10,13 @@ after(sandbox("program").cleanup);
 // A run cancelled before its issue was pinned: T3 shows no step of it, GitHub is out and no other command prints.
 T3.runs = () => Effect.succeed([]);
 commands.on = (file, args) => {
-  if (file === "t3") return assert.equal(args[0], "workflow"), { steps: [] };
+  if (file === "t3") return assert.equal(args[0], "workflow"), { run: {}, steps: [] };
   return file === "gh" ? refused() : "";
 };
 
 const { attemptOf, branchOf } = await import("../../workflows/src/program/keys.mjs");
 const program = (await import("../../workflows/program.mjs")).default;
-const { quoted } = await import("../../workflows/src/program/stack.mjs");
+const { quoted } = await import("../../workflows/src/engine/exec.mjs");
 
 test("a cancelled run tells the thread that started it once, and records that it ended idle", async () => {
   const ended = (outcome, input = {}) => program.onEnd({ project: "/repo", goal: "g", ...input }, { id: "0f1e2d3c4b5a6978", outcome, reason: "why" }).run();

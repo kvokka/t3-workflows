@@ -455,7 +455,7 @@ test("a key that cannot sign ends the command before it touches GitHub or takes 
   for (const body of ["/t3 program", "/t3 epic", "/t3 help"]) {
     await assert.rejects(on(body), /stopped: Nothing done for .*#issuecomment-7\. ssh-keygen .* cannot read .*id_ed25519, the key of commands\.identity.*No such file/);
     assert.deepEqual(stage.calls, []);
-    assert.deepEqual([...records.keys()].filter((key) => !/^(?:run-settings\/|records\/part$)/.test(key)), []);
+    assert.deepEqual([...records.keys()].filter((key) => !/^(?:run-settings\/|records\/https%3A%2F%2Fpart$)/.test(key)), []);
   }
   process.env.PATH = PATH;
   await on("/t3 program");

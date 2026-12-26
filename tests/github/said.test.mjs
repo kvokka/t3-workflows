@@ -11,6 +11,7 @@ const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
 const { EpicInput } = await import("../../workflows/src/epic/schema.mjs");
 const { comment, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
 const { marker } = await import("../../workflows/src/github/gh.mjs");
+const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
 const { closureMark } = await import("../../workflows/src/github/record.mjs");
 const { remember } = await import("../../workflows/src/github/saved-input.mjs");
 const { settledAt } = await import("../../workflows/src/program/told.mjs");
@@ -234,11 +235,14 @@ test("an attempt has the place of its first word, whichever of its comments arri
   assert.equal(await find(), "def");
   // A sealed input gets another envelope each time.
   scene(KEY);
-  const save = () => remember({ workflow: "epic", id: "abc", run: "run", issue: url }, EpicInput, { project: cwd, task: "Build" }, { commands: { identity: KEY } }).run();
+  keepSettings("abc", KEY);
+  const save = () => remember({ workflow: "epic", id: "abc", run: "abc", issue: url }, EpicInput, { project: cwd, task: "Build" }, { commands: { identity: KEY } }).run();
   await lose(save, true);
   await say("def");
   await save();
   assert.equal(await find(KEY), "def");
+  remove();
+  assert.equal(await find(KEY), "abc");
 });
 
 test("a stop that waits keeps the start it was written for when a run says that one again behind the stop", async () => {
@@ -289,4 +293,157 @@ test("the last of two closing records decides in a new T3, also with a copy of t
   hub.comment(ticket, first.body, { forged: true });
   hub.issues.get(ticket).comments.shift();
   assert.equal((await settledAt(cwd, url, "abc", 1, KEY).run()).fell, false);
+});
+
+test("two runs that say something at the same time get a place each, in the order of the store", async () => {
+  scene(KEY);
+  keepSettings("other", KEY);
+  // The first request waits for the second one, so GitHub has them the other way round.
+  let release;
+  hub.on = (args, go) => {
+    if (args[1] !== "comment") return go();
+    if (!release) return new Promise((done) => { release = () => done(go()); });
+    const answer = go();
+    release();
+    return answer;
+  };
+  const start = (run, id) => comment(run, cwd, url, marker("epic", id, "input", id), "Started").run();
+  await Promise.all([start("run", "abc"), start("other", "def")]);
+  const { said: [, last] } = records.get(recordsKey(url));
+  assert.equal(await find(KEY), last.of === digestOf(marker("epic", "def", "input", "def")) ? "def" : "abc");
+  assert.deepEqual(records.get(recordsKey(url)).said.map(({ after, turn }) => [after, turn]), [[0, 0], [0, 1]]);
+});
+
+test("where two T3 servers gave the same place, a copy leaves the newest start as it was", async () => {
+  scene(KEY);
+  const text = await lose(() => say("abc", "input"), true);
+  loseRecords();
+  await say("def", "input");
+  copy(text);
+  loseRecords();
+  const newest = await find(KEY);
+  copy();
+  remove();
+  loseRecords();
+  assert.equal(await find(KEY), newest);
+});
+
+test("a new T3 keeps the turn of what it reads, also when a run says that again", async () => {
+  scene(KEY);
+  const late = await lose(() => say("abc"), true);
+  await say("def");
+  const original = copy(late);
+  loseRecords();
+  assert.equal(await find(KEY), "def");
+  remove(original);
+  await say("abc");
+  assert.equal(await find(KEY), "def");
+});
+
+test("an attempt keeps the place of its first word once that comment is gone, also before a stop that waits", async () => {
+  await say("abc");
+  await say("def", "input");
+  await say("abc", "input");
+  assert.equal(await find(), "def");
+  hub.rewriteComment(hub.written[0], "Edited");
+  assert.equal(await find(), "def");
+  const { id: node, createdAt: at } = hub.comment(url, "/t3 stop!", said);
+  await say("def");
+  remove(hub.written[1]);
+  T3.runs = () => Effect.succeed([]);
+  assert.equal(await find(null, { node, at }), "def");
+});
+
+test("an address that a look has proven stays, whatever somebody removes from the history of another comment", async () => {
+  scene(KEY);
+  await say("abc");
+  hub.rewriteComment(hub.written[0], "Edited");
+  const second = await say("abc");
+  loseRecords();
+  assert.equal(await find(KEY), "abc");
+  hub.written[0].created = null;
+  assert.deepEqual([await find(KEY), await say("abc"), hub.written.length], ["abc", second, 2]);
+});
+
+test("a comment without its first text proves nothing before a stop", async () => {
+  await say("abc");
+  await lose(() => say("def", "input"), true);
+  hub.rewriteComment(copy("Other"), "Changed").created = null;
+  const { id: node, createdAt: at } = hub.comment(url, "/t3 stop!", said);
+  await say("def", "input");
+  T3.runs = () => Effect.succeed([]);
+  assert.equal(await find(null, { node, at }), "abc");
+});
+
+test("a signed copy under a later account of the server counts for nothing where the original still shows", async () => {
+  scene(KEY);
+  await say("abc");
+  hub.signIn("new");
+  copy();
+  hub.rewriteComment(hub.written[0], "Edited");
+  loseRecords();
+  assert.equal(await find(KEY), undefined);
+});
+
+test("both comments of a request that arrived late and of its repeat are the run's, for a session as well", async () => {
+  hub.signIn("owner");
+  const late = await lose(() => say("abc"), true);
+  await say("abc");
+  copy(late);
+  hub.signIn("new");
+  assert.deepEqual((await unread(cwd, url, "run").run()).comments, []);
+});
+
+test("another spelling of the address is the same issue, for the store and for the signature", async () => {
+  for (const identity of [null, KEY]) {
+    scene(identity);
+    const alias = url.replace("shop", "Shop");
+    hub.on = (args, go) => go(args.forEach((arg, i) => { args[i] = arg.replace(alias, url); }));
+    await comment("run", cwd, alias, marker("review-loop", "abc", "started"), "Started").run();
+    if (identity) loseRecords();
+    assert.equal(await find(identity), "abc");
+  }
+});
+
+test("of several starts that saw the same newest comment the last one counts, in whatever order they arrive", async () => {
+  const ids = ["a1", "b2", "c3", "d4", "e5", "f6"];
+  const texts = [];
+  for (const id of ids) texts.push(await lose(() => say(id), true));
+  for (const text of texts.toReversed()) copy(text);
+  assert.equal(await find(), "f6");
+});
+
+test("a missing first text leaves no doubt where the store knows the comment, or that of the request", async () => {
+  // While one request is on its way, another run and another program write. Both of their comments are edited later.
+  hub.on = async (args, go) => {
+    if (args[1] !== "comment") return go();
+    hub.on = null;
+    await comment("run", cwd, url, marker("program", "abc", "m1", "report"), "Built").run();
+    copy("Another program");
+    go();
+    return refused("offline");
+  };
+  await assert.rejects(say("abc"), /offline/);
+  hub.rewriteComment(hub.written[0], "Edited").created = null;
+  const [, stranger, own] = hub.written;
+  const { comments } = hub.issues.get(url);
+  comments.splice(comments.indexOf(stranger), 1);
+  assert.equal(await find(), "abc");
+  comments.splice(1, 0, stranger);
+  hub.rewriteComment(stranger, "Edited").created = null;
+  assert.equal(await find(), "abc");
+  assert.equal(await say("abc"), own.url);
+});
+
+test("an issue that is gone and a comment that GitHub leaves out give an error that says so, and no other one", async () => {
+  await say("abc");
+  hub.on = (args, go) => {
+    const answer = go();
+    answer.data?.resource?.comments?.nodes.unshift(null);
+    return answer;
+  };
+  assert.equal(await find(), "abc");
+  hub.on = null;
+  hub.remove(url);
+  await assert.rejects(find(), /GitHub shows no issue at https:/);
 });

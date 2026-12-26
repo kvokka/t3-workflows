@@ -89,3 +89,14 @@ test("a cause that gh prints on both streams stays readable", async () => {
   commands.token = () => refused("the keyring is locked", "the keyring is locked");
   await assert.rejects(signedIn(cwd).run(), /keyring is locked/);
 });
+
+test("a number in the variable for a token damages no answer, and a cause on standard output alone stays readable", async (t) => {
+  const hub = shop();
+  process.env.GH_ENTERPRISE_TOKEN = "123456";
+  t.after(() => { delete process.env.GH_ENTERPRISE_TOKEN; });
+  hub.on = () => ({ number: 1234567 });
+  const { json } = await import("../../workflows/src/github/gh.mjs");
+  assert.deepEqual(await json(cwd, "issue", "view", url).run(), { number: 1234567 });
+  commands.token = () => refused("", `${TOKEN}\nthe keyring is locked by ${TOKEN}`);
+  await assert.rejects(signedIn(cwd).run(), /^Error: gh auth token: the keyring is locked by \[secret\]$/);
+});

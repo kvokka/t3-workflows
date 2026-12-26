@@ -40,8 +40,8 @@ const found = ({ at, since, ...place }) => {
   const state = { ...place, left: from, rebase: since?.ran };
   return since?.commits ? onBranch({ ...state, base: from.head, mended: true }) : onBranch(state, from.head);
 };
-const theirs = (runId, effect) => Effect.mapError(effect, ({ message }) =>
-  new Error(`${message}. The next session would take what somebody else left there for its own. Move that away, then run t3 workflow resume ${runId}`));
+const theirs = (runId, effect) => Effect.mapError(effect, (cause) => cause.other
+  ? new Error(`${cause.message}. The next session would take what somebody else left there for its own. Move that away, then run t3 workflow resume ${runId}`) : cause);
 const standsIn = (runId, name, checkout) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
   const look = Effect.as(theirs(runId, found(checkout)), id);
@@ -69,7 +69,7 @@ const leftBy = (runId, name, { worktree, at, since }, over) => step(`${name}/lef
   if (!path && stood === now && now === left.head) return left;
   const found = path ? `${path} in ${worktree} is newer`
     : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then. It is at ${now} now`;
-  return yield* Effect.mapError(theirs(runId, Effect.fail(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}`))),
+  return yield* Effect.mapError(theirs(runId, Effect.fail(Object.assign(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}`), { other: true }))),
     ({ message }) => new Error(`${message}. If all of it belongs to the run, first run ${command}`));
 }));
 

@@ -15,6 +15,7 @@ export const digestOf = (text) => createHash("sha256").update(lines(text)).diges
 // own form.
 const placeOf = (issue) => issue.toLowerCase().replace(/^https?:\/\/(?:www\.)?/, "").replace(/#.*$/, "");
 export const sameIssue = (one, other) => placeOf(one) === placeOf(other);
+const canonical = (issue) => `https://${placeOf(issue)}`;
 // Why the issue or the comment at `url` is none of the repository `name`, the origin of the checkout `cwd`; null where it is.
 export const foreignIssue = (url, name, cwd) => {
   const [, repository] = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+(?:#.*)?$/.exec(url) ?? [];
@@ -24,7 +25,7 @@ export const foreignIssue = (url, name, cwd) => {
 // Where the store keeps what runs said on `issue` (`said`, by said.mjs), and for an issue that a run made the marker it was made
 // under (`mark`).
 export const RECORDS = "records/";
-export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
+export const recordsKey = (issue) => RECORDS + encodeURIComponent(canonical(issue));
 // Where the issues of the repository that `gh` calls `target` are, and those of the one that has `issue`. An origin can
 // spell the name in another case than GitHub.
 const siteOf = (target) => `https://${target.split("/").length > 2 ? target : `github.com/${target}`}/issues/`.toLowerCase();
@@ -48,8 +49,8 @@ export const issuesMade = (records, target, mark) => {
 
 // What a signature covers. It counts on its issue alone: with the whole text of a comment, and of an issue with its
 // marker, since people may edit the rest.
-export const commentClaim = (issue, text) => `${issue}\n${lines(text).trimEnd()}`;
-export const issueClaim = (issue, mark) => `made ${issue}\n${mark}`;
+export const commentClaim = (issue, text) => `${canonical(issue)}\n${lines(text).trimEnd()}`;
+export const issueClaim = (issue, mark) => `made ${canonical(issue)}\n${mark}`;
 export const proofLine = (signature) => `<!-- proof ${signature} -->`;
 
 // The text an issue or a comment was created with, by the fields `FIRST`; null where GitHub no longer shows it. The history of

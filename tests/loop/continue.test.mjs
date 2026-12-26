@@ -139,3 +139,11 @@ test("a loop of an epic that has to ask about what the cancelled one left pauses
   await assert.rejects(play(),/was cut short.*store set/);
   assert.deepEqual([h.journal.has("setup"),records.has("run-results/child")], [false,false]);
 });
+
+test("a loop that goes on hears why the one before ended without a credential", async (t) => {
+  t.after(() => { delete process.env.NPM_TOKEN; });
+  cancelled([]);
+  process.env.NPM_TOKEN = "synthetic-cancel";
+  commands.runs.cut.run.detail = `the provider failed with ${process.env.NPM_TOKEN}`;
+  assert.equal((await inherit("cut", false).run()).ended, "the provider failed with [secret]");
+});

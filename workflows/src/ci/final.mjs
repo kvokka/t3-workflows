@@ -3,14 +3,13 @@ import { join } from "node:path";
 import { ciLogs } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
-import { asLeft, onBranch } from "../runs/ownership.mjs";
+import { asLeft, onBranch, unlessMoved } from "../runs/ownership.mjs";
 import { budgetsOf, Ci, ciOf, ciOfProject } from "./ci.mjs";
 
-// The CI command of the commit, once the checkout is clean there, as the run left it. Somebody can change the file with the command
-// right after that look.
-export const gateFor = (run, { worktree, head, creator }, branch) => {
+// `effect` for the last CI, once the checkout is clean at its commit, as the run left it.
+export const onceReady = (run, { worktree, head, creator }, branch, effect) => {
   const ready = asLeft(run.id, onBranch({ worktree, branch, clean: true, creator }, head));
-  return Effect.andThen(ready, Effect.catch(ciOfProject(worktree, head), (cause) => Effect.andThen(ready, Effect.fail(cause))));
+  return Effect.andThen(ready, unlessMoved(ready, effect));
 };
 export const finalCI = ({ repo, worktree, head, creator }, branch, ci, run, prints) =>
   Effect.gen(function* () {
@@ -25,10 +24,9 @@ export const passedCI = (result, head) =>
 // A commit no loop has checked, such as the architect's in the platform: its CI as a step of the run; "" when it passed.
 export const recheck = (run, branch, project) =>
   Effect.gen(function* () {
-    const { repo, head } = project;
+    const { repo, worktree, head } = project;
     const name = `final-ci-${repo}`;
-    const check = yield* live(name, { returns: Ci }, (prints) => Effect.gen(function* () {
-      return yield* finalCI(project, branch, yield* gateFor(run, project, branch), run, prints);
-    }));
+    const check = yield* live(name, { returns: Ci }, (prints) => onceReady(run, project, branch,
+      Effect.flatMap(ciOfProject(worktree, head), (ci) => finalCI(project, branch, ci, run, prints))));
     return passedCI(check, head) ? "" : publicStep(run.id, name, `${repo} at ${head} failed CI (exit ${check.code})`);
   });

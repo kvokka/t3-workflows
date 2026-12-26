@@ -198,3 +198,40 @@ test("a loop pauses at its setup where the worktree that its parent lent is not 
   await assert.rejects(play(), /was not created/);
   assert.deepEqual([h.journal.has("setup"), records.has("run-results/child")], [false,false]);
 });
+
+test("a loop pauses at its setup where somebody switched the worktree that its parent lent", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { keepSettings } = await import("../support/records.mjs");
+  const { provenTo } = await import("../support/repos.mjs");
+  const { replay } = await import("../support/runtime.mjs");
+  const h = replay();
+  keepSettings("program");
+  records.set("worktrees" + project, ["program"]);
+  records.set("children/review-loop/job", { parent: "program", id: "child", workflow: "review-loop", key: "job" });
+  commands.runs.program = { run: { endedAt: null, status: "waiting" }, steps: [] };
+  const parent = { run: "program", key: "job", tag: "m1", branch: "main", lender: "program/shop" };
+  provenTo(project, parent.lender);
+  for (const how of [["-qc", "personal"], ["-q", "--detach"]]) {
+    git(project, "switch", ...how);
+    await assert.rejects(h.run(loop.body({ project, parent, task: "Work" }, { id: "child" })), /Expected a clean main in .*Move your work away, then run t3 workflow resume child/);
+    assert.deepEqual([h.journal.has("setup"), records.has("run-results/child")], [false, false]);
+  }
+});
+
+test("a loop pauses where somebody changed a file that it reads right after its setup", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { beforeStep, replay } = await import("../support/runtime.mjs");
+  code = () => ({});
+  for (const [name, file, body] of [["ci-command", "t3.json", GATE + "\n"], ["budgets", "mise.toml", "[env"], ["gate-1", "t3.json", GATE + "\n"]]) {
+    records.clear();
+    const h = replay();
+    beforeStep(name, () => write(project, file, body));
+    await assert.rejects(h.run(loop.body({ project, task: "Work" }, { id: `read-${name}` })), /Expected .*Move your work away, then run t3 workflow resume read-/, name);
+    assert.ok(!records.has(`run-results/read-${name}`), name);
+    T3.step = step;
+    git(project, "clean", "-qfd");
+    git(project, "restore", ".");
+  }
+});

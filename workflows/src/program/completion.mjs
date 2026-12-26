@@ -1,7 +1,7 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { dirname, join } from "node:path";
-import { checkedGate } from "../ci/ci.mjs";
-import { finalCI, gateFor, passedCI } from "../ci/final.mjs";
+import { checkedGate, ciOfProject } from "../ci/ci.mjs";
+import { finalCI, onceReady, passedCI } from "../ci/final.mjs";
 import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
 import { step } from "../engine/step.mjs";
@@ -97,20 +97,24 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
     const stepName = (repo) => repo === PLATFORM ? name : `${name}/${repo}`;
     // The log, or why CI failed with the worktree as it left that.
     const Checked = Schema.Struct({ red: Schema.optional(Schema.Struct({ reason: Schema.String, left: Tree })), log: Schema.String });
-    const check = (repo) => Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, Effect.gen(function* () {
-      const head = heads[repo];
-      const worktree = setup.places[repo];
-      if (repo === PLATFORM) yield* checkMap(input, head, setup);
-      const ci = yield* gateFor(run, { worktree, head, creator: branch }, branch);
-      const proof = checkedGate(worktree, branch);
-      const checked = Option.getOrNull(yield* proof.get);
-      if (checked?.head === head && checked.ci === ci) return { log: checked.log };
-      yield* proof.delete;
-      const result = yield* finalCI({ repo, worktree, head, creator: branch }, branch, ci, run);
-      if (!passedCI(result, head)) return { red: { reason: `${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`, left: result.left }, log: result.log };
-      yield* proof.set({ ci, head, log: result.log });
-      return { log: result.log };
-    })), ({ outcome, reason, value }) => value?.red ? { outcome: "failed", ...value.red } : { outcome, reason, value: value?.log });
+    const check = (repo) => {
+      const head = heads[repo], worktree = setup.places[repo];
+      const project = { repo, worktree, head, creator: branch };
+      const checking = Effect.gen(function* () {
+        if (repo === PLATFORM) yield* checkMap(input, head, setup);
+        const ci = yield* ciOfProject(worktree, head);
+        const proof = checkedGate(worktree, branch);
+        const checked = Option.getOrNull(yield* proof.get);
+        if (checked?.head === head && checked.ci === ci) return { log: checked.log };
+        yield* proof.delete;
+        const result = yield* finalCI(project, branch, ci, run);
+        if (!passedCI(result, head)) return { red: { reason: `${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`, left: result.left }, log: result.log };
+        yield* proof.set({ ci, head, log: result.log });
+        return { log: result.log };
+      });
+      return Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, onceReady(run, project, branch, checking)),
+        ({ outcome, reason, value }) => value?.red ? { outcome: "failed", ...value.red } : { outcome, reason, value: value?.log });
+    };
     const first = yield* check(PLATFORM);
     if (first.outcome === "failed") return { ...first, step: name };
     const members = Object.keys(heads).filter((repo) => repo !== PLATFORM && heads[repo] !== setup.bases[repo]);

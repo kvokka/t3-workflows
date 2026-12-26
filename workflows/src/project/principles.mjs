@@ -3,7 +3,7 @@
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parse } from "smol-toml";
-import { forPeople } from "../engine/secrets.mjs";
+import { forPeople, parsed } from "../engine/secrets.mjs";
 import { git, optional, textAt } from "../git/read.mjs";
 import { inCopy } from "./checkout.mjs";
 import { codexHooks, hookRuns } from "./hooks.mjs";
@@ -105,7 +105,7 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
       if (code === "ENOENT") throw new Error(`On the instance ${instance}, Engineering Principles needs python3, which is not on the PATH of the T3 server`);
       if (code !== 0)
         throw new (typeof code === "number" ? Refusal : Error)(`On the instance ${instance}, Engineering Principles refuses a session with the preset ${preset} in ${worktree}: ${(stdout + stderr).trim() || code}`);
-      const policy = JSON.parse(stdout);
+      const policy = parsed(`Engineering Principles on the instance ${instance}`, stdout);
       if (policy.interfaceVersion !== 1) throw new Error(`On the instance ${instance}, Engineering Principles answers in ${policy.interfaceVersion === undefined ? "a format without a version" : `version ${policy.interfaceVersion} of its format`}, and a run reads version 1. Update the plugin there, or these workflows`);
       for (const { name } of policy.split) parts.add(name);
     }

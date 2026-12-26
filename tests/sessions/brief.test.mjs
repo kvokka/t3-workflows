@@ -277,7 +277,7 @@ test("after a correction the first result never counts: not without a new one th
     // What the plugin still refuses says more than the missing result.
     [() => missing, false, true, refusal],
     [() => missing, true, false, /^the agent did not return a result: /],
-    [() => "second", true, false, /^the agent could not be started: .*Unexpected token/],
+    [() => "second", true, false, /^the agent could not be started: .*something else than JSON: no JSON$/],
   ]) {
     const shop = mkdtempSync(join(home, "shop-"));
     let garbled = false;

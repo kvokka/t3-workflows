@@ -169,7 +169,7 @@ test("a program's build starts only on its milestone branch", async () => {
   await claim(worktree, { id: "builder" }).run();
   lend("builder", "start");
   const parent = { run: "builder", key: "builder", branch: "milestone/p-m1" };
-  await assert.rejects(place("start", { parent, base: "HEAD" }), /Expected milestone\/p-m1 in .*, found topic/);
+  await assert.rejects(place("start", { parent, base: "HEAD" }), /Expected a clean milestone\/p-m1 in .*, found topic/);
   git(worktree, "branch", "-m", "milestone/p-m1");
   // Nor at another commit than the one that its program accepted.
   await assert.rejects(place("start", { parent: { ...parent, head: "0".repeat(40) }, base: "HEAD" }), /Expected a clean milestone\/p-m1 in .* at 0{40}, found milestone\/p-m1/);

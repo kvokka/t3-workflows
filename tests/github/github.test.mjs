@@ -1,6 +1,8 @@
 // What a run reads of an issue and writes there: comments, markers, tasks under their parent, and texts within the limits.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, loseRecords, signedBody } from "../support/records.mjs";
@@ -229,5 +231,24 @@ test("a body is cut on a whole character within both gh's limit for one argument
   const record = marked("漢".repeat(BODY_LIMIT), task);
   assert.match(record, /^漢+… \[text shortened\]\n\n<!--/);
   // A record leaves room for its signature.
-  assert.ok(Buffer.byteLength(record) <= 129_071 && Buffer.byteLength(record) > 129_071 - 3);
+  assert.ok(Buffer.byteLength(record) <= 128_871 && Buffer.byteLength(record) > 128_871 - 3);
+});
+
+test("a comment with a long signature and its hidden line fits both limits", async (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "long-signature-"));
+  const { PATH } = process.env;
+  t.after(() => {
+    process.env.PATH = PATH;
+    rmSync(bin, { recursive: true });
+  });
+  // As long as that of an RSA key with 5,440 bits.
+  writeFileSync(join(bin, "ssh-keygen"), `#!/bin/sh\ncat > /dev/null\necho "-----BEGIN SSH SIGNATURE-----\n${"A".repeat(1936)}\n-----END SSH SIGNATURE-----"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${PATH}`;
+  keepSettings("run", "/keys/long");
+  const hub = shop();
+  await comment("run", cwd, url, marker("epic", "abc", "plan"), "漢".repeat(60_000)).run();
+  await comment("run", cwd, url, marker("epic", "abc", "end", "x".repeat(40_000)), "x".repeat(30_000)).run();
+  const [wide, long] = hub.written.map(({ body }) => body);
+  assert.ok(Buffer.byteLength(wide) <= 131_071 && Buffer.byteLength(wide) > 130_700, String(Buffer.byteLength(wide)));
+  assert.ok(long.length <= 65_536 && long.length > 65_200, String(long.length));
 });

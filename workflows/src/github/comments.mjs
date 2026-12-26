@@ -49,7 +49,8 @@ export const issueComments = (at, issue, query = COMMENTS) =>
       if (cursor) args.push("-f", `cursor=${cursor}`);
       const { data } = yield* json(at, ...args);
       [result, account] = [data.resource, data.viewer?.id];
-      nodes.push(...result.comments.nodes);
+      if (!result?.comments) return yield* Effect.fail(new Error(`GitHub shows no issue at ${issue}`));
+      nodes.push(...result.comments.nodes.filter(Boolean));
       const { hasNextPage, endCursor } = result.comments.pageInfo;
       if (hasNextPage && (!endCursor || endCursor === cursor))
         return yield* Effect.fail(new Error(`GitHub returned no next cursor for ${issue}`));
@@ -95,7 +96,7 @@ export const unread = (cwd, issue, runId, shown) =>
       const digest = Option.getOrNull(yield* receipt(id).get);
       if (digest) read.set(id, digest);
     }
-    const own = new Set((yield* proven(issue, comments.nodes, null)).map(({ id }) => id));
+    const own = new Set((yield* proven(issue, comments.nodes, null, { each: true })).map(({ id }) => id));
     const batch = fresh(comments.nodes, trusted, read, shown, own);
     // Bound journal entries without asking the agent to fetch a potentially different revision.
     for (const message of batch.comments) {

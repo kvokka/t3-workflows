@@ -318,3 +318,42 @@ test("a file that the setup leaves pauses the program after the word of the pers
   rmSync(join(worktree, "generated"));
   assert.match(await failing(), /limit of milestones/);
 });
+
+test("a commit that somebody makes during the setup is no new start for the program, however often the step runs again", async (t) => {
+  const p = product();
+  const path = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
+  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: "true" }, { name: "setup", command: "echo setup >> ../ran", runOnWorktreeCreate: true },
+  ] }));
+  git(p.project, "commit", "-qam", "setup");
+  const { on } = commands;
+  t.after(() => { commands.on = on; });
+  commands.on = (file, args, options) => {
+    if (file === "git" && args.includes("--porcelain=v2") && options.cwd === path && existsSync(join(git(path, "rev-parse", "--absolute-git-dir"), "t3-setup-script.ended"))) {
+      commands.on = on;
+      git(path, "commit", "--allow-empty", "-qm", "personal");
+    }
+    return on(file, args, options);
+  };
+  const again = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
+  for (let i = 0; i < 2; i++) assert.match(await again(), /^Expected program\/abcd1234 in \S+ at \w+, found .*Move your work away, then run t3 workflow resume abcd1234/);
+  assert.ok(!p.history.journal.has("setup"));
+  git(path, "reset", "-q", "--soft", "HEAD~");
+  assert.match(await again(), /limit of milestones/);
+  assert.doesNotMatch(git(p.origin, "log", "--format=%s", branch), /personal/);
+});
+
+test("a setup that rewrites the list of scripts can be accepted, and the program then waits until the file is as committed", async () => {
+  const p = product();
+  const path = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
+  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: "true" }, { name: "setup", command: `test -e ../once || { touch ../once; echo >> t3.json; ${CRASH}; }`, runOnWorktreeCreate: true },
+  ] }));
+  git(p.project, "commit", "-qam", "setup");
+  const again = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
+  records.set(/store set '([^']+)' true$/.exec(await again())[1], true);
+  assert.match(await again(), /^Uncommitted changes on program\/abcd1234 .* then run t3 workflow resume abcd1234/);
+  assert.ok(!p.history.journal.has("setup"));
+  git(path, "restore", "t3.json");
+  assert.match(await again(), /limit of milestones/);
+});

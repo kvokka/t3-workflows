@@ -388,10 +388,13 @@ const tilMarkdown = (db, runs) => {
 export const reportMarkdown = (report, version, { titles = false } = {}) =>
   [report.til, markdown(report, version), contextMarkdown(report.contexts, titles)].filter(Boolean).join("\n\n");
 
-if (import.meta.main) {
+if (import.meta.main) try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { titles: { type: "boolean" } } });
   const [runId, file = t3Path("userdata/statev2.sqlite")] = positionals;
   const db = new DatabaseSync(file, { readOnly: true });
-  const version = execFileSync("t3", ["--version"], { encoding: "utf8", timeout: 60_000 }).trim();
+  const version = execFileSync("t3", ["--version"], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] }).trim();
   console.log(forPeople(reportMarkdown(usage(db, runId), version, values)));
+} catch (error) {
+  process.exitCode = 1;
+  console.error(forPeople(error.message));
 }
