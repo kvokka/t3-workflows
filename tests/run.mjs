@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { globSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { parseArgs } from "node:util";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { seed: { type: "string" } } });
@@ -19,7 +20,8 @@ if (!files.length) {
 const seconds = Number(process.env.TEST_BUDGET_SECONDS || 20);
 console.log(`Random order with --seed ${seed}, ${seconds} seconds for one test`);
 const run = spawn(process.execPath, [
-  "--test", "--test-randomize", `--test-random-seed=${seed}`, `--test-timeout=${seconds * 1000}`,
+  // A test often waits for Git or a script, so there is room for more files than processors. Node would run one less.
+  "--test", `--test-concurrency=${availableParallelism() + 1}`, "--test-randomize", `--test-random-seed=${seed}`, `--test-timeout=${seconds * 1000}`,
   "--test-reporter=./tests/reporter.mjs", "--test-reporter-destination=stdout", ...files,
 ], { stdio: "inherit", env: { ...process.env, TEST_SEED: seed } });
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => run.kill(signal));
