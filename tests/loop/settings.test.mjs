@@ -331,6 +331,7 @@ test("a draft that a person deletes after the next session, while the server is 
   await assert.rejects(pass((name) => { if (name === "coder-1") draft("work"); }), /the server stopped/);
   const { now } = Date;
   t.mock.method(Date, "now", () => now() + 60_000);
+  journal.set("coder-2/idle", new Date(now() - 6000).toISOString());
   rmSync(work);
   await assert.rejects(pass(), /a part of the work that the run had left uncommitted in \S+ before is gone or changed/);
   assert.equal(journal.has("ci-2"), false);
@@ -348,4 +349,19 @@ test("a red loop gives its summary no file of a person", async (t) => {
   assert.deepEqual([sessions.map(([name]) => name), records.has("run-results/red")], [["coder-1"], false]);
   rmSync(work);
   await assert.rejects(pass(), /CI limit reached/);
+});
+
+test("a restart right after a coder that took the output of a red CI away goes on without a question", async (t) => {
+  const { pass, end } = started("cleanup", { ci: 'test -f "$HOME/tried" || { touch "$HOME/tried"; echo red >report; exit 1; }' });
+  t.after(() => rmSync(join(tmp, "tried"), { force: true }));
+  const { step } = T3;
+  beforeStep("coder-2/left", () => {
+    T3.step = step;
+    throw new Error("restart");
+  });
+  await assert.rejects(pass((name) => { if (name === "coder-2") rmSync(join(project, "report")); }), /restart/);
+  const { now } = Date;
+  t.mock.method(Date, "now", () => now() + 60_000);
+  assert.equal((await pass()).disposition, "passed");
+  await end();
 });

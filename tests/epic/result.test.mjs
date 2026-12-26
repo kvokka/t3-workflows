@@ -324,3 +324,14 @@ test("an epic that passed starts no summary with a file that somebody wrote", as
   await run();
   assert.equal(result().disposition, "passed");
 });
+
+test("an epic whose own last CI leaves a file in the platform ends as failed, with its summary", async (t) => {
+  const { platform, run, result, journal } = stage(t, "ci-log", {
+    plans: { "plan-1": ({ platform }) => commit(platform, "engineering/decisions.md", "plan") },
+  });
+  commit(platform, "t3.json", gate.replace(/if .*fi/, "echo failed > report; exit 42"));
+  await run();
+  assert.equal(fromText(journal.get("final-ci-platform")).left.dirty, 1);
+  assert.equal(result().disposition, "failed");
+  assert.match(result().outcome, /failed CI \(exit 42\)/);
+});

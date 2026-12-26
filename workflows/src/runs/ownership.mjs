@@ -7,7 +7,7 @@ import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, headAt, newerPath, stillAt, tree } from "../git/tree.mjs";
+import { git, goneSince, headAt, lacks, newerPath, stillAt, tree } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -112,9 +112,6 @@ export const asLeft = (id, effect, because = "") => Effect.catch(effect, (cause)
 // this gives. The rules for a branch, a base or a clean tree are for what the run itself left, so they come after it.
 export const asRecorded = (id, { project, common, worktree, creator, branch }, at, because) =>
   asLeft(id, onBranch({ project, common, worktree, creator, branch: at.branch ?? branch, left: at }, at.head), because);
-// Whether work that the run had left uncommitted at `at` is no longer in `found`, or is another one there. On another commit it can
-// be a part of that.
-export const lacks = (found, at) => found.head === at?.head && !!at.work?.some((one) => !found.work?.includes(one));
 
 // `effect` relies on the checkout that `look` looks at, and somebody can change that right before. A failure counts unless the look
 // finds the checkout in another state than the run left. The change counts then.
@@ -137,12 +134,13 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
   if (yes) return found;
   const { ended } = yield* traceOf(trace);
   const late = ended === undefined ? null : yield* newerPath(worktree, ended);
-  const gone = lacks(found, at);
+  // The script itself can have taken away what the run had left uncommitted, until its end.
+  const gone = ended === undefined ? lacks(found, at) : yield* goneSince(worktree, found, at, ended);
   // Without an uncommitted path nobody has anything to lose there.
   if (found.head === at.head && !gone && (!found.dirty || (ended !== undefined && !late))) return found;
   const why = found.head !== at.head ? `Expected ${worktree} at ${at.head} after a script, found ${found.head}`
-    : gone ? `The run had left uncommitted work in ${worktree} before a script. A part of it is gone or changed, by the script or by somebody else`
     : late ? `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer`
+    : gone ? `The run had left uncommitted work in ${worktree} before a script. A part of it is gone or changed, ${ended === undefined ? "by the script or by somebody else" : `after that script ended at ${new Date(ended).toISOString()}`}`
     : `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
   return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
 });
@@ -150,7 +148,7 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
 // The same for the checkout `found` that the run `self` takes over from the run `id`, which was cut short. `at`: as that one last
 // knew it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
 export const afterCut = (self, worktree, found, { run: id, at, end }) => Effect.gen(function* () {
-  const gone = lacks(found, at);
+  const gone = end === null ? lacks(found, at) : yield* goneSince(worktree, found, at, end);
   if (isDeepStrictEqual(found, at) || (!found.dirty && !gone && found.head === at?.head)) return;
   // The clean-up of that run can come after this word, so it has a place of its own.
   const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, { left: at, current: found });

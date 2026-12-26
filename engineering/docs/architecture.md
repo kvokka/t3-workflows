@@ -172,6 +172,9 @@ A newer change belongs to somebody else. Functions in `git/tree.mjs` look for on
 - `newerPath` asks the file system about each uncommitted path and its folders. A folder that somebody moved keeps
   the times of its files. The files of a submodule have a repository of their own, so a changed submodule always counts as
   newer.
+- `goneSince` looks for uncommitted work of the run that disappeared or changed. Git doesn't list such a path any more, so
+  `tree` keeps the path beside the digest of each uncommitted file. The time of the file counts, or that of the folder of a
+  deleted one. A coder can take the output of CI away, and the run then asks nobody.
 - `headAt` finds the commit where `HEAD` stood. The time of a commit says nothing of this, since a branch can move to an old
   one. Each move writes the file of the branch or of `HEAD`. With an older time on them, nothing has moved. If not, or where
   Git keeps the branches of all worktrees in shared files, its log of `HEAD` decides. It has to list its dates in order.
@@ -206,6 +209,11 @@ with that state, by `asRecorded` in `runs/ownership.mjs`, and goes on with what 
 or a clean tree judge the work of the run itself and come after that. A coder that switches the branch ends its loop, an
 architect gets its branch back, and neither turns into a question to a person. The tests `loop/anytime`,
 `program/anytime`, and `program/stand-anytime` change the checkout before any step of a run.
+
+The run asks nobody about its own changes. The step of a script returns the state that the script left, and the next steps
+compare with this. The last CI of an epic and the start of a stand do so as well. A step that changes a checkout can run a
+second time after a stop. It then has to recognize the work of its first attempt, so a `drop` also looks into the stash. The
+tests `loop/stopped` and `program/stopped` stop the server after any step and need the run to go on without a person.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't

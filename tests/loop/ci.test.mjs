@@ -365,7 +365,7 @@ test("the last CI of an epic and of a program begins only in the clean checkout 
   provenTo(worktree, program);
   const at = head();
   const gates = {
-    epic: () => recheck({ id: "final" }, program, { repo: "platform", worktree, head: at, creator: program }).run(),
+    epic: () => recheck({ id: "final" }, program, { repo: "platform", worktree, head: at, creator: program }).run().then(({ failed }) => failed),
     program: () => finalGate({
       branch: program, input: { project: worktree }, run: { id: "final" }, setup: { worktree, repos: {}, places: { platform: worktree }, bases: { platform: at } },
     }, { heads: { platform: at } }, "goal-ci").run(),
@@ -399,7 +399,7 @@ test("a change that somebody made after the last CI of an epic and of a program 
   provenTo(worktree, program);
   const at = head();
   const gates = {
-    epic: (id) => recheck({ id }, program, { repo: "platform", worktree, head: at, creator: program }).run().then((said) => said || "passed"),
+    epic: (id) => recheck({ id }, program, { repo: "platform", worktree, head: at, creator: program }).run().then(({ failed }) => failed || "passed"),
     program: (id) => finalGate({ branch: program, input: { project: worktree }, run: { id }, setup: { worktree, repos: {}, places: { platform: worktree }, bases: { platform: at } } },
       { heads: { platform: at } }, "goal-ci").run().then(({ outcome, reason }) => outcome === "done" ? "passed" : `returned: ${reason}`),
   };

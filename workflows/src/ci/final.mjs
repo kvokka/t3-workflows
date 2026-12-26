@@ -21,12 +21,13 @@ export const finalCI = ({ repo, worktree, head, creator }, branch, ci, run, prin
 export const passedCI = (result, head) =>
   result.head === head && result.stable && !result.code && !result.timedOut;
 
-// A commit no loop has checked, such as the architect's in the platform: its CI as a step of the run; "" when it passed.
+// A commit no loop has checked, such as the architect's in the platform: its CI as a step of the run. Gives how that `failed`, ""
+// when it passed, and the worktree as it left that (`left`).
 export const recheck = (run, branch, project) =>
   Effect.gen(function* () {
     const { repo, worktree, head } = project;
     const name = `final-ci-${repo}`;
     const check = yield* live(name, { returns: Ci }, (prints) => onceReady(run, project, branch,
       Effect.flatMap(ciOfProject(worktree, head), (ci) => finalCI(project, branch, ci, run, prints))));
-    return passedCI(check, head) ? "" : publicStep(run.id, name, `${repo} at ${head} failed CI (exit ${check.code})`);
+    return { failed: passedCI(check, head) ? "" : publicStep(run.id, name, `${repo} at ${head} failed CI (exit ${check.code})`), left: check.left };
   });

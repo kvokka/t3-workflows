@@ -30,3 +30,22 @@ export const personal = {
   }],
   "moves it away": [(path) => renameSync(path, `${path}.away`), (path) => renameSync(`${path}.away`, path)],
 };
+// The server stops right after the work of the step `name`, before it has the result. Whoever looks later comes a minute after that.
+// `pass()` plays the run until its end or that stop. Gives what the run said in the pass after it, with no person there.
+export const stopAfter = async (t, history, name, pass) => {
+  const { step, agent } = T3, { now } = Date;
+  let over = false;
+  const stop = () => {
+    Object.assign(T3, { step, agent });
+    history.journal.delete(name);
+    throw new Error(`stopped after ${name}`);
+  };
+  const watch = (go) => (at, ...rest) => Effect.flatMap(Effect.sync(() => { if (over) stop(); }), () =>
+    Effect.map(go(at, ...rest), (value) => { over ||= at === name; return value; }));
+  T3.step = Object.assign(watch(step), { try: watch(step.try) });
+  T3.agent = { ...agent, try: watch(agent.try) };
+  const first = await pass().then(() => { Object.assign(T3, { step, agent }); history.journal.delete(name); }, ({ message }) => message);
+  if (!over) return `never came to ${name}: ${first}`;
+  const late = t.mock.method(Date, "now", () => now() + 60_000);
+  return pass().finally(() => late.mock.restore());
+};

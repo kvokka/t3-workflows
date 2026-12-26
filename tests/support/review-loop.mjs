@@ -41,7 +41,7 @@ const red = { ...green, code: 1, excerpt: "bad brush" };
 const suggestion = { ...low, findings: [{ weight: "desirable", text: "name the palette" }] };
 const moved = { ...clean, head: "new" };
 // With one new path, whose file is not there, as `tree` tells it from others.
-const edited = { ...clean, dirty: 1, work: [createHash("sha256").update("? edit\0gone").digest("hex").slice(0, 16)] };
+const edited = { ...clean, dirty: 1, work: [createHash("sha256").update("? edit\0gone").digest("hex").slice(0, 16) + " edit"] };
 // What an epic hands the loop of one of its repositories.
 const epic = { id: "art", repo: "paint", working: ["paint", "client", "palette"], platform: "/platform", gaps: [] };
 const parent = { run: "parent", key: "child", tag: "art", branch: "main", epic };

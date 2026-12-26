@@ -169,3 +169,15 @@ test("a draft that a cancelled coder had committed is no lost work", async () =>
   cancelled([{ name: "keep-ci-1", kind: "step", status: "completed" }, { name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }], kept);
   assert.deepEqual(await goOn(), await tree(worktree).run());
 });
+
+test("an edit of a draft by the cancelled coder goes on with the next loop, and a later one waits for a person", async () => {
+  write("draft", "first");
+  const kept = await tree(worktree).run();
+  write("draft", "second");
+  commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: new Date(Date.now() - 4999).toISOString() };
+  cancelled([{ name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }], kept);
+  assert.deepEqual(await goOn(), await tree(worktree).run());
+  await setTimeout(20);
+  rmSync(join(worktree, "draft"));
+  await assert.rejects(goOn(), /a part of the work that it had left uncommitted in \S+ is gone or changed/);
+});

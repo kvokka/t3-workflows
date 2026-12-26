@@ -56,8 +56,8 @@ test("a result that arrives before its evidence is saved waits for that session,
   assert.equal((await s.check(at)).failed, false);
   assertPublished(qa);
   assert.deepEqual(events(), ["up"]);
-  // The checkout is checked at the configuration of the stand, at its start, on both sides of QA, and right around its session.
-  assert.equal(statuses, 7);
+  // The checkout is checked at the configuration of the stand, before and after its start, on both sides of QA, and right around its session.
+  assert.equal(statuses, 8);
 });
 
 test("an evidence file that is missing is captured again by a new session in a new folder", async (t) => {

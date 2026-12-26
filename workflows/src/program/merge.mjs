@@ -106,9 +106,16 @@ const mergeOf = (input, setup, branch, epic) =>
   });
 const treesOf = ({ setup }) => Effect.map(Effect.all(Object.values(setup.places).map(tree)), (trees) =>
   Object.fromEntries(Object.keys(setup.places).map((repo, i) => [repo, trees[i]])));
+// An attempt that was cut short can have moved the work that the run had left there, `at`, or a part of it, to the stash.
+const shelved = (path, branch, at, { head, work = [] }) => Effect.gen(function* () {
+  if (!at.dirty || head !== at.head || !work.every((one) => at.work.includes(one))) return false;
+  const [said, parents = ""] = (yield* git(path, "stash", "list", "-1", "--format=%gs%n%P")).split("\n");
+  return said.endsWith(`: left on ${branch}`) && parents.split(" ")[0] === head;
+});
 // A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
-// `asked`: how the run saw them last. Whatever came since is of somebody else, who takes it away before the stash.
-const homeAll = ({ input, run, setup, branch, stored }, asked) =>
+// `asked`: how the run saw them last. Whatever came since is of somebody else, who takes it away before the stash. `left`: what
+// `stack-up` left there afterwards, where it did, and its stop can have taken that away again.
+const homeAll = ({ input, run, setup, branch, stored }, asked, left) =>
   Effect.gen(function* () {
     // Check the entire set before shelving anything. A retry can find some trees already home.
     for (const [repo, worktree] of Object.entries(setup.places)) {
@@ -117,7 +124,8 @@ const homeAll = ({ input, run, setup, branch, stored }, asked) =>
       yield* verifyMade(worktree, branch);
       const current = yield* tree(worktree);
       if (current.branch === branch && !current.dirty) continue;
-      if (asked[repo]) yield* asRecorded(run.id, { worktree, creator: branch }, asked[repo]);
+      const at = (current.dirty && left?.[repo]) || asked[repo];
+      if (at && !(yield* shelved(worktree, stored.branch, at, current))) yield* asRecorded(run.id, { worktree, creator: branch }, at);
       const saved = stored.repos.find((r) => r.repo === repo);
       yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` }, saved?.head);
     }
@@ -194,7 +202,7 @@ export const settle = (c) =>
       ? yield* step.try(`preview-${at}`, { returns: S.Void, retry: READ_RETRY, asks: true }, Effect.asVoid(candidates(setup.places, branch, stored, false)))
       : null;
     const unavailable = eligible?.outcome === "failed";
-    const { stand, up, blocker } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
+    const { stand, up, blocker, left } = shown ?? (eligible && !unavailable ? yield* standUp(c, stored, at) : { stand: null, up: null });
     const needsOwner = blocker && stored.disposition === "passed";
     if (needsOwner || (up && up.code !== 0)) yield* standDown(c, `${at}-before-question`);
     if (look) {
@@ -310,7 +318,7 @@ export const settle = (c) =>
       ));
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, true);
     } else {
-      yield* step(`home-${n}`, { returns: S.Number }, homeAll(c, asked));
+      yield* step(`home-${n}`, { returns: S.Number }, homeAll(c, asked, left));
       const note = `Dropped: \`${branch}\` is without this work, which stays on \`${stored.branch}\`.\n\n${outcome}${word}`;
       yield* closeAll(c.run.id, input.project, branch, { ticket, mark, note, repos: stored.repos }, false);
     }

@@ -1,11 +1,13 @@
 // What the owner gets to see of a milestone they decide on: the diff on GitHub, a stand to look at, and only the choices
 // its checkouts allow.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { git } from "../support/runtime.mjs";
+import { commands, git } from "../support/runtime.mjs";
 import { PROGRAM, stand, UP } from "../support/stand.mjs";
+
+const { runFiles } = await import("../../workflows/src/engine/files.mjs");
 
 // Milestone 1, whose build stopped with the work its checkouts hold. `ask(decide)` settles it: `decide` answers for the
 // owner, and the result is what they were shown.
@@ -182,4 +184,35 @@ test("a file that a person writes during the question about a milestone waits fo
     return "drop";
   }), /with 1 uncommitted paths\. Move your work away, then run t3 workflow resume/);
   assert.deepEqual([s.git("stash", "list"), readFileSync(notes, "utf8")], ["", "private"]);
+});
+
+test("a drop also shelves what the start of the preview left in the worktree, unless its stop took that away", async (t) => {
+  for (const [down, stash] of [["true", "started"], ['rm "$STAND_REPO_API/preview.log"', null]]) {
+    const s = stand(t, { members: ["api"] });
+    const at = s.milestone(1, {}, { "stack-up": 'echo started > "$STAND_REPO_API/preview.log"', "stack-down": down });
+    at.c.input.autoMerge = false;
+    const { choice } = await s.settle(at, await s.check(at), () => "drop");
+    assert.equal(choice, "drop");
+    assert.equal(git(s.repos.api, "branch", "--show-current"), PROGRAM);
+    assert.equal(git(s.repos.api, "stash", "list") && git(s.repos.api, "show", "stash@{0}^3:preview.log"), stash ?? "");
+  }
+});
+
+test("a file that a person writes long after the start of the preview, before the run looks, waits for them", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, {}, UP);
+  at.c.input.autoMerge = false;
+  const ended = join(runFiles("run1"), "stand-p-m1/1/stack-up.ended");
+  commands.on = (file, args) => {
+    if (file !== "git" || !args.includes("--porcelain=v2") || !existsSync(ended)) return;
+    commands.on = null;
+    const then = new Date(Date.now() - 6000);
+    utimesSync(ended, then, then);
+    writeFileSync(join(s.root, "notes"), "mine");
+  };
+  const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
+  await assert.rejects(drop(), /^Error: A script in \S+ ended at \S+, and notes there is newer\. Move your work away, then run t3 workflow resume run1$/);
+  rmSync(join(s.root, "notes"));
+  assert.equal(await drop(), "drop");
+  assert.equal(s.git("stash", "list"), "");
 });

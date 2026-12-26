@@ -1,6 +1,6 @@
 // The state of a checkout: its branch, its commit, and what tells one state of its uncommitted paths from another.
 import assert from "node:assert/strict";
-import { chmodSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -9,7 +9,7 @@ import { git } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("tree");
 after(cleanup);
-const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { goneSince, tree } = await import("../../workflows/src/git/tree.mjs");
 
 test("each change of the uncommitted paths gives another state, whatever their names, and a look changes nothing", async () => {
   const path = repo("shop", { files: { "a.txt": "a", "b.txt": "b", "c.txt": "c", "folder/part": "d" } });
@@ -104,4 +104,35 @@ test("no setting of a person hides a change: not in a submodule, and not of a fi
   utimesSync(file, old, old);
   assert.equal(git(path, "status", "--porcelain"), "");
   assert.equal((await tree(path).run()).dirty, 1);
+});
+
+test("uncommitted work that went after a moment counts by its own time, or by that of its folder, and not what went before", async () => {
+  const path = repo("gone", { files: { tracked: "x", "folder/kept": "x" } });
+  const at = (name) => join(path, name);
+  writeFileSync(at("tracked"), "work");
+  for (const name of ["über", "folder/draft"]) writeFileSync(at(name), "work");
+  mkdirSync(at("nested"));
+  git(at("nested"), "init", "-q");
+  git(at("nested"), "commit", "--allow-empty", "-qm", "work");
+  const left = await tree(path).run();
+  const since = async (change) => {
+    await setTimeout(20); // the clock of a file system ticks every few milliseconds
+    const then = Date.now();
+    await setTimeout(20);
+    change();
+    return goneSince(path, await tree(path).run(), left, then).run();
+  };
+  assert.equal(await since(() => git(path, "restore", "tracked")), "tracked");
+  writeFileSync(at(".git/info/exclude"), "built");
+  assert.equal(await since(() => writeFileSync(at("built"), "")), undefined); // this changes the folder of the checkout alone
+  assert.equal(await since(() => writeFileSync(at("über"), "mine")), "über");
+  assert.equal(await since(() => {}), undefined);
+  assert.equal(await since(() => rmSync(at("folder/draft"))), "folder/draft");
+  assert.equal(await since(() => {}), undefined);
+  // Nobody can tell when another repository in the checkout changed.
+  git(at("nested"), "commit", "--allow-empty", "-qm", "mine");
+  assert.equal(await since(() => {}), "nested/");
+  // On another commit the work can be a part of that.
+  git(path, "commit", "-qm", "feat: work", "--allow-empty");
+  assert.equal(await since(() => {}), undefined);
 });

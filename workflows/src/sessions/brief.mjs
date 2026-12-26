@@ -2,9 +2,9 @@
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
-import { headAt, newerPath, Tree } from "../git/tree.mjs";
+import { goneSince, headAt, newerPath, Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { asLeft, asRecorded, DETACHED, lacks, onBranch, whileThere } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, DETACHED, onBranch, whileThere } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -78,7 +78,7 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
     // Where Git doesn't show it, a session can have left the commit it began at. Then nobody's commit is there.
     const stood = head ?? (known?.head === later ? later : undefined);
     found = path ? `${path} in ${place} is newer`
-      : lacks(now, known) ? `a part of the work that the run had left uncommitted in ${place} before is gone or changed`
+      : (yield* goneSince(place, now, known, end + SOON)) ? `a part of the work that the run had left uncommitted in ${place} before is gone or changed`
       : stood !== later || later !== now.head
         ? head ? `HEAD in ${place} stood at ${head} then, and at ${later} since` : `Git does not show where HEAD in ${place} stood then. It is at ${later} now`
       : known && known.branch !== now.branch && (switched ?? now.branch !== DETACHED) ? `${place} can have gone from ${known.branch} to ${now.branch} since` : null;

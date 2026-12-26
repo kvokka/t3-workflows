@@ -3,6 +3,7 @@
 import { closed } from "../engine/input.mjs";
 import { bullets } from "../engine/text.mjs";
 import { Begun, buildOptions, EpicResult } from "../epic/schema.mjs";
+import { Tree } from "../git/tree.mjs";
 import { LoopResult } from "../loop/schemas.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { childResult } from "../runs/results.mjs";
@@ -145,9 +146,10 @@ export const milestoneResult = (prd, found) => draftResult(found, {
   if (!title?.trim() || Array.from(title).length > 70) return "The title must have 1 to 70 characters.";
   return !!task?.trim() || "Give the milestone a non-empty task.";
 });
-// How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step.
+// How a stack script ended. `said` is for the run's page: T3 shows the first value of a result in the row of its step. `left`: each
+// repository's worktree as `stack-up` left it.
 export const Ran = S.Struct({
-  said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String, addresses: S.optional(S.String),
+  said: S.String, code: S.Number, timedOut: S.Boolean, tail: S.String, addresses: S.optional(S.String), left: S.optional(S.Record(S.String, Tree)),
 });
 // What the run that built a milestone left (`run`: its `id`, `workflow` and `key`), as the result of an epic; null
 // when it left none. A loop builds the whole milestone in the only repository. `reader` is the run that asks.

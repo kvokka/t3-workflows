@@ -29,9 +29,11 @@ export const gitRegistering = (options, worktree, cwd, ...args) =>
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
-// `work` tells one state of the uncommitted paths from another, and a clean tree has none: for each path what Git says of it
-// with the content of its file, as a short digest. Commits of other paths and the times of the files change nothing in it.
+// `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest and
+// the path. The digest is of what Git says of it with the content of its file. Commits of other paths and the times of the files
+// change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
+const DIGEST = 16;
 // A path in the status has a byte in each character (`statusIn`), and so has the place of its file in this module.
 const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
 // A file can stand where a folder above the path was.
@@ -52,7 +54,10 @@ const treeOf = async (cwd, status) => {
   const { head, branch, dirty } = stateOf(status, cwd);
   const state = { head, branch: textOf(branch), dirty };
   const work = [];
-  for (const { row, path, from } of changedIn(status)) work.push(createHash("sha256").update(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`).digest("hex").slice(0, 16));
+  for (const { row, path, from } of changedIn(status)) {
+    const said = createHash("sha256").update(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`);
+    work.push(`${said.digest("hex").slice(0, DIGEST)} ${textOf(path)}`);
+  }
   return dirty ? { ...state, work: work.sort() } : state;
 };
 const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
@@ -77,6 +82,11 @@ const wayTo = async (cwd, path) => {
   }
   return way;
 };
+// The folder of the checkout counts only for a file that is gone from there, since much else changes it.
+const touched = async (cwd, path, time) => {
+  const [root, ...way] = await wayTo(cwd, path);
+  return newer(way.length ? way : [root], time);
+};
 // An uncommitted path that can have changed after `time`; null for none. An archive or a move keeps the time of a file, so
 // the time counts at which the system saw its last change. A folder that somebody moved here keeps even those of its files,
 // and a deleted path has none. So each folder above it counts too. That can blame a path for the file beside it, and the
@@ -91,12 +101,22 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
     if (staged && newer([await statsOf(index)], time)) return staged.path;
     for (const { row, path } of rows) {
       // Nothing here shows a change in another repository: a submodule, or one that Git lists as a folder.
-      if (/^[12u] \S+ S/.test(row) || path.endsWith("/")) return path;
-      const [root, ...way] = await wayTo(cwd, path);
-      if (newer(way.length ? way : [root], time)) return path;
+      if (/^[12u] \S+ S/.test(row) || path.endsWith("/") || await touched(cwd, path, time)) return path;
     }
   });
   return found === undefined ? null : textOf(found);
+});
+// Which part of the uncommitted work at `at` is no longer in the later state `found` as it was; undefined for none. On another
+// commit it can be a part of that.
+export const lacks = (found, at) => found.head === at?.head ? at.work?.find((one) => !found.work?.includes(one)) : undefined;
+// The path of a part that can have gone from there after `time`; undefined for none. The status of Git need not name it any more.
+export const goneSince = (cwd, found, at, time) => tryPromise(async () => {
+  if (!lacks(found, at)) return;
+  for (const one of at.work) {
+    const text = one.slice(DIGEST + 1), path = Buffer.from(text).toString("latin1");
+    // As above, nothing shows a change in another repository.
+    if (!found.work?.includes(one) && (await statsOf(placeOf(cwd, `${path}/.git`)) || await touched(cwd, path, time))) return text;
+  }
 });
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
 // it. `switched`: whether another branch was checked out since, undefined where Git doesn't show that. A commit tells nothing of this, since a branch can

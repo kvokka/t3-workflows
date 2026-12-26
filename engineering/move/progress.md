@@ -28,8 +28,11 @@ Independent reviews in seven rounds found the same mistakes elsewhere:
 
 A test covers each fix. Fixes for one place after another still left gaps between the steps. For this reason, a step now compares
 the checkout with the state that the run recorded last. The tests `loop/anytime`, `program/anytime`, and
-`program/stand-anytime` change the checkout before any step of a run. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
-of comments in the store have a new form. No release had the old one, so nothing reads it.
+`program/stand-anytime` change the checkout before any step of a run.
+
+At first, this also asked a person about changes that the run itself had made. The tests `loop/stopped` and `program/stopped`
+stop the server after any step, and the run has to go on without a person. The [decisions](../docs/decisions.md) have the limits
+that no run can lift. The records of comments in the store have a new form. No release had the old one, so nothing reads it.
 
 ### Next
 

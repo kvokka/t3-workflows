@@ -4,16 +4,16 @@
 // cannot go on. What is looked at on the stand, and what follows, is stand.mjs.
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { quoted, runScript } from "../engine/exec.mjs";
+import { forgetTrace, quoted, runScript } from "../engine/exec.mjs";
 import { runFiles } from "../engine/files.mjs";
 import { publicStep } from "../engine/links.mjs";
 import { live } from "../engine/live.mjs";
-import { READ_RETRY, step } from "../engine/step.mjs";
+import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { withSnapshot } from "../git/tree.mjs";
 import { comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
 import { PLATFORM, repoVariable } from "../project/platform.mjs";
-import { onBranch, stillHere } from "../runs/ownership.mjs";
+import { afterThis, onBranch, stillHere } from "../runs/ownership.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
 import { Ran } from "./keys.mjs";
 
@@ -61,12 +61,12 @@ export const printed = (stand, name) =>
 // A retry of a failed stop appends to its files. Only its new output goes into this step.
 // The stdout of stack-up holds logins and stays out of both the result and the live output.
 // `seen`: the id of the run with each repository as it has just seen it (`standTrees`), which has to stand so still once the
-// script has its turn. A stop needs none.
-const ran = (stand, name, command, prints, seen) =>
+// script has its turn. A stop needs none. `trace`: as `runScript` takes it.
+const ran = (stand, name, command, prints, seen, trace) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
-      env: stand.env, lock: stand.lock,
+      env: stand.env, lock: stand.lock, trace,
       check: seen && (async () => { for (const { place, tree } of seen.trees) await stillHere(place, tree, seen.run)(); }),
       secrets: BUILD_ENV,
       prints: prints && ((...files) => files.forEach(prints)),
@@ -170,9 +170,14 @@ export const upOf = (c, stand, tag, verify) =>
       yield* prepareState(stand);
       yield* Effect.promise(() => mkdir(stand.env.STAND_EVIDENCE, { recursive: true, mode: 0o700 }));
       yield* standOf(`${c.run.id}/${stand.env.STAND_ID}`).set(stand);
-      return yield* ran(stand, "stack-up", stand.up, prints, { run: c.run.id, trees });
+      const trace = join(printedIn(stand), "stack-up");
+      yield* tryPromise(() => forgetTrace(trace));
+      const up = yield* ran(stand, "stack-up", stand.up, prints, { run: c.run.id, trees }, trace);
+      // The next start needs clean worktrees, so nobody can leave a change there to the run.
+      const left = yield* Effect.all(trees.map(({ repo, place, tree }) => Effect.map(afterThis(c.run.id, { ...place, clean: true }, tree, trace), (at) => [repo, at])));
+      return { ...up, left: Object.fromEntries(left) };
     }));
-// `{ stand, up }` of a stand brought up, both null when the project has no `stack-up`.
+// `{ stand, up }` of a stand brought up, both null when the project has no `stack-up`. `left`: the worktrees after that.
 export const standUp = (c, stored, tag) =>
   Effect.gen(function* () {
     const { stand, build, blocker } = yield* prepareStand(c, stored, tag);
@@ -182,7 +187,7 @@ export const standUp = (c, stored, tag) =>
       c.shows.push(`${c.heads.at(-1)}. ${build.tail}\n\n${printed(stand, "stack-build")}`);
     }
     const up = stand && (yield* upOf(c, stand, tag, standTrees(c.setup.places, stored, c.branch)));
-    return { stand, up, blocker: prerequisite("stack-up", up) };
+    return { stand, up, left: up?.left, blocker: prerequisite("stack-up", up) };
   });
 
 // The stands the run `runId` brought up and has not stopped, stopped: `stopped`, whether all of them are, and what is

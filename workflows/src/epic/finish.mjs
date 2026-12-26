@@ -56,6 +56,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     const verify = () => Effect.gen(function* () {
       for (const r of repos) yield* checkout(r.repo, r.head);
     });
+    let checked;
     if (disposition === "passed") {
       yield* step("accepted-trees", { returns: S.Void }, verify());
       const platform = repos.find((r) => r.repo === PLATFORM);
@@ -63,7 +64,8 @@ export const finishOf = (ctx, disposition, outcome) =>
       const changed = yield* step("final-laws", { returns: S.Boolean, retry: READ_RETRY },
         tryPromise(() => lawsChanged(platform.worktree, ctx.planned, platform.head)));
       // No loop checked what the architect alone committed.
-      const failure = changed ? CHANGED_LAWS : !tasked.has(PLATFORM) && platform.head !== base ? yield* recheck(run, branch, { ...platform, creator: places[PLATFORM].creator }) : "";
+      if (!changed && !tasked.has(PLATFORM) && platform.head !== base) checked = yield* recheck(run, branch, { ...platform, creator: places[PLATFORM].creator });
+      const failure = changed ? CHANGED_LAWS : checked?.failed;
       if (failure) {
         disposition = "failed";
         outcome = failure;
@@ -77,7 +79,7 @@ export const finishOf = (ctx, disposition, outcome) =>
     if (plan && log.length > 1) {
       // What the run knows of the platform by now, undefined where a loop could not say how it left that.
       const platform = repos.find((r) => r.repo === PLATFORM);
-      const at = disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : last[PLATFORM]?.result?.left;
+      const at = checked?.left ?? (disposition === "passed" || !tasked.has(PLATFORM) ? { branch, head: platform.head, dirty: 0 } : last[PLATFORM]?.result?.left);
       const summed = yield* oneShot(run.id, "summary", {
         ...(at && { checkout: { ...treeOf(ctx, PLATFORM), at } }),
         project: input.project,
