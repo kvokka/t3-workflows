@@ -40,20 +40,20 @@ const contentOf = async (path) => {
   await pipeline(createReadStream(path), content);
   return `${file.mode & 0o111 ? "executable" : "file"} ${content.digest("hex")}`;
 };
-const uncommitted = (cwd) => Effect.map(git(cwd, ...TREE_STATUS, "-z"), changedIn);
-const workOf = (cwd) => Effect.flatMap(uncommitted(cwd), (rows) => tryPromise(async () => {
+const workOf = (cwd, status) => tryPromise(async () => {
   const work = [];
-  for (const { row, path } of rows) work.push(createHash("sha256").update(`${row}\0${await contentOf(join(cwd, path))}`).digest("hex").slice(0, 16));
+  for (const { row, path } of changedIn(status)) work.push(createHash("sha256").update(`${row}\0${await contentOf(join(cwd, path))}`).digest("hex").slice(0, 16));
   return work.sort();
-}));
+});
 export const tree = (cwd) => Effect.gen(function* () {
-  const state = stateOf(yield* git(cwd, ...TREE_STATUS), cwd);
-  return state.dirty ? { ...state, work: yield* workOf(cwd) } : state;
+  const status = yield* git(cwd, ...TREE_STATUS);
+  const state = stateOf(status, cwd);
+  return state.dirty ? { ...state, work: yield* workOf(cwd, status) } : state;
 });
 // An uncommitted path that changed after `time`, in milliseconds; null for none. An archive or a move keeps the time of a
 // file. So a path tells when the system saw its last change, or that of the nearest folder where it is gone.
-export const newerPath = (cwd, time) => Effect.flatMap(uncommitted(cwd), (rows) => tryPromise(async () => {
-  for (const { path } of rows) {
+export const newerPath = (cwd, time) => Effect.flatMap(git(cwd, ...TREE_STATUS), (status) => tryPromise(async () => {
+  for (const { path } of changedIn(status)) {
     let at = join(cwd, path), file;
     while (!(file = await statsOf(at))) at = dirname(at);
     if (file.ctimeMs > time) return path;

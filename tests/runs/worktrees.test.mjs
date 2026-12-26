@@ -109,9 +109,9 @@ test("wherever a setup stops, what a person changes in the worktree meanwhile st
   for (const n of [1, 2]) assert.ok(await interrupted(waiting(`fresh-${n}`), n, "new"));
   const scene = waiting("again");
   await assert.rejects(scene.make(), /second in .* exited 1/);
-  // With a file there each state takes two looks. So the third one comes after the comparison with the state from before,
-  // and the fifth one after the first script. Without a stop both scripts run, and the second one fails.
-  for (const n of [3, 5, 0]) assert.equal(await interrupted(scene, n, "again"), n > 0);
+  // After the comparison with the state from before, and after the first script. Without a stop both scripts run, and the
+  // second one fails.
+  for (const n of [2, 3, 0]) assert.equal(await interrupted(scene, n, "again"), n > 0);
   writeFileSync(scene.beside("ready"), "");
   await scene.make();
 });
@@ -122,7 +122,7 @@ test("what a hook of the project leaves in a new worktree is no change by a pers
   writeFileSync(hook, "#!/bin/sh\necho made > made\n", { mode: 0o755 });
   t.after(() => rmSync(hook));
   git(join(tmp, "o/hooked"), "config", "core.hooksPath", tmp);
-  await assert.rejects(make((look) => look === 3), /the server stopped/);
+  await assert.rejects(make((look) => look === 2), /the server stopped/);
   assert.deepEqual([read(at("made")), read(beside("ran"))], ["made\n", ""]);
   writeFileSync(beside("ready"), "");
   await make();

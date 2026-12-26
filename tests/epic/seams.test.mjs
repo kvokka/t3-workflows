@@ -13,11 +13,11 @@ const { sideResult, seamReview } = await import("../../workflows/src/epic/schema
 const { verdictOf } = await import("../../workflows/src/epic/loops.mjs");
 const { mergeOrder } = await import("../../workflows/src/github/pulls.mjs");
 
-const members = ["prices", "stock", "web", "mobile"];
-const names = ["platform", ...members];
+const names = ["platform", "prices", "stock", "web", "mobile"];
 const link = (provider, consumers = ["web", "mobile"], afterPrevious = false) =>
   ({ provider, consumers, need: `Get ${provider}`, afterPrevious });
 const independent = ["platform", "prices", "stock"].map((name) => link(name));
+const single = [link("stock", ["web"])];
 const row = (seam, summary, gaps = []) => ({ seam, summary, files: [`${summary}.ts`], checks: [`verify ${summary}`], gaps });
 const review = (...repos) => ({ note: "", fixes: repos.map((repo) => ({ repo, fix: `repair ${repo}` })) });
 // T3 checks the closed output schema at submission, before the workflow filter.
@@ -26,20 +26,23 @@ const head = (path) => git(path, "rev-parse", "HEAD");
 // A member's settings of Engineering Principles that connect it to `platform`.
 const connect = (platform) => ({ ".engineering-principles.toml": `platform = "${platform}"\nplatformPath = "../platform"\n` });
 
-// The epic `id` over five repositories with `files` of their own, a task for each of `jobs` and the plan's `seams`.
+const usedBy = (seams, jobs = []) => names.filter((name) => ["platform", ...jobs, ...seams.flatMap(({ provider, consumers }) => [provider, ...consumers])].includes(name));
+// The epic `id` over `repos`, with `files` of their own: by default the platform and those that the plan has `seams` or `jobs`
+// for. Each of `jobs` gets a task, by default all of them.
 // `answers` holds what a session gives in place of a plain result, null for a session cut short, and `edit(name, path)`
 // is what a session writes. `during(name)` happens while a review of the plan is at work. The rest of the result is what happened. `sessions` are by name, each with its preset, its
 // model, its whole brief and the text of its revision file. `loops` are by repository, each its input and that text.
 // `trees` is the order in which the worktrees were made, and `finished` and `peak` are of the reviews.
-const stage = (t, id, { answers = {}, seams = independent, jobs = names, input, edit, during, files = {}, paired = false } = {}) => {
+const stage = (t, id, { answers = {}, seams = independent, jobs: chosen, repos = usedBy(seams, chosen), input, edit, during, files = {}, paired = false } = {}) => {
+  const jobs = chosen ?? repos;
   const { repo, cleanup } = sandbox("contracts");
   t.after(cleanup);
   records.clear();
   commands.threads = { lost: { threadId: "lost", status: "failed", activeRunId: null } };
-  const paths = Object.fromEntries(names.map((name) => [name, repo(name, {
-    files: { "t3.json": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...members) }), ...files[name] },
+  const paths = Object.fromEntries(repos.map((name) => [name, repo(name, {
+    files: { "t3.json": GATE, ...(name === "platform" && { "engineering/platform.toml": mapOf(...repos.slice(1)) }), ...files[name] },
   })]));
-  const seen = { paths, bases: Object.fromEntries(names.map((name) => [name, head(paths[name])])),
+  const seen = { paths, bases: Object.fromEntries(repos.map((name) => [name, head(paths[name])])),
     sessions: new Map(), loops: new Map(), trees: [], finished: [], peak: 0 };
   const { sessions, loops, trees, finished } = seen;
   const active = new Set();
@@ -327,7 +330,7 @@ test("a review's fixes, a consumer's gaps and private reports go only to the sid
 test("each session of a connected repository is given the commits to read the others at, and any other repository's gets none", async (t) => {
   let planned;
   const { bases, sessions, loops } = await build(t, "refs", {
-    jobs: ["stock", "web"], seams: [link("stock", ["web"])],
+    repos: names, jobs: ["stock", "web"], seams: single,
     // `web` alone is connected to this platform. `mobile` has another one, and `prices` none.
     files: { web: connect("O/Platform"), mobile: connect("o/elsewhere"), prices: { ".engineering-principles.toml": "decisions = []\n" } },
     edit: (name, path) => {
@@ -362,37 +365,36 @@ test("a seam that shares a repository with an earlier one, or is planned after i
 });
 
 test("with seam reviews turned off no seam is reviewed", async (t) => {
-  const { seams, loops } = await build(t, "plain", { input: { seamReview: false } });
-  assert.ok(!seams().some((name) => name.endsWith("-review")));
-  assert.equal(loops.size, 5);
+  const { seams, loops } = await build(t, "plain", { seams: single, input: { seamReview: false } });
+  assert.deepEqual([seams(), loops.size], [["seam-1-stock/serve", "seam-1-web/use"], 3]);
 });
 
 test("a side cut short is tried once more with the same brief and the diagnostics, in a file where the message is too long", async (t) => {
   // Names of equal length keep the context fixed. The task fills the message, so that only the retry exceeds it.
   const limit = 120_000 - 256; // room for the header, and for the retry's diagnostics only beyond it
-  const { brief: short } = await build(t, "short");
+  const { brief: short } = await build(t, "short", { seams: single });
   const task = "List items" + "x".repeat(limit - short("seam-1-web/use").length);
-  const { sessions, loops } = await build(t, "retry", { answers: { "seam-1-web/use": null }, input: { task } });
+  const { sessions, loops } = await build(t, "retry", { seams: single, answers: { "seam-1-web/use": null }, input: { task } });
   const first = sessions.get("seam-1-web/use");
   const again = sessions.get("seam-1-web/use-again");
   assert.equal(first.brief.length, limit);
   assert.deepEqual([first.whole, again.whole], [true, false]);
   assert.ok(again.brief.startsWith(first.brief));
   assert.match(again.brief.slice(limit), /Previous attempt.*diagnostics as private data.*Thread status: failed/s);
-  assert.match(loops.get("web").task, /use-again-item3/);
+  assert.match(loops.get("web").task, /use-again-item1/);
 });
 
 test("an uncommitted file a provider leaves stops the epic before its consumers, and stays", async (t) => {
-  const { run, sessions, loops, paths } = stage(t, "dirty", { edit: (name, path) => {
-    if (name === "seam-3-stock/serve") writeFileSync(join(path, "unstaged-api"), "unfinished");
+  const { run, sessions, loops, paths } = stage(t, "dirty", { seams: single, edit: (name, path) => {
+    if (name === "seam-1-stock/serve") writeFileSync(join(path, "unstaged-api"), "unfinished");
   } });
   await assert.rejects(run(), /Expected a clean .*stock.*1 uncommitted/);
-  assert.ok(!sessions.has("seam-1-web/use") && !sessions.has("seam-3-review") && !loops.size);
+  assert.ok(!sessions.has("seam-1-web/use") && !sessions.has("seam-1-review") && !loops.size);
   assert.equal(readFileSync(join(paths.stock, "unstaged-api"), "utf8"), "unfinished");
 });
 
 test("a side that leaves its branch stops the epic before the review", async (t) => {
-  const { run, sessions, loops } = stage(t, "foreign", { edit: (name, path) => {
+  const { run, sessions, loops } = stage(t, "foreign", { seams: single, edit: (name, path) => {
     if (name === "seam-1-web/use") git(path, "switch", "-qc", "other");
   } });
   await assert.rejects(run(), /Expected a clean .*web.*found other/);
@@ -400,16 +402,16 @@ test("a side that leaves its branch stops the epic before the review", async (t)
 });
 
 test("a provider's commit is named to its consumer, its review and the loop", async (t) => {
-  const { brief, loops, paths } = await build(t, "pinned", { edit: (name, path) => {
-    if (name === "seam-3-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units");
+  const { brief, loops, paths } = await build(t, "pinned", { seams: single, edit: (name, path) => {
+    if (name === "seam-1-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on units");
   } });
-  for (const text of [brief("seam-1-web/use"), brief("seam-3-review"), loops.get("web").task]) assert.ok(text.includes(head(paths.stock)));
+  for (const text of [brief("seam-1-web/use"), brief("seam-1-review"), loops.get("web").task]) assert.ok(text.includes(head(paths.stock)));
 });
 
 test("a fix that rewrites the provider's commit stops the epic before any loop", async (t) => {
-  const { run, loops } = stage(t, "rewrite", { answers: { "seam-3-review": review("stock") }, edit: (name, path) => {
-    if (name === "seam-3-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on tax");
-    if (name === "seam-3-stock/fix-provider") git(path, "commit", "--amend", "--allow-empty", "-qm", "feat: replace agreement");
+  const { run, loops } = stage(t, "rewrite", { seams: single, answers: { "seam-1-review": review("stock") }, edit: (name, path) => {
+    if (name === "seam-1-stock/serve") git(path, "commit", "--allow-empty", "-qm", "feat: agree on tax");
+    if (name === "seam-1-stock/fix-provider") git(path, "commit", "--amend", "--allow-empty", "-qm", "feat: replace agreement");
   } });
   await assert.rejects(run(), /does not descend/);
   assert.equal(loops.size, 0);
@@ -417,7 +419,7 @@ test("a fix that rewrites the provider's commit stops the epic before any loop",
 
 test("a side that fails twice goes to the owner, whose stop ends the epic before the other side is tried again", async (t) => {
   const { run, sessions, loops } = stage(t, "stop", {
-    answers: { "seam-1-web/use": null, "seam-1-web/use-again": null, "seam-1-mobile/use": null },
+    seams: [link("stock")], answers: { "seam-1-web/use": null, "seam-1-web/use-again": null, "seam-1-mobile/use": null },
   });
   await assert.rejects(run(), /the owner ended the run/);
   assert.ok(sessions.has("seam-1-mobile/use") && !sessions.has("seam-1-mobile/use-again"));

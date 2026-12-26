@@ -24,7 +24,7 @@ writeFileSync(join(dir, "t3-workflow"), `program/p\n${project}`);
 commands.on = (file, args) => {
   if (file === "sh" && args.includes("--absolute-git-dir")) return dir;
   if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args), file);
-  if (args.includes("status")) return `# branch.oid ${head}\n# branch.head program/p`;
+  if (args.includes("status")) return `# branch.oid ${head}\0# branch.head program/p\0`;
   if (args[0] === "rev-parse") return args.includes("--git-path") ? `${head}\n${dir}\n${dir}\nHEAD` : head;
   if (args[0] === "cat-file") return "Report";
   if (args[0] === "rev-list") return "0";

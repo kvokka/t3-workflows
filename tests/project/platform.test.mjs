@@ -116,7 +116,7 @@ test("a folder that is no copy of the member's repository is refused", async (t)
   git(api, "remote", "remove", "origin");
   await assert.rejects(membersAt(shop), /is a copy of no repository on GitHub/);
   rmSync(join(api, ".git"), { recursive: true });
-  await assert.rejects(membersAt(shop), /not a git repository/);
+  await assert.rejects(membersAt(shop), /o\/api is not a Git root/);
 });
 
 test("two members, or a member and the platform, never share a checkout or a folder name", async (t) => {

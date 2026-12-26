@@ -1,6 +1,6 @@
 // The folder of a test and its repositories: nothing of a test is made outside it.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,28 +38,31 @@ export const provenTo = (path, creator) => writeFileSync(join(git(path, "rev-par
 // A temporary folder `dir`, which is HOME with a git identity of its own from here on, and `cleanup()` that removes it.
 // `repo(name, options)` makes the repository `o/<name>` and gives its path. It is on `branch`, with `files` (path ->
 // text) in its first commit. With `origin: true` it has a bare copy at `<path>.git` as its remote `origin`, which
-// otherwise names a repository that nothing reaches.
+// otherwise names a repository that nothing reaches. One shell makes it all. A process of its own for each command costs a
+// test about four times as much, and the tests make some 800 repositories.
+const MAKE = `
+  mkdir -p ../.template/hooks ../.template/info
+  git init -q --template=../.template -b "$1"
+  git add .
+  git commit --allow-empty -qm "test: start"
+  git remote add origin "$2.git"
+  test -z "$3" || { git clone -q --template=../.template --bare "$2" "$2.git"; git fetch -q origin; }
+`;
 export const sandbox = (name) => {
   const dir = mkdtempSync(join(tmpdir(), `${name}-`));
   process.env.HOME = dir;
   process.env.XDG_CONFIG_HOME = join(dir, ".config");
   process.env.GIT_CONFIG_GLOBAL = join(dir, ".gitconfig");
-  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = t\n\temail = t@example.org\n");
+  // The maintenance that Git starts behind each commit holds a file which a clone right after it can't copy.
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = t\n\temail = t@example.org\n[maintenance]\n\tauto = false\n");
   const repo = (name, { branch = "main", files = {}, origin = false } = {}) => {
     const path = join(dir, "o", name);
     mkdirSync(path, { recursive: true });
-    git(path, "init", "-qb", branch);
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(dirname(join(path, file)), { recursive: true });
       writeFileSync(join(path, file), text);
     }
-    git(path, "add", ".");
-    git(path, "commit", "--allow-empty", "-qm", "test: start");
-    git(path, "remote", "add", "origin", `${path}.git`);
-    if (origin) {
-      git(dir, "clone", "-q", "--bare", path, `${path}.git`);
-      git(path, "fetch", "-q", "origin");
-    }
+    execFileSync("sh", ["-ec", MAKE, "make", branch, path, origin ? "origin" : ""], { cwd: path, stdio: "pipe" });
     return path;
   };
   return { dir, repo, cleanup: () => rmSync(dir, { recursive: true, force: true }) };

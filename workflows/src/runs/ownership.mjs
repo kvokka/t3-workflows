@@ -24,7 +24,7 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
   const actual = yield* Effect.mapError(canonical(path), (cause) => cause.code === "ENOENT"
     ? new Error(`Missing worktree ${path}. Restore the directory or run git worktree repair with its new path in ${repo}, then retry.`)
     : cause);
-  if (actual !== path || (yield* commonOf(path)) !== common)
+  if (actual !== path || (path !== repo && (yield* commonOf(path)) !== common))
     return yield* Effect.fail(new Error(`${path} is not a worktree of ${repo}`));
   return common;
 });
@@ -34,10 +34,10 @@ export const verifyTree = (repo, path) => Effect.gen(function* () {
 export const MARK = "t3-workflow";
 export const markOf = (path, creator) => `${creator}\n${path}`;
 export const madeFor = (path, creator) => Effect.gen(function* () {
-  // A replay can find the registration while the post-checkout hook still runs.
-  const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), MARK);
-  return yield* tryPromise(async () =>
-    (await readFile(file, "utf8").catch((e) => { if (e.code !== "ENOENT") throw e; })) === markOf(path, creator));
+  const proven = (dir) => tryPromise(async () => (await readFile(join(dir, MARK), "utf8").catch(optional)) === markOf(path, creator));
+  if (yield* proven(yield* git(path, "rev-parse", "--absolute-git-dir"))) return true;
+  // The creator leaves it under the lock of the worktree, after the post-checkout hook. A replay can come before that.
+  return yield* proven(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"));
 });
 // A person can have put another worktree at the place of one that a workflow made.
 export const verifyMade = (path, creator) => Effect.gen(function* () {

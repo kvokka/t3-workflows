@@ -123,6 +123,16 @@ const lookedAt = (file, args) => {
   if (!process.env.PATH.split(delimiter).some((dir) => existsSync(join(dir, file)))) return new Refusal("", "", "ENOENT");
   return args.at(-1) === "--help" ? HELP[file] : undefined;
 };
+// The rest of those programs are real. They stay the same while the tests run, so each one answers once for a PATH.
+const TRIED = ["git worktree -h", "tail -c 1 /dev/null", "flock -n -E 100 --version", "timeout --verbose --kill-after=1 5 true"];
+const tried = new Map();
+// The same for the hook of reviews. A run asks it about two calls of a tool before each session that only reads, and it
+// answers the same for the same words.
+const askHook = (args, rest, done) => ({ stdin: { on: () => {}, end: (input) => {
+  const known = `${args[1]} ${input}`;
+  if (tried.has(known)) return done(...tried.get(known));
+  execFile("sh", args, ...rest, (...said) => { tried.set(known, said); done(...said); }).stdin.end(input);
+} } });
 const { execFile } = childProcess;
 mock.method(childProcess, "execFile", (file, args, ...rest) => {
   const done = rest.pop();
@@ -132,11 +142,17 @@ mock.method(childProcess, "execFile", (file, args, ...rest) => {
   if (file === "git" && args.join(" ") === "remote get-url origin" && !existsSync(rest[0].cwd)) return done(null, `${rest[0].cwd}.git\n`, "");
   const seen = lookedAt(file, args);
   if (seen === undefined && ["age", "ssh-keygen"].includes(file) && !played(file)) return fakeAge(file, args, done);
-  const own = (file === "git" && args.at(-1) === "-h") || (file === "sh" && args[1]?.endsWith("/read-only.mjs'"));
+  if (file === "sh" && args[1]?.endsWith("/read-only.mjs'")) return askHook(args, rest, done);
+  const own = file === "git" && args.at(-1) === "-h";
   const reply = seen ?? (own ? undefined : answer(file, args, rest[0] ?? {}));
   const send = (reply) => reply instanceof Refusal ? done({ code: reply.code }, reply.stdout, reply.stderr)
     : done(null, typeof reply === "string" ? reply : JSON.stringify(reply), "");
   const child = { stdin: { on: () => {}, write: () => {}, end: () => {} } };
+  if (reply === undefined && TRIED.includes([file, ...args].join(" ")) && !played(file)) {
+    const known = `${process.env.PATH} ${file}`;
+    if (tried.has(known)) return done(...tried.get(known)), child;
+    return execFile(file, args, ...rest, (...said) => { tried.set(known, said); done(...said); });
+  }
   if (reply instanceof Promise) return reply.then(send), child;
   if (reply !== undefined) return send(reply), child;
   const real = own || projectCommand(file, args) || ["tail", "flock", "timeout"].includes(file) || played(file) ||

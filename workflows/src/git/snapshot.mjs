@@ -92,20 +92,25 @@ const erase = async (path) => {
 // process could give the name of a registration that is gone to a new one. A folder can also be out of this process's reach
 // while a session works in it, so only a registration of yesterday counts as left.
 const DAY = 24 * 60 * 60 * 1000;
-const forget = (copy, own) => whileLocked(copy.common, async () => {
+const aged = async (at) => Date.now() - ((await stat(join(at, "locked")).catch(() => {}))?.mtimeMs ?? Infinity) > DAY;
+const forget = async (copy, own) => {
   const folder = join(copy.common, "worktrees");
-  for (const name of await readdir(folder).catch(optional) ?? []) {
-    const at = join(folder, name);
-    const said = await lockOf(at);
-    const [, mark, path] = COPY.exec(said ?? "") ?? [];
-    if (!mark) continue;
-    const mine = at === own?.at && said === reason(copy);
-    const left = async () => (await sealOf(at)).mark === mark && !await statsOf(path) && Date.now() - (await stat(join(at, "locked"))).mtimeMs > DAY;
-    const drop = async () => { if ((mine || await left()) && !await movedFrom(at, path)) await rm(at, { recursive: true, force: true }); };
-    // What nobody can read here, such as the copy of another user, stays and is in nobody's way.
-    await (mine ? drop() : drop().catch(() => {}));
-  }
-});
+  const registered = async () => (await readdir(folder).catch(optional) ?? []).map((name) => join(folder, name));
+  // Most often there is none of yesterday, and then nobody has to wait for the lock.
+  if (!own && !(await Promise.all((await registered()).map(aged))).some(Boolean)) return;
+  await whileLocked(copy.common, async () => {
+    for (const at of await registered()) {
+      const said = await lockOf(at);
+      const [, mark, path] = COPY.exec(said ?? "") ?? [];
+      if (!mark) continue;
+      const mine = at === own?.at && said === reason(copy);
+      const left = async () => (await sealOf(at)).mark === mark && !await statsOf(path) && await aged(at);
+      const drop = async () => { if ((mine || await left()) && !await movedFrom(at, path)) await rm(at, { recursive: true, force: true }); };
+      // What nobody can read here, such as the copy of another user, stays and is in nobody's way.
+      await (mine ? drop() : drop().catch(() => {}));
+    }
+  });
+};
 
 // Removes the copy `{ path, common, mark }` with its registration, whole or not. What others put at that place stays: true.
 export const removeDetached = async (copy) => {

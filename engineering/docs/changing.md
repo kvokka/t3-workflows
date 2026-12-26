@@ -31,6 +31,8 @@ stored results. The code between the steps runs once more after each pause and r
 - Keep credentials and the output of `stack-up` out of results.
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
   again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
+- The T3 server starts a process for each command, and the larger the server, the longer that takes. Ask Git once for what
+  a step needs. `originOf` and `commonDir` answer without a process for as long as they can.
 - Run a script that takes minutes through `live`. It adds what the script prints to the run's page once a minute.
 
 | You need | Use | On failure |

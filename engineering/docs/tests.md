@@ -62,7 +62,8 @@ first comment of each file says what it covers. Extend that file before you add 
 2. Create everything the scenario needs inside the test or in `beforeEach`. It must pass alone and in any order.
 3. Import `tests/support/` first. Then load the workflow code with `await import(…)`, because a module reads T3's
    globals when it loads.
-4. Create repositories with `sandbox()`. Remove them with its `cleanup()`.
+4. Create repositories with `sandbox()`. Remove them with its `cleanup()`. Make the ones that the scenario needs and no
+   others, since most of a test's time goes to processes of Git.
 5. Check the effect in Git, in the store, or on the played GitHub. For a refusal, check that nothing changed.
 6. Break the guarantee in a temporary edit and see the test fail. Restore the code.
 

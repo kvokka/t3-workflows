@@ -4,11 +4,12 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { realpath } from "node:fs/promises";
-import { git } from "./read.mjs";
+import { commonDir, git } from "./read.mjs";
 
-// The folder that all worktrees of a repository share. It carries the lock, which ends with the last process under it.
-export const commonOf = async (cwd) =>
-  realpath((await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).replace(/\n$/, ""));
+// The folder that all worktrees of a repository share, for any folder in one of them. It carries the lock, which ends with
+// the last process under it.
+export const commonOf = (cwd) => commonDir(cwd).catch(async () =>
+  realpath((await git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).replace(/\n$/, "")));
 
 // What goes in front of a command that changes the registrations, or with `reads` only reads them. `hooks`: the command can
 // start a hook of the project or a helper of Git, such as its credential cache. A service that one leaves running must not

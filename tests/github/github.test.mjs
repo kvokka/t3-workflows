@@ -4,11 +4,12 @@ import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, loseRecords, signedBody } from "../support/records.mjs";
-import { records } from "../support/runtime.mjs";
+import { sandbox } from "../support/repos.mjs";
+import { commands, git, records } from "../support/runtime.mjs";
 
 const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
 const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
-const { BODY_LIMIT, marked, marker } = await import("../../workflows/src/github/gh.mjs");
+const { BODY_LIMIT, marked, marker, originOf } = await import("../../workflows/src/github/gh.mjs");
 const { foundIssue, sign, subIssue } = await import("../../workflows/src/github/issues.mjs");
 const { mergeOrder, pullRequest } = await import("../../workflows/src/github/pulls.mjs");
 const { digestOf } = await import("../../workflows/src/github/proven.mjs");
@@ -236,4 +237,29 @@ test("a body is cut on a whole character within both gh's limit for one argument
   assert.match(record, /^漢+… \[text shortened\]\n\n<!--/);
   // A record leaves room for its signature.
   assert.ok(Buffer.byteLength(record) <= 129_071 && Buffer.byteLength(record) > 129_071 - 3);
+});
+
+test("Git gives the origin of a checkout once, and again after a change to the settings of the repository or to the checkout", async (t) => {
+  const { dir, repo, cleanup } = sandbox("origin");
+  t.after(() => { commands.on = null; cleanup(); });
+  let asked = 0;
+  commands.on = (file, args) => { if (file === "git" && args[0] === "remote") asked++; };
+  const main = repo("shop"), linked = `${dir}/linked`;
+  git(main, "worktree", "add", "-q", linked);
+  const names = async () => {
+    asked = 0;
+    const [one, two] = [await originOf(main).run(), await originOf(linked).run()];
+    for (let again = 0; again < 3; again++) assert.deepEqual([await originOf(main).run(), await originOf(linked).run()], [one, two]);
+    return [one.name, two.name, asked];
+  };
+  const to = (name) => git(main, "remote", "set-url", "origin", `https://github.com/o/${name}.git`);
+  to("shop");
+  assert.deepEqual(await names(), ["o/shop", "o/shop", 2]);
+  to("fair");
+  assert.deepEqual(await names(), ["o/fair", "o/fair", 2]);
+  // Another repository takes the place of the linked worktree.
+  git(main, "worktree", "remove", linked);
+  git(dir, "clone", "-q", main, linked);
+  git(linked, "remote", "set-url", "origin", "https://github.com/o/other.git");
+  assert.deepEqual(await names(), ["o/fair", "o/other", 1]);
 });

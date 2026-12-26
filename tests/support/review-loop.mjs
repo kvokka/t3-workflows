@@ -129,7 +129,7 @@ commands.on = (file, args, opts) => {
   assert.equal(opts.cwd, project);
   assert.ok(args.includes("--porcelain=v2"));
   const { head, branch, dirty } = steps["end-tree"];
-  return `# branch.oid ${head}\n# branch.head ${branch}\n${dirty ? "? edit" : ""}`;
+  return `# branch.oid ${head}\0# branch.head ${branch}\0${dirty ? "? edit\0" : ""}`;
 };
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { Kept, keptKey } = await import("../../workflows/src/loop/continue.mjs");
