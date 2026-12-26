@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { provenTo, sandbox } from "../support/repos.mjs";
+import { CRASH, provenTo, sandbox } from "../support/repos.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 
 const { gitRegistering } = await import("../../workflows/src/git/tree.mjs");
@@ -93,6 +93,18 @@ test("a build whose worker was killed leaves no credential in its files, which i
   const logs = `${cwd}-logs`;
   const [folder, ...more] = readdirSync(logs);
   assert.deepEqual([more, ["out", "err"].map((file) => readFileSync(join(logs, folder, file), "utf8"))], [[], ["to [secret]\n", "from [secret]\n"]]);
+});
+
+test("a build that loses its worker and its shell leaves no credential on the disk", async () => {
+  const cwd = project("lost");
+  await crash(cwd, `echo "$GH_TOKEN"; echo "$GH_TOKEN" >&2; echo start >> "$HOME/order"; while ! test -e "$HOME/release"; do sleep .02; done; ${CRASH}`);
+  const logs = `${cwd}-logs`;
+  const kept = () => readdirSync(logs, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+    .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8")).join("");
+  assert.equal(kept(), "");
+  writeFileSync(release, "");
+  assert.equal((await runScript(retry, cwd).run()).code, 0);
+  assert.equal(kept(), "");
 });
 
 test("after a cancellation the next run gets the checkout only once the orphaned CI has left it, and replays no command", async () => {

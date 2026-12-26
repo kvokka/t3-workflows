@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "../engine/exec.mjs";
-import { hide, withoutCredentials } from "../engine/secrets.mjs";
+import { forPeople, hide, withoutCredentials } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { ghRepoAt, nameOf } from "../project/platform.mjs";
@@ -35,7 +35,7 @@ export const signedIn = (cwd) => Effect.gen(function* () {
   const token = stdout.trim();
   // It prints the token as a line of one word, and can do so before it fails.
   const words = token.split("\n"), one = (line) => /^\S+$/.test(line);
-  const said = hide(stderr, words.filter(one)).trim() || (token ? hide(words.filter((line) => !one(line)).join("\n"), words.filter(one)) : out.trim());
+  const said = hide(stderr, words.filter(one)).trim() || (token ? forPeople(hide(words.filter((line) => !one(line)).join("\n"), words.filter(one))) : out.trim());
   if (code !== 0) return yield* Effect.fail(new Error(`gh auth token: ${said || `it exited with ${code}`}`));
   if (!/^\S+$/.test(token)) return yield* Effect.fail(new Error(`gh auth token: ${token ? "it gave more than one word, and a token is one" : said || "it gave none"}`));
   return { cwd, origin, token };

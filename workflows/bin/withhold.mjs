@@ -1,16 +1,18 @@
-// Takes secrets out of files that a program has written.
+// Writes what a script printed to files without the secrets it had.
 //
-//   node bin/withhold.mjs <variable>[,<variable>…] <file>…
+//   node bin/withhold.mjs <variable>[,<variable>…] <descriptor>:<file>…
 //
-// The variables of the environment have the secrets, so none stands in an argument. The shell that ran the program calls this
-// (src/engine/exec.mjs). It also outlives the T3 server, which cannot clean up any more then. A file that does not become
-// clean goes.
-import { rm } from "node:fs/promises";
+// The variables of the environment have the secrets, so none stands in an argument. The shell that ran the script calls this
+// (src/engine/exec.mjs), also after the end of the T3 server. It holds the output open in files without a name, which go with it.
+import { createReadStream, fstatSync } from "node:fs";
+import { Readable } from "node:stream";
 import { withhold } from "../src/engine/secrets.mjs";
 
-const [names, ...files] = process.argv.slice(2);
+const [names, ...outputs] = process.argv.slice(2);
 const secrets = names.split(",").map((name) => process.env[name]);
-for (const file of files) await withhold(file, secrets).catch(async (cause) => {
-  if (cause.code !== "ENOENT") process.exitCode = 1;
-  await rm(file, { force: true });
-});
+await Promise.all(outputs.map((output) => {
+  const [, fd, file] = /^(\d+):(.+)$/s.exec(output);
+  // A service that the script left can print faster than this reads.
+  const { size } = fstatSync(Number(fd));
+  return withhold(size ? createReadStream("", { fd: Number(fd), start: 0, end: size - 1 }) : Readable.from([]), file, secrets);
+}));

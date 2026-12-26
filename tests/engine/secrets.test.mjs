@@ -54,6 +54,7 @@ test("a hook or an alias of Git that prints its environment puts no credential i
   };
   await refused(git(shop, "-c", `core.hooksPath=${join(dir, "hooks")}`, "-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "--allow-empty", "-m", "x").run());
   await refused(read(shop, ["-c", `alias.loud=!'${loud}' 1`, "loud"]));
+  await refused(read(shop, ["-c", `alias.loud=!'${loud}' 1 2>&1 1>/dev/null`, "loud"]));
 });
 
 test("a value of less than six characters is no secret, so a text keeps its words", async () => {

@@ -1,8 +1,7 @@
 // The credentials that the T3 server has in its environment, and what may show of them. A program can print one that it got,
 // and its words reach the run's page, a session or GitHub. Plain Node, for the workflows and for the tools beside them.
 
-import { createReadStream, createWriteStream } from "node:fs";
-import { rename } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 
 // shortcut: a credential is known by the name of its variable; let the settings name more once one goes by another name.
@@ -20,22 +19,21 @@ export const hide = (text, secrets, by = "[secret]") => allForms(secrets).reduce
 // What a program that had the environment `env` said, as a person may read it. The address of a remote can hold a password too.
 export const forPeople = (text, env = process.env) => hide(text, credentialsIn(env)).replace(/\/\/[^/@\s]+@/g, "//");
 
-// The secrets a script was given, taken out of a file it wrote before anyone reads it. One can lie across two chunks.
-export const withhold = async (file, secrets) => {
-  const forms = allForms(secrets);
-  if (!forms.length) return;
-  const longest = forms[0].length;
-  await pipeline(createReadStream(file, "latin1"), async function* (chunks) {
+// Writes what comes from `from` to the file `to` without these secrets. One can lie across two chunks. The text goes byte by
+// byte, as it may have any encoding.
+export const withhold = async (from, to, secrets) => {
+  const forms = allForms(secrets).map((form) => Buffer.from(form).toString("latin1")).sort((a, b) => b.length - a.length);
+  const longest = forms[0]?.length ?? 1;
+  await pipeline(from, async function* (chunks) {
     let rest = "";
     for await (const chunk of chunks) {
-      const text = forms.reduce((all, form) => all.replaceAll(form, "[secret]"), rest + chunk);
+      const text = forms.reduce((all, form) => all.replaceAll(form, "[secret]"), rest + chunk.toString("latin1"));
       const end = Math.max(0, text.length - longest + 1);
       yield Buffer.from(text.slice(0, end), "latin1");
       rest = text.slice(end);
     }
     yield Buffer.from(rest, "latin1");
-  }, createWriteStream(`${file}.clean`, { mode: 0o600 }));
-  await rename(`${file}.clean`, file);
+  }, createWriteStream(to, { mode: 0o600 }));
 };
 
 // What a program printed as JSON. The error of the parser quotes the text, so a person gets the first line as they may read it.

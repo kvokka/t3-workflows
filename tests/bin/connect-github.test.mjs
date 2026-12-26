@@ -16,9 +16,9 @@ const tunnel = (key) => `{"message":["x",{"tunnelName":"t3-prod-${key}"}]}\n`;
 // A home whose settings connect `repositories` (name -> origin of its checkout), whose T3 at `server` has the hook, and
 // whose GitHub has the webhooks `hooks`, a page of them per list. The relay answers the first `down` requests as if the
 // tunnel were not up. `connect()` runs the tool; `sent` are its writes to GitHub.
-// `echoes`: the write to GitHub fails and prints what it was given, in the way of the case it names. `t3Says`: what T3
-// prints in place of its hooks.
-const setup = async (t, { repositories = { "o/shop": "https://github.com/o/shop.git" }, hooks = [[other]], down = 0, echoes, t3Says } = {}) => {
+// `echoes`: the write to GitHub fails and prints what it was given, in the way of the case it names, to the stream `echoTo`.
+// `t3Says`: what T3 prints in place of its hooks.
+const setup = async (t, { repositories = { "o/shop": "https://github.com/o/shop.git" }, hooks = [[other]], down = 0, echoes, echoTo = 2, t3Says } = {}) => {
   const home = mkdtempSync(join(tmpdir(), "connect-github-"));
   const requests = [];
   const relay = createServer((request, response) => {
@@ -52,7 +52,7 @@ esac\n`, 0o755);
   write(file("bin/gh"), `#!/bin/sh
 case "$*" in
   'api --paginate --slurp repos/'*'/hooks?per_page=100') cat '${home}/hooks';;
-  'api --method '*' --input -') ${echoes ? `{ ${echoes}; } >&2; exit 1` : "true"}; echo "$*" >> '${home}/sent'; cat >> '${home}/sent'; echo >> '${home}/sent';;
+  'api --method '*' --input -') ${echoes ? `{ ${echoes}; } >&${echoTo}; exit 1` : "true"}; echo "$*" >> '${home}/sent'; cat >> '${home}/sent'; echo >> '${home}/sent';;
   *) echo "unexpected gh $*" >&2; exit 1;;
 esac\n`, 0o755);
   for (const [name, origin] of Object.entries(repositories)) {
@@ -108,8 +108,8 @@ test("without a repository in the settings the tool says where to name one, and 
 
 test("a write that fails and prints what it was given is told by its cause and its repository, without the address, whole or in part", async (t) => {
   for (const hooks of [[[other]], [[{ id: 2, config: { url: OLD } }]]])
-    for (const echoes of ["cat", "echo 'HTTP 422: Validation Failed'; cat", "echo 'HTTP 422: Validation Failed'; sed 's/.*github.//'", "sed 's|/|%2F|g'", "echo 'HTTP 422: Validation Failed'; echo \"$GH_TOKEN\""]) {
-      const { connect } = await setup(t, { hooks, echoes });
+    for (const [echoes, echoTo] of [["cat"], ["cat >/dev/null; echo 'HTTP 422: Validation Failed'", 1], ["echo 'HTTP 422: Validation Failed'; cat"], ["echo 'HTTP 422: Validation Failed'; sed 's/.*github.//'"], ["sed 's|/|%2F|g'"], ["echo 'HTTP 422: Validation Failed'; echo \"$GH_TOKEN\""]]) {
+      const { connect } = await setup(t, { hooks, echoes, echoTo });
       const { code, stdout, stderr } = await connect(); // which looks for the address in all it prints
       assert.equal(code, 1);
       assert.equal(stdout, "");

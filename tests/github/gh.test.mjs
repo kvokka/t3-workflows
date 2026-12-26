@@ -64,6 +64,7 @@ test("a lookup of the token that fails or gives no token says why, and nothing t
   for (const [answer, why] of [
     [refused(`cannot store ${TOKEN}: the keyring is locked`, TOKEN), /^gh auth token: cannot store \[secret\]: the keyring is locked$/],
     [refused("", TOKEN), /^gh auth token: it exited with 1$/],
+    [refused("", `rate limit for ${SERVER.GITHUB_TOKEN}`), /^gh auth token: rate limit for \[secret\]$/],
     [refused("no oauth token found for github.com"), /^gh auth token: no oauth token found for github\.com$/],
     [`A new release of gh is there\n${TOKEN}`, /^gh auth token: it gave more than one word, and a token is one$/],
     ["", /^gh auth token: it gave none$/],

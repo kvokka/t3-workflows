@@ -7,8 +7,8 @@ import { forPeople } from "../engine/secrets.mjs";
 
 // The error of Node has all that Git and its hooks and helpers printed.
 const execute = promisify(execFile);
-const run = (...command) => execute(...command).catch(({ code, signal, message, stderr = "" }) => {
-  throw Object.assign(new Error(forPeople(message)), { code, signal, stderr: forPeople(stderr) });
+const run = (...command) => execute(...command).catch(({ code, signal, message, stdout = "", stderr = "" }) => {
+  throw Object.assign(new Error(forPeople(message)), { code, signal, stderr: forPeople(stderr.trim() || stdout) });
 });
 const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];

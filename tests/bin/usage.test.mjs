@@ -432,8 +432,8 @@ test("what T3 prints beside its version shows no credential, whether it works or
   const { db, projects } = program(t);
   const file = join(projects, "state.sqlite");
   db.prepare("VACUUM INTO ?").run(file);
-  for (const code of [0, 1]) {
-    writeFileSync(join(projects, "t3"), `#!/bin/sh\necho "t3 v0"\necho "disk full $NPM_TOKEN" >&2\nexit ${code}\n`, { mode: 0o755 });
+  for (const [code, says] of [[0, 'echo "t3 v0"; echo "disk full $NPM_TOKEN" >&2'], [1, 'echo "t3 v0"; echo "disk full $NPM_TOKEN" >&2'], [1, 'echo "disk full $NPM_TOKEN"']]) {
+    writeFileSync(join(projects, "t3"), `#!/bin/sh\n${says}\nexit ${code}\n`, { mode: 0o755 });
     const { status, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p", file],
       { cwd: projects, env: { HOME: projects, PATH: projects, NPM_TOKEN: "synthetic-version" }, encoding: "utf8" });
     assert.equal(status, code);

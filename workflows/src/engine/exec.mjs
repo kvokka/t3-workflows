@@ -8,7 +8,7 @@ import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { runFiles } from "./files.mjs";
-import { forPeople, withhold, withoutCredentials } from "./secrets.mjs";
+import { forPeople, withoutCredentials } from "./secrets.mjs";
 import { CI_LIMIT } from "./slots.mjs";
 import { tryPromise } from "./step.mjs";
 
@@ -53,20 +53,21 @@ const mark = (path) => `(: >${path}) 2>/dev/null`;
 // Only the command gets the original streams. Close the locks before starting it. The shell itself would call a command
 // killed, and that is no word of timeout.
 // `asked`: called with the shell once it has them all. The command begins when the shell reads a line, and not without this
-// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it. `clean`:
-// a line that it runs behind that, also after this process has gone.
-const writer = (lock, seconds, script, args, options, { slots, asked, ended, clean = "" } = {}) => execute("sh", [
+// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it. `before`
+// and `behind`: lines that it runs around the command, the second one also after this process has gone.
+const writer = (lock, seconds, script, args, options, { slots, asked, ended, before = "", behind = "" } = {}) => execute("sh", [
   "-c", `set -e
     ${ended ? "ended=$1; shift" : ""}
     exec 3<"$0"
     flock 3
     ${slots ? takeSlot : ""}
     ${asked ? "echo ready; read -r go || exit 1" : ""}
+    ${before}
     exec 5>&1 6>&2 2>/dev/null
     status=0
     diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
     ${ended ? `${mark('"$ended"')} || :` : ""}
-    ${clean}
+    ${behind}
     printf '%s' "$diagnostic" >&6
     exit "$status"`,
   lock, ...(ended ? [ended] : []), ...(slots ? [slots] : []), String(seconds), "sh", "-c",
@@ -145,9 +146,11 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
   try {
     const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
     prints?.(...(keep?.private ? files.slice(1) : files));
+    const given = secrets.filter((name) => env[name]);
     // Redirect the whole group so a shell reporting a killed script writes to its log.
     const script = `${trace ? mark(`"$2${BEGUN}"`) : ""}
       ${log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
+      : given.length ? 'sh -c "$1" >&7 2>&8 5>&- 6>&- 7>&- 8>&-'
       : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$3" 5>&- 6>&-'}
       exit "$?"`;
     const slots = log && runFiles("project-ci");
@@ -157,14 +160,15 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
       answer.on("error", () => {}); // the shell is gone, which its exit tells
       await check().then(() => answer.end("go\n"), (cause) => { refusal = cause; answer.end(); });
     });
-    const given = secrets.filter((name) => env[name]);
-    const clean = given.length ? `${[process.execPath, WITHHOLD, given.join(","), ...files].map(quoted).join(" ")} >/dev/null 2>&1 || rm -f ${files.map(quoted).join(" ")}` : "";
-    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED, clean });
+    // The output with a secret stands in files that have lost their name before the script begins. So nothing of it is left once
+    // all these processes are gone. A service that the script leaves can go on writing there.
+    const raw = given.length ? files.map((file, i) => [7 + i, file]) : [];
+    const before = raw.map(([fd, file]) => `(umask 077; : >${quoted(`${file}.raw`)}); exec ${fd}<>${quoted(`${file}.raw`)}; rm -f ${quoted(`${file}.raw`)}`).join("\n");
+    const behind = raw.length ? `${[process.execPath, WITHHOLD, given.join(","), ...raw.map(([fd, file]) => `${fd}:${file}`)].map(quoted).join(" ")} >/dev/null 2>&1 || :` : "";
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED, before, behind });
     if (refusal) throw Object.assign(refusal, { unstarted: true });
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
-    // Once more where somebody killed that shell.
-    if (given.length) for (const file of files) await withhold(file, given.map((name) => env[name])).catch((cause) => { if (cause.code !== "ENOENT") throw cause; });
     const unstarted = !timedOut && (stderr.trim() || (typeof error?.code === "string" && failure(error)));
     if ((log || check) && unstarted) throw Object.assign(new Error(`Could not run the script in ${cwd}: ${unstarted}`), { unstarted: true });
     if (log) return { code, timedOut };

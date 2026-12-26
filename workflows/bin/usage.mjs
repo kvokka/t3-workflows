@@ -396,5 +396,5 @@ if (import.meta.main) try {
   console.log(forPeople(reportMarkdown(usage(db, runId), version, values)));
 } catch (error) {
   process.exitCode = 1;
-  console.error(forPeople(error.message));
+  console.error(forPeople(error.stderr?.trim() || error.stdout?.trim() || error.message));
 }

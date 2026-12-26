@@ -111,8 +111,8 @@ test("a secret given to a script is gone from its result and its kept files, als
   assert.match(ran.out, /\[secret\] после/);
 });
 
-test("a secret in the form of JSON or of an address is gone from a kept file as well", async () => {
-  const secret = 'synthetic "value"/1';
+test("a secret in the form of JSON or of an address is gone from a kept file as well, in whatever alphabet", async () => {
+  const secret = 'synthetic "value"/λ';
   const keep = { folder: join(tmp, "forms"), name: "stack-build" };
   await runScript(`printf '%s\\n' '${JSON.stringify(secret)}' 'https://host/?p=${encodeURIComponent(secret)}'`, cwd, { env: { ...process.env, SECRET: secret }, secrets: ["SECRET"], keep }).run();
   assert.equal(readFileSync(join(keep.folder, "stack-build.out"), "utf8"), '"[secret]"\nhttps://host/?p=[secret]\n');
