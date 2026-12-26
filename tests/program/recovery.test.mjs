@@ -169,7 +169,7 @@ test("a milestone that drops, renames or moves a member in the map is refused be
   git(other, "remote", "set-url", "origin", `${other}.git`);
   map(moved("other"));
   await assert.rejects(resume(), /Restore the place of api/);
-  await assert.rejects(setupOf(project, branch, "main", "owner", undefined, issue).run(), /Restore the place of api/);
+  await assert.rejects(setupOf(project, branch, "main", "another", undefined, issue).run(), /Restore the place of api/);
   assert.equal(git(other, "branch", "--list", branch), "");
   map(mapOf("api", "web").replace('"../.."', '"../../."'));
   const next = await setupOf(project, branch, "main", "owner", await resume(), issue).run();

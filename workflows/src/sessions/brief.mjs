@@ -1,10 +1,10 @@
 // The message a session starts with: the preset that brings it its laws, then the whole brief, within T3's limit.
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
-import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
+import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
 import { headAt, newerPath, Tree, tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { onBranch, unlessMoved } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -19,9 +19,10 @@ const headerOf = ({ preset, refs }) => !preset ? "" : `[EP: ${preset}]\n${refs ?
 
 // Where Engineering Principles cannot read the laws or the pages of a repository, it refuses the first message of every
 // session there, and the client ends the turn without a word. The commit of an earlier session can be the cause. So the
-// plugin is asked before each new session, and after a commit for whoever can follow on it.
-const ask = (returns, question) => (name, { worktree, refs }, sessions) =>
-  step.try(name, { returns, retry: READ_RETRY }, tryPromise(() => question(worktree, sessions, { refs })));
+// plugin is asked before each new session, and after a commit for whoever can follow on it. `look`: finds out whether somebody
+// changed the worktree meanwhile, who can also be the cause.
+const ask = (returns, question) => (name, { worktree, refs }, sessions, look = Effect.void) =>
+  step.try(name, { returns, retry: READ_RETRY, asks: true }, unlessMoved(look, tryPromise(() => question(worktree, sessions, { refs }))));
 const lawsFor = ask(Schema.String, checkPresets);
 const refusalFor = ask(Schema.NullOr(Schema.String), refusalOf);
 const unstarted = (reason) => ({ outcome: "failed", reason: `the agent could not be started: ${reason}` });
@@ -34,14 +35,17 @@ const amend = (worktree, reason) =>
 // `tree` gives them. `since`: what became of an attempt before this one, by `persist`. `ran`: a session worked and left the
 // state `left`, also in the middle of a rebase. `ended`: the name and the thread of that session, where nobody could tell at
 // the time that it had ended. `commits`: the attempt never started, and a person can have committed what mends the cause.
-const found = ({ at, since, ...place }) => {
-  const from = since?.ran ? since.left : at;
-  if (!from) return onBranch({ ...place, rebase: true });
+// `beside` of a state: the branch and the commit of other worktrees, by their paths. The session may only read those.
+const lastSeen = ({ at, since }) => since?.ran ? since.left : at;
+const found = ({ at, since, ...place }) => Effect.gen(function* () {
+  const from = lastSeen({ at, since });
+  if (!from) return yield* onBranch({ ...place, rebase: true });
+  for (const [worktree, { branch, head }] of Object.entries(from.beside ?? {})) yield* onBranch({ worktree, branch, creator: place.creator }, head);
   const state = { ...place, left: from, rebase: since?.ran };
-  return since?.commits ? onBranch({ ...state, base: from.head, mended: true }) : onBranch(state, from.head);
-};
+  return yield* since?.commits ? onBranch({ ...state, base: from.head, mended: true }) : onBranch(state, from.head);
+});
 const theirs = (runId, effect) => Effect.mapError(effect, (cause) => cause.other
-  ? new Error(`${cause.message}. The next session would take what somebody else left there for its own. Move that away, then run t3 workflow resume ${runId}`) : cause);
+  ? forPerson(new Error(`${cause.message}. The next session would take what somebody else left there for its own. Move that away, then run t3 workflow resume ${runId}`)) : cause);
 const standsIn = (runId, name, checkout) => Effect.gen(function* () {
   const { id, begun } = executionOf(runId);
   const look = Effect.as(theirs(runId, found(checkout)), id);
@@ -53,9 +57,14 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
 });
 // The worktree as the session `name` left it, whose thread did something last at `over`. Until its end every change counts as
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
-// while another step has paused the run. What is newer can belong to somebody else.
-const leftBy = (runId, name, { worktree, at, since }, over) => step(`${name}/left`, { returns: Tree, retry: READ_RETRY }, Effect.gen(function* () {
+// while another step has paused the run. What is newer can belong to somebody else. `beside`: the other worktrees to look at.
+const Left = Schema.Struct({ ...Tree.fields, beside: Schema.optional(Schema.Record(Schema.String, Schema.Struct({ branch: Schema.String, head: Schema.String }))) });
+const leftBy = (runId, name, { worktree, at, since, beside = Object.keys(lastSeen({ at, since })?.beside ?? {}) }, over) => step(`${name}/left`, { returns: Left, retry: READ_RETRY }, Effect.gen(function* () {
   const left = yield* tree(worktree);
+  if (beside.length) {
+    const others = yield* Effect.all(beside.map(tree));
+    left.beside = Object.fromEntries(beside.map((path, i) => [path, { branch: others[i].branch, head: others[i].head }]));
+  }
   const seen = Date.now();
   const end = yield* endOfSession(runId, name, over);
   if (seen <= end + SOON) return left;
@@ -63,12 +72,17 @@ const leftBy = (runId, name, { worktree, at, since }, over) => step(`${name}/lef
   if (yes) return left;
   // After the look, so that a change during it is late as well.
   const path = yield* newerPath(worktree, end + SOON);
-  const { head, now } = yield* headAt(worktree, end + SOON);
-  // Where Git doesn't show it, a session can have left the commit it began at. Then nobody's commit is there.
-  const stood = head ?? ((since?.left ?? at)?.head === now ? now : undefined);
-  if (!path && stood === now && now === left.head) return left;
-  const found = path ? `${path} in ${worktree} is newer`
-    : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then. It is at ${now} now`;
+  let found = path && `${path} in ${worktree} is newer`;
+  const before = lastSeen({ at, since });
+  for (const [place, now, known] of [[worktree, left.head, before?.head], ...beside.map((other) => [other, left.beside[other].head, before?.beside?.[other]?.head])]) {
+    if (found) break;
+    const { head, now: later } = yield* headAt(place, end + SOON);
+    // Where Git doesn't show it, a session can have left the commit it began at. Then nobody's commit is there.
+    const stood = head ?? (known === later ? later : undefined);
+    if (stood !== later || later !== now)
+      found = head ? `HEAD in ${place} stood at ${head} then, and at ${later} since` : `Git does not show where HEAD in ${place} stood then. It is at ${later} now`;
+  }
+  if (!found) return left;
   return yield* Effect.mapError(theirs(runId, Effect.fail(Object.assign(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}`), { other: true }))),
     ({ message }) => new Error(`${message}. If all of it belongs to the run, first run ${command}`));
 }));
@@ -91,14 +105,14 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   const instance = options.model?.instanceId;
   const copy = reads && preset ? { workspace: existingWorktree(yield* openCopy(runId, name, { client, instance }, reads)), runtimeMode: MODES[client] } : {};
   const { place = { worktree: (copy.workspace ?? options.workspace)?.worktreePath ?? options.project, refs, next }, ...thread } = known ?? {};
+  const writes = checkout && !reads;
   if (preset) {
-    const laws = yield* lawsFor(`${name}/laws`, place, [{ client, instance, preset }]);
+    const laws = yield* lawsFor(`${name}/laws`, place, [{ client, instance, preset }], writes ? theirs(runId, found(checkout)) : undefined);
     if (laws.outcome === "failed") {
       if (copy.workspace) yield* closeCopy(runId, name);
       return unstarted(laws.reason);
     }
   }
-  const writes = checkout && !reads;
   // Ends once the thread of `ended` has nothing at work. Gives the worktree as that left it, undefined for one that only reads.
   // `began`: the worktree as that thread found it, unless `checkout` says so.
   const idle = (at, { thread: ended }, began = checkout) => Effect.gen(function* () {
@@ -111,7 +125,7 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   if (writes && checkout.since?.ended) {
     const { name: before, thread: id } = checkout.since.ended;
     const over = yield* step(`${before}/ended`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(id, busyAfter(runId, before)));
-    earlier = yield* leftBy(runId, before, { worktree: checkout.worktree }, over);
+    earlier = yield* leftBy(runId, before, { worktree: checkout.worktree, beside: Object.keys(checkout.at?.beside ?? {}) }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
   if (writes) yield* standsIn(runId, name, checkout);

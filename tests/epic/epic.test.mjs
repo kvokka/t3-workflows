@@ -136,7 +136,7 @@ test("laws that Engineering Principles cannot give a session end the epic before
   };
   await assert.rejects(run("lawless"), /refuses a session with the preset utility in .*platform: no law is named by utility/);
   assert.equal(sessions.size, 0);
-  assert.deepEqual(asked.map((args) => args.slice(0, 5)), ["coder", "utility"].map((preset) =>
+  assert.deepEqual(asked.map((args) => args.slice(0, 5)), ["coder", "utility", "coder", "utility"].map((preset) =>
     ["/plugin/hooks/session/start.py", "--project", platform, "--check-preset", preset]));
   for (const args of asked) assert.match(args.slice(5).join(" "), /^--refs \/.*\/refs-platform-[\w-]+\.toml$/);
   // A member whose own configuration is broken stops the epic before its scout.

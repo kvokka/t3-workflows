@@ -43,7 +43,7 @@ test("a blank question or stop beside a plan reaches neither GitHub nor the owne
   const result = await architect({
     run: { id: "planner" }, input: { project: "/o/shop", goal: "CSV", planReviewers: [] }, issue: "https://github.com/o/shop/issues/1",
     settings: settingsFrom("", "settings.toml"),
-    setup: { loop: true, worktree: "/o/shop", head: "h", places: {}, repos: {} }, prompts: { milestone: "" },
+    setup: { loop: true, worktree: "/o/shop", heads: { platform: "h" }, places: {}, repos: {} }, prompts: { milestone: "" },
     publish: () => assert.fail("a blank question must not publish"),
     asking: () => assert.fail("a blank question must not reach the owner"),
   }).run();

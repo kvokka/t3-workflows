@@ -348,3 +348,25 @@ test("the correction of a commit began at that commit, so a way back to the one 
   git(project, "reset", "-q", "--hard", checkout.at.head);
   await assert.rejects(pass(), /The session coder-1\/laws-fix ended at \S+, and Git does not show where HEAD in \S+ stood then/);
 });
+
+test("a commit in a worktree beside the session belongs to it until its end, and to nobody after that", async (t) => {
+  t.after(() => { commands.on = null; delete commands.threads.writer; });
+  const scene = (name) => {
+    process.env.GIT_COMMITTER_DATE = ago(2);
+    const beside = repo(`${name}-member`);
+    const at = paused(name);
+    at.checkout.at.beside = { [beside]: { branch: "main", head: git(beside, "rev-parse", "HEAD") } };
+    return { at, beside };
+  };
+  const quiet = scene("beside-own");
+  const own = await stopped(quiet.at, { commit: (at) => (work(at), work({ project: quiet.beside })) });
+  assert.deepEqual((await own.again()).beside, { [quiet.beside]: { branch: "main", head: git(quiet.beside, "rev-parse", "HEAD") } });
+  const late = scene("beside-late");
+  const { again } = await stopped(late.at);
+  const before = git(late.beside, "rev-parse", "HEAD");
+  git(late.beside, "commit", "--allow-empty", "-qm", "docs: mine");
+  const head = git(late.beside, "rev-parse", "HEAD");
+  await assert.rejects(again(), ({ message }) => message.includes(`HEAD in ${late.beside} stood at ${before} then, and at ${head} since`) && message.includes("resume beside-late-run"));
+  await accept(again);
+  assert.equal((await again()).beside[late.beside].head, head);
+});

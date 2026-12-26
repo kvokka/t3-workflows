@@ -188,10 +188,10 @@ test("a push the last origin refuses leaves the first one published, with no tag
   const t3 = elsewhere(s);
   const open = await t3.resume();
   assert.equal(open.milestone, 1);
-  // A commit made while that run read the history stops it.
+  // A commit made after that run read the history waits for whoever made it.
   const { places } = await t3.setup(open);
   git(places.api, "commit", "-qm", "another commit", "--allow-empty");
-  await assert.rejects(t3.setup(open), /api changed during recovery/);
+  await assert.rejects(t3.setup(open), /^Error: program\/aaaa in \S+api moved from \w+ to \w+ while .*run t3 workflow resume resume\. To build on \w+, cancel this run/);
 });
 
 test("the replay keeps a later commit of the first origin, closes the milestone only with every head on its origin, and writes one closing record with nothing private in it", async () => {

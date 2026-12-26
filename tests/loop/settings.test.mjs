@@ -215,7 +215,7 @@ test("a project whose sessions Engineering Principles refuses ends the run befor
   commands.on = answers((preset) => preset === "utility" ? refused("engineering/laws/api.md has no title") : { interfaceVersion: 1, split: [] });
   const wrong = started("refused");
   await assert.rejects(wrong.pass(), /refuses a session with the preset utility.*api\.md has no title/s);
-  assert.deepEqual([wrong.sessions, asked], [[], [check("coder"), check("utility")]]);
+  assert.deepEqual([wrong.sessions, asked], [[], ["coder", "utility", "coder", "utility"].map(check)]);
   await wrong.end();
   commands.on = answers(() => ({ interfaceVersion: 1, split: [] }));
   const right = started("accepted");

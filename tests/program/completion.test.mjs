@@ -69,7 +69,7 @@ const product = () => {
   p.checks = (repo) => readFileSync(join(dir, "o", `${repo}.ci`), "utf8").trim().split("\n").length;
   p.plans = (goal, ...answers) => {
     Object.assign(p, { briefs: [], reviewed: [], sessions: [], landed: undefined, notice: undefined });
-    Object.assign(p.setup, { planning: p.heads(), head: p.heads().platform });
+    Object.assign(p.setup, { planning: p.heads(), heads: p.heads() });
     T3.agent = fakeAgent((name, { brief, model, thread }) => {
       p.sessions.push({ name, brief, model, thread });
       if (name.startsWith("completion-")) {
@@ -120,15 +120,13 @@ test("coverage that names no committed line of the program goes back to the arch
 
 test("a member's checkout that is off the program's branch or not clean waits for whoever changed it, and the architect gets no turn with it", async () => {
   const p = product();
-  const refused = async () => {
-    await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*\. Move your work away, then run t3 workflow resume test$/);
-    assert.equal(p.briefs.length, 1);
-  };
   write(p.service, "untracked.js", "only on disk");
-  await refused();
+  await assert.rejects(p.plans(text, done, plan), /Expected a clean program\/p in \S+service .*\. Move your work away, then run t3 workflow resume test$/);
+  assert.equal(p.briefs.length, 1);
   git(p.service, "stash", "-qu");
   git(p.service, "switch", "-q", "main");
-  await refused();
+  await assert.rejects(p.plans(text, done, plan), /Expected program\/p in \S+service .*, found main .*Move that away, then run t3 workflow resume test$/);
+  assert.equal(p.briefs.length, 0);
   git(p.service, "switch", "-q", branch);
   assert.ok((await p.plans(text, done)).done);
 });
@@ -199,12 +197,19 @@ test("the architect gets no turn with what somebody left in the worktree before 
   assert.equal(p.briefs.length, 1);
 });
 
-test("files that the final CI leaves in the worktree go to the architect with its reason, and do not count as somebody else's", async () => {
+test("files that the final CI leaves in the worktree go to the architect with its reason, and do not count as somebody else's", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
   const p = product();
   commit(p.platform, { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: "touch leftover" }] }) });
   const tidy = () => (rmSync(join(p.platform, "leftover")), plan);
   assert.equal((await p.plans(text, done, tidy)).done, false);
   assert.match(p.briefs[1], /platform CI.*failed/);
+  // The run still knows where the members stood.
+  await assert.rejects(p.plans(text, done, () => {
+    beforeStep("plan-files-2", () => commit(p.service, { "mine.txt": "mine" }));
+    return tidy();
+  }), /Expected program\/p in \S+service .*Move your work away/);
 });
 
 test("a green CI of the same commit and command is not run again, and one of another command is", async () => {
@@ -397,5 +402,50 @@ test("a budget that somebody changes right behind the look at the checkout waits
     };
   });
   await assert.rejects(p.plans(text, done, plan), /Expected a clean .*Move your work away/);
+  assert.equal(p.briefs.length, 1);
+});
+
+test("a commit in a member that comes after the planning session waits for its author, also right before the next session", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  for (const [when, briefs] of [["plan-files-1", 1], ["milestone-1/checkout", 0], ["milestone-2/checkout", 1]]) {
+    const p = product();
+    beforeStep(when, () => commit(p.service, { "mine.txt": "mine" }));
+    await assert.rejects(p.plans(text, { ...done, coverage: [{ ...address, line: 0 }] }, plan), /Expected program\/p in \S+service at \w+, found .*away, then run t3 workflow resume test$/i, when);
+    assert.equal(p.briefs.length, briefs, when);
+    T3.step = step;
+  }
+});
+
+test("a member that the architect itself commits to or switches goes back to the architect", async () => {
+  const p = product();
+  const meddle = () => (commit(p.service, { "extra.txt": "planned" }), plan);
+  assert.equal((await p.plans(text, meddle, () => (git(p.service, "reset", "-q", "--hard", "HEAD~"), plan))).task, plan.task);
+  assert.match(p.briefs[1], /Planning changed service from \w+ to \w+/);
+  const leave = () => (git(p.service, "switch", "-qc", "side"), plan);
+  assert.equal((await p.plans(text, leave, () => (git(p.service, "switch", "-q", branch), plan))).task, plan.task);
+  assert.match(p.briefs[1], /Planning left service on side\. Switch \S+service back to program\/p/);
+});
+
+test("what the final CI of a member leaves there stays its failure while nobody touches it, and counts as somebody's work after that", async () => {
+  const p = product();
+  commit(p.service, { "t3.json": gate("echo checked >> ../service.ci; echo rubbish > leftover") });
+  await assert.rejects(p.plans(text, done, done, done), /service CI for \w+ failed \(exit 0\)[^]*Take what CI left in \S+service out of it/);
+  assert.deepEqual([p.briefs.length, p.checks("service")], [3, 1]);
+  rmSync(join(p.service, "leftover"));
+  const personal = () => (write(p.service, "leftover", "mine"), done);
+  await assert.rejects(p.plans(text, done, personal, plan), /Expected a clean program\/p in \S+service .*Move your work away/);
+  assert.equal(p.briefs.length, 2);
+});
+
+test("a roadmap that the architect left uncommitted goes back to the architect, and a later change to it waits for its author", async (t) => {
+  const p = product();
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const draft = () => (write(p.platform, "ROADMAP.md", "Export"), plan);
+  assert.equal((await p.plans(text, draft, () => (commit(p.platform), plan))).task, plan.task);
+  assert.match(p.briefs[1], /Planning left 1 uncommitted paths in \S+product\. Commit what belongs to the plan and take the rest out/);
+  beforeStep("plan-files-1", () => write(p.platform, "ROADMAP.md", "Export more"));
+  await assert.rejects(p.plans(text, () => (write(p.platform, "ROADMAP.md", "Export now"), plan), plan), /with 1 uncommitted paths as they were, found .*changed since\. Move your work away/);
   assert.equal(p.briefs.length, 1);
 });

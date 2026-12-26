@@ -70,7 +70,7 @@ test("the gate of a project is its one committed script named ci, with a command
 test("a gate that differs in the working files from the tested head is refused", async () => {
   commitGate([{ name: "ci", command: "make check" }]);
   write("t3.json", JSON.stringify({ scripts: [{ name: "ci", command: "true" }] }));
-  await assert.rejects(ciOfProject(worktree, head()).run(), /Working files differ.*t3.json/);
+  await assert.rejects(ciOfProject(worktree, head()).run(), /Working files differ.*t3.json\)\. Restore that file\.$/);
 });
 
 test("CI on a clean commit keeps its branch, head and log, and a log that is gone is reported as unreadable", async (t) => {

@@ -1,7 +1,7 @@
 // A loop on a real project: the gate it reads from the commit, the branch and the base it holds its coder to, and when
 // repeated work counts as no progress.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { GATE, sandbox } from "../support/repos.mjs";
@@ -234,4 +234,49 @@ test("a loop pauses where somebody changed a file that it reads right after its 
     git(project, "clean", "-qfd");
     git(project, "restore", ".");
   }
+});
+
+test("a loop pauses at its setup where the worktree that its parent lent is gone or belongs to another repository", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { keepSettings } = await import("../support/records.mjs");
+  const { provenTo } = await import("../support/repos.mjs");
+  const { replay } = await import("../support/runtime.mjs");
+  const h = replay();
+  keepSettings("program");
+  const worktree = join(tmp, `lent-${made}`);
+  git(project, "worktree", "add", "-qb", "work", worktree);
+  records.set("worktrees" + worktree, ["program"]);
+  records.set("children/review-loop/job", { parent: "program", id: "child", workflow: "review-loop", key: "job" });
+  commands.runs.program = { run: { endedAt: null, status: "waiting" }, steps: [] };
+  const parent = { run: "program", key: "job", tag: "m1", branch: "work", lender: "program/shop" };
+  const play = () => h.run(loop.body({ project, worktree, parent, task: "Work" }, { id: "child" }));
+  const paused = async (why) => {
+    await assert.rejects(play(), why);
+    await assert.rejects(play(), /Put the worktree of the run program back, then run t3 workflow resume child$/);
+    assert.deepEqual([h.journal.has("setup"), records.has("run-results/child")], [false, false]);
+  };
+  renameSync(worktree, `${worktree}.away`);
+  await paused(/ENOENT/);
+  git(tmp, "clone", "-q", project, worktree);
+  await paused(/is not a worktree of/);
+  rmSync(worktree, { recursive: true });
+  renameSync(`${worktree}.away`, worktree);
+  provenTo(worktree, parent.lender);
+  code = () => ({});
+  assert.equal((await play()).disposition, "passed");
+});
+
+test("a change that spoils the laws right before a coder gets them pauses the loop", async (t) => {
+  const { step, ask } = T3;
+  const { beforeStep, refused, replay } = await import("../support/runtime.mjs");
+  t.after(() => { Object.assign(T3, { step, ask }); commands.on = null; });
+  T3.ask = () => assert.fail("asked the owner");
+  const h = replay();
+  beforeStep("coder-1/laws", () => {
+    write(project, ".engineering-principles.toml", "[");
+    commands.on = (file) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : file === "python3" ? refused("invalid laws") : undefined;
+  });
+  await assert.rejects(h.run(loop.body({ project, task: "Work" }, { id: "spoiled" })), /Expected a clean main in .*Move that away, then run t3 workflow resume spoiled$/);
+  assert.equal(records.has("run-results/spoiled"), false);
 });

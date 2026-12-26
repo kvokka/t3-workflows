@@ -90,7 +90,7 @@ export const ProgramInput = S.Struct({
 export const Setup = S.Struct({
   planning: S.Record(S.String, S.String),
   worktree: S.String, // of the platform
-  head: S.String, // the platform's commit there, from which the architect goes on
+  heads: S.Record(S.String, S.String), // the commit in each of `places`, from which the architect goes on
   repos: S.Record(S.String, S.String),
   bases: S.Record(S.String, S.String),
   places: S.Record(S.String, S.String),

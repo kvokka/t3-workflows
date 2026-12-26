@@ -29,7 +29,7 @@ const commit = () => {
 // What the check of an epic's plan and that of a program's say of the commits since `base`; "" allows them.
 const ofEpic = (repo = "web") => epicChanges({ path, base }, git(path, "rev-parse", "HEAD"), { repos: [{ repo }] }).run();
 const ofProgram = async ({ prd = false, done = false, from = base, places = {} } = {}) =>
-  (await programChanges({ planning: { platform: from, web: from }, places: { platform: path, ...places }, bases: { platform: base } }, "main", git(path, "rev-parse", "HEAD"), prd, done).run()).refused;
+  (await programChanges({ planning: { platform: from, web: from }, places: { platform: path, ...places }, bases: { platform: base } }, "main", { head: git(path, "rev-parse", "HEAD"), dirty: 0 }, prd, done, "run").run()).refused;
 
 test("planning may commit the documents the repositories share, a program its roadmap too, and nothing else", async () => {
   const refused = (file) => new RegExp(`^Planning changed ${file.replaceAll(".", "\\.")}\\..*restore the file to ${base}.*review loop of the platform`);

@@ -9,10 +9,10 @@ import { accessOf } from "../project/host.mjs";
 import { MAP, membersAt, PLATFORM } from "../project/platform.mjs";
 import { writeRefs } from "../project/refs.mjs";
 import { checkGates, gateIn } from "../project/scripts.mjs";
-import { verifyMade } from "../runs/ownership.mjs";
-import { LOOP } from "../runs/runs.mjs";
+import { asLeft, onBranch, unlessMoved, verifyMade } from "../runs/ownership.mjs";
+import { LOOP, startOfSetup } from "../runs/runs.mjs";
 import { prepareWorktree, switchTo } from "../runs/worktrees.mjs";
-import { basePair, requireMembers, selectProjects, startsOf } from "./bases.mjs";
+import { basePair, movedOn, requireMembers, selectProjects, startsOf } from "./bases.mjs";
 import { branchOf } from "./keys.mjs";
 import { leftOf } from "./left.mjs";
 
@@ -33,7 +33,7 @@ export const home = (path, branch, builds, id) =>
     const current = yield* tree(path);
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
-        return yield* Effect.fail(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build`));
+        return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. Switch back, then run t3 workflow resume ${id}`)));
       yield* shelve(path, current);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
@@ -61,8 +61,10 @@ export const sourcesOf = (project, branch, issue, base, { identity, ...options }
 // review loop builds each milestone (`loop`).
 export const setupOf = (project, branch, base, id, resume, issue, { start, goal, identity } = {}) =>
   Effect.gen(function* () {
+    const begun = startOfSetup(id);
     const { records, repos, projects, paths } =
-      yield* sourcesOf(project, branch, issue, base, { localOnly: true, resume, start, goal, identity });
+      yield* sourcesOf(project, branch, issue, base, { localOnly: true, seen: resume ?? Option.getOrNull(yield* begun.get), id, start, goal, identity });
+    const heads = Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head]));
     yield* tryPromise(() => checkGates(projects));
     yield* accessOf(Object.values(projects).map(({ path }) => path), { pushes: true });
     // Publish the starting records before creating branches so a replay can distinguish
@@ -76,22 +78,25 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     if (added.length)
       yield* comment(id, project, issue, marker(...branch.split("/"), "bases", ...added.map((name) => basePair(name, records[name]))),
         `Starting commits for \`${branch}\`\n\n${added.map((name) => `- ${name}=${records[name].head}`).join("\n")}`);
+    // From here on the branches exist. Whatever moves one of them before this step is over is no work of the run.
+    if (!resume) yield* begun.set({ heads, repos });
     const places = {};
+    // `read` takes files of the worktree that a person can change right before that.
+    const asMade = (name, read) => unlessMoved(asLeft(id, onBranch({ worktree: places[name], branch, clean: true, creator: branch }, heads[name])), tryPromise(read));
     for (const [name, { path, base: head }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, head, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === PLATFORM)) ?? [];
       const current = yield* home(places[name], branch, builds.map(branchOf), id);
-      if (current.head !== head)
-        return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
-      yield* tryPromise(() => gateIn(places[name], head, true));
+      if (current.head !== head) return yield* Effect.fail(movedOn(branch, path, head, current.head, id));
+      yield* asMade(name, () => gateIn(places[name], head, true));
     }
-    yield* tryPromise(() => checkRoadmap(places[PLATFORM], undefined, goal, project));
+    yield* asMade(PLATFORM, () => checkRoadmap(places[PLATFORM], undefined, goal, project));
     const planning = yield* planningOf(branch).update((prior) =>
-      Option.getOrNull(prior) ?? Object.fromEntries(Object.entries(projects).map(([name, { base: head }]) => [name, head])));
+      Option.getOrNull(prior) ?? heads);
     return {
       planning: planning.value,
       worktree: places[PLATFORM],
-      head: projects[PLATFORM].base,
+      heads,
       // Only now have the stopped sessions' uncommitted changes reached their stashes.
       left: resume?.builds ? yield* leftOf(places, branch, resume.builds, id, "setup") : null,
       repos,

@@ -75,9 +75,12 @@ export const forPerson = (cause) => Object.assign(cause, { forPerson: true });
 // `asks`: the body can meet such an error, which then pauses the run as in `step`. Every other failure is returned.
 step.try = (name, { returns, retry, asks }, body) => {
   if (asks) {
-    const failed = (cause) => cause?.forPerson ? Effect.fail(cause) : Effect.succeed({ outcome: "failed", reason: cause?.message ?? String(cause) });
-    return step(name, { returns: Schema.Struct({ outcome: Schema.Literals(["done", "failed"]), reason: Schema.optional(Schema.String), value: Schema.optional(returns) }), retry },
-      Effect.catchDefect(Effect.catch(Effect.map(body, (value) => ({ outcome: "done", value })), failed), failed));
+    // T3 sees no failure in one that the step returns, so the attempts of `retry` are made here.
+    const once = Effect.catchDefect(Effect.map(body, (value) => ({ outcome: "done", value })), Effect.fail);
+    const tried = (more) => Effect.catch(once, (cause) => cause?.forPerson ? Effect.fail(cause) : more > 0 ? tried(more - 1)
+      : Effect.succeed({ outcome: "failed", reason: cause?.message ?? String(cause) }));
+    return step(name, { returns: Schema.Struct({ outcome: Schema.Literals(["done", "failed"]), reason: Schema.optional(Schema.String), value: Schema.optional(returns) }) },
+      tried(retry?.times ?? 0));
   }
   const { write, read } = stored(returns);
   const tried = T3.step.try(name, { returns: Schema.Json, retry }, Effect.flatMap(body, write));

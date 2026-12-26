@@ -232,6 +232,12 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
   return { begun, starting: (log) => entry.set([...logs, log]) };
 });
 
+// What the setup of a program found when it began to make its branches: their commits and the map of the repositories. An attempt
+// after a pause compares with it.
+const setups = (id) => `setup/${id}/`;
+const Began = S.Struct({ heads: S.Record(S.String, S.String), repos: S.Record(S.String, S.String) });
+export const startOfSetup = (id) => T3.store.entry(`${setups(id)}began`, Began);
+
 // Nobody can always tell who changed a checkout while the run `id` was away. Then a person says it: with `command` its present
 // state counts as the run's, and any other state doesn't. `yes`: whether they have. A `false` there is a no.
 const accepted = (id) => `accepted/${id}/`;
@@ -248,7 +254,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const [prefix, schema] of [[scripts(id), Logs], [accepted(id), S.Unknown], [background(id), S.Boolean]])
+  for (const [prefix, schema] of [[scripts(id), Logs], [setups(id), Began], [accepted(id), S.Unknown], [background(id), S.Boolean]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);

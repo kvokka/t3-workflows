@@ -67,7 +67,7 @@ const milestone = async (loop) => {
   const result = await architect({
     ...planning, input: { project, goal: `${task} with fixtures`, planReviewers: [] }, n: 1, issue: `https://github.com/o/${basename(project)}/issues/1`,
     prompts: await readPrompts("program", ["milestone", "by-loop", "by-epic", "stand"], "English").run(),
-    setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project, head },
+    setup: { places: { platform: project }, planning: { platform: head }, bases: { platform: head }, repos: {}, loop, worktree: project, heads: { platform: head } },
   }).run();
   return { hints: section("milestone-1"), result };
 };

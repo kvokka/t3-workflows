@@ -60,7 +60,7 @@ for (const workflow of ["epic", "program"]) {
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
       ? { path, base: head, created: true, creator: "epic/test" }
-      : { worktree: path, head, left: null, bases: { platform: head }, planning: { platform: head }, repos: {}, places: { platform: path }, loop: true };
+      : { worktree: path, heads: { platform: head }, left: null, bases: { platform: head }, planning: { platform: head }, repos: {}, places: { platform: path }, loop: true };
     assert.deepEqual(await make(), result);
     git(project, "worktree", "lock", "--reason", "owner", path);
     assert.deepEqual(await make(), result);

@@ -33,7 +33,7 @@ export const scriptsIn = async (cwd, commit, compare = false) => {
   const file = commit ? `${cwd}@${commit}:t3.json` : join(cwd, "t3.json");
   const working = () => readFile(join(cwd, "t3.json"), "utf8").catch(optional);
   const source = commit ? await textAt(cwd, commit, "t3.json") : await working();
-  if (compare && source !== await working()) throw new Error(`Working files differ from ${commit}: ${cwd}/t3.json`);
+  if (compare && source !== await working()) throw Object.assign(new Error(`Working files differ from ${commit}: ${cwd}/t3.json`), { differs: source !== undefined });
   if (source === undefined) return [];
   const { scripts = [] } = parse(source, file);
   if (!Array.isArray(scripts)) throw new Error(`${file}: scripts must be an array`);

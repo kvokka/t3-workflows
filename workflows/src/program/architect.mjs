@@ -56,10 +56,12 @@ export const architect = (c) =>
     });
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
+    const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo] }]));
     const turn = architectOf(tell, "the architect of the milestone",
       { ...session, workspace: existingWorktree(setup.worktree, branch), ...sessionOf(settings, "architect"), title: `${headline} · milestone ${n}`,
-        checkout: { worktree: setup.worktree, branch, creator: branch, at: { head: setup.head, dirty: 0 } },
+        checkout: { worktree: setup.worktree, branch, creator: branch, at: { head: setup.heads[PLATFORM], dirty: 0, beside } },
         next: sessionsIn(settings, presetOf, { ...input, workflow: PROGRAM, alone: setup.loop }) });
+    const reds = new Map(); // repository -> the last CI that failed there, by `finalGate`
     let files; // the heads planning left and the files it may not change, by the last draft
     const reconsider = (batch) => {
       if (!batch?.comments.length) return null;
@@ -101,7 +103,7 @@ export const architect = (c) =>
               commits: commitsOf(PROGRAM, run.id, issue),
             }));
         files = yield* step(`plan-files-${k}`, { returns: S.Struct({ heads: S.Record(S.String, S.String), refused: S.String }), retry: READ_RETRY },
-          programChanges(setup, branch, draft ? turn.left().head : undefined, prd, draft?.done));
+          programChanges(setup, branch, draft ? turn.left() : undefined, prd, draft?.done, run.id));
         return draft;
       }),
       check: ({ n: k, last, draft, open, found }) => Effect.gen(function* () {
@@ -120,7 +122,7 @@ export const architect = (c) =>
         if (goal.outcome === "failed") return back(last, `The workflow refused this plan. ${goal.reason}`, publicStep(run.id, `goal-${k}`, "Goal evidence check failed"));
         if (!draft.done) return {};
         const { prdDiff, ...reached } = goal.value;
-        const gate = yield* finalGate(c, reached, `goal-ci-${k}`);
+        const gate = yield* finalGate(c, reached, `goal-ci-${k}`, reds);
         // The architect gets the worktree as CI left it, with the reason.
         if (gate.left) turn.found(gate.left);
         if (gate.outcome === "failed") return back(last, `The workflow refused completion. ${gate.reason}${restore}`, publicStep(run.id, gate.step, "Final CI failed"));

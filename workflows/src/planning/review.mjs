@@ -153,7 +153,7 @@ export const architectOf = (tell, who, { next, checkout, ...opening }, first = "
     at = session.left;
     return session.value;
   });
-  return Object.assign(turn, { left: () => at, found: (tree) => { at = tree; } });
+  return Object.assign(turn, { left: () => at, found: (tree) => { at = { ...(at.beside && { beside: at.beside }), ...tree }; } });
 };
 
 // A plan through its turns. Each has a session of the architect (`draft`: its result by the turn, what stands of the

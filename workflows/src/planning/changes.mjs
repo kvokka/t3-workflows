@@ -2,7 +2,7 @@
 import { git } from "../git/tree.mjs";
 import { PRD, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
-import { ancestor, onBranch } from "../runs/ownership.mjs";
+import { ancestor, asLeft, onBranch } from "../runs/ownership.mjs";
 
 // A document of planning: what the repositories share, by the layout of Engineering Principles.
 const DOCUMENT = /^(?:engineering\/.+|GLOSSARY|COMPONENTS)\.md$/;
@@ -38,14 +38,19 @@ export const planningOf = (branch) => T3.store.entry(`${branch}/planning`, Schem
 export const retirement = (path, start, head) => git(path, "log", "-1", "--first-parent", "--no-renames",
   "--diff-filter=D", "--format=%H", "--end-of-options", `${start}..${head}`, "--", PRD);
 
-// `planned`: the platform's commit that the architect left.
-export const programChanges = ({ planning, places, bases }, branch, planned, prd, done) => Effect.gen(function* () {
+// The state `left` of the worktree in `path` has uncommitted work of the architect, whom no check of a commit would tell of it.
+export const unfinished = (path, { dirty }) => dirty ? `Planning left ${dirty} uncommitted paths in ${path}. Commit what belongs to the plan and take the rest out.` : "";
+
+// `left`: the worktree of the platform as the architect left it, with the commits of the others beside it. What came after that is
+// of somebody else, whom the run `id` waits for.
+export const programChanges = ({ planning, places, bases }, branch, left, prd, done, id) => Effect.gen(function* () {
   const heads = {};
   const refused = [];
   for (const [repo, path] of Object.entries(places)) {
     const base = planning[repo];
     if (repo === PLATFORM) {
-      const { head } = yield* onBranch({ worktree: path, branch, base, clean: true }, planned);
+      const { head } = yield* asLeft(id, onBranch({ worktree: path, branch, base, ...(left ? { left } : { clean: true }) }, left?.head));
+      if (left) refused.push(unfinished(path, left));
       refused.push(yield* checkFiles(path, base, head, (file, status) => Effect.gen(function* () {
         if (file === ROADMAP) return true;
         if (!prd) return false;
@@ -60,6 +65,9 @@ export const programChanges = ({ planning, places, bases }, branch, planned, prd
       })));
       heads[PLATFORM] = head;
     } else {
+      const seen = left?.beside?.[path];
+      if (seen) yield* asLeft(id, onBranch({ worktree: path, branch: seen.branch, creator: branch }, seen.head));
+      if (seen && seen.branch !== branch) refused.push(`Planning left ${repo} on ${seen.branch}. Switch ${path} back to ${branch}.`);
       const head = yield* git(path, "rev-parse", `refs/heads/${branch}`);
       if (head !== base) refused.push(`Planning changed ${repo} from ${base} to ${head}. Restore its program branch and use its review-loop.`);
       heads[repo] = head;

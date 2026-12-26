@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { startedBy } from "../support/records.mjs";
 import { CRASH, sandbox } from "../support/repos.mjs";
-import { commands, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
+import { beforeStep, commands, fakeStart, fakeStep, git, records, refused, replay } from "../support/runtime.mjs";
 
 Object.assign(T3, { stop: (reason) => Effect.fail(new Error(reason)), subject: () => Effect.void });
 const { default: program } = await import("../../workflows/program.mjs");
@@ -245,7 +245,7 @@ test("a project whose laws Engineering Principles refuses to give a session ends
     if (file === "python3") return asked.push(args[args.indexOf("--check-preset") + 1]), refused("PRIVATE-law is missing");
   };
   await assert.rejects(p.play(), /Engineering Principles refuses a session with the preset coder.*PRIVATE-law is missing/);
-  assert.deepEqual(asked, ["coder"]);
+  assert.deepEqual(asked, ["coder", "coder"]); // a read that failed is repeated once
   assert.match(p.said().at(-1), /Engineering Principles refuses a session\. Inspect \[laws\]/);
   assert.ok(!p.hub.calls.join("\n").includes("PRIVATE-law"));
 });
@@ -336,7 +336,8 @@ test("a commit that somebody makes during the setup is no new start for the prog
     return on(file, args, options);
   };
   const again = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
-  for (let i = 0; i < 2; i++) assert.match(await again(), /^Expected program\/abcd1234 in \S+ at \w+, found .*Move your work away, then run t3 workflow resume abcd1234/);
+  assert.match(await again(), /^Expected program\/abcd1234 in \S+ at \w+, found .*Move your work away, then run t3 workflow resume abcd1234/);
+  assert.match(await again(), /^program\/abcd1234 in \S+ moved from \w+ to \w+ while .*Move it back to \w+, then run t3 workflow resume abcd1234\./);
   assert.ok(!p.history.journal.has("setup"));
   git(path, "reset", "-q", "--soft", "HEAD~");
   assert.match(await again(), /limit of milestones/);
@@ -356,4 +357,65 @@ test("a setup that rewrites the list of scripts can be accepted, and the program
   assert.ok(!p.history.journal.has("setup"));
   git(path, "restore", "t3.json");
   assert.match(await again(), /limit of milestones/);
+});
+
+const placeOf = (p) => join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
+const tried = (p) => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
+for (const [what, change, undo, asks] of [
+  ["commits", (place) => git(place, "commit", "--allow-empty", "-qm", "personal"), (place) => git(place, "reset", "-q", "--hard", "HEAD~"), /moved from \w+ to \w+ while the run prepared its checkouts\. Move it back/],
+  ["switches the branch", (place) => git(place, "switch", "-qc", "personal"), (place) => git(place, "switch", "-q", branch), /^Unexpected branch personal in .*\. Switch back,/],
+  ["puts another worktree there", (place, { project }) => (git(project, "worktree", "remove", place), git(project, "worktree", "add", "-q", place, branch)),
+    (place, { project }) => git(project, "worktree", "remove", place), /was not created by program\/abcd1234\. Put that worktree back/],
+]) test(`a program that paused in its setup and finds that somebody ${what} asks them, and goes on from its first commit`, async () => {
+  const p = product();
+  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: "true" }, { name: "setup", command: "test -e ../once || touch ../once generated", runOnWorktreeCreate: true },
+  ] }));
+  rmSync(join(dirname(placeOf(p)), "once"), { force: true });
+  git(p.project, "commit", "-qam", "setup");
+  assert.match(await tried(p), /^Uncommitted changes/);
+  rmSync(join(placeOf(p), "generated"));
+  change(placeOf(p), p);
+  for (let i = 0; i < 2; i++) {
+    const said = await tried(p);
+    assert.match(said, asks);
+    assert.match(said, /then run t3 workflow resume abcd1234/i);
+  }
+  assert.ok(!p.history.journal.has("setup"));
+  undo(placeOf(p), p);
+  assert.match(await tried(p), /limit of milestones/);
+  assert.doesNotMatch(git(p.origin, "log", "--format=%s", branch), /personal/);
+  await program.onEnd(p.input, { id: run.id, outcome: "completed" }).run();
+  assert.deepEqual([...records.keys()].filter((key) => key.startsWith("setup/")), []);
+});
+
+test("a gate that somebody edits right behind the last look of the setup pauses the program", async () => {
+  const p = product();
+  const { on } = commands;
+  let switched = false;
+  commands.on = (file, args, options) => {
+    switched ||= file === "sh" && args.includes("checkout");
+    if (!switched || file !== "git" || !args.includes("--porcelain=v2") || options.cwd !== placeOf(p)) return on(file, args, options);
+    commands.on = on;
+    const status = git(placeOf(p), ...args);
+    writeFileSync(join(placeOf(p), "t3.json"), "mine");
+    return status;
+  };
+  assert.match(await tried(p), /^Expected a clean program\/abcd1234 in .*\. Move your work away, then run t3 workflow resume abcd1234$/);
+  assert.ok(!p.history.journal.has("setup"));
+  git(placeOf(p), "restore", "t3.json");
+  assert.match(await tried(p), /limit of milestones/);
+});
+
+test("a commit that spoils the laws of the program right behind its setup waits for whoever made it", async (t) => {
+  const p = product();
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  beforeStep("laws", () => {
+    T3.step = step;
+    git(placeOf(p), "commit", "--allow-empty", "-qm", "personal");
+    commands.on = (file) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : file === "python3" ? refused("invalid laws") : undefined;
+  });
+  assert.match(await tried(p), /^Expected a clean program\/abcd1234 in \S+ at \w+, found .*Move your work away, then run t3 workflow resume abcd1234$/);
+  assert.ok(!p.history.journal.has("laws"));
 });

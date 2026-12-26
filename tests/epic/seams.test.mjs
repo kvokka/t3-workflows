@@ -59,13 +59,14 @@ const stage = (t, id, { answers = {}, seams = independent, jobs: chosen, repos =
   const answer = async (name, { brief: message, returns, project, model }) => {
     assert.ok(!sessions.has(name), name);
     assert.ok(message.length <= 120_000, name);
-    let [, preset, refs, brief] = /^\[EP: (\w+)\]\n(?:\[EP refs: (.+)\]\n)?([^]*)$/.exec(message);
+    // A thread that goes on gets no header.
+    let { preset, refs, brief } = /^(?:\[EP: (?<preset>\w+)\]\n(?:\[EP refs: (?<refs>.+)\]\n)?)?(?<brief>[^]*)$/.exec(message).groups;
     const file = /^Read the complete instructions and evidence in `([^`]+)`/.exec(brief);
     if (file) brief = readFileSync(file[1], "utf8");
     sessions.set(name, { preset, model, brief, whole: !file, file: refs, refs: refs && readFileSync(refs, "utf8") });
     if (name.startsWith("scout-")) return { outcome: "done", value: { involved: true, digest: name } };
     during?.(name);
-    if (name === "plan-1-review-1") return { outcome: "done", value: answers[name] ?? { findings: [] } };
+    if (/^plan-\d-review-1$/.test(name)) return { outcome: "done", value: answers[name] ?? { findings: [] } };
     if (name === "summary") return { outcome: "done", value: { done: "done", owner: [], details: "" } };
     if (name === "plan-1") {
       edit?.(name, project);
@@ -470,4 +471,26 @@ for (const when of ["plan-head-1", "laws-build"]) test(`a change that somebody m
   beforeStep(when, () => writeFileSync(join(p.paths.platform, "notes"), "mine"));
   await assert.rejects(p.run(), /Expected a clean .*\. Move your work away, then run t3 workflow resume late$/);
   assert.equal(records.has("run-results/late"), false);
+});
+
+test("a change that spoils the laws of an epic right before it reads them pauses it", async (t) => {
+  const p = stage(t, "spoiled", { seams: [], jobs: ["web"] });
+  t.after(() => { commands.on = null; });
+  beforeStep("laws", () => {
+    writeFileSync(join(p.paths.platform, ".engineering-principles.toml"), "[");
+    commands.on = (file) => file === "claude" ? [{ id: "engineering-principles@o", enabled: true, installPath: "/plugin" }] : file === "python3" ? refused("invalid laws") : undefined;
+  });
+  await assert.rejects(p.run(), /Expected a clean epic\/spoiled in .*\. Move your work away, then run t3 workflow resume spoiled$/);
+  assert.equal(records.has("run-results/spoiled"), false);
+});
+
+test("a document that the architect of an epic left uncommitted goes back to that architect", async (t) => {
+  const plan = { title: "Inventory", shared: "", criteria: ["Items listed"], repos: [{ repo: "web", task: "build", done: "built" }], seams: [] };
+  const p = stage(t, "unfinished", { seams: [], jobs: ["web"], answers: { "plan-2": plan }, edit: (name) => {
+    if (name === "plan-1") writeFileSync(join(p.paths.platform, "GLOSSARY.md"), "Item");
+    if (name === "plan-2") sweep(p.paths.platform);
+  } });
+  await p.run();
+  assert.match(p.brief("plan-2"), /Planning left 1 uncommitted paths in \S+platform\. Commit what belongs to the plan/);
+  assert.deepEqual([...p.loops.keys()], ["web"]);
 });

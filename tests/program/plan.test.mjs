@@ -130,7 +130,7 @@ test("planning may commit the plan and the shared documents, and no guide, scrip
   git(p.project, "switch", "-qc", branch);
   const member = repo(`member${scenarios}`, { branch });
   const planning = { platform: git(p.project, "rev-parse", "HEAD"), member: git(member, "rev-parse", "HEAD") };
-  const refused = async () => (await programChanges({ planning, places: { platform: p.project, member } }, branch, git(p.project, "rev-parse", "HEAD"), false, true).run()).refused;
+  const refused = async () => (await programChanges({ planning, places: { platform: p.project, member } }, branch, { head: git(p.project, "rev-parse", "HEAD"), dirty: 0 }, false, true, "run").run()).refused;
   for (const file of ["ROADMAP.md", "GLOSSARY.md", "COMPONENTS.md", "engineering/decisions.md", "engineering/docs/platform/README.md"]) save(p.project, file);
   assert.equal(await refused(), "");
   const undo = () => git(p.project, "revert", "--no-edit", "HEAD");

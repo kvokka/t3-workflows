@@ -44,8 +44,8 @@ test("a member whose laws no session can get ends a program before its architect
   const { asked, reason, sessions, hub } = await plan(t, ["api", "web"], (repo, preset) => repo === "web" && preset === "utility" && "unknown key platfrom");
   assert.match(reason, /refuses a session with the preset utility in .*web.*: unknown key platfrom/);
   assert.deepEqual(sessions, []);
-  // The revision file of each names the two others.
-  assert.deepEqual(asked, ["shop", "api", "web"].flatMap((name) => ["coder", "utility"].map((preset) => [name, preset, "program/parent", 2])));
+  // The revision file of each names the two others. A read that failed is repeated once.
+  assert.deepEqual(asked, ["shop", "api", "web", "shop", "api", "web"].flatMap((name) => ["coder", "utility"].map((preset) => [name, preset, "program/parent", 2])));
   assert.doesNotMatch(JSON.stringify(hub.written.map(({ body }) => body)), /platfrom/);
 });
 

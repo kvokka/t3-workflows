@@ -204,7 +204,7 @@ test("a milestone that is open is planned again, with the work that was pushed a
   }
 });
 
-test("a checkout of the program that is away stops the setup until it is back, and one that changed until the program is read again", async () => {
+test("a checkout of the program that is away stops the setup until it is back, and one that somebody committed to until it is back as it was or the program is read again", async () => {
   const s = moved();
   const tree = join(s.dir, ".t3/worktrees/shop/program-aaaa");
   assert.equal((await s.prepare(await s.goesOn())).worktree, tree);
@@ -220,7 +220,7 @@ test("a checkout of the program that is away stops the setup until it is back, a
   git(s.project, "worktree", "remove", relocated);
   assert.equal((await s.prepare(fresh)).worktree, tree);
   git(tree, "commit", "-qm", "new local work", "--allow-empty");
-  await assert.rejects(s.prepare(fresh), /platform changed during recovery/);
+  await assert.rejects(s.prepare(fresh), /program\/aaaa in \S+ moved from \w+ to \w+ while the run prepared/);
   assert.equal((await s.prepare(await s.goesOn())).worktree, tree);
   assert.equal(git(tree, "branch", "--show-current"), branch);
 });

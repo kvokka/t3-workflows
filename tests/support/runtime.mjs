@@ -25,8 +25,9 @@ export const assertReviewBrief = (brief) => {
   assert.doesNotMatch(brief, /{{reviewPolicy}}|Run targeted tests|pass filtered tests|^- `checks`:/m);
 };
 
+// Without a folder Git would work in the repository of these tests.
 export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.org", ...args],
-  { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  { cwd: cwd || assert.fail(`git ${args.join(" ")} without a folder`), encoding: "utf8", stdio: "pipe" }).trim();
 
 // The one stand-in for execFile. Only git, `tail` and the workflow's locked commands run for real, in the test's
 // temporary repositories; `age` is played, and no Engineering Principles is installed. The test sets what answers the

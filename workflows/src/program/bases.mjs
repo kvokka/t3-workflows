@@ -3,6 +3,8 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { relative } from "node:path";
+import { forPerson } from "../engine/step.mjs";
+import { resolve } from "../git/read.mjs";
 import { selectSource } from "../git/source.mjs";
 import { markerLine, markerParts } from "../github/markers.mjs";
 import { checkRoadmap } from "../project/goal.mjs";
@@ -63,20 +65,27 @@ const checkMembers = async (project, records, repos) => {
   return paths;
 };
 
-// Every repository with the commit the program goes on from. Recovery reads the map at the platform's own commit. Setup
-// checks every journalled commit again without fetching or switching to a different map after a pause.
-export const selectProjects = async (project, branch, records, base, { goal, start, resume, localOnly } = {}) => {
+// The program's branch in `path` is at `now`, and the run `id` saw it at `from`.
+export const movedOn = (branch, path, from, now, id) => forPerson(new Error(`${branch} in ${path} moved from ${from} to ${now} while the run prepared its checkouts. ` +
+  `Move it back to ${from}, then run t3 workflow resume ${id}. To build on ${now}, cancel this run and go on with the program in a new one`));
+
+// Every repository with the commit the program goes on from. Recovery reads the map at the platform's own commit. `seen`: the
+// commits (`heads`) and the map (`repos`) that the run `id` has read before. Its setup takes those without fetching, also
+// days later, and a branch that somebody moved meanwhile waits for them.
+export const selectProjects = async (project, branch, records, base, { goal, start, seen, id, localOnly } = {}) => {
   const projects = {};
   const select = async (name, path) => {
-    const { head, local, tip } = await selectSource(path, branch, records[name], name === PLATFORM ? start ?? base : base, { localOnly });
-    if (resume && head !== resume.heads[name])
-      throw new Error(`${name} changed during recovery. Start a new run to read the program history again.`);
+    const from = seen?.heads[name];
+    const now = from && await resolve(path, `refs/heads/${branch}`);
+    if (now && now !== from) throw movedOn(branch, path, from, now, id);
+    const { head, local, tip } = await selectSource(path, branch, records[name] && { head: from ?? records[name].head },
+      from ?? (name === PLATFORM ? start ?? base : base), { localOnly });
     projects[name] = { path, base: head, local, tip };
   };
   await select(PLATFORM, project);
   const commit = projects[PLATFORM].base;
   await checkRoadmap(project, commit, goal);
-  const repos = resume?.repos ??
+  const repos = seen?.repos ??
     Object.fromEntries(Object.entries((await membersAt(project, commit)).members).map(([name, { path }]) => [name, path]));
   const paths = await checkMembers(project, records, repos);
   for (const [name, path] of Object.entries(repos)) await select(name, path);

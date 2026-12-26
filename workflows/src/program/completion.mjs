@@ -1,12 +1,13 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { checkedGate, ciOfProject } from "../ci/ci.mjs";
 import { finalCI, onceReady, passedCI } from "../ci/final.mjs";
 import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
 import { step } from "../engine/step.mjs";
 import { bullets } from "../engine/text.mjs";
-import { git, Tree } from "../git/tree.mjs";
+import { git, Tree, tree } from "../git/tree.mjs";
 import { retirement } from "../planning/changes.mjs";
 import { goalPath, PRD, ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
@@ -91,12 +92,13 @@ export const checkGoal = ({ input, branch, setup }, { done, note, coverage, prdS
 
 // CI of every repository the program changed, at the commits the goal is claimed for. A result the last loop or gate left
 // for the same commit and command counts. The run has just seen each of them clean there or never worked in it. So a change is
-// of somebody else: it waits for them, and never for the architect, who would take it away.
-export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
+// of somebody else: it waits for them, and never for the architect, who would take it away. `reds`: by the repository
+// what the last gate before gave where CI failed. A failure stands while the worktree is still as that CI left it.
+export const finalGate = ({ branch, input, setup, run }, { heads }, name, reds = new Map()) =>
   Effect.gen(function* () {
     const stepName = (repo) => repo === PLATFORM ? name : `${name}/${repo}`;
-    // The log, or why CI failed with the worktree as it left that.
-    const Checked = Schema.Struct({ red: Schema.optional(Schema.Struct({ reason: Schema.String, left: Tree })), log: Schema.String });
+    // The log, with the reason and the worktree as CI left it where that failed.
+    const Checked = Schema.Struct({ log: Schema.String, red: Schema.optional(Schema.Struct({ reason: Schema.String, left: Tree })) });
     const check = (repo) => {
       const head = heads[repo], worktree = setup.places[repo];
       const project = { repo, worktree, head, creator: branch };
@@ -107,13 +109,23 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
         const checked = Option.getOrNull(yield* proof.get);
         if (checked?.head === head && checked.ci === ci) return { log: checked.log };
         yield* proof.delete;
-        const result = yield* finalCI(project, branch, ci, run);
-        if (!passedCI(result, head)) return { red: { reason: `${repo} CI for ${head} failed (exit ${result.code}). See ${result.log}.${result.excerpt}`, left: result.left }, log: result.log };
-        yield* proof.set({ ci, head, log: result.log });
-        return { log: result.log };
+        const { code, log, excerpt, left, ...result } = yield* finalCI(project, branch, ci, run);
+        if (passedCI({ code, ...result }, head)) {
+          yield* proof.set({ ci, head, log });
+          return { log };
+        }
+        const rest = left.dirty ? `\nTake what CI left in ${worktree} out of it.` : "";
+        return { log, red: { reason: `${repo} CI for ${head} failed (exit ${code}). See ${log}.${excerpt}${rest}`, left } };
       });
-      return Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, onceReady(run, project, branch, checking)),
-        ({ outcome, reason, value }) => value?.red ? { outcome: "failed", ...value.red } : { outcome, reason, value: value?.log });
+      const before = reds.get(repo);
+      const still = before?.red.left.dirty && before.red.left.head === head
+        ? Effect.map(tree(worktree), (now) => isDeepStrictEqual(now, before.red.left)) : Effect.succeed(false);
+      const gate = Effect.flatMap(still, (yes) => yes ? Effect.succeed(before) : onceReady(run, project, branch, checking));
+      return Effect.map(step.try(stepName(repo), { returns: Checked, asks: true }, gate), ({ outcome, reason, value }) => {
+        if (!value?.red) return { outcome, reason, value: value?.log };
+        reds.set(repo, value);
+        return { outcome: "failed", ...value.red };
+      });
     };
     const first = yield* check(PLATFORM);
     if (first.outcome === "failed") return { ...first, step: name };

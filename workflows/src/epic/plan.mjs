@@ -5,7 +5,7 @@ import { READ_RETRY, step } from "../engine/step.mjs";
 import { bullets, fill } from "../engine/text.mjs";
 import { closureError } from "../github/record.mjs";
 import { planningHints } from "../hints/hints.mjs";
-import { epicChanges } from "../planning/changes.mjs";
+import { epicChanges, unfinished } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
@@ -81,12 +81,11 @@ export const planOf = (ctx) =>
       check: ({ n, draft, open }) => Effect.gen(function* () {
         // A draft can ask who owns the work before it has a single task to route.
         if (open) return {};
-        // What the architect left uncommitted is its own. Anything later is of somebody else.
+        // What the architect left uncommitted is its own, and the architect gets it back. Anything later is of somebody else.
         const left = turn.left();
-        const clean = onBranch({ ...treeOf(ctx, PLATFORM), clean: true }, left.head);
         const drafted = yield* step.try(`plan-head-${n}`, { returns: Schema.Struct({ head: Schema.String, refused: Schema.String }), retry: READ_RETRY, asks: true },
-          Effect.flatMap(left.dirty ? clean : asLeft(run.id, clean), (at) =>
-            Effect.map(epicChanges(places[PLATFORM], at.head, draft), (refused) => ({ head: at.head, refused }))));
+          Effect.flatMap(asLeft(run.id, onBranch({ ...treeOf(ctx, PLATFORM), left }, left.head)), ({ head }) =>
+            Effect.map(epicChanges(places[PLATFORM], head, draft), (refused) => ({ head, refused: [unfinished(path, left), refused].filter(Boolean).join(" ") }))));
         if (drafted.outcome === "failed") return { stop: drafted.reason };
         ({ head } = drafted.value);
         const errors = planErrors(draft, names);

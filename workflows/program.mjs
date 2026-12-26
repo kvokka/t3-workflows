@@ -189,7 +189,7 @@ export default workflow(
       const plans = setup.loop ? {} : yield* step("refs-plan", { returns: S.Record(S.String, S.String) }, refsOf(ctx));
       const refs = plans[PLATFORM] ?? null;
       // Every repository of the product, for the milestones that follow may give any of them a session.
-      const homes = Effect.all(Object.values(setup.places).map((worktree) => asLeft(run.id, onBranch({ worktree, branch, clean: true, creator: branch }))));
+      const homes = Effect.all(Object.entries(setup.places).map(([repo, worktree]) => asLeft(run.id, onBranch({ worktree, branch, clean: true, creator: branch }, setup.heads[repo]))));
       const laws = yield* step.try("laws", { returns: S.String, retry: READ_RETRY, asks: true }, unlessMoved(homes, tryPromise(async () => {
         const said = [];
         for (const [repo, place] of Object.entries(setup.places)) {
@@ -199,8 +199,8 @@ export default workflow(
         return said.join("\n");
       })));
       if (laws.outcome === "failed") return yield* end(laws.reason, undefined, publicStep(run.id, "laws", "Engineering Principles refuses a session"));
-      const readers = yield* step.try("readers", { returns: S.String, retry: READ_RETRY },
-        tryPromise(() => checkReaders(settings, { ...input, workflow: PROGRAM, alone: setup.loop }, setup.worktree)));
+      const readers = yield* step.try("readers", { returns: S.String, retry: READ_RETRY, asks: true },
+        unlessMoved(homes, tryPromise(() => checkReaders(settings, { ...input, workflow: PROGRAM, alone: setup.loop }, setup.worktree))));
       if (readers.outcome === "failed") return yield* end(readers.reason, undefined, publicStep(run.id, "readers", "A reviewer could write"));
       // The milestone's issue says it is planned again, and the issues of the attempt before go.
       const again = resumed?.value.again ?? null;

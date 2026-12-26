@@ -198,8 +198,8 @@ export default workflow(
         reading(tryPromise(() => checkPresets(setup.worktree, sessions, { refs: parent?.refs }))));
       if (laws.outcome === "failed") return yield* end(laws.reason);
       // The run that starts another one has looked for it.
-      const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY },
-        tryPromise(() => checkReaders(settings, { workflow: LOOP }, setup.worktree)));
+      const readers = parent ? null : yield* step.try("readers", { returns: S.String, retry: READ_RETRY, asks: true },
+        reading(tryPromise(() => checkReaders(settings, { workflow: LOOP }, setup.worktree))));
       if (readers?.outcome === "failed") return yield* end(readers.reason);
 
       const workspace = workspaceOf(setup);

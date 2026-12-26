@@ -1,6 +1,7 @@
 // The place a review loop works in: found, claimed and verified before its first session.
 import { exec } from "../engine/exec.mjs";
 import { parsed } from "../engine/secrets.mjs";
+import { forPerson } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { unfit } from "../project/checkout.mjs";
 import { afterCut, ancestor, asLeft, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
@@ -19,9 +20,13 @@ export const placeOf = (input, inherited, id) =>
       path = parsed("t3 thread show", shown.stdout).thread.worktreePath ?? input.project;
     }
     const project = yield* canonical(input.project);
-    const worktree = yield* canonical(path);
-    const common = yield* verifyTree(project, worktree);
-    if (!(yield* worktrees(project)).some((entry) => entry.path === worktree)) return yield* refuse(`${worktree} is not registered in ${project}`);
+    // Whatever somebody put in the place of a lent worktree, the run that waits for this one can't go on without the first.
+    const { worktree, common } = yield* Effect.mapError(Effect.gen(function* () {
+      const worktree = yield* canonical(path);
+      const common = yield* verifyTree(project, worktree);
+      if (!(yield* worktrees(project)).some((entry) => entry.path === worktree)) return yield* refuse(`${worktree} is not registered in ${project}`);
+      return { worktree, common };
+    }), (cause) => parent ? forPerson(new Error(`${cause.message}. Put the worktree of the run ${parent.run} back, then run t3 workflow resume ${id}`)) : cause);
     yield* claim(worktree, { id, parent: parent?.run, workflow: LOOP, key: parent?.key });
     // The run that lends a worktree says which branch it handed over (`onBranch` below).
     const branch = parent?.branch ?? (yield* git(worktree, "branch", "--show-current"));

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeStart, records, replay } from "../support/runtime.mjs";
 
-const { fromText, toText, step, READ_RETRY } = await import("../../workflows/src/engine/step.mjs");
+const { forPerson, fromText, toText, step, READ_RETRY } = await import("../../workflows/src/engine/step.mjs");
 const returns = Schema.Struct({ title: Schema.String });
 const retry = { ...READ_RETRY, schedule: "test schedule" };
 const value = { title: "available" };
@@ -92,6 +92,29 @@ test("the fake store hands out copies and rolls a failed transaction back, and t
   first.nested.length = 0;
   assert.deepEqual(await history.run(T3.step("one", {}, offline)), { nested: ["accepted", "later"] });
   await assert.rejects(history.run(Effect.all([T3.step("one", {}, offline), T3.step("one", {}, offline)])), /duplicate step one/);
+});
+
+test("a step that can ask a person repeats a failed read once itself, returns the second failure, and pauses at once for the person", async () => {
+  const history = replay();
+  for (const [name, fails, options, tries, ended] of [
+    ["once", 1, { retry }, 2, { outcome: "done", value }],
+    ["twice", 2, { retry }, 2, { outcome: "failed", reason: "offline 2" }],
+    ["write", 1, {}, 1, { outcome: "failed", reason: "offline 1" }],
+  ]) for (const ends of [Effect.fail, (cause) => Effect.sync(() => { throw cause; })]) {
+    let tried = 0;
+    const id = `${name}-${ends === Effect.fail}`;
+    const read = () => history.run(step.try(id, { returns, asks: true, ...options }, Effect.gen(function* () {
+      if (++tried <= fails) return yield* ends(Error(`offline ${tried}`));
+      return value;
+    })));
+    assert.deepEqual([await read(), await read(), tried], [ended, ended, tries], id);
+  }
+  let asked = 0;
+  await assert.rejects(history.run(step.try("person", { returns, asks: true, retry }, Effect.gen(function* () {
+    asked++;
+    return yield* Effect.fail(forPerson(Error("Move it")));
+  }))), /Move it/);
+  assert.deepEqual([asked, history.journal.has("person")], [1, false]);
 });
 
 test("a pause leaves the completed step journalled, and a resume reads the shared store again", async () => {

@@ -99,7 +99,7 @@ const milestone = (results, input = {}, choices = []) => {
   return architect({
     input: { project: platform, goal: "g", autoMerge: false, ...input }, run: { id: "findings-test" }, settings, n: 1, headline: "h",
     branch: "main", issue: "https://github.com/o/platform/issues/1", prompts: programPrompts,
-    setup: { loop: true, repos: {}, places: { platform }, planning: { platform: heads.platform }, bases: heads, worktree: platform },
+    setup: { loop: true, repos: {}, places: { platform }, planning: { platform: heads.platform }, heads: { platform: heads.platform }, bases: heads, worktree: platform },
     where: "w", publish: () => Effect.succeed("\n\nthe pull requests"), asking, end: (reason) => Effect.fail(new Error(reason)),
   }).run();
 };

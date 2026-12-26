@@ -217,7 +217,7 @@ List a prefix with `t3 workflow store list <prefix>`. Read these keys, but leave
 | `worktrees<path>` | Runs that reserve a checkout |
 
 The remaining prefixes hold data the workflows need to recover: `children/`, `started-by/`, `cancellation/`, `ci-proof/`,
-`run-settings/`, `scripts/`, `background/`, `accepted/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,
+`run-settings/`, `scripts/`, `setup/`, `background/`, `accepted/`, `scratch/`, `pulls/`, `records/`, `issue-beginnings/`, `texts/`, `edits/`, `closes/`, `comment-reads/`,
 `program-stops/`, `github-starts/`, `github-stops/`, and `github-commands/`.
 
 ## Issues and pull requests

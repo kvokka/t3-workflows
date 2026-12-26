@@ -18,8 +18,11 @@ Independent reviews in three rounds found the same mistakes elsewhere:
 
 - A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
 - A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.
+- A program took a commit by a person for its start after a pause in its setup, and one in a member for the work of its
+  architect. It took a file of its own CI for the work of a person.
 - The text of a comment, the order on GitHub, and the store each gave another order once replies got lost.
-- Other programs, the parser of JSON, and a build with a dead worker could show a credential.
+- Other programs, the parser of JSON, and a build with a dead worker could show a credential. A build that lost its shell
+  too left one on the disk.
 
 Each of these has a fix with a test. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
 of comments in the store have a new form. No release had the old one, so nothing reads it.
