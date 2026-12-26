@@ -5,7 +5,7 @@ import { step, tryPromise } from "../engine/step.mjs";
 import { comment } from "./comments.mjs";
 import { BODY_LIMIT, marker } from "./gh.mjs";
 import { seal, unseal } from "./keys.mjs";
-import { markerLine } from "./markers.mjs";
+import { markerLine, unmarked } from "./markers.mjs";
 
 const S = Schema;
 
@@ -59,7 +59,7 @@ export const remember = (origin, schema, input, settings) => Effect.gen(function
 export const sealedInput = (bodies, { workflow, id, started = id }) => {
   const mark = marker(workflow, id, "input", started);
   const saved = bodies.findLast((body) => markerLine(body) === mark);
-  return saved ? /<!-- input ([A-Za-z0-9+/=]+) -->\s*$/.exec(saved.trimEnd().slice(0, -mark.length))?.[1] ?? null : null;
+  return saved ? /<!-- input ([A-Za-z0-9+/=]+) -->$/.exec(unmarked(saved))?.[1] ?? null : null;
 };
 
 // The input to go on with, with the owner's `changes`; null when neither T3 nor the issue has it. A new task in the

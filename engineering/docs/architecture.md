@@ -188,7 +188,8 @@ reason, its error leaves that command out, and the change has to go. The archite
 session could remove the work of a person.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
-in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures.
+in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. `asLeft`
+in `runs/ownership.mjs` marks another state than the one the run left. An error of Git remains an ordinary failure.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -209,7 +210,7 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 
 | Text | A run wrote it when |
 | --- | --- |
-| Comment | The store has its address and the digest of its text. After a lost reply, the store has the digest with the account that sent it and the newest comment before it. Without the store, the key of the settings signed the text for that issue, and the present account of the server wrote it |
+| Comment | The store has the request that brought it. Without the store, the key of the settings signed the text for that issue, and the present account of the server wrote it. [More](#comments) |
 | Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
 | Issue whose creation lost its reply | No older issue began with the random word that the store got before the creation, and GitHub can account for each number before it. GitHub keeps the text of the creation in the history of an edited issue. The run removes the word with its first edit and leaves what people changed. |
 
@@ -222,13 +223,26 @@ An issue can have the marker and none of these proofs, as a copy or after the lo
 have deleted the first text from the history, or an earlier issue. `pendingIssue` then
 refuses to choose. The run leaves the issues alone, and its error names them for a person to check.
 
-The store keeps the address of a comment from the first look that finds it. A command or another run can look first. From then
-on, a copy takes the place of no comment that somebody edited or deleted. Before that look, GitHub still shows the first text
-of an edited comment. It doesn't show where an account deleted its own comment, and a copy can then stand for the original.
+#### Comments
 
-Such a copy has the same words and an old place. `inOrder` sorts the comments of runs by the time at which a run sent each of them
-first. For this purpose, the store also has the newest comment from before each request. The rule covers a request that GitHub
-carries out late and a comment that a run says again. In each case, a command finds the newest start.
+`github/said.mjs` has the rule for comments. A run puts a random word into each request, in a hidden line before the marker:
+`<!-- said <word> <after> <turn> -->`. This makes the text of a request unlike any other. The store gets its digest before the
+request goes out. A comment with this text shows that GitHub has carried out the request, and every copy comes later.
+
+The first comment that fits a request belongs to it. The store keeps the address from the first look that finds it. A command or
+another run can look first. If two looks find different comments, the earlier comment decides. From then on, a copy takes the
+place of no comment that somebody edited or deleted.
+
+A person can remove the first text of an edited comment from its history. Nobody knows then whether a run wrote it. For this
+reason, later comments don't count for that request, and the run says it again.
+
+GitHub doesn't show where an account deleted its own comment. If nobody has looked before that, a copy stands for the original.
+It has the same words and doesn't change the order.
+
+The numbers in the line give this order. `after` stands for the newest comment before the first request for the same marker,
+and `turn` tells apart those that had the same one. Both remain when a run says something again. The signature covers them, so a
+new T3 knows the order too. GitHub can carry out a request late, and a run repeats a comment that a person deleted. In each
+case, a command finds the newest start.
 
 A person can sign `gh` in with another account at any moment. For this reason, `signedIn` in `github/gh.mjs` takes the token
 once for a look and the write that follows from it. The store then has the account that wrote.
@@ -268,7 +282,7 @@ got. Its words go on to the page of the run, a session, or GitHub. `engine/secre
 | --- | --- | --- |
 | A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token |
 | `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
-| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. Every other text goes through `forPeople`, which removes the credentials |
+| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. What goes on to a person or a session passes `forPeople`, which removes the credentials |
 
 ## Sessions without write access
 
@@ -332,7 +346,7 @@ workflows never delete a value marked *stays*.
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
-| `records/<issue>` | `github` | Each comment a run wrote on the issue, in the order of the first requests: the digest with the address, or with the account until a look has found it. Also the number of the newest comment from before it. A comment that the key alone proved gets its address here as well. The marker of an issue that a run made also stands here | Stays |
+| `records/<issue>` | `github` | What runs said on the issue, in the order of the first requests: the digest of the marker, and the number of the newest comment from before. Each request stands there with the digest of its text, the same number for itself, its account, and the address of its comment. `seen` marks an address that a look found. The marker of an issue that a run made also stands here | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
 | `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each with its account, and the number of texts before it | Until the text has what the run needs |

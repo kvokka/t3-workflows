@@ -5,10 +5,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { requestOf } from "../support/records.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { catalogs, git, principlesHooks, readOnlyHook } from "../support/runtime.mjs";
 
-const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
+const { recordsKey } = await import("../../workflows/src/github/proven.mjs");
+const { withRequest } = await import("../../workflows/src/github/said.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const TOOL = join(import.meta.dirname, "../../workflows/bin/check-project.mjs");
 const CONNECTED = 'platform = "o/shop"\nplatformPath = "../shop"\n';
@@ -218,12 +220,11 @@ test("a program that goes on is checked at the commits its branches and records 
   const started = { platform: git(shop, "rev-parse", "HEAD"), api: git(api, "rev-parse", "HEAD") };
   const mark = ["platform", "api"].map((name) => basePair(name, { head: started[name], path: name === "api" ? "../api" : "." })).join(" ");
   const record = `Starting commits\n\n<!-- t3 program p bases ${mark} -->`;
-  write(at("comments"), JSON.stringify([{ data: { resource: { comments: { nodes: [
-    { body: "<!-- t3 program p bases platform=wrong -->", viewerDidAuthor: false, lastEditedAt: null },
-    { body: record, viewerDidAuthor: true, lastEditedAt: null },
-    { body: "<!-- t3 program p bases platform=copied -->", viewerDidAuthor: true, lastEditedAt: null },
-  ] } } } }]));
-  write(at("records"), JSON.stringify([{ key: recordsKey(issue), value: { digests: [digestOf(record)] } }]));
+  const comments = [["wrong", false], [null, true], ["copied", true]].map(([sha, viewerDidAuthor], i) => ({ url: `${issue}#issuecomment-${i + 1}`,
+    body: sha ? `<!-- t3 program p bases platform=${sha} -->` : record, viewerDidAuthor, lastEditedAt: null }));
+  write(at("comments"), JSON.stringify([{ data: { resource: { comments: { nodes: comments } } } }]));
+  const said = withRequest([], ...requestOf(record, comments[1].url));
+  write(at("records"), JSON.stringify([{ key: recordsKey(issue), value: { said } }]));
   // Another clone finished a milestone: it dropped the stand and the reached goal. This one knows the branch at its start.
   git(shop, "branch", "program/p");
   git(at(), "clone", "-qb", "program/p", shop, at("elsewhere"));
@@ -246,7 +247,7 @@ test("a program that goes on is checked at the commits its branches and records 
   // A T3 that can prove no record refuses to go on, as the run would.
   write(at("records"), "[]");
   assert.match(check([...args, "--issue", issue]).fail.program, /^This T3 server wrote no record of program\/p on .* Name the SSH key that signed them/);
-  write(at("records"), JSON.stringify([{ key: recordsKey(issue), value: { digests: [digestOf(record)] } }]));
+  write(at("records"), JSON.stringify([{ key: recordsKey(issue), value: { said } }]));
   // Without the address the program is unknown here, and nothing else is claimed of it.
   const unknown = check(args);
   assert.equal(unknown.status, 1);

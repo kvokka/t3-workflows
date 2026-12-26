@@ -4,8 +4,9 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, COMMENT, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
+  beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
 } from "../github/proven.mjs";
+import { accountOf, COMMENT } from "../github/said.mjs";
 import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
 import { selectProjects, startsOf } from "./bases.mjs";

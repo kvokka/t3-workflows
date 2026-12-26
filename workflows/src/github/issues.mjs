@@ -5,7 +5,8 @@ import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
 import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
-import { beginningLine, COMMENT, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
+import { beginningLine, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
+import { COMMENT } from "./said.mjs";
 import { amend, noteFirst, noteText, sending, textAt } from "./texts.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 

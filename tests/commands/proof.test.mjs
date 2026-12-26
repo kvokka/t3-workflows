@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { at, command, did, edit, home, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, stage, startedWith, URL } from "../support/commands.mjs";
-import { loseKey } from "../support/records.mjs";
+import { loseKey, plain as textOf } from "../support/records.mjs";
 import { commands, fakeStep, git, records, refused } from "../support/runtime.mjs";
 
 after(removeFiles);
@@ -30,7 +30,7 @@ test("a marker copied into another issue stops, wakes and names no program, what
       await on(command);
       assert.deepEqual([acts(), stops()], [[], []], `${command} at ${body}`);
       assert.match(replies()[0], /Nothing runs on this issue|Nothing this T3 can vouch for was started/);
-      assert.doesNotMatch(replies()[0], new RegExp(`${id}|r2|e1`));
+      assert.doesNotMatch(textOf(replies()[0]), new RegExp(`${id}|r2|e1`));
     }
 });
 
@@ -304,7 +304,7 @@ test("a command writes nothing on GitHub for a person who lost the trust, but fo
         if (reports) await answered;
         else await assert.rejects(answered, change === lose ? /stopped: owner is no longer on the list of trusted users/ : /HTTP 502/, `${body} at ${paused}`);
         commands.gh = gh;
-        assert.deepEqual([did().includes("seen"), replies()], [paused !== "seen", reports ? [said] : []], `${body} at ${paused}`);
+        assert.deepEqual([did().includes("seen"), replies().map(textOf)], [paused !== "seen", reports ? [textOf(said)] : []], `${body} at ${paused}`);
       }
   }
 });

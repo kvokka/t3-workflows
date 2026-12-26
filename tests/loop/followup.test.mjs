@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
-import { keepSettings } from "../support/records.mjs";
+import { keepSettings, plain } from "../support/records.mjs";
 import { GATE, sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStep, git, records, validate } from "../support/runtime.mjs";
 
@@ -162,7 +162,7 @@ test("with an issue the loop says there that it started, asks there, names it in
   const posted = hub.issues.get(issue).comments.map((comment) => comment.body);
   assert.deepEqual(hub.calls.filter((call) => call.startsWith("issue ")).map((call) => call.split(" ", 3).join(" ")), Array(3).fill(`issue comment ${issue}`));
   const [started, asked, cancelled] = posted;
-  assert.equal(started, "Review loop `issue` started.\n\n<!-- t3 review-loop issue started -->");
+  assert.equal(plain(started), "Review loop `issue` started.\n\n<!-- t3 review-loop issue started -->");
   assert.match(asked, /Which pink\?.*A comment here does not answer it.*<!-- t3 ask issue owner-coder-1 -->$/s);
   assert.match(cancelled, /`issue` was cancelled.*Cancellation recorded.*<!-- t3 review-loop issue cancelled -->$/s);
   assert.doesNotMatch(cancelled, /PRIVATE/);

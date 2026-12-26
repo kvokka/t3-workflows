@@ -4,20 +4,30 @@ import { delimiter, join } from "node:path";
 import { records, signatureBy } from "./runtime.mjs";
 import { plainKey } from "../../workflows/src/engine/keys.mjs";
 
+const { markerLine, withPlace } = await import("../../workflows/src/github/markers.mjs");
 const { digestOf, recordsKey } = await import("../../workflows/src/github/proven.mjs");
+const { commentIn, withRequest } = await import("../../workflows/src/github/said.mjs");
 const { settingsFrom } = await import("../../workflows/src/settings/file.mjs");
 
 const noted = (issue, change) => records.set(recordsKey(issue), { ...records.get(recordsKey(issue)), ...change });
-// The runs on this T3 wrote the comment `url` with the text `body` on `issue`, or made the issue itself under the marker
-// `mark`. Without `url` an older version did.
+// The entry of the store for the comment `url` with the text `body`: what it says, and the request that brought it.
+export const requestOf = (body, url) => [digestOf(markerLine(body) || body), { digest: digestOf(body.trimEnd()), after: commentIn(url) - 1, url }];
+// The runs on this T3 wrote the comment `url` with the text `body` on `issue`, or made the issue itself under the marker `mark`.
 export const vouch = (issue, body, url) => {
-  const { said = [], digests = [] } = records.get(recordsKey(issue)) ?? {};
-  const digest = digestOf(body.trimEnd());
-  noted(issue, url ? { said: [...said, { digest, url }] } : { digests: [...digests, digest] });
+  const { said = [] } = records.get(recordsKey(issue)) ?? {};
+  const number = commentIn(url);
+  if (said.some(({ sent }) => sent.some((request) => commentIn(request.url) === number))) return;
+  noted(issue, { said: withRequest(said, ...requestOf(body, url)) });
 };
 export const vouchIssue = (issue, mark) => noted(issue, { mark });
-// `body` as a run writes it on `issue` when the settings name the key `identity`. Any T3 with that key knows it.
-export const signedBody = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `${issue}\n${body.trimEnd()}`)} -->\n${body}`;
+// A comment of a run without the hidden line that every request has of its own.
+export const plain = (body) => body.replace(/\n<!-- said [^>]+ -->(?=\n)/, "");
+// `body` as a run writes it on `issue` behind the comment number `after` when the settings name the key `identity`. Any T3 with
+// that key knows it.
+export const signedBody = (identity, issue, body, after = 0) => {
+  const text = withPlace(plain(body.trimEnd()), "word", { after, turn: 0 });
+  return `<!-- proof ${signatureBy(identity, `${issue}\n${text}`)} -->\n${text}`;
+};
 // The body of an issue that a run made under its last line, the marker.
 export const signedIssue = (identity, issue, body) => `<!-- proof ${signatureBy(identity, `made ${issue}\n${body.trimEnd().split("\n").at(-1)}`)} -->\n${body}`;
 // The run `run` has the settings `settings`, as it keeps them from its start to its end. It began at `since`.

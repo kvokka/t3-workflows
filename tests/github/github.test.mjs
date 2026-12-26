@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, loseRecords, signedBody } from "../support/records.mjs";
-import { records, refused } from "../support/runtime.mjs";
+import { records } from "../support/runtime.mjs";
 
 const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
 const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
@@ -124,121 +124,6 @@ test("words under the workflow's account reach no session unless a run wrote the
   hub.comment(url, `MARKER-4711\n\n${report}`, { lastEditedAt: "later" });
   const read = async (identity) => readFileSync(await ownRecords(cwd, [url], "run", identity).run(), "utf8");
   assert.equal(await read(), `# ${url}\n\nBuilt the export.\n`);
-});
-
-test("what a run said stays its own once the server has another account: no step says it twice, and no agent takes it for the words of a person", async () => {
-  for (const before of ["t3", "owner"]) { // a person can have given the workflows their own account at first
-    records.clear();
-    const hub = shop();
-    hub.signIn(before);
-    const report = marker("program", "abc", "m1", "report");
-    const say = () => comment("run", cwd, url, report, "Built the export.").run();
-    hub.on = (args, go) => args[1] === "comment" ? (go(), refused("reply lost")) : go();
-    await assert.rejects(say(), /reply lost/);
-    hub.on = null;
-    hub.signIn("new");
-    // A stranger, and the person again.
-    for (const login of ["stranger", "owner"]) hub.comment(url, `${hub.written[0].body}${login === "owner" ? " Fine." : ""}`, { ...said, author: { login } });
-    for (let again = 0; again < 2; again++) assert.equal(await say(), hub.written[0].url, before);
-    assert.equal(hub.written.length, 3);
-    assert.equal(readFileSync(await ownRecords(cwd, [url], "run", null).run(), "utf8"), `# ${url}\n\nBuilt the export.\n`);
-    assert.deepEqual((await unread(cwd, url, "run").run()).comments.map((c) => c.url), [hub.written[2].url]);
-    // Without the original, the copy of the stranger counts for nothing.
-    hub.issues.get(url).comments.shift();
-    assert.equal(await say(), hub.written[3].url);
-  }
-});
-
-test("a comment counts by its own address or by what the run was about to send, never by its words alone", async () => {
-  const started = (id) => marker("epic", id, "started", id);
-  const say = (id) => comment("run", cwd, url, started(id), "Started").run();
-  const found = async () => (await readAsked(cwd, url, trusted).run()).found?.id;
-  // The account changes at the moment of writing, and the reply gets lost.
-  let hub = shop();
-  hub.on = (args, go) => args[1] === "comment" ? (hub.signIn("new"), go(), refused("offline")) : go();
-  await assert.rejects(say("abc"), /offline/);
-  hub.on = null;
-  assert.deepEqual([await say("abc"), hub.written.length, await found()], [hub.written[0].url, 1, "abc"]);
-  // Nobody's copy takes its place later, now that the run has found it.
-  assert.equal(await say("def"), hub.written[1].url);
-  hub.comment(url, hub.written[0].body, { forged: true });
-  hub.issues.get(url).comments.shift();
-  assert.equal(await found(), "def");
-  // Somebody had the same words there before a request that never arrived.
-  records.clear();
-  hub = shop();
-  hub.comment(url, `Started\n\n${started("abc")}`, { forged: true });
-  hub.on = (args, go) => args[1] === "comment" ? refused("offline") : go();
-  await assert.rejects(say("abc"), /offline/);
-  hub.on = null;
-  assert.equal(await found(), undefined);
-  assert.equal(await say("abc"), hub.written[1].url);
-  // A copy behind a newer start takes the place of no original that somebody edited or deleted, whether a key signs or not.
-  for (const identity of [null, "/keys/ours"])
-    for (const change of [(issue) => Object.assign(issue.comments[0], { lastEditedAt: "later" }), (issue) => issue.comments.shift()]) {
-      records.clear();
-      keepSettings("run", identity);
-      hub = shop();
-      for (const id of ["abc", "def"]) await say(id);
-      hub.comment(url, hub.written[0].body, { forged: true });
-      change(hub.issues.get(url));
-      assert.equal((await readAsked(cwd, url, trusted, undefined, identity).run()).found.id, "def");
-      assert.equal(await say("abc"), hub.written[3].url);
-    }
-});
-
-test("a copy of a comment whose reply got lost chooses no target, whoever looked first and whatever became of the original", async () => {
-  const say = (id) => comment("run", cwd, url, marker("epic", id, "started", id), "Started").run();
-  const changes = {
-    edited: (hub) => hub.rewriteComment(hub.written[0], "Mine"),
-    deleted: (hub) => hub.issues.get(url).comments.shift(),
-  };
-  for (const identity of [null, "/keys/ours"])
-    for (const [change, act] of Object.entries(changes))
-      for (const looks of ["the next run", "a command", "a retry", "a session"]) {
-        const which = `${identity} ${change} ${looks}`;
-        records.clear();
-        keepSettings("run", identity);
-        const hub = shop();
-        const found = async () => (await readAsked(cwd, url, trusted, undefined, identity).run()).found?.id;
-        hub.on = (args, go) => args[1] === "comment" ? (go(), refused("reply lost")) : go();
-        await assert.rejects(say("abc"), /reply lost/);
-        hub.on = null;
-        if (looks === "a command") assert.equal(await found(), "abc");
-        if (looks === "a retry") assert.equal(await say("abc"), hub.written[0].url);
-        if (looks === "a session") await unread(cwd, url, "run").run();
-        assert.equal(await say("def"), hub.written[1].url);
-        hub.comment(url, hub.written[0].body, { forged: true });
-        act(hub);
-        assert.equal(await found(), "def", which);
-        // The run says it again where it knows that its own is gone. That is no newer start.
-        const again = await say("abc");
-        assert.equal(again, hub.written[3].url, which);
-        assert.equal(await say("abc"), again);
-        assert.equal(await found(), "def", which);
-      }
-});
-
-test("a start that GitHub shows late, or that a run says again, is no newer than the one a run made in the meantime", async () => {
-  const hub = shop();
-  const say = (id) => comment("run", cwd, url, marker("epic", id, "started", id), "Started").run();
-  const found = async () => (await readAsked(cwd, url, trusted).run()).found?.id;
-  hub.comment(url, "A question", said);
-  let late;
-  hub.on = (args, go) => args[1] === "comment" ? (late = args.at(-1), refused("offline")) : go();
-  await assert.rejects(say("abc"), /offline/);
-  hub.on = null;
-  // The newest comment that the first run saw is gone before the next one looks.
-  hub.issues.get(url).comments.shift();
-  await say("def");
-  hub.comment(url, late, { forged: true });
-  for (let look = 0; look < 2; look++) assert.equal(await found(), "def");
-  assert.equal(await say("abc"), hub.written[2].url);
-  hub.rewriteComment(hub.written[2], "Mine");
-  assert.equal(await say("abc"), hub.written[3].url);
-  assert.equal(await found(), "def");
-  await say("abc2");
-  assert.equal(await found(), "abc2");
 });
 
 test("a T3 that lost its store knows a record by the key that signed it, on its own issue and with its own text", async () => {

@@ -120,8 +120,12 @@ export const fakeGitHub = (url) => {
   let caller = hub.login;
   const mine = ({ author, viewerDidAuthor }) => caller === hub.login ? viewerDidAuthor : author?.login === caller;
   const plain = ({ id, url, title, body, lastEditedAt, state, stateReason, ...own }) => ({ id, url, title, body, viewerDidAuthor: mine(own), lastEditedAt, state, stateReason });
-  const shown = ({ edits, cut, texts, created, ...comment }) =>
-    ({ ...comment, ...history({ ...comment, edits, cut, texts, created }), viewerDidAuthor: mine(comment) });
+  // The first text of a comment stands in the answer only where the query asks for it.
+  let asksFirst = false;
+  const shown = ({ edits, cut, texts, created, ...comment }) => {
+    const { created: first, includesCreatedEdit, ...past } = history({ ...comment, edits, cut, texts, created });
+    return { ...comment, ...past, ...(asksFirst && { created: first, includesCreatedEdit }), viewerDidAuthor: mine(comment) };
+  };
   const commentsFrom = ({ comments }, from) =>
     ({ nodes: comments.slice(from, from + PAGE).map(shown), pageInfo: { hasNextPage: comments.length > from + PAGE, endCursor: String(from + PAGE) } });
   const part = (issue) => ({ ...plain(issue), subIssues: { nodes: parts(issue.url).map(plain) },
@@ -139,6 +143,7 @@ export const fakeGitHub = (url) => {
 
   const graphql = (args) => {
     const query = variable(args, "query");
+    asksFirst = /comments\(first: 100[^{]*\) \{ nodes \{[^]*created: userContentEdits\(last: 1\)/.test(query);
     if (query.includes("trusted-users.toml"))
       return { data: { repository: { object: hub.trusted && { text: `github = ${JSON.stringify(hub.trusted)}`, isTruncated: false } } } };
     if (query.includes("pullRequests(")) {

@@ -11,10 +11,23 @@ export const markerLine = (body) => {
 export const markerLines = (body) => body.split(/\r?\n/).filter(isMarker);
 
 // The signature in front of a record (proof.mjs), an HTML comment like the marker.
-export const PROOF_LINE = /^<!-- proof ([A-Za-z0-9+/=]+) -->\n/;
+export const PROOF_LINE = /^<!-- proof ([A-Za-z0-9+/=]+) -->\r?\n/;
+export const signatureIn = (body) => PROOF_LINE.exec(body)?.[1];
 export const proofsIn = (body) => [...body.matchAll(/^<!-- proof ([A-Za-z0-9+/=]+) -->\r?$/gm)].map(([, signature]) => signature);
+// The line above the marker of a comment has a random word for the request. The numbers give the place of what it says among all
+// that runs said on the issue (said.mjs): the newest comment before it, and its turn behind that one.
+const SAID_LINE = /(?:^|\n)<!-- said [\w-]+ (\d+) (\d+) -->\s*$/;
+const above = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1);
+export const withPlace = (text, word, { after, turn }) => {
+  const at = text.lastIndexOf("\n") + 1;
+  return `${text.slice(0, at)}<!-- said ${word} ${after} ${turn} -->\n${text.slice(at)}`;
+};
+export const placeIn = (body) => {
+  const [line, after, turn] = SAID_LINE.exec(above(body)) ?? [];
+  return line ? { after: Number(after), turn: Number(turn) } : undefined;
+};
 // What a comment of a workflow says to a reader.
-export const unmarked = (body) => body.slice(0, body.trimEnd().lastIndexOf("\n") + 1).replace(PROOF_LINE, "").trim();
+export const unmarked = (body) => above(body).replace(SAID_LINE, "").replace(PROOF_LINE, "").trim();
 
 export const markerParts = (body) => markerLine(body).split(" ").slice(2, -1);
 

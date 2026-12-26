@@ -5,7 +5,7 @@
 // Plain Node: a run applies the rule with T3's store (proof.mjs), and the look before a run with what the command line of
 // T3 lists (src/program/preflight.mjs).
 import { createHash } from "node:crypto";
-import { markerLine, markerLines, PROOF_LINE, proofsIn } from "./markers.mjs";
+import { markerLines, proofsIn } from "./markers.mjs";
 
 // GitHub may give a text back with other line ends than it got.
 const lines = (text) => text.replaceAll("\r\n", "\n");
@@ -21,10 +21,8 @@ export const foreignIssue = (url, name, cwd) => {
   return repository?.toLowerCase() === name.toLowerCase() ? null : `${url} is no issue of ${name}, the origin of ${cwd}`;
 };
 
-// Where the store keeps what runs wrote on `issue`, and for an issue that a run made the marker it was made under (`mark`).
-// `said` has each comment: the digest of its text with its address. Until a run knows that, it has the account that sent it
-// (`by`) in place of the address. `after`: the number of the newest comment there was before it was sent first. `digests`:
-// those of an older version, without any of these.
+// Where the store keeps what runs said on `issue` (`said`, by said.mjs), and for an issue that a run made the marker it was made
+// under (`mark`).
 export const RECORDS = "records/";
 export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
 // Where the issues of the repository that `gh` calls `target` are, and those of the one that has `issue`. An origin can
@@ -52,62 +50,17 @@ export const issuesMade = (records, target, mark) => {
 // marker, since people may edit the rest.
 export const commentClaim = (issue, text) => `${issue}\n${lines(text).trimEnd()}`;
 export const issueClaim = (issue, mark) => `made ${issue}\n${mark}`;
-const signatureIn = (body) => PROOF_LINE.exec(lines(body))?.[1];
 export const proofLine = (signature) => `<!-- proof ${signature} -->`;
 
 // The text an issue or a comment was created with, by the fields `FIRST`; null where GitHub no longer shows it. The history of
 // one that somebody edited ends with that text, whole in `diff`, which is null for an issue created without one. A person can
 // delete an entry of the history.
-const FIRST = "body lastEditedAt includesCreatedEdit created: userContentEdits(last: 1) { nodes { diff deletedAt } }";
+export const FIRST = "body lastEditedAt includesCreatedEdit created: userContentEdits(last: 1) { nodes { diff deletedAt } }";
 export const createdText = ({ body, lastEditedAt, includesCreatedEdit, created }) => {
   if (!lastEditedAt) return body;
-  const first = created.nodes[0];
+  const first = created?.nodes?.[0];
   return includesCreatedEdit && first && !first.deletedAt ? first.diff ?? "" : null;
 };
-
-// The fields of a comment that this rule reads.
-export const COMMENT = `url viewerDidAuthor author { ... on Node { id } } ${FIRST}`;
-// GitHub numbers comments in the order of their creation, and the address of one ends with its number.
-const commentIn = (url) => Number(/-(\d+)$/.exec(url ?? "")?.[1] ?? 0);
-export const newestIn = (comments) => Math.max(0, ...comments.map(({ url }) => commentIn(url)));
-const sentAs = ({ digest, url, by, after }, given, c) => digest === given &&
-  (url ? commentIn(url) === commentIn(c.url) : (by ? by === c.author?.id : c.viewerDidAuthor) && commentIn(c.url) > after);
-// Those of `comments` on `issue`, oldest first, that a run wrote, by the digest of the text it sent. One that somebody edited
-// since is among them, so that no copy takes its place. The store knows the address of the original. Without that, the copy
-// can only follow it. `said` and `digests`: those of the store. `verify`: the check of a signature (keys.mjs), if there is a
-// key.
-export const writtenAmong = async (issue, comments, { said = [], digests = [] } = {}, verify) => {
-  const written = new Map();
-  for (const c of comments) {
-    const text = createdText(c);
-    if (text === null) continue;
-    const digest = digestOf(text.trimEnd());
-    // One that a run said again has an address of its own.
-    if (written.has(digest) && !said.some((one) => one.url && sentAs(one, digest, c))) continue;
-    const signature = signatureIn(text);
-    if (said.some((one) => sentAs(one, digest, c)) || (c.viewerDidAuthor && !said.some((one) => one.digest === digest) && (digests.includes(digest) ||
-        (verify && signature && await verify(commentClaim(issue, lines(text).replace(PROOF_LINE, "")), signature))))) written.set(digest, c);
-  }
-  return written;
-};
-// The comments of `written` that still say what the run sent, in the order in which runs sent them first. GitHub can carry out
-// a request long after it failed. A run says a comment again that somebody deleted, and a copy can be all that is left of
-// one. None of these is newer than what a run said in the meantime. `said` has that order for the comments of this T3. One of
-// another T3 has the place of its number.
-export const inOrder = (written, { said = [] } = {}) => {
-  const placed = [...written].filter(([, c]) => !c.lastEditedAt).map(([digest, c]) => {
-    const sent = said.filter((one) => one.digest === digest);
-    return { c, at: Math.min(commentIn(c.url), ...sent.map(({ url, after }) => after === undefined ? commentIn(url) : after + 0.5)), turn: said.indexOf(sent[0]) };
-  });
-  return placed.sort((a, b) => a.at - b.at || a.turn - b.turn).map(({ c }) => c);
-};
-
-// The bodies of those comments (`own`), and beside them what the account says under a marker, proven or not (`claimed`): for
-// telling a person, never for acting on it.
-export const accountWith = (own, comments) => ({
-  own: own.map((c) => c.body), claimed: comments.filter((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body)).map((c) => c.body),
-});
-export const accountOf = async (issue, comments, stored, verify) => accountWith(inOrder(await writtenAmong(issue, comments, stored, verify), stored), comments);
 
 // The marker a run made `issue` under, "" where none did. The word of the store holds whatever the body says by now. Without
 // it both hidden lines have to be there, wherever people moved them. A body with more of them than a few is no run's.

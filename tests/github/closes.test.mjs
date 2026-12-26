@@ -1,6 +1,7 @@
 // The issues that a run closes, each with a comment. A step can run again at any time, and a person can have opened the issue
 // again since, or edited or deleted the comment.
 import assert from "node:assert/strict";
+import { plain } from "../support/records.mjs";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { records, refused } from "../support/runtime.mjs";
@@ -114,7 +115,7 @@ test("an issue that a person opens again on the advice of a run closes once more
     await adviseReopening(url, end).run();
     hub.reopen(url);
     assert.equal(await finish(), issue.comments.at(-1).url);
-    assert.deepEqual([issue.state, issue.comments.length, issue.comments.at(-1).body], ["CLOSED", changed ? 2 : 1, `Done\n\n${end}`]);
+    assert.deepEqual([issue.state, issue.comments.length, plain(issue.comments.at(-1).body)], ["CLOSED", changed ? 2 : 1, `Done\n\n${end}`]);
     // The advice held for one time.
     hub.reopen(url);
     await finish();
@@ -175,5 +176,5 @@ test("abandoning an epic closes only the open issues the run made for that epic"
   part("closed", task, { state: "CLOSED", stateReason: "COMPLETED" });
   assert.deepEqual(await abandon("run", cwd, url, end, "abc", "Stopped").run(), ["real"]);
   assert.deepEqual([...hub.issues.values()].filter((i) => i.stateReason === "NOT_PLANNED").map((i) => i.url), ["real"]);
-  for (const address of [url, "real"]) assert.match(hub.issues.get(address).comments.at(-1).body, /^Stopped\n\n<!-- t3 epic abc end cancelled -->$/);
+  for (const address of [url, "real"]) assert.match(plain(hub.issues.get(address).comments.at(-1).body), /^Stopped\n\n<!-- t3 epic abc end cancelled -->$/);
 });

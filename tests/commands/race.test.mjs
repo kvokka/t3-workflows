@@ -23,6 +23,7 @@ const latest = `github-commands/${encodeURIComponent(url)}`;
 let body, issue, runs, starts, fail, owner;
 const places = {}; // the issue each comment was written on
 const addresses = new Map(); // of the replies, by their text
+const shown = () => numbered(issue.url, issue.comments.nodes.map((c) => ({ ...c, ...(addresses.has(c.body) && { url: addresses.get(c.body) }) })));
 const replies = [], cancelled = [], wakes = [], shows = [];
 commands.on = (file, args) => {
   if (["gh", "git", "tail", "flock", "timeout"].includes(file)) return;
@@ -47,7 +48,7 @@ commands.gh = (args) => {
   if (line.includes("trusted-users.toml")) return { data: { repository: { object: { text: 'github = ["owner"]', isTruncated: false } } } };
   if (line.includes("node(id:")) return { data: { node: writtenOn(places[id], id, body) } };
   if (args[1] === "graphql") return fail === "read" && line.includes("comments(first:") ? refused("offline")
-    : { data: { resource: { ...issue, comments: { ...issue.comments, nodes: numbered(issue.url, issue.comments.nodes.map((c) => ({ ...c, ...(addresses.has(c.body) && { url: addresses.get(c.body) }) }))) } } } };
+    : { data: { resource: { ...issue, comments: { ...issue.comments, nodes: shown() } } } };
   assert.equal(args[1], "comment");
   if (fail === "reply") return refused("reply lost");
   replies.push(args.at(-1));
@@ -87,7 +88,7 @@ const webhook = (id, text) => {
   return (between) => {
     body = text;
     places[id] ??= issue.url;
-    for (const c of issue.comments.nodes) if (c.viewerDidAuthor && !c.lastEditedAt) vouch(issue.url, c.body);
+    for (const c of shown()) if (c.viewerDidAuthor && !c.lastEditedAt) vouch(issue.url, c.body, c.url);
     if (issue.viewerDidAuthor) vouchIssue(issue.url, markerLine(issue.body));
     T3.step = fakeStep((name, options, effect) => step(name, options,
       fail === name && name !== "reply" ? Effect.fail(new Error("offline")) :

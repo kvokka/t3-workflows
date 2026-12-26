@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import {
   at, did, link, loseStore, made, on, removeFiles, replies, root, run, save, scene, signedMade, stage, startedWith, URL,
 } from "../support/commands.mjs";
+import { plain } from "../support/records.mjs";
 import { commands, fakeStep, records } from "../support/runtime.mjs";
 
 after(removeFiles);
@@ -39,7 +40,7 @@ test("a program saves its input once, with nothing of the run itself or in plain
   scene(issueOf(), [], sealed);
   const [body, ...more] = await begin(`${id}ee`, {});
   assert.deepEqual(more, []);
-  assert.match(body, /<!-- input \S+ -->\n\n<!-- t3 program a1b2c3d4 input a1b2c3d4ee -->$/);
+  assert.match(plain(body), /<!-- input \S+ -->\n\n<!-- t3 program a1b2c3d4 input a1b2c3d4ee -->$/);
   assert.doesNotMatch(body, /private|token|thread|worktrees|autoMerge/);
   assert.deepEqual(records.get(`inputs/program/${id}/${id}ee ${URL}`), owner);
   stage.issue.comments.nodes.push(made(body));
@@ -178,7 +179,7 @@ test("a sealed input too large by its UTF-8 bytes, its JSON escaping or the over
     assert.equal(told.length, 3);
     assert.doesNotMatch(told.join(""), /private|я|<!-- input /);
     commands.sealed = 44_900;
-    assert.match((await seal("private")).body, /<!-- input .* -->\n\n<!-- t3 epic e1 input e1 -->$/);
+    assert.match(plain((await seal("private")).body), /<!-- input .* -->\n\n<!-- t3 epic e1 input e1 -->$/);
   } finally {
     commands.sealed = undefined;
   }

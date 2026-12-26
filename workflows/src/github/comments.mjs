@@ -3,8 +3,9 @@ import { inputFile } from "../engine/scratch.mjs";
 import { identityOf } from "../settings/run.mjs";
 import { gh, ghResult, json, marked, ownUrl, signedIn } from "./gh.mjs";
 import { markerLine, unmarked } from "./markers.mjs";
-import { accountIn, noteSaid, proven, vouchedFor } from "./proof.mjs";
-import { COMMENT, digestOf, newestIn } from "./proven.mjs";
+import { accountIn, answered, proven, vouchedFor } from "./proof.mjs";
+import { digestOf } from "./proven.mjs";
+import { COMMENT, newestIn } from "./said.mjs";
 import { HISTORY, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -14,7 +15,7 @@ const own = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, O
 // `known`: the first page of the comments, where the caller has it already.
 export const ownComments = (cwd, issue, identity, known) => Effect.map(
   known && !known.pageInfo.hasNextPage ? proven(issue, known.nodes, identity) : own(cwd, issue, identity), (comments) => comments.map((c) => c.body));
-// Those, and what else the workflows' account says on `issue` (`accountWith` in proven.mjs).
+// Those, and what else the workflows' account says on `issue` (`accountWith` in said.mjs).
 export const accountComments = (cwd, issue, identity) => Effect.flatMap(issueComments(cwd, issue, OWN), (r) => accountIn(issue, r.comments.nodes, identity));
 // What the workflows wrote on `issues`, as a file for a session of the run `runId`. The session gets this file because
 // it must not read the issues: anyone can write there.
@@ -164,8 +165,8 @@ export const comment = (run, cwd, issue, mark, body) =>
     const at = yield* signedIn(cwd);
     const { url, ...sent } = yield* saidOn(run, at, issue, mark);
     if (url) return url;
-    const text = yield* vouchedFor(run, issue, marked(body, mark), sent);
+    const text = yield* vouchedFor(run, issue, mark, marked(body, mark), sent);
     const made = yield* gh(at, "issue", "comment", issue, "--body", text);
-    yield* noteSaid(issue, text, made);
+    yield* answered(issue, text, made);
     return made;
   });

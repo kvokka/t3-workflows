@@ -127,7 +127,7 @@ export const on = async (body, { truth = {}, result, planning = {}, step: played
   const tagged = stage.runs.flatMap(({ tags }) => tags).filter((tag) => tag.startsWith("program-")).map((tag) => [tag.slice("program-".length), { url: URL }]);
   for (const [id, home] of Object.entries({ ...Object.fromEntries(tagged), ...stage.homes })) if (home) records.set(`program/${id}/issue`, home);
   if (!stage.lost) {
-    for (const c of stage.issue?.comments.nodes ?? []) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body);
+    for (const c of numbered(URL, stage.issue?.comments.nodes ?? [])) if (c.viewerDidAuthor && !c.lastEditedAt && !c.forged) vouch(URL, c.body, c.url);
     const { madeAs, viewerDidAuthor, body } = stage.issue ?? {};
     const mark = madeAs ?? (viewerDidAuthor && markerLine(body));
     if (mark) vouchIssue(URL, mark);
@@ -158,13 +158,13 @@ export const save = async (workflow, id, input, run = id) => {
   assert.doesNotMatch(body, /private|token|thread|worktrees|autoMerge/);
   return made(body);
 };
-// A comment of an earlier run, signed with the key the settings name in a scene with `identity`.
-export const signedMade = async (body) => made(await signedBody("~/.ssh/id_ed25519", URL, body));
+// A comment of an earlier run behind `after` others, signed with the key the settings name in a scene with `identity`.
+export const signedMade = async (body, after = stage.issue.comments.nodes.length) => made(await signedBody("~/.ssh/id_ed25519", URL, body, after));
 // A new T3, which knows the settings file and nothing of the runs before. What those wrote carries their signature.
 export const loseStore = async () => {
   if (stage.identity && stage.issue.viewerDidAuthor && markerLine(stage.issue.body)) stage.issue.body = await signedIssue("~/.ssh/id_ed25519", URL, stage.issue.body);
-  for (const c of stage.issue.comments.nodes)
-    if (stage.identity && c.viewerDidAuthor && !c.body.startsWith("<!-- proof ")) Object.assign(c, await signedMade(c.body));
+  for (const [i, c] of stage.issue.comments.nodes.entries())
+    if (stage.identity && c.viewerDidAuthor && !c.body.startsWith("<!-- proof ")) Object.assign(c, await signedMade(c.body, i));
   records.clear();
   stage.lost = true;
 };

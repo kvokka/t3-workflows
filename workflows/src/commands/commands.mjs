@@ -7,6 +7,7 @@ import { epicIssue, epicMark, markerParts } from "../github/markers.mjs";
 import { readRequest, untrusted } from "../github/issues.mjs";
 import { madeAs, proven } from "../github/proof.mjs";
 import { digestOf } from "../github/proven.mjs";
+import { commentIn } from "../github/said.mjs";
 import { sealedInput } from "../github/saved-input.mjs";
 import { trustedIn } from "../github/trust.mjs";
 import { epicsIn } from "../program/told.mjs";
@@ -82,44 +83,37 @@ const startOf = (body) => {
   return workflow === PROGRAM && started && /^[\w-]+$/.test(started) ? { workflow, id, started } : null;
 };
 
-// `mark`: the marker a run made the issue under, if one did. `own`: those of the comments that a run wrote, in the order they
-// were sent. The newest start is the last one there, wherever GitHub shows it.
-const foundIn = ({ comments }, mark, own, trusted, stop) => Effect.gen(function* () {
+// `mark`: the marker a run made the issue under, if one did. `own`: the comments that runs wrote (`proven`), in the order in which
+// runs said them first. An attempt has the place of its first word there, and the last attempt is the newest, wherever GitHub
+// shows its comments. `stop`: the comment of a waiting stop, for which a start behind it counts only on proof.
+const foundIn = ({ comments: { nodes } }, mark, own, trusted, stop) => Effect.gen(function* () {
   const made = madeFor(mark);
-  const starts = new Set(), commands = new Map();
-  const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
-  let found = made;
-  let newest = -1;
-  let late = false;
-  for (const c of comments.nodes) {
-    if (stop && c.id === stop.node) {
-      boundary.marked = found?.started ?? found?.id;
-      late = true;
-      continue;
-    }
-    if (stop && !late && c.id && !c.lastEditedAt && trusted(c.author?.login))
-      commands.set(`github/${c.id}`, commandOf(c.body).command);
-    const place = own.indexOf(c);
-    if (place < 0) continue;
-    const start = startOf(c.body);
+  const attempts = new Map();
+  for (const { body, first } of own) {
+    const start = startOf(body);
     if (!start || (made && (made.workflow !== start.workflow || made.id !== start.id))) continue;
     const id = start.started ?? start.id;
-    // A delayed second marker for the same attempt does not move it ahead of the next one.
-    if (starts.has(id)) continue;
-    starts.add(id);
-    if (late) {
+    const known = attempts.get(id);
+    attempts.set(id, { start, ...known, first: Math.min(first, known?.first ?? first) });
+  }
+  const boundary = stop && { at: Date.parse(stop.at), rejected: new Set() };
+  const at = stop ? nodes.findIndex((c) => c.id === stop.node) : -1;
+  const before = at < 0 ? nodes : nodes.slice(0, at);
+  let found = made;
+  if (at >= 0) boundary.marked = made?.id;
+  for (const [id, { start, first }] of attempts) {
+    if (at >= 0 && first > commentIn(nodes[at].url)) {
       // A queued stop can precede the start reply on GitHub. A later marker
       // needs T3's earlier timestamp and a start by a command on this issue.
       const run = yield* findRun({ workflow: start.workflow, keyPrefix: "github/" }, (r) => r.id === id);
+      const by = run && before.find((c) => c.id && plainKey(run.key) === `github/${c.id}`);
       if (!run || !(Date.parse(run.startedAt) < boundary.at) || !(yield* starterOf(run)) ||
-          ![start.workflow, "resume"].includes(commands.get(plainKey(run.key)))) {
+          !by || by.lastEditedAt || !trusted(by.author?.login) || ![start.workflow, "resume"].includes(commandOf(by.body).command)) {
         // A lookup by program tag may see this same restart again.
         boundary.rejected.add(id);
         continue;
       }
-    }
-    if (place < newest) continue;
-    newest = place;
+    } else if (at >= 0) boundary.marked = id;
     found = { ...start, part: !!made?.part };
   }
   return { found, boundary };

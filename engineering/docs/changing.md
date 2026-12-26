@@ -89,6 +89,8 @@ A step can run twice when T3 stops between the effect and the record of its resu
   its settings. Never keep the key per issue, since two runs on one issue can have different settings.
 - A marker counts after its [proof](architecture.md#proof-of-authorship) by `proven`, `madeAs`, or `madeAmong` in
   `src/github/proof.mjs`, whatever account wrote it.
+- Give each thing that a run says a marker of its own. `proven` returns one comment for each marker, in the order in which runs
+  said them first. Take the last one for the newest, and never the order of GitHub.
 
 ## Results and inputs
 

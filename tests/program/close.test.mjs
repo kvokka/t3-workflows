@@ -1,6 +1,7 @@
 // The worker is lost after it published the accepted commit and before the milestone's issue is closed. The run that
 // goes on closes that milestone from its saved record first, and only then plans or delivers.
 import assert from "node:assert/strict";
+import { plain } from "../support/records.mjs";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -123,7 +124,7 @@ test("a settled milestone that was reopened is planned again, and what the run e
   T3.step = fakeStep((name, options, body) => name === "resume-ended"
     ? Effect.succeed({ outcome: "done", value: ["epic old: it cannot go on"] }) : step(name, options, body));
   await assert.rejects(resume(made, "replan", replan), /Milestone 1 is still open/);
-  assert.match(hub.issues.get(issue).comments.at(-2).body, /^## The program goes on at milestone 1\n\nThe run replan ended what could not go on:\n\n- epic old: it cannot go on\n\n<!-- t3 program aaaa m1\.2 resumed -->/);
+  assert.match(plain(hub.issues.get(issue).comments.at(-2).body), /^## The program goes on at milestone 1\n\nThe run replan ended what could not go on:\n\n- epic old: it cannot go on\n\n<!-- t3 program aaaa m1\.2 resumed -->/);
   assert.match(milestone.comments.at(-1).body, /^## Milestone 1 is planned again[^]*The run replan of the program ended:\n\n- epic old: it cannot go on[^]*<!-- t3 program aaaa m1\.2 again -->/);
   assert.equal(made.closes, 1);
   // The preview of its draft still works, and claims to close nothing.
@@ -174,5 +175,5 @@ test("a milestone merged with a part left out names that part on the issue of th
   await assert.rejects(partial.run(program.body({ ...input, program: "aaaa" }, { id: "partial" })), /interrupted/);
   const next = [...hub.issues.values()].find((i) => i.title === "Milestone 2: Cart");
   assert.match(next.body, new RegExp(`The milestone before it, ${ticket}, was built in part and left out: the cart\n`));
-  assert.equal(milestone.comments.at(-1).body, `🧩 The milestone after this one: ${next.url}\n\n<!-- t3 program aaaa m2 after -->`);
+  assert.equal(plain(milestone.comments.at(-1).body), `🧩 The milestone after this one: ${next.url}\n\n<!-- t3 program aaaa m2 after -->`);
 });
