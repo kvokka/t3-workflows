@@ -7,7 +7,6 @@ import { commit, project, report, rowsOf, session, stage, write } from "../suppo
 import { provenTo } from "../support/repos.mjs";
 import { fakeAgent, git, records, replay } from "../support/runtime.mjs";
 
-const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { planOf } = await import("../../workflows/src/epic/plan.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { readPrompts } = await import("../../workflows/src/sessions/prompts.mjs");
@@ -51,7 +50,6 @@ const shared = async (items, ...runs) => {
 // The planning of a milestone by a loop or by an epic, and that of an epic, in the only repository: the hints the
 // architect was given, and what the planning gave back.
 const planners = () => {
-  endExecution(run.id); // each planning is a run of its own
   const plan = { title: "Build", criteria: ["Orders listed"], shared: "", seams: [], repos: [{ repo: "platform", task, done: "Orders listed" }] };
   const results = {
     "scout-platform": { involved: true, digest: "orders" }, "plan-1": plan,
@@ -170,7 +168,7 @@ test("a corrected result counts for the hints its thread was shown, and evidence
     ? { choice: "stop" } : { choice: "again", reason: proof[3] } });
   for (const evidence of proof.slice(1)) {
     records.clear();
-    const id = `repair-${evidence.split(" ").at(-1)}`;
+    const id = "repair";
     await runOf(id).learn("previous", offers).run();
     const notes = () => [...records.values()].find((row) => row.notes).notes;
     const hidden = notes().find((h) => h.symptom === "Currency mismatch").id;

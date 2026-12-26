@@ -61,12 +61,13 @@ const pushed = (cwd, branch) => {
 //   `reopen(url)` opens a closed one again, and `remove(url)` deletes it. Its number stays taken.
 // - `pulls`: the pull requests, as GitHub's GraphQL shows them. `rewrite` takes one of them too. `statuses`: the
 //   repository's `{ id, name }`. `discussions`: their numbers.
+// - `login`: the account of the workflows. A person who gives them their own has it as `owner`.
 // - `trusted`: the names in engineering/trusted-users.toml on the default branch, null where the file is missing.
 // - `calls`: every call, its arguments joined by a space.
 // - `on(args, go, options)`: set by a scenario to play a call itself. `go()` does what GitHub would and gives its
 //   answer, so `go(); return refused("reply lost")` loses a reply and `return refused("offline")` the call.
 export const fakeGitHub = (url) => {
-  const hub = { url, issues: new Map(), pulls: [], discussions: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
+  const hub = { url, login: "t3", issues: new Map(), pulls: [], discussions: [], statuses: [], trusted: ["owner"], calls: [], written: [], on: null };
   const removed = new Set();
   const at = (address) => hub.issues.get(address) ?? (removed.has(address) ? assert.fail(`GitHub has no issue at ${address}`) : hub.issue(address));
   // GitHub gives no number twice, whatever it was for.
@@ -130,7 +131,7 @@ export const fakeGitHub = (url) => {
       if (!place) return { data: { resource: null } };
       const texts = textsOf(place);
       texts.userContentEdits.nodes = texts.userContentEdits.nodes.slice(0, 100);
-      return { data: { resource: texts } };
+      return { data: { viewer: { login: hub.login }, resource: texts } };
     }
     // Which kind of thing has each number, and the discussions, the newest first and at most 100 to a page.
     if (/\bn\d+: resource\(/.test(query)) return { data: Object.fromEntries(Array.from(query.matchAll(/(n\d+): resource\(url: "([^"]+)"\)/g), ([, name, address]) => {
@@ -189,7 +190,7 @@ export const fakeGitHub = (url) => {
     if (op === "comment") return hub.comment(address, flag(args, "--body")).url;
     if (op === "close") return Object.assign(issue, { state: "CLOSED", stateReason: flag(args, "--reason") === "completed" ? "COMPLETED" : "NOT_PLANNED" }).url;
     assert.equal(op, "edit", `unexpected gh issue ${op}`);
-    edit(issue, "t3", { title: flag(rest, "--title"), body: bodyIn(rest) });
+    edit(issue, hub.login, { title: flag(rest, "--title"), body: bodyIn(rest) });
     if (rest.includes("--type")) issue.type = flag(rest, "--type");
     if (rest.includes("--add-blocked-by")) issue.blockedBy = [...(issue.blockedBy ?? []), ...flag(rest, "--add-blocked-by").split(",")];
     return address;
@@ -205,7 +206,7 @@ export const fakeGitHub = (url) => {
     if (op === "view") return pull(address);
     if (op === "ready") return Object.assign(pull(address), { isDraft: rest.includes("--undo") }).url;
     assert.equal(op, "edit", `unexpected gh pr ${op}`);
-    edit(pull(address), "t3", { title: flag(rest, "--title"), body: bodyIn(rest) });
+    edit(pull(address), hub.login, { title: flag(rest, "--title"), body: bodyIn(rest) });
     return address;
   };
   const play = (args, { cwd }) => {

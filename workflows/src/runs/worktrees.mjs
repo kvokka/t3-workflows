@@ -8,7 +8,7 @@ import { t3Path } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
-import { git, gitRegistering, hasBranch, newerPath, tree } from "../git/tree.mjs";
+import { git, gitRegistering, hasBranch, newerPath, stillAt, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
 import { canonical, claim, madeFor, MARK, markOf, onBranch, privateDir, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 import { acceptanceOf } from "./runs.mjs";
@@ -88,7 +88,7 @@ const setUp = (repo, path, branch, base, owner, fresh) => Effect.gen(function* (
     yield* keep(found);
   }
   for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
-    const ran = yield* runScript(script.command, path, { trace, expect: yield* onBranch(place, base) });
+    const ran = yield* runScript(script.command, path, { trace, check: stillAt(path, yield* onBranch(place, base)) });
     yield* keep(yield* tree(path));
     if (ran.code !== 0) return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
   }

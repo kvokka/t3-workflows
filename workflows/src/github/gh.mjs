@@ -46,7 +46,7 @@ export const fit = (text, chars, bytes = ARGUMENT) => {
   while ((buffer[end] & 0xc0) === 0x80) end--;
   return buffer.toString("utf8", 0, end);
 };
-export const fits = (body) => body.length <= BODY_MOST;
+export const fits = (body) => [...body].length <= BODY_MOST;
 // Gives an issue or a pull request (`kind`) the text `body`. One of a person can be longer than an argument.
 export const giveBody = (cwd, kind, url, body) => Buffer.byteLength(body) <= ARGUMENT ? gh(cwd, kind, "edit", url, "--body", body)
   : Effect.flatMap(tryPromise(() => mkdtemp(join(tmpdir(), "t3-text-"))), (folder) => Effect.ensuring(Effect.gen(function* () {

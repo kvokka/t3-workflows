@@ -84,6 +84,10 @@ for (const kind of Object.keys(kinds)) {
   test(`${kind}: what a person writes into a new one stays also after a lost reply to its creation`, async () => {
     const { hub, put, cut, foot, creates, made } = started(kind);
     await cut(creates, "reply");
+    // They leave the text at first, and the step runs in between.
+    hub.rewrite(made().url, undefined, "My own title");
+    await put();
+    assert.deepEqual([made().title, made().body], ["My own title", `Build it${foot}`]);
     touch(hub, made());
     for (let again = 0; again < 2; again++) assert.equal(await put(), made().url);
     assert.deepEqual([made().title, made().body], ["My title", `My edit\nBuild it${foot}`]);
@@ -161,6 +165,7 @@ const atEdit = (hub, act, lost) => {
   };
 };
 // A pull request that is ready and closes the issue `url`, `back()` to draft, and `again()` the same final words for it.
+const closed = `Closes ${url}.`, held = `Part of ${url}.<!-- closes -->`;
 const finished = async () => {
   const { hub, made } = started("pull");
   const again = () => pullRequest(cwd, "epic/abc", made().headRefOid, { title: "Work", body: () => `Build it\n\nCloses ${url}.` }).run();
@@ -178,7 +183,7 @@ test("a pull request that goes back to draft closes no issue and keeps the words
       atEdit(hub, (at) => hub.rewrite(at, text, "My title"), lost);
       if (lost) await assert.rejects(back(), /reply lost/);
       for (let more = 0; more < 2; more++) await back();
-      assert.ok(made().isDraft && made().title === "My title" && made().body === text.replace("Closes", "Part of"), `${lost}, ${text.slice(0, 30)}`);
+      assert.ok(made().isDraft && made().title === "My title" && made().body === text.replace(closed, held), `${lost}, ${text.slice(0, 30)}`);
       for (let more = 0; more < 2; more++) await again();
       assert.ok(made().body === text && made().title === "My title", `${lost}, ${text.slice(0, 30)}`);
     }
@@ -288,6 +293,15 @@ for (const [kind, open] of Object.entries(issues)) {
     for (let again = 0; again < 2; again++) await assert.rejects(open(), /has no room for what the run has to add, and has your text as you wrote it/);
     const last = () => [...hub.issues.values()].at(-1);
     assert.ok(last().body === "漢".repeat(MOST));
+    // They shorten it at the moment they get it back.
+    hub = begin();
+    let edits = 0;
+    hub.on = (args, go) => {
+      if (args[1] === "edit") hub.rewrite(args[2], ["a".repeat(MOST), "Short"][edits++]);
+      return go();
+    };
+    await open();
+    assert.equal(last().body, `Short${lines}`);
     // The run stopped after its edit, whose text is back once the person has thought again.
     hub = begin();
     atEdit(hub, () => {}, true);
@@ -309,6 +323,106 @@ for (const [kind, open] of Object.entries(issues)) {
     assert.ok(edited(hub) < 10);
   });
 }
+
+test("a run changes back only what it changed, and a person who comes back to an earlier text has it, whatever the run once made of that", async () => {
+  // Their own sentences look like those of the run.
+  const own = `Only the API. Part of ${url}. The web client follows.\n\n${closed}`;
+  let scene = await finished();
+  scene.hub.rewrite(scene.made().url, own);
+  await scene.back();
+  assert.equal(scene.made().body, own.replace(closed, held));
+  await scene.again();
+  assert.equal(scene.made().body, own);
+  // They take out what they had written, and the text is one that a run could have made.
+  scene.hub.rewrite(scene.made().url, `${held.replace("<!-- closes -->", "")} The docs are still missing.`);
+  scene.hub.rewrite(scene.made().url, `Part of ${url}.`);
+  await scene.back();
+  assert.equal(scene.made().body, `Part of ${url}.`);
+  // They open the way for the issue to stay open after the run had closed it, and the store failed right then.
+  scene = await finished();
+  await scene.back();
+  const { delete: remove } = records;
+  records.delete = (key) => { if (key.startsWith("edits/")) throw new Error("store unavailable"); return remove.call(records, key); };
+  await assert.rejects(scene.again(), /store unavailable/).finally(() => { delete records.delete; });
+  scene.hub.rewrite(scene.made().url, `Build it\n\nPart of ${url}.`);
+  await scene.again();
+  assert.equal(scene.made().body, `Build it\n\nPart of ${url}.`);
+  // The same line twice, once before the edit of the run and once before the step repeats.
+  scene = await finished();
+  const { body } = scene.made();
+  for (const text of [`A note.\n${body}`, body]) scene.hub.rewrite(scene.made().url, text);
+  atEdit(scene.hub, () => {}, true);
+  await assert.rejects(scene.back(), /reply lost/);
+  for (const text of [`Another note.\n${body.replace(closed, held)}`, body.replace(closed, held)]) scene.hub.rewrite(scene.made().url, text);
+  await scene.back();
+  assert.equal(scene.made().body, body.replace(closed, held));
+});
+
+test("a run knows its own edit after a stop by what it was about to send, also where people had or have the same text, and where they share its account", async () => {
+  for (const login of ["t3", "owner"]) {
+    const begin = async () => {
+      const scene = await finished();
+      scene.hub.login = login;
+      return { ...scene, body: scene.made().body, changed: scene.made().body.replace(closed, held) };
+    };
+    // The text was there before, and the run wrote over newer words.
+    let { hub, made, back, body, changed } = await begin();
+    for (const text of [changed, body]) hub.rewrite(made().url, text);
+    atEdit(hub, (at) => hub.rewrite(at, "In blue, please."), true);
+    await assert.rejects(back(), /reply lost/);
+    await back();
+    assert.equal(made().body, "In blue, please.", login);
+    // A person comes to the same text after the edit.
+    ({ hub, made, back, changed } = await begin());
+    atEdit(hub, () => {}, true);
+    await assert.rejects(back(), /reply lost/);
+    for (const text of ["In blue, please.", changed]) hub.rewrite(made().url, text);
+    await back();
+    assert.equal(made().body, changed, login);
+  }
+  // The edit never arrived. Only the account tells that somebody else wrote its text.
+  const { hub, made, back } = await finished();
+  const text = made().body.replace(closed, held);
+  hub.on = (args, go) => args[1] === "edit" ? refused("offline") : go();
+  await assert.rejects(back(), /offline/);
+  hub.on = null;
+  for (const one of ["In blue, please.", text]) hub.rewrite(made().url, one);
+  await back();
+  assert.equal(made().body, text);
+});
+
+test("new words go out again after a lost request, though a person has come back to the part that these words share with the old ones", async () => {
+  for (const [kind, back, words] of [
+    ["task", [undefined, "Work"], { body: "Build another one" }], ["pull", [undefined, "Work"], { body: "Build another one" }],
+    ["task", ["Mine", undefined], { title: "Other work" }], ["pull", ["Mine", undefined], { title: "Other work" }],
+  ]) {
+    const { hub, put, cut, edits, made } = started(kind);
+    await put();
+    const { body } = made();
+    const text = back[0];
+    hub.rewrite(made().url, text ?? body, text ? undefined : "My title");
+    if (!text) hub.rewrite(made().url, body, "Work");
+    else hub.rewrite(made().url, body);
+    const seen = [made().title, made().body];
+    await cut(edits, "request", words);
+    // The person does it all once more.
+    hub.rewrite(made().url, text ?? body, text ? undefined : "My title");
+    hub.rewrite(made().url, seen[1], seen[0]);
+    await put(words);
+    assert.deepEqual([made().title, made().body.startsWith(words.body ?? "Build it")], [words.title ?? "Work", true], `${kind}, ${JSON.stringify(words)}`);
+  }
+});
+
+test("a plan that comes back to its first words has them, also where the creation of the issue is not over", async () => {
+  const hub = shop();
+  const open = (text) => subIssue("run", cwd, url, task, "Work", text).run();
+  hub.on = (args, go) => args[1] === "edit" ? refused("offline") : go();
+  await assert.rejects(open("One"), /offline/);
+  atEdit(hub, () => {}, true);
+  await assert.rejects(open("Two"), /reply lost/);
+  for (let again = 0; again < 2; again++) await open("One");
+  assert.equal([...hub.issues.values()].at(-1).body, `One${lines}`);
+});
 
 test("a person who writes at the moment of one edit after the other has their last words there", async () => {
   // Texts that the change of the run leaves as they are, all but the signature, or not at all.

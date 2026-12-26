@@ -8,7 +8,6 @@ import { fakeGitHub } from "../support/github.mjs";
 import { sandbox } from "../support/repos.mjs";
 import { commands, fakeAgent, fakeStep, records, refused, replay, threadShow } from "../support/runtime.mjs";
 
-const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const { architect } = await import("../../workflows/src/program/architect.mjs");
 const { reporting } = await import("../../workflows/src/program/github.mjs");
 const { acknowledge, fresh, unread } = await import("../../workflows/src/github/comments.mjs");
@@ -56,7 +55,6 @@ let hub, receipts, batches, briefs;
 const say = (body, fields) => hub.comment(issue, body, { viewerDidAuthor: false, author: { login: "owner" }, createdAt: "today", ...fields });
 const talk = (said) => {
   records.clear();
-  endExecution("planning"); // a run of its own
   hub = fakeGitHub(url);
   [receipts, batches, briefs] = [[], [], new Map()];
   T3.step = checking(plain);

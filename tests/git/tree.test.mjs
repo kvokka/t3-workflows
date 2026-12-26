@@ -15,6 +15,7 @@ test("each change of the uncommitted paths gives another state, whatever their n
   const head = git(path, "rev-parse", "HEAD");
   const at = (name) => join(path, name);
   assert.deepEqual(await tree(path).run(), { head, branch: "main", dirty: 0 });
+  const latin = Buffer.concat([Buffer.from(`${path}/caf`), Buffer.from([0xe9])]);
   const seen = new Set();
   for (const [change, dirty] of [
     [() => writeFileSync(at("a.txt"), "x"), 1],
@@ -32,6 +33,9 @@ test("each change of the uncommitted paths gives another state, whatever their n
     [() => chmodSync(at("with space.txt"), 0o755), 4],
     [() => renameSync(at("with space.txt"), at("moved")), 5],
     [() => { rmSync(at("folder"), { recursive: true }); writeFileSync(at("folder"), "x"); }, 7], // a file where the folder was
+    [() => writeFileSync(latin, "x"), 8], // a name that is no text
+    [() => writeFileSync(latin, "y"), 8],
+    [() => chmodSync(at("moved"), 0), 8], // nobody can read it any more, such as a file of another user
   ]) {
     change();
     const state = await tree(path).run();

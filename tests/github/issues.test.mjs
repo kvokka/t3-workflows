@@ -150,6 +150,24 @@ test("a task whose issue somebody deleted or moved to another repository gets a 
   }
 });
 
+test("a copy never takes the place of an issue that the run had made and could not finish", async () => {
+  for (const identity of [null, "/keys/ours"])
+    for (const open of [() => subIssue("run", cwd, url, task, "Work", "Build it").run(), () => ownIssue("run", cwd, task, "Work", "Build it").run()]) {
+      records.clear();
+      const hub = shop();
+      keepSettings("run", identity);
+      hub.on = (args, go) => args[1] === "edit" ? refused("offline") : go();
+      await assert.rejects(open(), /offline/);
+      hub.on = null;
+      const { url: made, body } = [...hub.issues.values()].at(-1);
+      const copy = hub.issue(`${hub.url}/issues/3`, { title: "Work", body, viewerDidAuthor: true, forged: true });
+      hub.remove(made);
+      const before = structuredClone(copy);
+      await assert.rejects(open(), /cannot tell whether a run made \S+\/issues\/3 .* GitHub shows nothing at the earlier number 2, where/);
+      assert.deepEqual(copy, before);
+    }
+});
+
 test("a run takes no task from a pull request, which GitHub also gives by the address of an issue", async () => {
   const hub = shop();
   hub.on = (args, go) => args.includes(`url=${url}`) ? { data: { resource: { ...hub.issues.get(url), url: `${hub.url}/pull/1` } } } : go();

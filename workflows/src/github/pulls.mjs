@@ -4,7 +4,7 @@ import { bullets } from "../engine/text.mjs";
 import { git } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { BODY_LIMIT, fit, gh, json } from "./gh.mjs";
-import { amend, noteOpen, noteText, openIn, sending, textAt } from "./texts.mjs";
+import { amend, noteText, sending, textAt } from "./texts.mjs";
 
 const S = Schema;
 
@@ -58,8 +58,11 @@ const mismatch = (url, branch, head) => Effect.fail(new Error(`${url} must be op
 // Create as draft. The ready step reads GitHub again after the last edit, including on replay. The title and the text go out
 // once, and people may edit them from then on. A lost reply hides the address, so the store knows the place by its branch.
 const placeOf = (target, branch) => `${target.url}/tree/${branch}`;
+// What closes an issue with the merge, and what a run makes of that for the time of a draft. GitHub doesn't show the comment,
+// which tells it from the words of a person.
 const closes = (issue) => `Closes ${issue}.`;
-const leavesOpen = (issue) => `Part of ${issue}.`;
+const heldOpen = (issue) => `Part of ${issue}.<!-- closes -->`;
+const HELD_OPEN = /Part of (\S+)\.<!-- closes -->/g;
 export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
   Effect.gen(function* () {
     const pages = yield* queryPulls(cwd, LIST, `branch=${branch}`, "--paginate", "--slurp");
@@ -84,9 +87,8 @@ export const pullRequest = (cwd, branch, head, { title, body, draft }) =>
         yield* gh(cwd, "pr", "edit", open.url, ...text);
       }
     } else {
-      // The same words as before the way back to draft: the merge closes the issue again, and people keep what they wrote.
-      const issue = yield* openIn(place);
-      if (issue) yield* amend(cwd, "pr", open.url, (body) => body.replaceAll(leavesOpen(issue), closes(issue)));
+      // The same words as before a way back to draft: the merge closes the issue again, and people keep what they wrote.
+      yield* amend(cwd, "pr", open.url, (body) => body.replaceAll(HELD_OPEN, "Closes $1."));
     }
     yield* noteText(place, open.url, words);
     return open.url;
@@ -129,7 +131,7 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
     for (const pull of pulls) yield* read(pull);
     for (const [i, pull] of pulls.entries()) {
       const { path, url } = pull;
-      let open = yield* read(pull);
+      const open = yield* read(pull);
       if (open.isDraft !== draft && (!draft || tracked[i].changed)) {
         // The reply can get lost. The way back has to know of the change all the same.
         if (!draft) {
@@ -141,12 +143,9 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
           tracked[i].changed = false;
           yield* entry.set(tracked);
         }
-        if (draft && open.body.includes(closing)) open = yield* read(pull);
       }
-      if (!draft) continue;
-      if (open.body.includes(closing)) yield* noteOpen(placeOf(open.target, branch), backToDraft);
       // Also without that line, which an attempt before this one can have changed.
-      yield* amend(path, "pr", url, (text) => text.replaceAll(closing, leavesOpen(backToDraft)));
+      if (draft) yield* amend(path, "pr", url, (text) => text.replaceAll(closing, heldOpen(backToDraft)));
     }
     for (const pull of pulls) {
       const after = yield* read(pull);

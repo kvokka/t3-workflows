@@ -192,6 +192,7 @@ test("where Git does not show whether a checkout moved after its session, the ru
     ["packed", undefined, ({ project }) => git(project, "gc", "--quiet")],
     ["packed-before", ({ project }) => { foreign({ project }); git(project, "gc", "--quiet"); }, () => {}],
     ["cut-in-a-rebase", (scene) => { work(scene); rebase(scene); }, () => {}],
+    ["nothing-without-a-log", ({ project }) => { git(project, "config", "core.logAllRefUpdates", "false"); rmSync(join(project, ".git/logs"), { recursive: true }); }, ({ project }) => git(project, "gc", "--quiet")],
     ["file-named-HEAD", (scene) => { writeFileSync(join(scene.project, "HEAD"), "x"); git(scene.project, "add", "HEAD"); work(scene); }, ({ project }) => git(project, "gc", "--quiet")],
     ["reftable", undefined, ({ project }) => git(project, "branch", "mine")],
   ]) {
@@ -208,8 +209,19 @@ test("where Git does not show whether a checkout moved after its session, the ru
   assert.equal((await again(true)).head, left);
 });
 
-test("a change inside a submodule is a change of the checkout, for the end of a session and for the state it left", async (t) => {
+test("a change inside another repository is a change of the checkout, for the end of a session and for the state it left", async (t) => {
   t.after(() => { commands.on = null; delete commands.threads.writer; });
+  // One that nobody added, which Git lists as a folder.
+  const nested = paused("nested");
+  const { again } = await stopped(nested, { commit: ({ project }) => {
+    git(project, "init", "-q", "inner");
+    writeFileSync(join(project, "inner/deep"), "of the session");
+  } });
+  writeFileSync(join(nested.project, "inner/deep"), "mine");
+  await assert.rejects(again(true), /inner\/ in \S+ is newer/);
+  const before = await tree(nested.project).run();
+  writeFileSync(join(nested.project, "inner/deep"), "again");
+  assert.notDeepEqual(await tree(nested.project).run(), before);
   for (const change of [(part) => writeFileSync(join(part, "deep"), "mine"), (part) => git(part, "commit", "--allow-empty", "-qm", "docs: mine")]) {
     const scene = paused(`outer-${++parts}`);
     git(scene.project, "-c", "protocol.file.allow=always", "submodule", "add", "-q", repo(`part-${parts}`, { files: { deep: "x" } }), "part");
@@ -224,13 +236,28 @@ test("a change inside a submodule is a change of the checkout, for the end of a 
   }
 });
 
+test("T3 holds a run that another step has paused, so a session can end long before the run hears of it", async (t) => {
+  t.after(() => { delete commands.threads.writer; });
+  const { history, pass, project } = paused("held");
+  let left;
+  T3.agent = history.agent(async () => {
+    left = work({ project });
+    over();
+    await setTimeout(20);
+    git(project, "commit", "--allow-empty", "-qm", "docs: mine");
+    return { outcome: "done", value: "done", thread: { threadId: "writer" } };
+  });
+  await assert.rejects(pass(), new RegExp(`HEAD in \\S+ stood at ${left ?? "\\w+"} then, and at \\w+ since`));
+});
+
 test("a session ends with its own work, also when T3 gives its thread a later time for a new title or a pin", async (t) => {
   t.after(() => { commands.on = null; delete commands.threads.writer; });
   const scene = paused("pinned");
   const { again, left } = await stopped(scene, { at: "t3" });
   git(scene.project, "commit", "--allow-empty", "-qm", "docs: mine");
   scene.history.ended.set("coder-1", commands.threads.writer.updatedAt);
-  commands.threads.writer.updatedAt = new Date().toISOString();
+  await setTimeout(20);
+  commands.threads.writer.updatedAt = new Date(Date.now() - 5001).toISOString(); // T3 did that right before the commit
   await assert.rejects(again(true), new RegExp(`HEAD in \\S+ stood at ${left} then`));
 });
 

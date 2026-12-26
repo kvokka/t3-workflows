@@ -5,9 +5,10 @@ import { lstat, mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { isDeepStrictEqual } from "node:util";
 import { exec } from "../engine/exec.mjs";
 import { tryPromise } from "../engine/step.mjs";
-import { changedIn, git as read, stateOf, TREE_STATUS } from "./read.mjs";
+import { changedIn, stateOf, statusIn, textOf, TREE_STATUS } from "./read.mjs";
 import { commonOf, registering } from "./registry.mjs";
 
 const S = Schema;
@@ -29,27 +30,37 @@ export const hasBranch = (cwd, branch) =>
 // `work` tells one state of the uncommitted paths from another, and a clean tree has none: for each path what Git says of it
 // with the content of its file, as a short digest. Commits of other paths and the times of the files change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
+// A path in the status has a byte in each character (`statusIn`), and so has the place of its file in this module.
+const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
 // A file can stand where a folder above the path was.
 const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
 const contentOf = async (path) => {
   const file = await statsOf(path);
   if (!file) return "gone";
   if (file.isSymbolicLink()) return `link ${await readlink(path)}`;
-  // Git says of a submodule that it changed, and nothing of what.
-  if (file.isDirectory() && await statsOf(join(path, ".git"))) return JSON.stringify(await treeIn(path));
+  // Git says of a submodule that it changed, and nothing of what. Of another repository in the checkout it says still less.
+  if (file.isDirectory() && await statsOf(placeOf(path, ".git"))) return JSON.stringify(await treeIn(path.toString()));
   if (!file.isFile()) return "no file";
   const content = createHash("sha256");
-  await pipeline(createReadStream(path), content);
-  return `${file.mode & 0o111 ? "executable" : "file"} ${content.digest("hex")}`;
+  const read = await pipeline(createReadStream(path), content).then(() => true, (cause) => { if (!["EACCES", "EPERM"].includes(cause.code)) throw cause; });
+  // Such as one of another user, which a container left.
+  return `${file.mode & 0o111 ? "executable" : "file"} ${read ? content.digest("hex") : `unreadable ${file.size} ${file.mtimeMs}`}`;
 };
 const treeOf = async (cwd, status) => {
-  const state = stateOf(status, cwd);
+  const { head, branch, dirty } = stateOf(status, cwd);
+  const state = { head, branch: textOf(branch), dirty };
   const work = [];
-  for (const { row, path } of changedIn(status)) work.push(createHash("sha256").update(`${row}\0${await contentOf(join(cwd, path))}`).digest("hex").slice(0, 16));
-  return state.dirty ? { ...state, work: work.sort() } : state;
+  for (const { row, path } of changedIn(status)) work.push(createHash("sha256").update(`${row}\0${await contentOf(placeOf(cwd, path))}`).digest("hex").slice(0, 16));
+  return dirty ? { ...state, work: work.sort() } : state;
 };
-const treeIn = async (cwd) => treeOf(cwd, await read(cwd, TREE_STATUS));
-export const tree = (cwd) => Effect.flatMap(git(cwd, ...TREE_STATUS), (status) => tryPromise(() => treeOf(cwd, status)));
+const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
+const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, "latin1"), (r) =>
+  r.code === 0 ? Effect.succeed(r.stdout) : Effect.fail(new Error(`git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`)));
+export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
+// For the `check` of a script that had to wait: whether the checkout is still as the run saw it.
+export const stillAt = (cwd, seen) => async () => {
+  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw new Error(`${cwd} changed while a script waited for its turn. Move your work away, then resume the run`);
+};
 
 // Whether somebody touched one of these files after `time`, in milliseconds.
 const newer = (files, time) => files.some((file) => file?.ctimeMs > time);
@@ -58,7 +69,7 @@ const newer = (files, time) => files.some((file) => file?.ctimeMs > time);
 const wayTo = async (cwd, path) => {
   const way = [await statsOf(cwd)];
   for (const [i] of path.split("/").entries()) {
-    const file = await statsOf(join(cwd, ...path.split("/").slice(0, i + 1)));
+    const file = await statsOf(placeOf(cwd, path.split("/").slice(0, i + 1).join("/")));
     if (file) way.push(file);
     if (!file?.isDirectory()) break;
   }
@@ -69,21 +80,21 @@ const wayTo = async (cwd, path) => {
 // and a deleted path has none. So each folder above it counts too. That can blame a path for the file beside it, and the
 // caller has to leave the last word to a person.
 export const newerPath = (cwd, time) => Effect.gen(function* () {
-  const rows = changedIn(yield* git(cwd, ...TREE_STATUS));
+  const rows = changedIn(yield* status(cwd));
   if (!rows.length) return null;
   const index = resolve(cwd, yield* git(cwd, "rev-parse", "--git-path", "index"));
-  return yield* tryPromise(async () => {
+  const found = yield* tryPromise(async () => {
     // `git rm --cached` changes a path and none of its files.
     const staged = rows.find(({ row }) => /^(?:[12] [^.]|u)/.test(row));
     if (staged && newer([await statsOf(index)], time)) return staged.path;
     for (const { row, path } of rows) {
-      // The files of a submodule have a repository of their own, and a name that is no text leads to no file.
-      if (/^[12u] \S+ S/.test(row) || path.includes("\uFFFD")) return path;
+      // Nothing here shows a change in another repository: a submodule, or one that Git lists as a folder.
+      if (/^[12u] \S+ S/.test(row) || path.endsWith("/")) return path;
       const [root, ...way] = await wayTo(cwd, path);
       if (newer(way.length ? way : [root], time)) return path;
     }
-    return null;
   });
+  return found === undefined ? null : textOf(found);
 });
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
 // it. A commit tells nothing of this, since a branch can move to an old one and a commit can name any date. A move of HEAD

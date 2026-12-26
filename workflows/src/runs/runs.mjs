@@ -231,7 +231,7 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
 const accepted = (id) => `accepted/${id}/`;
 export const acceptanceOf = (id, worktree, state) => Effect.gen(function* () {
   const key = accepted(id) + createHash("sha256").update(JSON.stringify([worktree, state])).digest("hex").slice(0, 16);
-  return { yes: Option.isSome(yield* T3.store.entry(key, S.Boolean).get), command: `t3 workflow store set '${key}' true` };
+  return { yes: Option.isSome(yield* T3.store.entry(key, S.Unknown).get), command: `t3 workflow store set '${key}' true` };
 });
 
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the
@@ -242,7 +242,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const [prefix, schema] of [[scripts(id), Logs], [accepted(id), S.Boolean], [background(id), S.Boolean]])
+  for (const [prefix, schema] of [[scripts(id), Logs], [accepted(id), S.Unknown], [background(id), S.Boolean]])
     for (const { key } of yield* T3.store.entries(prefix, schema)) yield* T3.store.entry(key, schema).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);

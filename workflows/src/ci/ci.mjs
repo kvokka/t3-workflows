@@ -6,7 +6,7 @@ import { exec, runScript } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { commitOf, STATUS } from "../git/read.mjs";
-import { tree, Tree } from "../git/tree.mjs";
+import { stillAt, tree, Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
 import { afterScript, onBranch } from "../runs/ownership.mjs";
@@ -35,10 +35,10 @@ const folderOf = (logs, name) => Effect.promise(async () => {
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. The limit
 // stops it with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, cwd, expect, seconds, prints) =>
+const logged = (command, log, cwd, start, seconds, prints) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, expect, prints });
+    const { code, timedOut } = yield* runScript(command, cwd, { seconds, log, check: stillAt(cwd, start), prints });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });

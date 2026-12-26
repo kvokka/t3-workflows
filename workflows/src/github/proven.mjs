@@ -152,7 +152,7 @@ export const othersBefore = function* (issues, begun, first) {
 // The issue of a creation without a reply, once `issues` are all of the repository and none is proven: `{ issue }`, or nothing
 // where no run made it. `begun`: what the store has of that creation. `first`: the first text of each issue of `editedSince`
 // by its address, "" for one that a run made under another marker. `others`: the numbers of what is no issue
-// (`othersBefore`), and those of the issues that this one replaces (`numbersOf`).
+// (`othersBefore`).
 //
 // Nobody knows the word before the issue is there, so the oldest issue created with it is the run's, whatever people made of
 // its text since. A copy follows it, and can be all that is left once somebody deleted the issue. So GitHub has to show

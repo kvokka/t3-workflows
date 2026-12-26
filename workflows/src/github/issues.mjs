@@ -5,8 +5,8 @@ import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
 import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
-import { beginningLine, createdText, CREATION, digestOf, newestOf, withoutBeginning } from "./proven.mjs";
-import { amend, noteText, sending, textAt } from "./texts.mjs";
+import { beginningLine, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
+import { amend, noteFirst, noteText, sending, textAt } from "./texts.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
 const S = Schema;
@@ -88,7 +88,8 @@ const issueUnder = (run, cwd, mark, title, body) =>
     const { issue, after } = yield* surely(cwd, mark, yield* identityOf(run));
     const words = digestOf(`${title}\n${body}`);
     if (issue) return { ...issue, fresh: (yield* begunIssue(target, mark))?.words === words };
-    const { word } = yield* beginIssue(target, mark, after, words);
+    // Nobody misses the number of an issue that this one replaces.
+    const { word } = yield* beginIssue(target, mark, Math.max(after, ...numbersOf(yield* madeUnder(target, mark))), words);
     return { url: yield* gh(cwd, "issue", "create", "--title", title, "--body", marked(body, `${beginningLine(word)}\n${mark}`)), fresh: true };
   });
 // The issue `held` gets the title and the text of `words`. The store has them before the edit is over, since nothing else
@@ -191,7 +192,7 @@ export const subIssue = (run, cwd, parent, mark, title, body) =>
       if (!target.id || data?.addSubIssue?.issue?.id !== target.id)
         return yield* Effect.fail(new Error(`GitHub did not confirm attaching ${url} to ${parent}`));
     }
-    if (held.fresh) yield* noteText(url, url, words);
+    if (held.fresh) yield* noteFirst(url, url, words);
     const at = yield* textAt(cwd, url, url, words);
     if (at === "due") yield* written(run, cwd, held, mark, words);
     // An edit that brought words of the run has ended the creation as well.

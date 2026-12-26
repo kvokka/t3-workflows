@@ -30,7 +30,6 @@ T3.step = fakeStep((name, opts, body) => {
 });
 T3.subject = () => Effect.void;
 T3.stop = (reason) => Effect.fail(new Error(reason));
-const { endExecution } = await import("../../workflows/src/engine/executions.mjs");
 const loop = (await import("../../workflows/review-loop.mjs")).default;
 const { gapsOf } = await import("../../workflows/src/epic/text.mjs");
 const { board, declare } = await import("../../workflows/src/loop/board.mjs");
@@ -43,7 +42,6 @@ beforeEach(() => {
   keepSettings("parent");
 });
 const run = (id, input, move = false) => {
-  endExecution(id); // each call is a run of its own
   briefs = {};
   models = {};
   T3.agent = fakeAgent((name, { brief, model, returns }) => {

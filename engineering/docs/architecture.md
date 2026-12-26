@@ -131,13 +131,14 @@ can lie between a look at the worktree and the next step. `engine/executions.mjs
 With another name and a session that T3 hasn't started yet, `attempt` looks again.
 
 CI and the checks of a coder look in the step that runs them, and each check has a step. A script can wait for the lock of the
-checkout or for a place in CI. Its shell compares the checkout with what the step saw once more, right before the script.
+checkout or for a place in CI. After that wait, the run compares the checkout with what the step saw (`stillAt` in
+`git/tree.mjs`) and then lets the shell go on. A shell that waits without its server ends at its turn.
 
 The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The
 steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
 run until a person has moved the work away.
 
-A step that looked right after a session or a script needs no more than this. After a stop between the two, the run finds out
+A look within five seconds after a session, or in the step of a script, needs no more than this. Later, the run finds out
 [who changed the checkout](#who-changed-a-checkout).
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
@@ -152,12 +153,12 @@ issue for the program, the run stops without the tag.
 
 ### Who changed a checkout
 
-A run can stop right after a session or a script, before it has recorded what that left. Days later a person can have
-changed something there. The run then needs to know when each of them ended:
+A run can stop right after a session or a script, before it has recorded what that left. T3 also holds a run that a failed
+step has paused while another session of it still works. Days later a person can have changed something there. The run then needs to know when each of them ended:
 
 | Work | Its end |
 | --- | --- |
-| Session | The end of its step in T3's journal, and five seconds more. If a look found its thread still at work, `busyAfter` notes that. The last word of the thread counts then, since T3 moves it on when background work ends. A pin or a new title moves it on too |
+| Session | The last word of its thread, and five seconds more. T3 moves it on when background work ends, and also for a pin or a new title. For this reason, an earlier end of its step in T3's journal counts instead, unless a look had found the thread still at work (`busyAfter`) |
 | Script | The time of the file `<trace>.ended`, which the shell makes right after the script. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
 | Setup of a new worktree | The end of its last script. The files `t3-setup` with the state after it and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
 
@@ -215,14 +216,14 @@ After one more reopening, a repeated close leaves the issue open. `adviseReopeni
 open it again. The next close then counts as the first one.
 
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
-people. It adds the hidden lines to a new issue and changes the closing line of a pull request. After its edit it reads the
-history again and puts back the words that came between. The history also shows them after a stop. A text counts as the run's
-once for each change that it can have made. If the lines don't fit, or if another program answers each edit, the words of
-people stay without the change. After the creation of an issue, the run writes there again when it
+people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line
+that closes an issue. The new line has a hidden comment, so nobody can take it for the words of a person. The store gets each
+edit before it goes out. By this record the run finds its own edits in the history, also after a stop. It then puts back the words that came
+between. Without room for the change, or beside a program that edits each time as well, the words of people stay as they wrote them. After the creation of an issue, the run writes there again when it
 has new words. A hidden line that somebody took out stays out, since the store knows the address.
 
 After somebody deletes an issue or moves it to another repository, the GraphQL API of GitHub doesn't find its old address.
-A task then gets a new issue. The store keeps the address of each issue of a task, and such a number doesn't count as missing. Before a run opens another one, it asks
+A task then gets a new issue. The store keeps the address of each issue of a task. The search for a pending one begins behind their numbers. Before a run opens another one, it asks
 GitHub for each of them, and so does `check-project`. By the address of an issue, GitHub also gives a pull request, which `resource`
 refuses.
 
@@ -290,7 +291,8 @@ workflows never delete a value marked *stays*.
 | `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
-| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds the number of texts and renames from before it. A pull request that went back to draft adds the issue it no longer closes | Stays |
+| `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each, and the number of texts before it | Until the text has what the run needs |
+| `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds what it changes, and the number of texts and renames from before it | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |
 | `notifications/<thread>/<run>/<step>` | `engine` | Reports and questions for the owner | Stays |

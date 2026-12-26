@@ -5,7 +5,7 @@ import { identityOf } from "../settings/run.mjs";
 import { sign, verifier } from "./keys.mjs";
 import { proofsIn } from "./markers.mjs";
 import {
-  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issuesMade, markOf, numbersOf, othersBefore, pendingIssue,
+  accountOf, beginningAt, beginningOf, claiming, commentClaim, digestOf, editedSince, issueClaim, issuesMade, markOf, othersBefore, pendingIssue,
   proofLine, provenAmong, RECORDS, recordsKey, signatureOf,
 } from "./proven.mjs";
 
@@ -70,5 +70,5 @@ export const begunAmong = (issues, target, mark, identity, { read, ask }) => Eff
   const asking = othersBefore(issues, begun, first);
   let next = asking.next();
   while (!next.done) next = asking.next(yield* ask(next.value));
-  return pendingIssue(issues, mark, begun, first, [...next.value, ...numbersOf(yield* madeUnder(target, mark))]);
+  return pendingIssue(issues, mark, begun, first, next.value);
 });

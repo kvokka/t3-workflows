@@ -109,7 +109,7 @@ const gitHub = (branch, origins) => {
     if (op === "api graphql") return graphql(args, repo, target);
     if (op === "pr view") return hub.pulls[args[2].split("/").at(-3)];
     if (op === "issue comment") return hub.fail === op ? refused("final comment unavailable") : (hub.reports.push(args.at(-1)), "comment");
-    if (op === "pr edit" && hub.fail === "rollback" && args.at(-1).endsWith(`Part of ${issue}.`)) return refused("rollback interrupted");
+    if (op === "pr edit" && hub.fail === "rollback" && args.at(-1).endsWith(`Part of ${issue}.<!-- closes -->`)) return refused("rollback interrupted");
     if (repo === "api" && op === hub.fail) return refused("unavailable");
     const value = (name) => args[args.indexOf(name) + 1];
     if (op === "pr create") {
@@ -329,7 +329,7 @@ test("program: a single pull request that is ready and closes the shared issue g
   hub.wrote = () => {};
   const { pending } = await land(3);
   assert.equal(pending.comments[0].id, "late");
-  assert.ok(hub.pulls.shop.isDraft && hub.pulls.shop.body.endsWith(`Part of ${issue}.`));
+  assert.ok(hub.pulls.shop.isDraft && hub.pulls.shop.body.endsWith(`Part of ${issue}.<!-- closes -->`));
   assert.deepEqual(hub.pulls.shop.body.match(/^Closes .*$/gm), ["Closes https://github.com/o/shop/issues/2"]);
   // The owner edits the comment while its receipt is written.
   const revised = await land(4, [{ ...hub.comments[0] }], hub.comments);

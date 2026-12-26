@@ -25,6 +25,8 @@ export const git = async (cwd, args, absent, under = []) => {
     throw new Error(`git ${args[0]} in ${cwd}: ${said || cause.message}`, { cause });
   }
 };
+// The status of `TREE_STATUS`, with each byte as a character: a file name can be no text.
+export const statusIn = async (cwd) => (await run("git", TREE_STATUS, { cwd, encoding: "latin1", timeout: 60_000, maxBuffer: 64 << 20 })).stdout;
 const line = async (...args) => (await git(...args))?.trim() ?? null;
 
 // For a catch: a file that may be absent reads as undefined.
@@ -50,6 +52,7 @@ export const changedIn = (stdout) => {
   }
   return paths;
 };
+export const textOf = (bytes) => Buffer.from(bytes, "latin1").toString();
 export const stateOf = (stdout, cwd) => {
   const [head, branch] = ["# branch.oid ", "# branch.head "].map((name) => stdout.split("\0").find((row) => row.startsWith(name))?.slice(name.length));
   if (!head || !branch) throw new Error(`Cannot read Git status in ${cwd}`);

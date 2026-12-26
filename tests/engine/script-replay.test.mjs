@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, afterEach, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -124,6 +124,25 @@ test("while the old CI still runs, one other checkout starts at once and a third
     rmSync(busy, { force: true });
     assert.equal((await peer).code, 0);
   }
+});
+
+test("a script that still waits for its turn when its worker is killed never begins, and the next one takes its place", async () => {
+  const cwd = project("waiting");
+  const other = spawn("flock", [cwd, "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] });
+  await once(other.stdout, "data");
+  const wrapper = spawn(process.execPath, ["--input-type=module", "-e", `
+    import "${new URL("../support/runtime.mjs", import.meta.url)}";
+    import { runScript } from "${new URL("../../workflows/src/engine/exec.mjs", import.meta.url)}";
+    await runScript('echo start >> "$HOME/order"', process.cwd(), { check: async () => {} }).run();
+  `], { cwd, stdio: "inherit" });
+  const waiting = () => readdirSync("/proc").some((pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(cwd) && Number(pid) !== other.pid; } catch { return false; } });
+  for (let i = 0; i < 500 && !waiting(); i++) await delay(10);
+  assert.ok(waiting());
+  wrapper.kill("SIGKILL");
+  await once(wrapper, "exit");
+  other.stdin.end();
+  const { code } = await runScript(retry, cwd, { check: async () => {} }).run();
+  assert.deepEqual([code, readFileSync(order, "utf8")], [0, "retry\n"]);
 });
 
 test("a git command whose hook writes waits for the orphan too", async () => {
