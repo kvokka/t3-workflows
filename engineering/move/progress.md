@@ -10,16 +10,22 @@ The [latest review](reviews/9.md) left three findings open. Each one holds, so t
 
 | Finding | What holds now |
 | --- | --- |
-| 47 | Before a stash, a run looks at what stands in the place of each tracked file. It waits for a person where Git would delete something or couldn't restore it, and names the path |
-| 48 | The commands of a stand come from the commit of the milestone. The working file has to match it before and after the read. The end-to-end tests run by the commit that their repair left |
-| 49 | A loop puts the state of its checkout into the store right before each session and script, and again after it. The next loop reads this record and no result that T3 has cut |
+| 47 | Before a stash, a switch, a merge, and the removal of a worktree, a run looks at what Git would delete or couldn't restore. It waits for a person with the path and an advice |
+| 48 | The commands of a stand, the CI command, and the budgets come from the commit that the run knows. The end-to-end tests run by the commit that their repair left |
+| 49 | The store has the last word on the work of a branch in a checkout. Each session and script writes it, and whoever goes on compares with it. T3 can't cut it |
 
-The search for the same mistakes elsewhere found one more. A real merge of Git writes over ignored files despite
-`--no-overwrite-ignore`, so the merge of a new plan looks first too.
+Independent reviews of these fixes looked for the same mistakes elsewhere. Each round found more, and the next commit took it in:
+
+| Commit | What the reviews before it had found |
+| --- | --- |
+| `5ef0405` | A switch emptied the folder of a submodule, a stash changed the ends of lines, and a run could keep an edit that a person took back |
+| `715cd0c` | An epic, a program, and `/t3 resume` missed what a session had left. A stash lost links, submodules, and edits behind `--assume-unchanged` |
+| `67e1dc3` | A later loop of the owner wrote over the state of an epic. An old stash hid a new loss. A nested repository could go with a worktree |
+| `435ff32` | The check before the removal of a worktree came before the wait for a lock. A deleted file counted as present, and an epic refused the repair that it had asked for |
 
 ### Next
 
-1. Take in the independent reviews of the three fixes.
+1. Take in the last two reviews, of `435ff32`.
 2. Repeat the live scenarios at the last commit that changes `workflows/`, and write the [evidence](evidence.md).
 3. Measure the check, stop the servers, and hand over to the reviewer.
 
@@ -42,16 +48,13 @@ The search for the same mistakes elsewhere found one more. A real merge of Git w
    itself at the start of a session there. After an update, start one session on that instance first.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. On a runner of GitHub, `mise run check` took 170 to 288 of its 300 seconds in this cycle, and 204 with the last change of the
-    tests. The runners differ in speed, so a slow one can still exceed the limit. On this machine it depends on what else runs
-    there. When other programs kept all nine processors busy, the last cycle's code ran out of time. The new code passed. Beyond
-    that it can run out of time too. See the [measurements](../docs/tests.md#limits-of-a-scenario).
+10. In this cycle the owner gave `mise run check` 600 seconds. A runner of GitHub took 163 to 270 of them. On this machine it depends on what
+    else runs there, and one test still has 20 seconds. See the [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
     and restored them. The scenarios now refuse to run outside their own home.
-12. On 2026-12-26 a program named Entire put its own hooks into `~/.config/git/hooks` of this machine, at 09:01 and again at
-    19:33 local time. Each commit fails there since then, because `prek` gets the wrong name of the hook. This turn commits through a copy of
-    the same hooks with the right name, so each commit had its checks. `entire disable --uninstall` removes them. Its hook for a push would
-    also send the logs of sessions once somebody sets Entire up in a repository. Nothing of that reached this one.
+12. On 2026-12-26 a program named Entire put its own hooks into `~/.config/git/hooks` of this machine for some hours, and each commit failed
+    there. The hooks have gone since, and the commits of this cycle went through those of the owner. Entire's hook for a push would send the logs
+    of sessions once somebody sets it up in a repository. Nothing of that reached this one.
 13. An RSA key can serve as `commands.identity` with at most 8,192 bits, since `age` refuses a longer one. The workflows refuse
     a signature with more than 3,000 characters, which no such key gives.
 14. The fresh start of cycle 8 had left its T3 server at work on this machine. This turn stopped it. A test once
