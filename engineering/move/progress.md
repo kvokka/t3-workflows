@@ -2,38 +2,31 @@
 
 A session with a compacted context goes on from here. This page gives the newest state alone.
 
-## Cycle 8, implementer turn
+## Cycle 9, implementer turn
 
-The [latest review](reviews/7.md) left five findings open. Each one holds, so the review file has no objection.
+The [latest review](reviews/8.md) left three findings open. Each one holds, so the review file has no objection.
 
 ### Done
 
 | Finding | What holds now |
 | --- | --- |
-| 36 | The five seconds follow the end of the session, which T3's journal has beside the last word of the thread. A pin or a new title has no effect on it |
-| 37 | The store has the account of each edit. A look and the write after it go out with one token, so no change of account can come between |
-| 39 | Each script of a setup begins from the state that the run compared, also after its wait for the lock. The shell with the locks notes the end of a script, whatever ended it. Where that shell went down too, a person decides |
-| 42 | The value `true` in the store says that a checkout belongs to a run. No other value does |
-| 43 | A run makes at most six edits in one attempt. It then stops with an error and keeps what the next attempt needs to put the last words back |
+| 44 | A request for a comment has a random word and its place in the text. The store keeps the address from the first look that finds the comment. A command goes by the order in which runs said something first, so no copy and no late comment makes an older start the newest one |
+| 45 | `gh` gets the tokens of GitHub alone, and none shows in its results and errors. No text that a program prints for people has a credential of the server |
+| 46 | The last CI has the id of its run, and its error says that a change has to go. A question about a change by somebody else pauses the run, whichever step finds it |
 
-Independent reviews of these changes found the same mistakes elsewhere:
+Independent reviews in three rounds found the same mistakes elsewhere:
 
-- The last CI of an epic and of a program looked at the checkout twice, and the scripts of a stand didn't look after their
-  wait.
-- A failed session that T3 couldn't show, and a cancelled loop, handed their checkout on without a check.
-- A comment counted by its text and by any account of the server. It now counts by its address.
-- Settings of Git hid changes from the run.
+- A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
+- A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.
+- The text of a comment, the order on GitHub, and the store each gave another order once replies got lost.
+- Other programs, the parser of JSON, and a build with a dead worker could show a credential.
 
-Each of these has a fix with a test. The [decisions](../docs/decisions.md) have the limits that no run can lift.
-
-The [evidence](evidence.md) comes from the commit `dab084d`, the last one that changes the workflows.
-
-Codex refused a brief for such a review as a security risk, because it spoke of an attack on the code. The same brief went
-through once it asked for a review of recovery.
+Each of these has a fix with a test. The [decisions](../docs/decisions.md) have the limits that no run can lift. The records
+of comments in the store have a new form. No release had the old one, so nothing reads it.
 
 ### Next
 
-The reviewer turn of cycle 8.
+The live runs on the last commit that changes the workflows, the [evidence](evidence.md) of them, and the hand-over.
 
 ### To tell the owner
 

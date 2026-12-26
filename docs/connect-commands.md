@@ -75,7 +75,7 @@ and adds an encrypted copy of the input to one of them.
 
 1. Install [`age`](https://github.com/FiloSottile/age) on the machine of the server. This guide used version 1.3.2.
 2. Create an SSH key without a passphrase in the [directory of your settings](settings.md). `age` accepts the types
-   `ed25519` and `rsa`.
+   `ed25519` and `rsa`, the latter with at most 8,192 bits.
 
    ```sh
    mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/t3-workflows"

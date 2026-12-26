@@ -13,7 +13,7 @@ import { accountWith, earliest, lookAt, placeFor, withRequest } from "./said.mjs
 
 const S = Schema;
 
-const Request = S.Struct({ digest: S.String, after: S.Number, by: S.optional(S.String), url: S.optional(S.String), seen: S.optional(S.Literals(["text", "doubt"])) });
+const Request = S.Struct({ digest: S.String, after: S.Number, by: S.optional(S.String), url: S.optional(S.String), seen: S.optional(S.Literals(["text", "doubt", "other"])) });
 const Said = S.Struct({ of: S.String, after: S.Number, turn: S.Number, sent: S.Array(Request) });
 const Written = S.Struct({ said: S.optional(S.Array(Said)), mark: S.optional(S.String) });
 const entry = (issue) => T3.store.entry(recordsKey(issue), Written);

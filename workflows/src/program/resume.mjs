@@ -14,7 +14,7 @@ import { sourcesOf } from "./places.mjs";
 import { syncProgram, verifyHeads } from "./publish.mjs";
 import { stopStands } from "./stack.mjs";
 import { successors, untagged } from "./stop.mjs";
-import { epicsIn, historyOf, milestonesOf, recordsIn } from "./told.mjs";
+import { epicsOn, historyOf, milestonesOf, recordsIn } from "./told.mjs";
 
 const S = Schema;
 
@@ -161,7 +161,7 @@ const positionOf = (id, branch, project, issue, ended, projects, bodies, { self,
       return mark?.n === n && /^(?:again|closed|(?:rework|builds|stand|e2e|qa|down)-[\w-]+)$/.test(mark.action) ? [mark.attempt] : [];
     });
     const attempt = Math.max(1, ...known.map((r) => attemptOf(r.key).attempt), ...tried);
-    const told = epicsIn(said).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
+    const told = (yield* epicsOn(ticket, said)).map((epic) => ({ id: epic, workflow: EPIC, key: `${id}/m${n}` }));
     // GitHub can recover remote tips without granting permission to shelve an unowned checkout.
     const loops = Array.from({ length: attempt }, (_, k) => ({ id: "", workflow: LOOP, key: `${id}/m${n}${k ? `.${k + 1}` : ""}`, inferred: true })).reverse();
     const builds = [...known, ...told.filter((r) => !known.some((k) => k.id === r.id)), ...loops.filter((r) => !known.some((k) => k.key === r.key))];

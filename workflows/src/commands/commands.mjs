@@ -10,7 +10,7 @@ import { digestOf } from "../github/proven.mjs";
 import { byPlace, commentIn } from "../github/said.mjs";
 import { sealedInput } from "../github/saved-input.mjs";
 import { trustedIn } from "../github/trust.mjs";
-import { epicsIn } from "../program/told.mjs";
+import { epicsOn } from "../program/told.mjs";
 import { EPIC, findRun, LOOP, PROGRAM, readResult, starterOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -142,5 +142,5 @@ export const readAsked = (cwd, url, trusted, stop, identity) =>
       return end?.outcome && found?.workflow === EPIC && end.id === found.id ? [end.outcome] : [];
     }));
     const outcome = outcomes.size > 1 ? "conflict" : [...outcomes][0] ?? null;
-    return { boundary, saved: found ? sealedInput(ours, found) : null, found, epics: epicsIn(ours), outcome };
+    return { boundary, saved: found ? sealedInput(ours, found) : null, found, epics: yield* epicsOn(url, ours), outcome };
   });

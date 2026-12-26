@@ -3,16 +3,27 @@ import { createHash } from "node:crypto";
 import { tryPromise } from "../engine/step.mjs";
 import { validPublished } from "../evidence/comparison.mjs";
 import { ownComments, ownRecords } from "../github/comments.mjs";
+import { marker } from "../github/gh.mjs";
 import { partsOf } from "../github/issues.mjs";
 import { epicIssue, epicMark, markerLine, milestoneMark, unmarked } from "../github/markers.mjs";
-import { madeAs } from "../github/proof.mjs";
+import { madeAs, placeOf } from "../github/proof.mjs";
+import { byPlace } from "../github/said.mjs";
 import { seal, unseal } from "../github/keys.mjs";
 import { MEMBER, PLATFORM } from "../project/platform.mjs";
 import { Deferred } from "./keys.mjs";
 import { verifyHeads } from "./publish.mjs";
 
-// The ids of the epics that say something in `bodies` (comments, oldest first), the newest first.
-export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => epicMark(body)?.id ?? []))].reverse();
+// The ids of the epics that say something in `bodies`.
+export const epicsIn = (bodies) => [...new Set(bodies.flatMap((body) => epicMark(body)?.id ?? []))];
+// Those of the epics in `bodies`, the comments of runs on `issue`, the newest first. An epic has the place of its first word there,
+// also where that comment is gone.
+const wordsOf = (id) => [["started", id], ["input", id], ["plan"], ...["passed", "failed", "stopped", "cancelled"].map((outcome) => ["end", outcome])]
+  .map((words) => marker("epic", id, ...words));
+export const epicsOn = (issue, bodies) => Effect.gen(function* () {
+  const epics = [];
+  for (const id of epicsIn(bodies)) epics.push({ id, ...(yield* placeOf(issue, wordsOf(id))) });
+  return epics.sort(byPlace).reverse().map(({ id }) => id);
+});
 
 // The milestones of the program `id` on its `issue`: each with its number `n` and its issue. A part that only claims to be a
 // milestone is none. Where no other issue has its number, it could be one that this T3 cannot prove, so nothing goes on.

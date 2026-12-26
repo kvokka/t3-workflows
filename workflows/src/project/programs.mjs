@@ -65,6 +65,7 @@ const tryOut = async (name) => {
 // run that goes on. All of it is tried, for `age` takes some kinds of SSH keys only and nobody is there to type a
 // passphrase.
 const SAMPLE = "t3-workflows";
+export const LONGEST = 3000; // the characters of a signature that a comment has room for: an RSA key of 8,192 bits gives fewer
 const tryKey = async (identity) => {
   const key = await call("ssh-keygen", ["-y", "-P", "", "-f", identity], { input: "" });
   if (key.code === "ENOENT") throw missing("ssh-keygen");
@@ -73,6 +74,8 @@ const tryKey = async (identity) => {
   const signed = await call("ssh-keygen", ["-Y", "sign", "-q", "-n", SAMPLE, "-f", identity], { input: SAMPLE });
   if (signed.code !== 0)
     throw await unusable("ssh-keygen", `cannot sign a text with ${identity}, the key of commands.identity: ${lastLine(signed.stderr) || signed.code}`);
+  if (String(signed.stdout).length > LONGEST)
+    throw new Error(`The signatures of ${identity}, the key of commands.identity, are too long for a comment on GitHub. Take an Ed25519 key, or an RSA key of at most 8,192 bits`);
   const sealed = await call("age", ["-r", String(key.stdout).trim()], { input: SAMPLE, encoding: "buffer" });
   if (sealed.code === "ENOENT") throw missing("age");
   const opened = sealed.code === 0 ? await call("age", ["-d", "-i", identity], { input: sealed.stdout }) : sealed;

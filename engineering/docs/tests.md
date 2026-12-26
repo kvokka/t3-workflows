@@ -78,6 +78,7 @@ Use invented data such as `o/shop`. Never skip a test for a missing option or pr
 | `records.mjs` | Records and signs what runs wrote on the played GitHub, their settings, and which run started another one. It can also lose the store or the key |
 | `github.mjs` | Plays GitHub behind `gh`: issues, comments, pull requests, trusted users, and the account of the server |
 | `texts.mjs` | Prepares issues and pull requests whose texts a run writes while people edit them |
+| `comments.mjs` | Says that epics started on an issue, where replies and requests get lost and others copy, edit, and delete comments |
 | `review-loop.mjs` | Runs a whole loop with scripted coders, reviewers, and CI results |
 | `hints.mjs` | Prepares projects and runs that offer, confirm, and withdraw hints |
 | `commands.mjs` | Delivers a comment to `github-comment` and records what the command did |

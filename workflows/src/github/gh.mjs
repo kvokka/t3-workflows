@@ -11,11 +11,12 @@ import { hide, withoutCredentials } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { ghRepoAt, nameOf } from "../project/platform.mjs";
+import { LONGEST } from "../project/programs.mjs";
 import { foreignIssue } from "./proven.mjs";
 
 const BODY_MOST = 65_536; // the characters GitHub takes in a body
 export const BODY_LIMIT = 60_000; // those of a text that a run writes
-const PROOF = 2200; // for the signature and the hidden line that a comment gets as well (proof.mjs)
+const PROOF = 200 + LONGEST; // for the signature and the hidden line that a comment gets as well (proof.mjs)
 
 // The origin of a checkout: its `owner/repository`, and what `gh` calls it. Git expands `insteadOf` aliases.
 export const originOf = (cwd) => Effect.map(git(cwd, "remote", "get-url", "origin"), (origin) => ({ name: nameOf(origin), target: ghRepoAt(origin) }));

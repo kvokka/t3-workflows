@@ -12,7 +12,8 @@ import { commentClaim, createdText, digestOf, FIRST } from "./proven.mjs";
 // which each has its own. `after` and `turn`: its place, which is the newest comment there was before the first request, and the
 // turn among those with the same one. `sent`: the requests, each with the digest of its text, the newest comment before it
 // (`after`), the account (`by`), and the address of its comment (`url`). `seen`: that address comes from a look and from no
-// reply. It has the text of the request ("text"), or it is of a comment that can have had it ("doubt").
+// reply. It has the text of the request ("text"), or it is of a comment that can have had it ("doubt"). With "other" the key signed
+// it, and another account wrote it. That one counts again once the server has that account.
 
 // The fields of a comment that this rule reads.
 export const COMMENT = `url viewerDidAuthor author { ... on Node { id } } ${FIRST}`;
@@ -37,7 +38,7 @@ export const withRequest = (said, of, place, request) => {
   return at < 0 ? [...said, { of, ...place, sent: [request] }] : said.with(at, { ...said[at], sent: [...said[at].sent, request] });
 };
 // The number of the first comment that is known to have been there for something said, Infinity without one.
-const firstOf = ({ sent }) => Math.min(...sent.filter(({ url, seen }) => url && seen !== "doubt").map(({ url }) => commentIn(url)));
+const firstOf = ({ sent }) => Math.min(...sent.filter(({ url, seen }) => url && (!seen || seen === "text")).map(({ url }) => commentIn(url)));
 // The earliest place of the things with the digests `ofs`, and their first comment, also where it is gone by now.
 export const earliest = (said, ofs) => {
   const all = said.filter(({ of }) => ofs.includes(of));
@@ -45,7 +46,7 @@ export const earliest = (said, ofs) => {
 };
 
 // `comments` with the digest of the text that each was created with, null where GitHub no longer shows that.
-const readable = (comments) => comments.map((c) => {
+const readable = (comments) => comments.filter(Boolean).map((c) => {
   const text = createdText(c);
   return { c, n: commentIn(c.url), text, digest: text === null ? null : digestOf(text.trimEnd()) };
 });
@@ -58,8 +59,8 @@ const signedAmong = async (issue, list, said, verify) => {
     if (text === null || known.has(digest)) continue;
     known.add(digest);
     const signature = signatureIn(text), place = placeIn(text);
-    if (!c.viewerDidAuthor || !signature || !place || !await verify(commentClaim(issue, text.replace(PROOF_LINE, "")), signature)) continue;
-    requests.push({ of: digestOf(markerLine(text)), place, sent: { digest, after: place.after, ...(c.author?.id && { by: c.author.id }) } });
+    if (!signature || !place || !await verify(commentClaim(issue, text.replace(PROOF_LINE, "")), signature)) continue;
+    requests.push({ of: digestOf(markerLine(text)), place, sent: { digest, after: place.after, ...(c.author?.id && { by: c.author.id }), ...(!c.viewerDidAuthor && { url: c.url, seen: "other" }) } });
   }
   return requests;
 };
@@ -67,10 +68,12 @@ const signedAmong = async (issue, list, said, verify) => {
 const canBe = ({ after, by }, { c, n }) => n > after && (by ? by === c.author?.id : c.viewerDidAuthor);
 // The address of a request by a look. The first comment with its text has it. Two looks can end in the other order, so an
 // earlier one always wins over one that a look found. A comment whose first text GitHub no longer shows can be the one too. While
-// nothing better is known, it leaves a doubt, and no later one counts.
+// nothing better is known, it leaves a doubt, and no later one counts. The doubt ends once that comment turns out to be of another
+// request.
 const found = (request, list, taken) => {
-  if (request.url && !request.seen) return request;
-  const { url, seen, digest } = request;
+  if (request.url && (!request.seen || request.seen === "other")) return request;
+  const { seen, digest } = request;
+  const url = seen === "doubt" && taken.has(commentIn(request.url)) ? undefined : request.url;
   const first = list.find((one) => canBe(request, one) && (one.digest === digest || (!url && one.digest === null && !taken.has(one.n))));
   if (!first) return request;
   const by = first.digest === null ? "doubt" : "text";
@@ -92,7 +95,8 @@ const settle = (said, list, signed) => {
 // The comments of `list` that runs wrote and nobody edited, in the order in which runs said them first. GitHub can carry out a
 // request long after it failed, so one thing can have two. `each`: all of them, and otherwise the first alone.
 const inOrder = (said, list, each) => said.toSorted(byPlace).flatMap(({ sent }) => {
-  const own = list.filter(({ c, n, digest }) => !c.lastEditedAt && sent.some((request) => request.url && commentIn(request.url) === n && request.digest === digest));
+  const own = list.filter(({ c, n, digest }) => !c.lastEditedAt && sent.some((request) =>
+    request.url && commentIn(request.url) === n && request.digest === digest && (request.seen !== "other" || c.viewerDidAuthor)));
   return (each ? own : own.slice(0, 1)).map(({ c }) => c);
 });
 

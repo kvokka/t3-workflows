@@ -106,6 +106,12 @@ test("the key of the settings is tried for everything a run does with it, withou
   await assert.rejects(ready("strange"), lacks("age", "\\d\\S+ cannot seal and open a text with \\S+/strange, .*unknown recipient type"));
   play("ssh-keygen", 'test "$1" = -y && echo ssh-ed25519 AAAA && exit; echo "unknown option -- Y" >&2; exit 1');
   await assert.rejects(ready("key"), lacks("ssh-keygen", "\\d\\S+ cannot sign a text with \\S+/key, .*unknown option -- Y"));
+  // An RSA key of 8,192 bits gave 2,951 characters with OpenSSH 10.2.
+  const signs = (length) => play("ssh-keygen", `test "$1" = -y && exec '${execFileSync("sh", ["-c", "command -v ssh-keygen"], { encoding: "utf8", env: { ...process.env, PATH } }).trim()}' "$@"; echo '${"A".repeat(length)}\\c'`);
+  signs(3000);
+  await ready("key");
+  signs(3001);
+  await assert.rejects(ready("key"), /^Error: The signatures of \S+\/key, the key of commands\.identity, are too long for a comment on GitHub\. Take an Ed25519 key, or an RSA key of at most 8,192 bits$/);
   play("age", "exit 127");
   real("ssh-keygen");
   await assert.rejects(ready("key"), lacks("age", "of an unknown version cannot seal"));

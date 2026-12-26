@@ -142,7 +142,10 @@ export const partsOf = (cwd, issue, { comments, links } = {}) => {
   const query = `query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) {
     nodes { url title body viewerDidAuthor state stateReason ${comments ? COMMENTS : ""} ${links ? LINKS : ""} }
   } } } }`;
-  return Effect.map(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`), (r) => r.data.resource.subIssues.nodes);
+  return Effect.flatMap(json(cwd, "api", "graphql", "-f", `query=${query}`, "-f", `url=${issue}`), (r) => {
+    const parts = r.data?.resource?.subIssues;
+    return parts ? Effect.succeed(parts.nodes.filter(Boolean)) : Effect.fail(new Error(`GitHub shows no issue at ${issue}`));
+  });
 };
 // What an issue shows of where its work stands: its type and its status, each by the name GitHub has for it ("Task",
 // "In progress"). Closing an issue sets its last status itself. An organization offers both and a user's repository

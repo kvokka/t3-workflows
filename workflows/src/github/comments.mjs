@@ -96,7 +96,7 @@ export const unread = (cwd, issue, runId, shown) =>
       const digest = Option.getOrNull(yield* receipt(id).get);
       if (digest) read.set(id, digest);
     }
-    const own = new Set((yield* proven(issue, comments.nodes, null, { each: true })).map(({ id }) => id));
+    const own = new Set((yield* proven(issue, comments.nodes, yield* identityOf(runId), { each: true })).map(({ id }) => id));
     const batch = fresh(comments.nodes, trusted, read, shown, own);
     // Bound journal entries without asking the agent to fetch a potentially different revision.
     for (const message of batch.comments) {
