@@ -65,7 +65,9 @@ test("a mise.toml that links to another file of the repository has the budgets o
     return budgetsIn(project, git(project, "rev-parse", "HEAD"));
   };
   assert.deepEqual(await at("config/mise.toml"), { ci: 450, test: 20 });
-  for (const target of ["../mise.toml", "/etc/hostname", "mise.toml"]) await assert.rejects(at(target), /mise\.toml at \w+ in \S+ is a link to no file of the repository/, target);
+  symlinkSync("config", join(project, "current"));
+  assert.deepEqual(await at("current/mise.toml"), { ci: 450, test: 20 });
+  for (const target of ["../mise.toml", "/etc/hostname", "mise.toml", "config", "nowhere"]) await assert.rejects(at(target), /mise\.toml at \w+ in \S+ is a link to no file of the repository/, target);
 });
 
 test("the budgets are those of a commit, whatever the working file says", async () => {

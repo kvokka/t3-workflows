@@ -1,6 +1,6 @@
 // The last word on a checkout tells the next run what the one before left there, wherever that was cut short.
 import assert from "node:assert/strict";
-import { renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
@@ -195,6 +195,22 @@ test("a recovery misses a lost edit also from another branch, whose commits have
   git(worktree, "commit", "-qam", "feat: edit");
   git(worktree, "switch", "-q", "main");
   assert.equal(await gone(), null);
+});
+
+test("a commit of the mode alone has no edit of the file, but a change of its mode", async () => {
+  const commit = () => { git(worktree, "add", "."); git(worktree, "commit", "-qm", "chore: mode"); };
+  for (const [edit, staged, missed] of [[true, false, ["f"]], [false, false, null], [false, true, null]]) {
+    git(worktree, "reset", "-q", "--hard", start.head);
+    if (edit) put("f", "edited\n");
+    else chmodSync(join(worktree, "f"), 0o755);
+    if (staged) git(worktree, "add", "f");
+    await noted("one", place(), await now()).run();
+    git(worktree, "restore", "--staged", "--worktree", "f");
+    assert.deepEqual(await gone(), ["f"]);
+    chmodSync(join(worktree, "f"), 0o755);
+    commit();
+    assert.deepEqual(await gone(), missed, `${edit} ${staged}`);
+  }
 });
 
 test("a recovery misses staged work that somebody only took out of the index", async () => {

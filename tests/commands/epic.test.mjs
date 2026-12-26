@@ -169,10 +169,19 @@ test("a resume of an ended epic takes over what somebody stashes in the checkout
   assert.equal(startedWith(), undefined);
   git(root, "worktree", "move", moved, lent);
   git(lent, "switch", "-q", "epic/e0");
-  const { message } = await on("/t3 resume", { seed }).then(assert.fail, (cause) => cause);
-  execFileSync("sh", ["-ec", /or run (git .*?), then resume\./.exec(message)[1]], { stdio: "pipe" });
+  // A stash fails with a file that the index only means to have.
+  git(lent, "add", "-N", "draft");
+  const said = () => on("/t3 resume", { seed }).then(assert.fail, ({ message }) => message);
+  const run = (command) => execFileSync("sh", ["-ec", command[1]], { stdio: "pipe" });
+  run(/A stash in \S+lent fails with draft, which the index only means to have\. Run (git .*), then resume the run$/.exec(await said()));
+  run(/or run (git .*?), then resume\./.exec(await said()));
   await on("/t3 resume", { seed });
   assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
+  // The stash has it, wherever the checkout goes then.
+  git(root, "worktree", "move", lent, moved);
+  await on("/t3 resume", { seed });
+  assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
+  git(root, "worktree", "move", moved, lent);
   // Nor does the error give that command where a stash would lose something.
   rmSync(join(lent, "t3.json"));
   mkdirSync(join(lent, "t3.json"));

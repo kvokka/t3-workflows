@@ -66,7 +66,7 @@ export const leftByChild = (self, child, place, before) => Effect.gen(function* 
 // Whether somebody put the work of `branch` into a stash after the last word on it, `time`. A recovery names it like this (`shelve` in
 // program/places.mjs), and a stop can come before its own word.
 export const stashName = (branch) => `left on ${branch}`;
-const stashedSince = (worktree, branch, time = Infinity) => Effect.map(git(worktree, "stash", "list", "--format=%ct %gs"), (list) =>
+export const stashedSince = (worktree, branch, time = Infinity) => Effect.map(git(worktree, "stash", "list", "--format=%ct %gs"), (list) =>
   list.split("\n").some((line) => line.endsWith(`: ${stashName(branch)}`) && Number(line.split(" ")[0]) * 1000 + 999 >= time));
 // The last word on the work of `branch` in `worktree`, where that left something uncommitted which no stash has; null for none. A loop of an
 // earlier version kept it with its own position.

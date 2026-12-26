@@ -1,7 +1,7 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, posix } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
 
@@ -94,14 +94,16 @@ const modesAt = async (cwd, commit, paths) => {
 };
 const blob = (cwd, commit, file) => git(cwd, ["cat-file", "blob", `${commit}:${file}`]);
 // The text of a file at a commit, undefined when it has none. A link counts as the file it leads to, inside the repository alone.
-export const textAt = async (cwd, commit, file, links = 0) => {
+export const textAt = async (cwd, commit, file) => {
   const mode = (await modesAt(cwd, commit, [file])).get(file);
-  if (!mode) return undefined;
-  const text = await blob(cwd, commit, file);
-  if (mode !== "120000") return text;
-  const target = posix.join(posix.dirname(file), text);
-  if (posix.isAbsolute(text) || target.startsWith("../") || links === 9) throw new Error(`${file} at ${commit} in ${cwd} is a link to no file of the repository: ${text}`);
-  return textAt(cwd, commit, target, links + 1);
+  return !mode ? undefined : mode === "120000" ? linkedText(cwd, commit, file) : blob(cwd, commit, file);
+};
+const linkedText = async (cwd, commit, file) => {
+  const said = await bytesOf(cwd, ["cat-file", "--batch", "--follow-symlinks"], { input: `${commit}:${file}\n` });
+  const end = said.indexOf("\n") + 1;
+  const [, size] = /^\w+ blob (\d+)\n/.exec(said) ?? [];
+  if (!size) throw new Error(`${file} at ${commit} in ${cwd} is a link to no file of the repository`);
+  return textOf(said.slice(end, end + Number(size)));
 };
 
 // A missing file or parent is fine. A link can turn a later write into a change of another file or checkout, even when

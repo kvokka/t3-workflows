@@ -106,7 +106,7 @@ const intendedIn = async (cwd) => {
   return (await indexOf(cwd)).filter((path) => !added.has(path));
 };
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
-// index and the files back. `other`: somebody else makes the stash, so the index stays as it is.
+// index and the files back. `other`: a person makes the stash, so the index stays as it is.
 export const beforeStash = async (cwd, { other } = {}) => {
   await nothingHidden(cwd, "h");
   // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
@@ -120,11 +120,12 @@ export const beforeStash = async (cwd, { other } = {}) => {
     // A stash fails with such a file. Out of the index it stays in the folder, and the stash takes it as an untracked one.
     const intended = await intendedIn(cwd);
     const forget = (env) => bytesOf(cwd, ["update-index", "--force-remove", "-z", "--stdin"], { input: listed(intended), env });
+    if (intended.length && other) refuse(`A stash in ${cwd} fails with ${intended.map(nameOf).join(", ")}, which the index only means to have`, `Run git -C ${quoted(cwd)} --literal-pathspecs rm --cached --quiet -- ${intended.map(wordOf).join(" ")}`);
     if (intended.length) await forget(env);
     await stashable(cwd, folder, env);
     // A filter can take its time over the copies.
     await stashable(cwd, null, env);
-    if (intended.length && !other) await forget();
+    if (intended.length) await forget();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

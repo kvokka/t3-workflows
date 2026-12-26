@@ -214,7 +214,7 @@ for (const [flag, check] of [["assume-unchanged", beforeStash], ["assume-unchang
     const s = branched(({ at }) => put(at("file"), "theirs"));
     s.run("update-index", `--${flag}`, "file", "other");
     await check(s.path);
-    put(s.at("file"));
+    put(s.at("file"), "another length"); // Git takes a file of the same length and time for unchanged
     assert.equal(s.run("status", "--porcelain"), "");
     const cause = await check(s.path).then(assert.fail, (cause) => cause);
     assert.match(cause.message, /^Git was told to show no change of file in \S+, and it has one$/);

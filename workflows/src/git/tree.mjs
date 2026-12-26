@@ -38,6 +38,7 @@ export const hasBranch = (cwd, branch) =>
 // path with the content of its file. Commits of other paths and the times of the files change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
 const DIGEST = 16;
+const digestOf = (text) => createHash("sha256").update(text).digest("hex").slice(0, DIGEST);
 // `staged`: the index has a change. `gone`: the folder has no file, or the index leaves it out. `apart`: the folder has another change than the
 // index, or none.
 const partOf = (one) => {
@@ -68,8 +69,8 @@ const treeOf = async (cwd, status) => {
   const state = { head, branch: textOf(branch), dirty };
   const work = [];
   for (const { row, path, from } of changedIn(status)) {
-    const said = createHash("sha256").update(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`);
-    work.push(`${said.digest("hex").slice(0, DIGEST)} ${row[0] === "?" ? "??" : row.slice(2, 4)} ${path}`);
+    const digest = digestOf(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`);
+    work.push(`${digest} ${row[0] === "?" ? "??" : row.slice(2, 4)} ${path}`);
   }
   return dirty ? { ...state, work: work.sort() } : state;
 };
@@ -125,6 +126,15 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
   });
   return found === undefined ? null : textOf(found);
 });
+// Whether one of these uncommitted states of `path` was a change of its mode alone, from `before` to `after`.
+const onlyMode = async (cwd, work, { before, after, blob, path }) => {
+  const said = work.find((one) => partOf(one).path === path);
+  if (!said) return false;
+  const content = createHash("sha256").update(await bytesOf(cwd, ["cat-file", "--filters", `--path=${path}`, blob]), "latin1").digest("hex");
+  const [state] = said.slice(DIGEST + 1).split(" ");
+  const row = `1 ${state} N... ${before} ${state === ".M" ? before : after} ${after} ${blob} ${blob} ${path}`;
+  return digestOf(`${row}\0${after === "100755" ? "executable" : "file"} ${content}`) === said.slice(0, DIGEST);
+};
 // Whether a part of the uncommitted work at `at` is no longer in the later state `found` as it was.
 export const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));
 // The same for a part that somebody can have taken away or changed after `time`, whether or not a commit has it since. The status of
@@ -148,10 +158,12 @@ export const vanished = (cwd, found, at, time = -Infinity) => Effect.flatMap(new
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));
   const [any, inFolder, twice] = [now, now.filter(({ gone }) => !gone), now.filter(({ apart }) => apart)].map(pathsOf);
   const missing = (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !twice.has(path)));
-  const there = new Set(); // what a commit has since, on the branch of that work
+  // What a commit has since, on the branch of that work. One with a new mode alone has the work only where that was the same.
+  const there = new Set();
   const tip = missing.length && ((await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(at.branch).toString("latin1")}`])).trim() || found.head);
   if (tip && tip !== at.head)
-    for (const path of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", at.head, tip, "--"])).split("\0")) there.add(path);
+    for (const [, before, after, old, blob, path] of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", at.head, tip, "--"])).matchAll(/:(\d+) (\d+) (\w+) (\w+) \w+\0([^\0]+)\0/g))
+      if (old !== blob || await onlyMode(cwd, at.work, { before, after, blob, path })) there.add(path);
   const gone = [];
   for (const { staged, path } of missing) if (!there.has(path) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;

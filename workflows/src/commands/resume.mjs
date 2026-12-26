@@ -10,7 +10,7 @@ import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { forgetWord, stashName, uncommittedBy, wordsOn } from "../runs/checkouts.mjs";
+import { forgetWord, stashedSince, stashName, uncommittedBy, wordsOn } from "../runs/checkouts.mjs";
 import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
@@ -120,8 +120,10 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
       }
     }
     // Somebody can have moved a checkout, and the work in it went along.
-    for (const branch of branches) for (const [cwd, { run, at }] of yield* wordsOn(branch)) {
+    for (const branch of branches) for (const [cwd, { run, at, time }] of yield* wordsOn(branch)) {
       if (seen.has(cwd) || !at?.dirty) continue;
+      const stashed = yield* Effect.all(Object.values(places).map((path) => stashedSince(path, branch, time)));
+      if (stashed.includes(true)) continue;
       const { yes, command } = yield* acceptanceOf(afterRun(run), cwd, { left: at });
       if (!yes) return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths of ${branch} in ${cwd}, which is no worktree of the epic any more. ` +
         `Move that back with git worktree move, then run t3 workflow resume ${self}. If the new epic can go on without the work, first run ${command}`)));
