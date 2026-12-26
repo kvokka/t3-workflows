@@ -68,8 +68,8 @@ The reviewer turn. Nothing of the implementer turn remains open, and the [eviden
     19:33 local time. Each commit fails there since then, because `prek` gets the wrong name of the hook. This turn commits through a copy of
     the same hooks with the right name, so each commit had its checks. `entire disable --uninstall` removes them. Its hook for a push would
     also send the logs of sessions once somebody sets Entire up in a repository. Nothing of that reached this one.
-13. An RSA key can serve as `commands.identity` with at most 8,192 bits, since `age` refuses a longer one. A short one, such as
-    the usual Ed25519 key, also leaves more room for the text of a comment.
+13. An RSA key can serve as `commands.identity` with at most 8,192 bits, since `age` refuses a longer one. The workflows refuse
+    a signature with more than 3,000 characters, which no such key gives.
 14. The fresh start of cycle 8 had left its T3 server at work on this machine. This turn stopped it. A test once
     committed into the local `main` here as well. Nobody pushed that, and the helper of the tests now refuses such a call.
 15. The owner's instance `codex-coder` reads its key from the variable `MY_CLI_LLM_PROXY_API_KEY`. The T3 server that starts it
