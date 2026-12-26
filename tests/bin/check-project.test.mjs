@@ -349,3 +349,13 @@ test("a Codex that could write in a review fails the check of a workflow that le
   const loop = check();
   assert.deepEqual([loop.status, loop.ok.reviewers], [0, "reviews on claudeAgent can only read"]);
 });
+
+test("what GitHub and the plugin answer is told without a credential of the environment", (t) => {
+  const { at, write, dir, shop } = ready(t);
+  const env = { HOME: dir, PATH: at("bin") + ":" + process.env.PATH, GH_TOKEN: "synthetic-gh", NPM_TOKEN: "synthetic-plugin" };
+  write(at("repository"), JSON.stringify({nameWithOwner:"o/" + env.GH_TOKEN, viewerPermission:"WRITE"}));
+  write(at("plugin/hooks/session/start.py"), 'import os,json\nprint(json.dumps(dict(interfaceVersion=1,split=[dict(name=os.environ["NPM_TOKEN"])])))\n');
+  const {stdout, status} = spawnSync(process.execPath, [TOOL, "--workflow", "program"], {cwd:shop, env, encoding:"utf8"});
+  assert.equal(status,0);
+  assert.deepEqual([stdout.includes(env.GH_TOKEN),stdout.includes(env.NPM_TOKEN)], [false,false]);
+});

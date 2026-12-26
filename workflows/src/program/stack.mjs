@@ -60,14 +60,14 @@ export const printed = (stand, name) =>
   `All it printed is on this machine: \`${join(printedIn(stand), `${name}.out`)}\` (its output) and \`${join(printedIn(stand), `${name}.log`)}\` (its log).`;
 // A retry of a failed stop appends to its files. Only its new output goes into this step.
 // The stdout of stack-up holds logins and stays out of both the result and the live output.
-// `trees`: each repository as the run has just seen it (`standTrees`), which has to stand so still once the script has its turn.
-// A stop needs none.
-const ran = (stand, name, command, prints, trees) =>
+// `seen`: the id of the run with each repository as it has just seen it (`standTrees`), which has to stand so still once the
+// script has its turn. A stop needs none.
+const ran = (stand, name, command, prints, seen) =>
   Effect.gen(function* () {
     const folder = printedIn(stand);
     const { code, timedOut, out, unsaved, warning } = yield* runScript(command, stand.cwd, {
       env: stand.env, lock: stand.lock,
-      check: trees && (async () => { for (const { place, tree } of trees) await stillHere(place, tree)(); }),
+      check: seen && (async () => { for (const { place, tree } of seen.trees) await stillHere(place, tree, seen.run)(); }),
       secrets: BUILD_ENV.map((name) => stand.env[name]).filter(Boolean),
       prints: prints && ((...files) => files.forEach(prints)),
       keep: { folder, name, append: name === "stack-down", private: name === "stack-up" },
@@ -86,11 +86,11 @@ export const quoted = (word) => `'${word.replaceAll("'", `'\\''`)}'`;
 // fails for a variable it lacks fails in a session's shell too.
 export const bare = (stand) => `env -i ${Object.entries(stand.env).map(([name, value]) => `${name}=${quoted(value)}`).join(" ")} sh -c`;
 // The project's script `name` run on the stand, with `args`; null when its t3.json has none. Read when it runs: the loop
-// that writes the end-to-end tests may write the script that runs them. `trees`: as `ran` takes them.
-export const scriptOn = (stand, name, args = [], prints, output = name, trees) =>
+// that writes the end-to-end tests may write the script that runs them. `seen`: as `ran` takes it.
+export const scriptOn = (stand, name, args = [], prints, output = name, seen) =>
   Effect.flatMap(Effect.mapError(scriptsOf(stand.cwd), (cause) => Object.assign(cause, { unstarted: true })), (scripts) => {
     const command = scripts.find((s) => s.name === name)?.command;
-    return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints, trees) : Effect.succeed(null);
+    return command ? ran(stand, output, [command, ...args.map(quoted)].join(" "), prints, seen) : Effect.succeed(null);
   });
 
 // A test can change the stand before T3 journals the step. Claim the attempt before spawning
@@ -120,7 +120,7 @@ export const runE2E = (runId, stand, name, names, output, verify) =>
       const current = Option.getOrNull(held);
       return current ? { ...current, checks: Object.fromEntries(Object.entries(current.checks ?? {}).filter(([check]) => check !== name)) } : undefined;
     });
-    const result = yield* Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, trees), (cause) =>
+    const result = yield* Effect.catch(scriptOn(stand, "stack-e2e", names, prints, output, { run: runId, trees }), (cause) =>
       cause.unstarted ? Effect.andThen(forget, Effect.fail(cause)) : Effect.fail(cause));
     yield* verify;
     yield* record(result);
@@ -159,7 +159,7 @@ export const prepareStand = (c, stored, tag, order = true) =>
     const build = yield* step(`stand-build-${tag}`, { returns: Ran }, Effect.gen(function* () {
       const trees = yield* verify;
       yield* prepareState(stand);
-      return yield* ran({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build", command, undefined, trees);
+      return yield* ran({ ...stand, env: { ...stand.env, ...kept(BUILD_ENV) } }, "stack-build", command, undefined, { run: c.run.id, trees });
     }));
     return { stand, build, blocker: prerequisite("stack-build", build) };
   });
@@ -172,7 +172,7 @@ export const upOf = (c, stand, tag, verify) =>
       yield* prepareState(stand);
       yield* Effect.promise(() => mkdir(stand.env.STAND_EVIDENCE, { recursive: true, mode: 0o700 }));
       yield* standOf(`${c.run.id}/${stand.env.STAND_ID}`).set(stand);
-      return yield* ran(stand, "stack-up", stand.up, prints, trees);
+      return yield* ran(stand, "stack-up", stand.up, prints, { run: c.run.id, trees });
     }));
 // `{ stand, up }` of a stand brought up, both null when the project has no `stack-up`.
 export const standUp = (c, stored, tag) =>

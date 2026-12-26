@@ -92,6 +92,7 @@ const projectEnv = () => withoutCredentials(process.env);
 // The secrets a script was given, taken out of a file it wrote before anyone reads it. One can lie across two chunks.
 const withhold = async (file, secrets) => {
   const forms = allForms(secrets);
+  if (!forms.length) return;
   const longest = forms[0].length;
   await pipeline(createReadStream(file, "latin1"), async function* (chunks) {
     let rest = "";

@@ -402,7 +402,7 @@ test("a change that somebody made after the last CI of an epic and of a program 
   const gates = {
     epic: (id) => recheck({ id }, program, { repo: "platform", worktree, head: at, creator: program }).run().then((said) => said || "passed"),
     program: (id) => finalGate({ branch: program, input: { project: worktree }, run: { id }, setup: { worktree, repos: {}, places: { platform: worktree }, bases: { platform: at } } },
-      { heads: { platform: at } }, "goal-ci").run().then(({ outcome, reason }) => outcome === "done" ? "passed" : reason),
+      { heads: { platform: at } }, "goal-ci").run().then(({ outcome, reason }) => outcome === "done" ? "passed" : `returned: ${reason}`),
   };
   for (const [name, gate] of Object.entries(gates)) {
     // `late(id)`: the run looks six seconds after its script, and by then a person has written there.
@@ -420,9 +420,9 @@ test("a change that somebody made after the last CI of an epic and of a program 
       return gate(id).catch(({ message }) => message);
     };
     const said = await late(`${name}-one`);
-    assert.match(said, new RegExp(`A script in \\S+ ended at \\S+, and fixture there is newer\\. Move your work away, then run t3 workflow resume ${name}-one$`));
+    assert.match(said, new RegExp(`^A script in \\S+ ended at \\S+, and fixture there is newer\\. Move your work away, then run t3 workflow resume ${name}-one$`));
     assert.equal(readFileSync(join(worktree, "fixture"), "utf8"), "mine");
-    assert.match(await gate(`${name}-one`).catch(({ message }) => message), /Expected a clean program\/a/);
+    assert.match(await gate(`${name}-one`).catch(({ message }) => message), /^Expected a clean program\/a/);
     git("restore", "fixture");
     assert.match(await late(`${name}-two`), new RegExp(`Move your work away, then run t3 workflow resume ${name}-two$`));
     git("restore", "fixture");

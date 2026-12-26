@@ -200,11 +200,6 @@ test("what only a person can say of a cut setup and of the last CI pauses the pr
   const worktree = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
   mkdirSync(dirname(worktree), { recursive: true });
   writeFileSync(join(worktree, "../cut"), "");
-  // The machine goes down in the middle of the setup, before the step has a result.
-  const { step } = T3;
-  T3.step = Object.assign((name, options, body) => step(name, options, name === "setup" && !p.down
-    ? Effect.flatMap(body, () => (p.down = true, Effect.fail(new Error("the machine stopped")))) : body), { try: step.try });
-  await assert.rejects(p.play(), /the machine stopped/);
   const briefs = [];
   T3.agent = p.history.agent((name) => {
     briefs.push(name);
@@ -267,4 +262,59 @@ test("a run started for another milestone than the one GitHub shows says so on t
   await assert.rejects(p.play(next, { id: "late" }), /GitHub shows the program at milestone 1, and this run was started for milestone 2/);
   assert.match(p.said().at(-1), /^## The program cannot go on\n\nRecovery failed\. Inspect .*<!-- t3 program abcd1234 refused late -->$/s);
   assert.match(records.get("notifications/owner/late/notify"), /cannot go on: GitHub shows the program at milestone 1/);
+});
+
+test("the report of a milestone counts the usage without a credential that the count printed", async (t) => {
+  const p = product();
+  const on = commands.on;
+  process.env.NPM_TOKEN = "synthetic-usage";
+  t.after(() => { delete process.env.NPM_TOKEN; });
+  commands.on = (file, args, opts) => file === "node" ? "Usage " + process.env.NPM_TOKEN : on(file, args, opts);
+  await assert.rejects(p.play({ milestones: 1 }), /limit of milestones/);
+  const has = x => JSON.stringify(x).includes(process.env.NPM_TOKEN);
+  assert.deepEqual([has(p.history.journal.get("usage-1")), has(p.said())], [false, false]);
+});
+
+test("a change beside a setup script that failed is a question to the person, which pauses the program with the failure", async (t) => {
+  const p = product();
+  writeFileSync(join(p.project, "t3.json"), JSON.stringify({scripts:[
+    {name:"ci",command:"true"}, {name:"setup",command:"exit 9",runOnWorktreeCreate:true}
+  ]}));
+  git(p.project, "commit", "-qam", "setup");
+  const old = commands.on;
+  t.after(() => { commands.on = old; });
+  let checked = false;
+  commands.on = (file,args,opts) => {
+    if (!checked && file === "git" && args.includes("--porcelain=v2") && opts.cwd !== p.project) {
+      const trace = join(git(opts.cwd, "rev-parse", "--absolute-git-dir"), "t3-setup-script.ended");
+      if (existsSync(trace)) {
+        checked = true;
+        const then = new Date(Date.now()-6000);
+        utimesSync(trace,then,then);
+        writeFileSync(join(opts.cwd,"notes"),"mine");
+      }
+    }
+    return old(file,args,opts);
+  };
+  const err = await p.play().then(assert.fail, e => e.message);
+  assert.equal(checked,true);
+  assert.match(err, /setup in \S+ exited 9: [^]*changed while its setup waited/);
+  assert.equal(p.history.journal.has("setup"),false);
+});
+
+test("a file that the setup leaves pauses the program after the word of the person as well, until the file is gone", async () => {
+  const p = product();
+  const worktree = join(dir, ".t3/worktrees", basename(p.project), "program-abcd1234");
+  mkdirSync(dirname(worktree), { recursive: true });
+  writeFileSync(join(worktree, "../cut"), "");
+  writeFileSync(join(p.project, "t3.json"), JSON.stringify({ scripts: [
+    { name: "ci", command: "true" }, { name: "setup", command: `test ! -e ../cut || { rm ../cut; echo data > generated; ${CRASH}; }`, runOnWorktreeCreate: true },
+  ] }));
+  git(p.project, "commit", "-qam", "setup");
+  const failing = () => p.play({ milestones: 1 }).then(assert.fail, ({ message }) => message);
+  records.set(/store set '([^']+)' true$/.exec(await failing())[1], true);
+  assert.match(await failing(), /^Uncommitted changes on program\/abcd1234 in \S+, .* then run t3 workflow resume abcd1234\. If a script of the setup makes them/);
+  assert.ok(!p.history.journal.has("setup") && !p.said().some((body) => body.includes("Setup failed")));
+  rmSync(join(worktree, "generated"));
+  assert.match(await failing(), /limit of milestones/);
 });

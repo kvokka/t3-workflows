@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { exec, runScript, traceOf } from "../engine/exec.mjs";
 import { live } from "../engine/live.mjs";
+import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { commitOf, optional, STATUS } from "../git/read.mjs";
 import { Tree } from "../git/tree.mjs";
@@ -29,7 +30,7 @@ const found = (text) =>
     .map((line) => line.slice(0, 300))
     .join("\n");
 export const minutes = (seconds) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
-const folderOf = (logs, name) => Effect.promise(async () => {
+const folderOf = (logs, name) => tryPromise(async () => {
   await mkdir(logs, { recursive: true, mode: 0o700 });
   return mkdtemp(join(logs, `${name}-`));
 });
@@ -46,10 +47,10 @@ export const scriptEnd = (logs, name) => Effect.gen(function* () {
 });
 // A command in a folder, both streams to one file as they come, so a result stands next to what led to it. The limit
 // stops it with every process of its group, so a suite cut short leaves no test running.
-const logged = (command, log, setup, start, seconds, prints) =>
+const logged = (run, command, log, setup, start, seconds, prints) =>
   Effect.gen(function* () {
     const began = Date.now();
-    const { code, timedOut } = yield* runScript(command, setup.worktree, { seconds, log, check: stillHere(setup, start), prints });
+    const { code, timedOut } = yield* runScript(command, setup.worktree, { seconds, log, check: stillHere(setup, start, run), prints });
     return { code, timedOut, seconds: Math.round((Date.now() - began) / 1000), log };
   });
 export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
@@ -58,7 +59,8 @@ export const budgetsOf = (cwd) => tryPromise(() => budgetsIn(cwd));
 const shown = (log, cwd, end) =>
   Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout, stderr }) => {
     if (code !== 0) return { unreadable: true, excerpt: `\n\nReading \`${log}\` with tail exited ${code}: ${(stderr || out).trim()}` };
-    return { excerpt: end ? `\n\n${RESULT_HEADING}\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "" };
+    const text = forPeople(stdout);
+    return { excerpt: end ? `\n\n${RESULT_HEADING}\n${found(text) || "(none)"}\n\nThe end of the log:\n${text.slice(-end)}` : "" };
   });
 const CHECKS = 3; // runs per session
 const check = { command: S.String, why: S.String };
@@ -116,7 +118,7 @@ export const ciOf = (round, { ci, project, logs, setup, run: id, at, head, budge
     if (proof) yield* proof.delete;
     const log = join(folder, "ci.log");
     yield* starting(log);
-    const run = yield* logged(ci, log, setup, start, budgets.ci, prints);
+    const run = yield* logged(id, ci, log, setup, start, budgets.ci, prints);
     const end = yield* afterThis(id, setup, start, log);
     const stable = unchanged(start, end);
     if (proof && stable && !run.code && !run.timedOut) yield* proof.set({ head: start.head, ci, log });
@@ -145,7 +147,7 @@ export const checksOf = (round, asked, { logs, setup, run: id, at }) =>
         const log = join(yield* folderOf(logs, name), "check.log");
         const { start, starting } = yield* startOf(id, name, setup, last);
         yield* starting(log);
-        const ran = yield* logged(one.command, log, setup, start, CHECK_SECONDS, prints);
+        const ran = yield* logged(id, one.command, log, setup, start, CHECK_SECONDS, prints);
         const left = yield* afterThis(id, setup, start, log);
         return { ...one, ...ran, head: start.head, stable: unchanged(start, left), left, ...(yield* shown(log, worktree, ran.code === 0 ? 1500 : 3000)) };
       })));

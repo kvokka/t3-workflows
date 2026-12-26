@@ -182,3 +182,19 @@ test("a continuation can move the review base forward to the work of the run bef
   assert.equal((await run("forward", { continue: "first", base: head })).disposition, "passed");
   assert.equal(records.get("review-loop/runs/forward").base, head);
 });
+
+test("a loop pauses at its setup where the worktree that its parent lent is not the one there", async (t) => {
+  const { step } = T3;
+  t.after(() => { T3.step = step; });
+  const { keepSettings } = await import("../support/records.mjs");
+  const { replay } = await import("../support/runtime.mjs");
+  const h = replay();
+  keepSettings("program");
+  records.set("worktrees" + project, ["program"]);
+  records.set("children/review-loop/job", {parent:"program", id:"child", workflow:"review-loop", key:"job"});
+  commands.runs.program = {run:{endedAt:null, status:"waiting"}, steps:[]};
+  const parent = {run:"program", key:"job", tag:"m1", branch:"main", lender:"program/shop"};
+  const play = () => h.run(loop.body({project, parent, task:"Work"}, {id:"child"}));
+  await assert.rejects(play(), /was not created/);
+  assert.deepEqual([h.journal.has("setup"), records.has("run-results/child")], [false,false]);
+});

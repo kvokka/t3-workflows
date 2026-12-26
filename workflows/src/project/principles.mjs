@@ -3,6 +3,7 @@
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parse } from "smol-toml";
+import { forPeople } from "../engine/secrets.mjs";
 import { git, optional, textAt } from "../git/read.mjs";
 import { inCopy } from "./checkout.mjs";
 import { codexHooks, hookRuns } from "./hooks.mjs";
@@ -111,7 +112,7 @@ export const presetsIn = async (worktree, sessions, { refs } = {}) => {
   }
   if (!accepted.size) return { said: null, note: NOT_INSTALLED };
   return {
-    said: `Engineering Principles accepts ${[...accepted].join(" and ")}` + (parts.size ? `. It sends in parts: ${[...parts].join(", ")}` : ""),
+    said: `Engineering Principles accepts ${[...accepted].join(" and ")}` + (parts.size ? `. It sends in parts: ${forPeople([...parts].join(", "))}` : ""),
     note: lacking.length ? `Engineering Principles is not in the profile of ${lacking.join(" and ")}: its sessions get no laws` : null,
   };
 };

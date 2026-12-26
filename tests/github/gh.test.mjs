@@ -74,3 +74,18 @@ test("a lookup of the token that fails or gives no token says why, and nothing t
     assert.match(message, why);
   }
 });
+
+test("a variable for a token with a value of one character damages no answer", async (t) => {
+  const hub = shop();
+  process.env.GH_ENTERPRISE_TOKEN = "1";
+  t.after(() => { delete process.env.GH_ENTERPRISE_TOKEN; });
+  hub.on = () => ({number:1});
+  const { json } = await import("../../workflows/src/github/gh.mjs");
+  assert.deepEqual(await json(cwd,"issue","view",url).run(), {number:1});
+});
+
+test("a cause that gh prints on both streams stays readable", async () => {
+  shop();
+  commands.token = () => refused("the keyring is locked", "the keyring is locked");
+  await assert.rejects(signedIn(cwd).run(), /keyring is locked/);
+});

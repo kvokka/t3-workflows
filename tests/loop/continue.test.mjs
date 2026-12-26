@@ -61,7 +61,7 @@ test("what a cancelled script left goes on with the next loop, and what a person
     assert.equal((await goOn()).dirty, 1, name);
     await setTimeout(20); // the clock of a file system ticks every few milliseconds
     write("fixture", "mine");
-    await assert.rejects(goOn(), /^Error: The run cut was cut short at \S+, and fixture in \S+ is newer\. Move your work away before another run goes on there/, name);
+    await assert.rejects(goOn(), /^Error: The run cut was cut short at \S+, and fixture in \S+ is newer\. Move your work away, then run t3 workflow resume next/, name);
     git(worktree, "commit", "-qam", "docs: mine");
     await assert.rejects(goOn(), MOVED, name);
     git(worktree, "reset", "-q", "--hard", at.head);
@@ -118,4 +118,24 @@ test("a thread that is still at work after the loop was cancelled keeps the next
   commands.threads.writer = { threadId: "writer", status: "running", activeRunId: "turn" };
   cancelled([{ name: "coder-2", kind: "agent", status: "failed", threadId: "writer" }]);
   await assert.rejects(goOn(), /Agent stop unconfirmed/);
+});
+
+test("a loop of an epic that has to ask about what the cancelled one left pauses at its setup, with no result", async (t) => {
+  const { keepSettings } = await import("../support/records.mjs");
+  const { replay } = await import("../support/runtime.mjs");
+  const { step, stop } = T3;
+  t.after(() => { Object.assign(T3, {step,stop}); });
+  T3.stop = reason => Effect.fail(new Error(reason));
+  const {default: loop} = await import("../../workflows/review-loop.mjs");
+  const h = replay();
+  keepSettings("epic");
+  cancelled([], null);
+  write("notes","mine");
+  records.set("worktrees" + worktree, ["epic"]);
+  records.set("children/review-loop/job", {parent:"epic", id:"child", workflow:"review-loop", key:"job"});
+  commands.runs.epic = {run:{endedAt:null,status:"waiting"},steps:[]};
+  const parent = {run:"epic", key:"job", tag:"m1", branch:"main", epic:{id:"e",repo:"platform",working:["platform"],platform:worktree,gaps:[]}};
+  const play = () => h.run(loop.body({project:worktree, parent, continue:"cut"}, {id:"child"}));
+  await assert.rejects(play(),/was cut short.*store set/);
+  assert.deepEqual([h.journal.has("setup"),records.has("run-results/child")], [false,false]);
 });

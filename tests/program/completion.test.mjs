@@ -335,3 +335,49 @@ test("a file planning may not change goes back to the architect: restored, the p
   assert.equal(p.briefs.length, 3);
   assert.match(p.notice, /Planning changed files it may not.*plan-files-3/);
 });
+
+test("a final CI that has no place for its log is a failure for the architect, and no question to a person", async () => {
+  const p = product();
+  const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
+  write(dirname(ciLogs("test")), "ci", "occupied");
+  assert.equal((await p.plans(text, done, plan)).done, false);
+  assert.match(p.briefs[1], /ENOTDIR/);
+});
+
+test("a status that Git cannot give before the final CI is no change of somebody else", async (t) => {
+  const p = product();
+  const { commands, refused } = await import("../support/runtime.mjs");
+  const { step } = T3;
+  t.after(() => { T3.step = step; commands.on = null; });
+  beforeStep("goal-ci-1", () => {
+    commands.on = (file, args) => {
+      if (file === "git" && args.includes("--porcelain=v2")) {
+        commands.on = null;
+        return refused("disk read failed");
+      }
+    };
+  });
+  assert.equal((await p.plans(text, done, plan)).done, false);
+  assert.match(p.briefs[1], /disk read failed/);
+});
+
+test("a CI command that somebody changes right behind the look at the checkout waits for them, and the architect gets no turn with it", async (t) => {
+  const p = product();
+  const { commands } = await import("../support/runtime.mjs");
+  const { step } = T3;
+  t.after(() => { T3.step = step; commands.on = null; });
+  beforeStep("goal-ci-1/service", () => {
+    commands.on = (file, args) => {
+      if (file === "git" && args.includes("--porcelain=v2")) {
+        commands.on = null;
+        const prior = git(p.service, ...args);
+        write(p.service, "t3.json", gate("echo personal"));
+        return prior;
+      }
+    };
+  });
+  await p.plans(text, done, plan).catch(e => assert.match(e.message, /Working files differ|Expected a clean/));
+  assert.match(readFileSync(join(p.service, "t3.json"),"utf8"), /personal/);
+  if (p.briefs[1]) assert.match(p.briefs[1], /Working files differ/);
+  assert.equal(p.briefs.length,1);
+});

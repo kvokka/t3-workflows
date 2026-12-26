@@ -172,7 +172,7 @@ test("a program's build starts only on its milestone branch", async () => {
   await assert.rejects(place("start", { parent, base: "HEAD" }), /Expected milestone\/p-m1 in .*, found topic/);
   git(worktree, "branch", "-m", "milestone/p-m1");
   // Nor at another commit than the one that its program accepted.
-  await assert.rejects(place("start", { parent: { ...parent, head: "0".repeat(40) }, base: "HEAD" }), /Expected milestone\/p-m1 in .* at 0{40}, found milestone\/p-m1/);
+  await assert.rejects(place("start", { parent: { ...parent, head: "0".repeat(40) }, base: "HEAD" }), /Expected a clean milestone\/p-m1 in .* at 0{40}, found milestone\/p-m1/);
   assert.equal((await place("start", { parent: { ...parent, head: git(worktree, "rev-parse", "HEAD") }, base: "HEAD" })).branch, "milestone/p-m1");
 });
 
@@ -229,7 +229,7 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   await assert.rejects(place("loop", from(base)), /uncommitted/);
   git(worktree, "add", "uncommitted");
   git(worktree, "commit", "-qm", "feat: commit seam");
-  await assert.rejects(place("loop", from(base)), /Expected epic\/feature.* at /);
+  await assert.rejects(place("loop", from(base)), /Expected a clean epic\/feature.* at /);
   const seam = from(git(worktree, "rev-parse", "HEAD"));
   const checkpoint = await place("loop", seam);
   assert.equal(checkpoint.branch, "epic/feature");
@@ -245,11 +245,11 @@ test("program, epic and loop hand one checkout down, and the next loop starts on
   const left = await tree(worktree).run();
   assert.deepEqual([left.head, left.dirty], [checkpoint.at.head, 1]);
   await assert.rejects(goOn(checkpoint.at), /Expected a clean epic\/feature in .* at .* with 1 uncommitted paths/);
-  await assert.rejects(goOn({ ...left, head: base }), new RegExp(`Expected epic/feature in .* at ${base} with 1 uncommitted paths as they were, found epic/feature at ${left.head} with 1 uncommitted paths$`));
+  await assert.rejects(goOn({ ...left, head: base }), new RegExp(`Expected epic/feature in .* at ${base} with 1 uncommitted paths as they were, found epic/feature at ${left.head} with 1 uncommitted paths\\.`));
   assert.deepEqual((await goOn(left)).at, left);
   // Another text of the same file is another state.
   writeFileSync(file, "unfinished lamp");
-  await assert.rejects(goOn(left), /with 1 uncommitted paths, changed since$/);
+  await assert.rejects(goOn(left), /with 1 uncommitted paths, changed since\./);
   writeFileSync(file, "unfinished loop");
   // A cancelled loop could not say it.
   await goOn();

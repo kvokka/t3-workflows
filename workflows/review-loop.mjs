@@ -175,7 +175,7 @@ export default workflow(
       if (!task.trim()) return yield* end(`the input has no "task"`);
       headline = task.trim().split("\n")[0].replace(/^#+ /, "").slice(0, 70);
 
-      const placed = yield* step.try("setup", { returns: Setup }, placeOf(input, inherited, run.id));
+      const placed = yield* step.try("setup", { returns: Setup, asks: true }, placeOf(input, inherited, run.id));
       if (placed.outcome === "failed") return yield* end(placed.reason);
       const setup = placed.value;
       const { project: _, creator: __, at: taken, ...place } = setup; // what `keep` stores: a continuation is given the rest anew

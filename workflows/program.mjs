@@ -9,6 +9,7 @@
 import { exec } from "./src/engine/exec.mjs";
 import { cancellation, forgetAddress, publicStep } from "./src/engine/links.mjs";
 import { notify, pendingNotice } from "./src/engine/notices.mjs";
+import { forPeople } from "./src/engine/secrets.mjs";
 import { READ_RETRY, step, tryPromise } from "./src/engine/step.mjs";
 import { bullets } from "./src/engine/text.mjs";
 import { versions } from "./src/engine/versions.mjs";
@@ -366,7 +367,7 @@ export default workflow(
         usage,
         { returns: S.String },
         Effect.flatMap(exec("node", [fileURLToPath(new URL("./bin/usage.mjs", import.meta.url)), run.id]), (r) =>
-          r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`bin/usage.mjs: ${r.out.trim()}`)),
+          r.code === 0 ? Effect.succeed(forPeople(r.stdout.trim())) : Effect.fail(new Error(`bin/usage.mjs: ${r.out.trim()}`)),
         ),
       );
       const spent = `\n\n${tokens.outcome === "done" ? tokens.value : `⚠️ ${publicStep(run.id, usage, "Usage count failed")}`}`;

@@ -2,7 +2,7 @@
 import { exec } from "../engine/exec.mjs";
 import { git } from "../git/tree.mjs";
 import { unfit } from "../project/checkout.mjs";
-import { afterCut, ancestor, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
+import { afterCut, ancestor, asLeft, canonical, claim, onBranch, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { LOOP } from "../runs/runs.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
@@ -32,8 +32,10 @@ export const placeOf = (input, inherited, id) =>
     // commit to one of their own before they continue a loop.
     const unfinished = parent?.epic && inherited;
     const left = unfinished ? inherited.left : undefined;
-    const at = yield* onBranch({ project, common, worktree, branch, base, creator, left }, left?.head ?? parent?.head);
-    if (unfinished && inherited.cut) yield* afterCut(worktree, at, inherited.cut);
+    const found = onBranch({ project, common, worktree, branch, base, creator, left, clean: !!parent && !unfinished }, left?.head ?? parent?.head);
+    // The run that lends a worktree has seen the state it hands over.
+    const at = yield* parent ? asLeft(id, found) : found;
+    if (unfinished && inherited.cut) yield* afterCut(id, worktree, at, inherited.cut);
     if (at.dirty && !unfinished) return yield* refuse(unfit(worktree, { branch, dirty: at.dirty }));
     // A stand repair can advance the review base. It cannot erase the original ancestry check.
     if (inherited && inherited.base !== base && !(yield* ancestor(worktree, inherited.base, base)))

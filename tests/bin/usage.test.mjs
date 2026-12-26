@@ -416,3 +416,14 @@ test("a report visits the input of an unrelated run once, however many runs it h
   count("p");
   assert.equal(scans, 1);
 });
+
+test("the report keeps the version of T3 and leaves out a credential that T3 printed beside it", (t) => {
+  const { db, projects } = program(t);
+  const file = join(projects, "state.sqlite");
+  db.prepare("VACUUM INTO ?").run(file);
+  writeFileSync(join(projects, "t3"), '#!/bin/sh\necho "t3 v0 $NPM_TOKEN"\n', {mode:0o755});
+  const env = {HOME: projects, PATH: projects, NPM_TOKEN: "synthetic-version"};
+  const cli = execFileSync(process.execPath, [join(import.meta.dirname, "../../workflows/bin/usage.mjs"), "p", file], {cwd:projects, env, encoding:"utf8"});
+  assert.match(cli, /t3 v0/);
+  assert.equal(cli.includes(env.NPM_TOKEN), false);
+});

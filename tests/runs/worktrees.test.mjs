@@ -364,3 +364,24 @@ test("a worktree the owner made at the program's path is left as it is, and the 
   assert.equal(git(foreign, "stash", "list"), "");
   assert.equal(git(project, "branch", "--list", "program/test"), "");
 });
+
+test("the word of a person holds for the state that the error describes, so a change since then brings a new command", async () => {
+  const { at, make } = await cutShort("mixed", CRASH, true);
+  writeFileSync(at("extra"), "mine");
+  const keyOf = async () => /store set '([^']+)' true/.exec(await make().then(assert.fail, ({ message }) => message))[1];
+  const first = await keyOf();
+  rmSync(at("extra"));
+  records.set(first, true);
+  const second = await keyOf();
+  assert.notEqual(second, first);
+  records.set(second, true);
+  await make();
+});
+
+test("a script that waited beside a change names the run to resume", async () => {
+  const s = waiting("locked");
+  await assert.rejects(s.make(n => {
+    if (n === 2) writeFileSync(s.at("notes"), "mine");
+    return false;
+  }), /changed while a script waited.*resume test/);
+});

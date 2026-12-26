@@ -1,7 +1,7 @@
 // Check the architect's citations against what the program merged. Only the architect can judge what they prove.
 import { dirname, join } from "node:path";
-import { checkedGate, ciOfProject } from "../ci/ci.mjs";
-import { finalCI, passedCI, readyFor } from "../ci/final.mjs";
+import { checkedGate } from "../ci/ci.mjs";
+import { finalCI, gateFor, passedCI } from "../ci/final.mjs";
 import { exec } from "../engine/exec.mjs";
 import { CI_LIMIT } from "../engine/slots.mjs";
 import { step } from "../engine/step.mjs";
@@ -101,8 +101,7 @@ export const finalGate = ({ branch, input, setup, run }, { heads }, name) =>
       const head = heads[repo];
       const worktree = setup.places[repo];
       if (repo === PLATFORM) yield* checkMap(input, head, setup);
-      yield* readyFor(run, { worktree, head, creator: branch }, branch);
-      const ci = yield* ciOfProject(worktree, head);
+      const ci = yield* gateFor(run, { worktree, head, creator: branch }, branch);
       const proof = checkedGate(worktree, branch);
       const checked = Option.getOrNull(yield* proof.get);
       if (checked?.head === head && checked.ci === ci) return { log: checked.log };

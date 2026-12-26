@@ -91,11 +91,12 @@ const setUp = (repo, path, branch, base, owner) => Effect.gen(function* () {
   });
   let at = yield* ready;
   for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
-    const ran = yield* runScript(script.command, path, { trace, check: stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at) });
+    const ran = yield* runScript(script.command, path, { trace, check: stillHere({ worktree: path, creator: creatorOf(branch, owner) }, at, owner.id) });
     if (ran.code !== 0) {
-      // The next attempt compares with what this one left, where that is known.
-      yield* Effect.catch(ready, () => Effect.void);
-      return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
+      const said = `${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`;
+      // The next attempt compares with what this one left, where that is known. A person has to answer first where it is not.
+      yield* Effect.catch(ready, (cause) => cause.forPerson ? Effect.fail(forPerson(new Error(`${said}\n\n${cause.message}`))) : Effect.void);
+      return yield* Effect.fail(new Error(said));
     }
     at = yield* ready;
   }

@@ -464,3 +464,10 @@ test("an epic passes only when every request is answered and every answer seen",
   assert.deepEqual(verdictOf([], [asked]), ["failed", "requests are left without an answer: web to api (total)"]);
   assert.deepEqual(verdictOf(["api"], [asked]), ["failed", "the loops of api did not pass; requests are left without an answer: web to api (total)"]);
 });
+
+for (const when of ["plan-head-1", "laws-build"]) test(`a change that somebody made in the platform before ${when} pauses the epic, which has no result yet`, async (t) => {
+  const p = stage(t, "late", {seams: [], jobs: ["platform","web"]});
+  beforeStep(when, () => writeFileSync(join(p.paths.platform, "notes"), "mine"));
+  await assert.rejects(p.run(), /Expected a clean .*\. Move your work away, then run t3 workflow resume late$/);
+  assert.equal(records.has("run-results/late"), false);
+});

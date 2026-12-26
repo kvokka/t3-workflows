@@ -2,6 +2,7 @@
 // thread. Only a confirmed interruption warrants an extra automatic attempt with diagnostics.
 import { exec } from "../engine/exec.mjs";
 import { publicStep, runLink } from "../engine/links.mjs";
+import { forPeople } from "../engine/secrets.mjs";
 import { READ_RETRY, step } from "../engine/step.mjs";
 import { questions } from "../github/questions.mjs";
 import { confirmStop, idle, stopUnconfirmed } from "../runs/runs.mjs";
@@ -41,8 +42,8 @@ const diagnosis = ({ thread, reason }) =>
       .map((m) => `> ${m.text.replaceAll("\n", "\n> ")}`).join("\n>\n").slice(-4000);
     return {
       dead,
-      details: `${details} Thread status: ${state?.status ?? "unknown"}.` +
-        (error ? ` The provider said: ${error}` : "") + (said ? `\n\nIts last messages:\n${said}` : ""),
+      details: forPeople(`${details} Thread status: ${state?.status ?? "unknown"}.` +
+        (error ? ` The provider said: ${error}` : "") + (said ? `\n\nIts last messages:\n${said}` : "")),
     };
   });
 

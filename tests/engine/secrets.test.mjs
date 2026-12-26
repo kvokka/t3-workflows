@@ -56,11 +56,35 @@ test("a hook or an alias of Git that prints its environment puts no credential i
   await refused(read(shop, ["-c", `alias.loud=!'${loud}' 1`, "loud"]));
 });
 
-test("a value of a few characters is no secret, so a text keeps its words", async () => {
-  process.env.CI_KEY = "disk";
-  try {
-    assert.match((await exec(loud, ["1"], shop).run()).out, /the disk is full/);
-  } finally {
-    delete process.env.CI_KEY;
+test("a value of less than six characters is no secret, so a text keeps its words", async () => {
+  for (const [value, said] of [["disk ", /the disk is full/], ["disk i", /the \[secret\]s full/]]) {
+    process.env.CI_KEY = value;
+    try {
+      assert.match((await exec(loud, ["1"], shop).run()).out, said);
+    } finally {
+      delete process.env.CI_KEY;
+    }
   }
+});
+
+test("the excerpt of a log has no credential, also when it could be read", async (t) => {
+  const { commands } = await import("../support/runtime.mjs");
+  const { ciOf } = await import("../../workflows/src/ci/ci.mjs");
+  t.after(() => { commands.on = null; });
+  commands.on = file => file === "tail" ? "error: build failed " + SECRETS.NPM_TOKEN : undefined;
+  const result = await ciOf(1, { run: "test", ci: "exit 1", logs: dir, setup: {worktree: shop}, budgets: {ci: 5} }).run();
+  assert.match(result.excerpt, /build failed/);
+  assert.equal(result.excerpt.includes(SECRETS.NPM_TOKEN), false);
+});
+
+test("the author of the commits is told without a credential", async (t) => {
+  const { accessOf } = await import("../../workflows/src/project/host.mjs");
+  const { replay } = await import("../support/runtime.mjs");
+  const { step } = await import("../../workflows/src/engine/step.mjs");
+  const saved = T3.step;
+  t.after(() => { T3.step = saved; });
+  t.mock.property(process, "env", { ...process.env, GIT_COMMITTER_NAME: SECRETS.NPM_TOKEN });
+  const history = replay();
+  await history.run(step("access", {returns:Schema.String}, accessOf([shop])));
+  assert.equal(history.journal.get("access").includes(SECRETS.NPM_TOKEN), false);
 });

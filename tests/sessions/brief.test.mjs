@@ -353,3 +353,22 @@ test("only a message over the length T3 accepts is too large", () => {
   assert.ok(!tooLarge("the agent timed out"));
   assert.ok(!tooLarge(undefined));
 });
+
+test("what T3 says of a session that broke off reaches the next one without a credential", async (t) => {
+  const history = replay();
+  const old = commands.on;
+  process.env.NPM_TOKEN = "synthetic-diagnosis";
+  t.after(() => { delete process.env.NPM_TOKEN; commands.on = old; });
+  commands.on = file => file === "t3" ? {
+    thread: { threadId: "writer", activeRunId: null, status: "failed" },
+    error: "rate limit " + process.env.NPM_TOKEN
+  } : undefined;
+  const first = { outcome: "failed", thread: {threadId: "writer"}, reason: "the agent's turn was cut short: failed" };
+  let brief;
+  await history.run(persist("coder", (_, more) => {
+    brief = more;
+    return Effect.succeed({outcome:"done"});
+  }, {}, first));
+  assert.match(brief, /rate limit/);
+  assert.deepEqual([history.journal.get("coder/diagnosis-1"), brief].map(s => s.includes(process.env.NPM_TOKEN)), [false, false]);
+});

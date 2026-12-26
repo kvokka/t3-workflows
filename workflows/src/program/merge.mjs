@@ -105,7 +105,7 @@ const mergeOf = (input, setup, branch, epic) =>
     return epic.repos.length;
   });
 // A milestone left out: its folders go back to the program's branch, and its own branch keeps its work.
-const homeAll = ({ input, setup, branch, stored }) =>
+const homeAll = ({ input, run, setup, branch, stored }) =>
   Effect.gen(function* () {
     // Check the entire set before shelving anything. A retry can find some trees already home.
     for (const [repo, worktree] of Object.entries(setup.places)) {
@@ -117,7 +117,7 @@ const homeAll = ({ input, setup, branch, stored }) =>
       const saved = stored.repos.find((r) => r.repo === repo);
       yield* onBranch({ worktree, branch: stored.branch, base: `refs/heads/${branch}` }, saved?.head);
     }
-    for (const place of new Set(Object.values(setup.places))) yield* home(place, branch, [stored.branch]);
+    for (const place of new Set(Object.values(setup.places))) yield* home(place, branch, [stored.branch], run.id);
     return Object.keys(setup.places).length;
   });
 

@@ -32,8 +32,8 @@ export const signedIn = (cwd) => Effect.gen(function* () {
   const parts = origin.target.split("/");
   const { code, stdout, stderr, out } = yield* exec("gh", ["auth", "token", "--hostname", parts.length > 2 ? parts[0] : "github.com"], cwd, envWith(tokensOf()));
   const token = stdout.trim();
-  // Whatever it printed there can be a token, also where it failed.
-  const said = hide(stderr, token.split(/\s+/)).trim() || (token ? "" : out.trim());
+  // It prints the token as a line of one word, and can do so before it fails.
+  const said = hide(stderr, token.split("\n").filter((line) => /^\S+$/.test(line))).trim() || (token ? "" : out.trim());
   if (code !== 0) return yield* Effect.fail(new Error(`gh auth token: ${said || `it exited with ${code}`}`));
   if (!/^\S+$/.test(token)) return yield* Effect.fail(new Error(`gh auth token: ${token ? "it gave more than one word, and a token is one" : said || "it gave none"}`));
   return { cwd, origin, token };

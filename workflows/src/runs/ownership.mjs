@@ -44,11 +44,11 @@ export const madeFor = (path, creator) => Effect.gen(function* () {
 });
 // For the `check` of a script that had to wait for its turn: whether the checkout is still the same one (`creator`) and as the run
 // saw it. The shell of the script has the lock by then, so this doesn't wait for it.
-export const stillHere = ({ worktree, creator }, seen) => async () => {
+export const stillHere = ({ worktree, creator }, seen, id) => async () => {
   const dir = creator && (await read(worktree, ["rev-parse", "--absolute-git-dir"])).replace(/\n$/, "");
   if (creator && (await readFile(join(dir, MARK), "utf8").catch(optional)) !== markOf(worktree, creator))
-    throw forPerson(new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then resume the run`));
-  await stillAt(worktree, seen)();
+    throw forPerson(new Error(`Another worktree took the place of ${worktree} while a script waited for its turn. Put that of ${creator} back, then run t3 workflow resume ${id}`));
+  await stillAt(worktree, seen, id)();
 };
 // A person can have put another worktree at the place of one that a workflow made.
 export const verifyMade = (path, creator) => Effect.gen(function* () {
@@ -82,18 +82,18 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   const { work = [] } = current;
   const changed = left && !(work.every((path) => left.work?.includes(path)) && (mended || current.dirty === left.dirty));
   if (elsewhere || (head && current.head !== head) || changed)
-    return yield* Effect.fail(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
-      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`));
+    return yield* Effect.fail(Object.assign(new Error(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
+      `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`), { other: true }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
   return current;
 });
 
-// `effect` finds the checkout as the run `id` left it. Anything else there is of somebody who has to take it away. With
-// `command`, they can also say that it belongs to the run.
+// `effect` finds the checkout as the run `id` left it (`onBranch`). Another state there (`other`) is of somebody who has to take it
+// away. With `command`, they can also say that it belongs to the run.
 const moveAway = (id, command) => `Move your work away, then run t3 workflow resume ${id}${command ? `. If all of it belongs to the run, first run ${command}` : ""}`;
 export const asLeft = (id, effect) => Effect.mapError(effect, (cause) =>
-  cause.forPerson ? cause : forPerson(new Error(`${cause.message}. ${moveAway(id)}`)));
+  cause.other ? forPerson(new Error(`${cause.message}. ${moveAway(id)}`)) : cause);
 
 // The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. `at`: the checkout as
 // the script found it. Its files stay there, and nobody can tell them from what a person made meanwhile. What is newer than
@@ -116,9 +116,9 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
   return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
 });
 
-// The same for the checkout `found` that a run takes over from the run `id`, which was cut short. `at`: as that one last knew
-// it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
-export const afterCut = (worktree, found, { run: id, at, end }) => Effect.gen(function* () {
+// The same for the checkout `found` that the run `self` takes over from the run `id`, which was cut short. `at`: as that one last
+// knew it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
+export const afterCut = (self, worktree, found, { run: id, at, end }) => Effect.gen(function* () {
   if (isDeepStrictEqual(found, at) || (!found.dirty && found.head === at?.head)) return;
   // The clean-up of that run can come after this word, so it has a place of its own.
   const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, found);
@@ -129,8 +129,8 @@ export const afterCut = (worktree, found, { run: id, at, end }) => Effect.gen(fu
   const why = end === null ? `nobody can tell its work in ${worktree} from that of somebody else`
     : path ? `${path} in ${worktree} is newer`
     : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then`;
-  return yield* Effect.fail(new Error(`The run ${id} was cut short${end === null ? "" : ` at ${new Date(end).toISOString()}`}, and ${why}. ` +
-    `Move your work away before another run goes on there. If all of it belongs to that run, first run ${command}`));
+  return yield* Effect.fail(forPerson(new Error(`The run ${id} was cut short${end === null ? "" : ` at ${new Date(end).toISOString()}`}, and ${why}. ` +
+    `Move your work away, then run t3 workflow resume ${self}. If all of it belongs to that run, first run ${command}`)));
 });
 
 // The checkout right after a script, in the step that ran it, by the `trace` of that script. `start`: as the script found it. A

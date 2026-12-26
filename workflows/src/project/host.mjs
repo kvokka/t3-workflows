@@ -1,5 +1,6 @@
 // What a run needs of the machine it runs on. All of it is looked for before the first session: a program, an author or
 // an access that is missing would otherwise show only after the sessions were paid for.
+import { forPeople } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/read.mjs";
 import { call, checkPrograms } from "./programs.mjs";
@@ -40,7 +41,7 @@ export const checkPush = async (path) => {
 export const accessOf = (paths, { pushes } = {}) => tryPromise(async () => {
   const authors = await Promise.all(paths.map(authorIn));
   if (pushes) await Promise.all(paths.map(checkPush));
-  return `commits by ${[...new Set(authors)].join(", ")}`;
+  return forPeople(`commits by ${[...new Set(authors)].join(", ")}`);
 });
 export const hostOf = (paths, { pushes, ...needs }) =>
   Effect.andThen(tryPromise(() => checkPrograms(needs)), accessOf(paths, { pushes }));

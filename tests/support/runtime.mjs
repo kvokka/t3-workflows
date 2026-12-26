@@ -271,6 +271,11 @@ globalThis.Effect = {
   asVoid: (one) => map(one, () => undefined),
   orDie: (one) => effect(() => one.run()),
   catch: caught,
+  // What a body throws in place of failing. An assertion of a fixture is no part of the run.
+  catchDefect: (one, f) => effect(() => one.exit().catch((cause) => {
+    if (cause instanceof Failure || cause instanceof assert.AssertionError) throw cause;
+    return f(cause).exit();
+  })),
   orElseSucceed: (one, f) => caught(one, () => succeed(f())),
 };
 

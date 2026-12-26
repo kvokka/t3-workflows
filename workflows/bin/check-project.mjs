@@ -59,11 +59,11 @@ const run = (file, args, cwd, env) => new Promise((done, fail) => {
 const check = async (what, body) => {
   try {
     const said = await body();
-    for (const line of [said].flat()) console.log(line.startsWith("note ") ? line : `ok   ${what}: ${line}`);
+    for (const line of [said].flat().map((one) => forPeople(one))) console.log(line.startsWith("note ") ? line : `ok   ${what}: ${line}`);
     return true;
   } catch (error) {
     process.exitCode = 1;
-    console.log(`fail ${what}: ${error.message}`);
+    console.log(`fail ${what}: ${forPeople(error.message)}`);
     return false;
   }
 };

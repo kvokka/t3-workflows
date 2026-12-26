@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { t3Path } from "../src/engine/files.mjs";
 import { plainKey } from "../src/engine/keys.mjs";
+import { forPeople } from "../src/engine/secrets.mjs";
 import { fromText } from "../src/engine/step.mjs";
 
 const k = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
@@ -392,5 +393,5 @@ if (import.meta.main) {
   const [runId, file = t3Path("userdata/statev2.sqlite")] = positionals;
   const db = new DatabaseSync(file, { readOnly: true });
   const version = execFileSync("t3", ["--version"], { encoding: "utf8", timeout: 60_000 }).trim();
-  console.log(reportMarkdown(usage(db, runId), version, values));
+  console.log(forPeople(reportMarkdown(usage(db, runId), version, values)));
 }

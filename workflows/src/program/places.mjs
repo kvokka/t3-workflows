@@ -1,5 +1,5 @@
 // The program's branches and the worktrees its milestones are built in.
-import { tryPromise } from "../engine/step.mjs";
+import { forPerson, tryPromise } from "../engine/step.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
@@ -27,7 +27,7 @@ export const shelve = (path, { branch, dirty }) =>
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one.
-export const home = (path, branch, builds) =>
+export const home = (path, branch, builds, id) =>
   Effect.gen(function* () {
     yield* verifyMade(path, branch);
     const current = yield* tree(path);
@@ -35,7 +35,8 @@ export const home = (path, branch, builds) =>
       if (!builds.includes(current.branch))
         return yield* Effect.fail(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build`));
       yield* shelve(path, current);
-    } else if (current.dirty) return yield* Effect.fail(new Error(`Uncommitted changes on ${branch} in ${path}`));
+    } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
+      "If a script of the setup makes them, let the project ignore them")));
     return yield* switchTo(path, branch, current.branch, branch);
   });
 
@@ -79,7 +80,7 @@ export const setupOf = (project, branch, base, id, resume, issue, { start, goal,
     for (const [name, { path, base: head }] of Object.entries(projects)) {
       places[name] = yield* prepareWorktree(path, branch, head, undefined, { id });
       const builds = resume?.builds?.filter((r) => !r.inferred && (r.workflow !== LOOP || name === PLATFORM)) ?? [];
-      const current = yield* home(places[name], branch, builds.map(branchOf));
+      const current = yield* home(places[name], branch, builds.map(branchOf), id);
       if (current.head !== head)
         return yield* Effect.fail(new Error(`${name} changed during worktree setup. Start a new run to read the program history again.`));
       yield* tryPromise(() => gateIn(places[name], head, true));
