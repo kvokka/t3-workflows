@@ -14,12 +14,13 @@ The [latest review](reviews/8.md) left three findings open. Each one holds, so t
 | 45 | `gh` gets the tokens of GitHub alone, and none shows in its results and errors. No text that a program prints for people has a credential of the server |
 | 46 | The last CI has the id of its run, and its error says that a change has to go. A question about a change by somebody else pauses the run, whichever step finds it |
 
-Independent reviews in three rounds found the same mistakes elsewhere:
+Independent reviews in five rounds found the same mistakes elsewhere:
 
 - A loop, an epic, and the setup of a program ended at such a question, and nobody could resume them.
 - A change of the CI command, the budgets, or a page right behind a look counted as a failure of the project.
 - A program took a commit by a person for its start after a pause in its setup, and one in a member for the work of its
   architect. It took a file of its own CI for the work of a person.
+- A worktree that somebody moved, deleted, or replaced ended the run in some steps. Some advice couldn't work.
 - The text of a comment, the order on GitHub, and the store each gave another order once replies got lost.
 - Other programs, the parser of JSON, and a build with a dead worker could show a credential. A build that lost its shell
   too left one on the disk.
@@ -50,7 +51,7 @@ The live runs on the last commit that changes the workflows, the [evidence](evid
    itself at the start of a session there. After an update, start one session on that instance first.
 9. This machine refuses user namespaces, so the sandboxes of Claude Code and Codex don't start here. The browser of QA
    starts with `T3CODE_SERVER_BROWSER_SANDBOX=0`.
-10. On a runner of GitHub, `mise run check` now takes 130 to 183 of its 300 seconds. On this machine it depends on what else
+10. On a runner of GitHub, `mise run check` now takes 170 to 237 of its 300 seconds. On this machine it depends on what else
     runs there. When other programs kept all nine processors busy, the last cycle's code ran out of time. The new code passed.
     Beyond that it can run out of time too. See the [measurements](../docs/tests.md#limits-of-a-scenario).
 11. On 2026-12-25 a test wrote a wrong name and address for commits into the owner's global Git settings for some minutes
