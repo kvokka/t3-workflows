@@ -146,10 +146,11 @@ program on the machine kept about five cores busy all the time. The busy process
 | --- | --- | --- | --- | --- | --- | --- |
 | `a4a13f0` | 4 | 1 | 4.3 seconds | `merged_milestone` ran out of time | 152 seconds | 300 seconds, failed |
 | `ad5317f` | None | 2 | 3.3 seconds | 9.1 seconds | 72 and 86 seconds | 172 and 180 seconds |
+| `dab084d` | None | 1 | 2.4 seconds | 6.9 seconds | 68 seconds | 177 seconds |
 | `ad5317f` | 4 | 3 | 4.9 seconds | 16.1 seconds | 137 to 148 seconds | 272 to 280 seconds |
 | `ad5317f` | 9 | 1 | 6.6 seconds | 16.5 seconds | Ran out of time in the last scenario | 300 seconds, failed |
 
-Between these commits, the tests and the workflows came to start fewer processes. In the trial, the runs no longer start the
+Between the first two commits, the tests and the workflows came to start fewer processes. In the trial, the runs no longer start the
 command line of T3 to ask for each other. On a runner of GitHub, the whole check went from 180 to 130 seconds.
 
 A process costs more than its own time. T3 starts it from its main thread, which waits until the new one runs. In a
