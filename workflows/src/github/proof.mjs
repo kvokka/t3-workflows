@@ -11,18 +11,22 @@ import {
 
 const S = Schema;
 
-const Written = S.Struct({ digests: S.Array(S.String), mark: S.optional(S.String) });
+const Written = S.Struct({ digests: S.Array(S.String), by: S.optional(S.Array(S.String)), mark: S.optional(S.String) });
 const entry = (issue) => T3.store.entry(recordsKey(issue), Written);
 const writtenOn = (issue) => Effect.map(entry(issue).get, (held) => Option.getOrNull(held) ?? { digests: [] });
 const note = (issue, change) => entry(issue).update((held) => change(Option.getOrNull(held) ?? { digests: [] }));
 
+// The accounts that runs of this T3 wrote comments on `issue` with.
+export const accountsOn = (issue) => Effect.map(writtenOn(issue), ({ by }) => by);
+const withOne = (list = [], one) => !one || list.includes(one) ? list : [...list, one];
 // `text` as the run `run` sends it to GitHub for a comment on `issue`, signed with the key of its own settings. Its digest
-// is stored first, so that a comment whose reply is lost is known as well.
-export const vouchedFor = (run, issue, text) => Effect.gen(function* () {
+// is stored first with the `account` that sends it, so that a comment whose reply is lost is known as well, also once the
+// server has another account.
+export const vouchedFor = (run, issue, text, account) => Effect.gen(function* () {
   const identity = yield* identityOf(run);
   const body = identity ? `${proofLine(yield* tryPromise(() => sign(identity, commentClaim(issue, text))))}\n${text}` : text;
   const digest = digestOf(body.trimEnd());
-  yield* note(issue, (held) => held.digests.includes(digest) ? held : { ...held, digests: [...held.digests, digest] });
+  yield* note(issue, (held) => ({ ...held, digests: withOne(held.digests, digest), by: withOne(held.by, account) }));
   return body;
 });
 // The creation of an issue under `mark` in the repository `target`, null where none is under way, and a new one there. One

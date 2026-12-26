@@ -21,8 +21,8 @@ export const foreignIssue = (url, name, cwd) => {
   return repository?.toLowerCase() === name.toLowerCase() ? null : `${url} is no issue of ${name}, the origin of ${cwd}`;
 };
 
-// Where the store keeps what runs wrote on `issue`: the digest of each comment, and for an issue that a run made the
-// marker it was made under.
+// Where the store keeps what runs wrote on `issue`: the digest of each comment with the accounts that wrote them (`by`), and
+// for an issue that a run made the marker it was made under.
 export const RECORDS = "records/";
 export const recordsKey = (issue) => RECORDS + encodeURIComponent(issue);
 // Where the issues of the repository that `gh` calls `target` are, and those of the one that has `issue`. An origin can
@@ -53,13 +53,17 @@ export const issueClaim = (issue, mark) => `made ${issue}\n${mark}`;
 const signatureIn = (body) => PROOF_LINE.exec(lines(body))?.[1];
 export const proofLine = (signature) => `<!-- proof ${signature} -->`;
 
+// The fields of a comment that this rule reads.
+export const COMMENT = "url body viewerDidAuthor lastEditedAt author { ... on Node { id } }";
+// Whether the account of the workflows wrote a comment: the one they have now, or one that they had before (`by`).
+export const oursIn = (by = []) => ({ viewerDidAuthor, author }) => viewerDidAuthor || by.includes(author?.id);
 // Of `comments` on `issue`, oldest first, those a run wrote. An edited one is none of them, and neither is a copy, which
-// can only follow its original. `digests`: those of the store. `verify`: the check of a signature (keys.mjs), if there is
-// a key.
-export const provenAmong = async (issue, comments, { digests = [] } = {}, verify) => {
+// can only follow its original. `digests` and `by`: those of the store. `verify`: the check of a signature (keys.mjs), if
+// there is a key.
+export const provenAmong = async (issue, comments, { digests = [], by } = {}, verify) => {
   const own = new Map();
-  for (const c of comments) {
-    if (!c.viewerDidAuthor || c.lastEditedAt) continue;
+  for (const c of comments.filter(oursIn(by))) {
+    if (c.lastEditedAt) continue;
     const digest = digestOf(c.body.trimEnd());
     if (own.has(digest)) continue;
     const signature = signatureIn(c.body);
@@ -75,7 +79,7 @@ export const accountOf = async (issue, comments, stored, verify) => {
   const bodies = (list) => list.map((c) => c.body);
   return {
     own: bodies(await provenAmong(issue, comments, stored, verify)),
-    claimed: bodies(comments.filter((c) => c.viewerDidAuthor && !c.lastEditedAt && markerLine(c.body))),
+    claimed: bodies(comments.filter(oursIn(stored?.by)).filter((c) => !c.lastEditedAt && markerLine(c.body))),
   };
 };
 

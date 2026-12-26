@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 import { fakeGitHub } from "../support/github.mjs";
 import { keepSettings, loseRecords, signedBody } from "../support/records.mjs";
-import { records } from "../support/runtime.mjs";
+import { records, refused } from "../support/runtime.mjs";
 
 const { readAsked } = await import("../../workflows/src/commands/commands.mjs");
 const { acknowledge, comment, fresh, issueComments, ownRecords, unread } = await import("../../workflows/src/github/comments.mjs");
@@ -35,7 +35,7 @@ const shop = () => {
     const { resource } = answer.data;
     const { nodes } = resource.comments;
     const pageInfo = { hasNextPage: nodes.length > from + 100, endCursor: String(from + 100) };
-    return { data: { resource: { ...resource, comments: { nodes: nodes.slice(from, from + 100), pageInfo } } } };
+    return { data: { ...answer.data, resource: { ...resource, comments: { nodes: nodes.slice(from, from + 100), pageInfo } } } };
   };
   return hub;
 };
@@ -108,7 +108,7 @@ test("a marker is posted unless the run's own is on the issue, which a forged or
   assert.equal(await comment("run", cwd, url, end, "report").run(), hub.written[4].url);
   assert.equal(hub.written.length, 5);
   // Looking a marker up takes its own fields alone.
-  for (const line of hub.calls.filter((l) => l.includes("comments(first:"))) assert.doesNotMatch(line, /reactionGroups|author \{|createdAt|title/);
+  for (const line of hub.calls.filter((l) => l.includes("comments(first:"))) assert.doesNotMatch(line, /reactionGroups|login|createdAt|title/);
 });
 
 test("an issue is given only the type and the status it lacks", async () => {
@@ -134,6 +134,30 @@ test("words under the workflow's account reach no session unless a run wrote the
   hub.comment(url, `MARKER-4711\n\n${report}`, { lastEditedAt: "later" });
   const read = async (identity) => readFileSync(await ownRecords(cwd, [url], "run", identity).run(), "utf8");
   assert.equal(await read(), `# ${url}\n\nBuilt the export.\n`);
+});
+
+test("what a run said stays its own once the server has another account: no step says it twice, and no agent takes it for the words of a person", async () => {
+  for (const before of ["t3", "owner"]) { // a person can have given the workflows their own account at first
+    records.clear();
+    const hub = shop();
+    hub.signIn(before);
+    const report = marker("program", "abc", "m1", "report");
+    const say = () => comment("run", cwd, url, report, "Built the export.").run();
+    const { on } = hub;
+    hub.on = (args, go) => args[1] === "comment" ? (go(), refused("reply lost")) : on(args, go);
+    await assert.rejects(say(), /reply lost/);
+    hub.on = on;
+    hub.signIn("new");
+    // A stranger, and the person again.
+    for (const login of ["stranger", "owner"]) hub.comment(url, `${hub.written[0].body}${login === "owner" ? " Fine." : ""}`, { ...said, author: { login } });
+    for (let again = 0; again < 2; again++) assert.equal(await say(), hub.written[0].url, before);
+    assert.equal(hub.written.length, 3);
+    assert.equal(readFileSync(await ownRecords(cwd, [url], "run", null).run(), "utf8"), `# ${url}\n\nBuilt the export.\n`);
+    assert.deepEqual((await unread(cwd, url, "run").run()).comments.map((c) => c.url), [hub.written[2].url]);
+    // Without the original, the copy of the stranger counts for nothing.
+    hub.issues.get(url).comments.shift();
+    assert.equal(await say(), hub.written[3].url);
+  }
 });
 
 test("a T3 that lost its store knows a record by the key that signed it, on its own issue and with its own text", async () => {

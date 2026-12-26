@@ -4,7 +4,7 @@
 // moves no ref and writes nothing on GitHub or in T3's store.
 import { verifier } from "../github/keys.mjs";
 import {
-  accountOf, beginningAt, claiming, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
+  accountOf, beginningAt, claiming, COMMENT, createdText, CREATION, editedSince, foreignIssue, issuesMade, markOf, othersBefore, pendingIssue, RECORDS, recordsKey,
 } from "../github/proven.mjs";
 import { addressOf, ghRepoOf, originOf } from "../project/platform.mjs";
 import { call, lastLine } from "../project/programs.mjs";
@@ -27,7 +27,7 @@ const ISSUES = `query($owner: String!, $name: String!, $endCursor: String) { rep
     nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } }`;
 const ISSUE = "query($url: URI!) { resource(url: $url) { ... on Issue { url body viewerDidAuthor } } }";
 const COMMENTS = `query($url: URI!, $endCursor: String) { resource(url: $url) { ... on Issue {
-  comments(first: 100, after: $endCursor) { nodes { body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage endCursor } } } } }`;
+  comments(first: 100, after: $endCursor) { nodes { ${COMMENT} } pageInfo { hasNextPage endCursor } } } } }`;
 
 // What the store of T3 has under the keys that begin with `prefix`, by key.
 const storeOf = async (cwd, prefix) => new Map((await read("t3", ["workflow", "store", "list", prefix, "--json"], { cwd })).map(({ key, value }) => [key, value]));

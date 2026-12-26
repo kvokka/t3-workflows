@@ -151,7 +151,9 @@ export const setPulls = (run, branch, pulls, backToDraft) =>
       const after = yield* read(pull);
       if (draft && !after.isDraft)
         return yield* Effect.fail(new Error(`${pull.url} is still ready. Check its head and return it to draft before resuming.`));
-      if (after.isDraft !== draft || (draft && after.body.includes(closing))) return yield* mismatch(pull.url, branch, pull.head);
+      if (draft && after.body.includes(closing))
+        return yield* Effect.fail(new Error(`${pull.url} closes ${backToDraft} with its merge again, since somebody wrote that line back at each edit of the run. Resume the run, which changes it.`));
+      if (after.isDraft !== draft) return yield* mismatch(pull.url, branch, pull.head);
     }
   });
 

@@ -9,6 +9,7 @@ import { loseRecords, signedBody, signedIssue, vouchIssue } from "../support/rec
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
+const { comment } = await import("../../workflows/src/github/comments.mjs");
 const { foundIssue, ownIssue } = await import("../../workflows/src/github/issues.mjs");
 const { basePair } = await import("../../workflows/src/program/bases.mjs");
 const { programIssue } = await import("../../workflows/src/program/issue.mjs");
@@ -254,6 +255,21 @@ test("the look and the run count the same records, whatever else the account wro
   const known = (await both(KEY)).value;
   assert.deepEqual([known.heads.platform, Object.keys(known.records)], [started.platform, ["platform"]]);
   for (const identity of [null, "/keys/theirs-too"]) assert.match((await both(identity)).reason.message, /This T3 server wrote no record of program\/p on .* Name the SSH key that signed them/);
+});
+
+test("the look and the run count the records that a run wrote with an earlier account of the server", async (t) => {
+  const { api, hub, look, resume, shop } = product(t);
+  const started = { platform: head(shop), api: head(api) };
+  const { on } = hub;
+  hub.on = null;
+  for (const [name, sha, path] of [["platform", started.platform, "."], ["api", started.api, "../api"]])
+    await comment("run", shop, issue, recordOf(name, sha, path).split("\n").at(-1), "Starting commits").run();
+  hub.on = on;
+  for (const path of [shop, api]) commit(path, "later");
+  hub.signIn("new");
+  const { heads, records: recorded } = await look({ issue });
+  assert.deepEqual([heads, Object.keys(recorded)], [started, ["platform", "api"]]);
+  assert.deepEqual((await resume()).heads, heads);
 });
 
 test("words of others and edited records count for nothing", async (t) => {

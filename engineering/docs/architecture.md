@@ -198,7 +198,7 @@ Every agent on the machine writes to GitHub with the account of the workflows, a
 
 | Text | A run wrote it when |
 | --- | --- |
-| Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue |
+| Comment | The store has the digest of its text for that issue, or the key of the settings signed the text for that issue. The present account of the server wrote it, or one that the store has for that issue |
 | Issue | The store has the marker that the run gave it, or the key signed that marker for that issue. People may edit the rest of the text. The history of a program stops at a milestone without this proof. |
 | Issue whose creation lost its reply | No older issue began with the random word that the store got before the creation, and GitHub can account for each number before it. GitHub keeps the text of the creation in the history of an edited issue. The run removes the word with its first edit and leaves what people changed. |
 
@@ -226,8 +226,10 @@ open it again. The next close then counts as the first one.
 GitHub replaces a text whatever it has become since the run read it. `amend` changes a part of a text and leaves the rest to
 people. It adds the hidden lines to a new issue. In a pull request that goes back to draft, it replaces the line
 that closes an issue. The new line has a hidden comment, so nobody can take it for the words of a person. The store gets each
-edit before it goes out. By this record the run finds its own edits in the history, also after a stop. It then puts back the words that came
-between. Without room for the change, or beside a program that edits each time as well, the words of people stay as they wrote them. After the creation of an issue, the run writes there again when it
+edit before it goes out, with the account that sends it. By this record the run finds its own edits in the history, also after a
+stop and under another account. It then puts back the words that came between. The words of people stay as they wrote them
+where the change doesn't fit, or where a program writes again after each edit. Somebody can also write right before each
+edit. After six edits the run then stops with an error and keeps the record. The next attempt puts their last words back. After the creation of an issue, the run writes there again when it
 has new words. A hidden line that somebody took out stays out, since the store knows the address.
 
 After somebody deletes an issue or moves it to another repository, the GraphQL API of GitHub doesn't find its old address.
@@ -296,10 +298,10 @@ workflows never delete a value marked *stays*.
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |
 | `inputs/<workflow>/<id>/<run> <issue>` | `github` | The input a person started a run with | Stays |
 | `comment-reads/<comment>` | `github` | The digest of the text of a comment that the architect has read | Stays |
-| `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, and the marker of an issue that a run made | Stays |
+| `records/<issue>` | `github` | The digest of each comment a run wrote on the issue, the accounts that wrote them, and the marker of an issue that a run made | Stays |
 | `issue-beginnings/<site and marker>` | `github` | The random word for the text of an issue, the digest of that text, and the number of the newest issue, from before its creation | Until the store has the issue |
 | `closes/<digest of issue and marker>` | `github` | The address of the comment that goes with the closing of an issue, and the number of reopenings before it | Stays. The advice to open the issue again replaces it |
-| `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each, and the number of texts before it | Until the text has what the run needs |
+| `edits/<address>` | `github` | The edits of a run that changes a part of a text of people: the digest of each with its account, and the number of texts before it | Until the text has what the run needs |
 | `texts/<address>` | `github` | The digest of the title and the text that a run gave an issue, or the pull request of a branch, with its address. A request without a reply adds what it changes, and the number of texts and renames from before it | Stays |
 | `github-starts/<issue>`, `github-stops/<run>` | `commands` | A pending command and its stop | Until the command completes |
 | `github-commands/<issue>` | `commands` | The number of the newest command | Stays |

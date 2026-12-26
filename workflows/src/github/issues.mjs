@@ -5,7 +5,7 @@ import { comment, commented } from "./comments.mjs";
 import { gh, ghResult, json, marked, originOf, ownUrl } from "./gh.mjs";
 import { epicIssue, markerLines } from "./markers.mjs";
 import { begunAmong, begunIssue, beginIssue, endBeginning, issueSignature, madeAmong, madeAs, madeUnder, noteIssue, withSignature } from "./proof.mjs";
-import { beginningLine, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
+import { beginningLine, COMMENT, createdText, CREATION, digestOf, newestOf, numbersOf, withoutBeginning } from "./proven.mjs";
 import { amend, noteFirst, noteText, sending, textAt } from "./texts.mjs";
 import { HISTORY, RENAMES, strangerIn, trustedIn } from "./trust.mjs";
 
@@ -135,7 +135,7 @@ export const upFrom = (cwd, url) => Effect.map(resource(cwd, ABOVE, url), (issue
 export const subIssues = (cwd, issue) => Effect.map(json(cwd, "issue", "view", issue, "--json", "subIssues"), (r) => r.subIssues.nodes.map((n) => n.url));
 // `comments`: with the first page of the comments of each, which holds the records of a milestone. `links`: with the
 // issues each build made, which only publication needs.
-const COMMENTS = "comments(first: 100) { nodes { url body viewerDidAuthor lastEditedAt } pageInfo { hasNextPage } }";
+const COMMENTS = `comments(first: 100) { nodes { ${COMMENT} } pageInfo { hasNextPage } }`;
 const LINKS = "subIssues(first: 100) { nodes { url body viewerDidAuthor state stateReason } }";
 export const partsOf = (cwd, issue, { comments, links } = {}) => {
   const query = `query($url: URI!) { resource(url: $url) { ... on Issue { subIssues(first: 100) {

@@ -23,17 +23,17 @@ export const noteFirst = (place, url, words) => entry(place).update((held) => Op
 // GitHub keeps every text of a place, the newest first and the one of its creation last, once somebody has edited it. Its
 // `totalCount` of a timeline also counts the events that the query leaves out.
 const NEWEST = 100;
-const FIELDS = `title body userContentEdits(first: ${NEWEST}) { totalCount nodes { diff deletedAt editor { login } } }
+const FIELDS = `title body userContentEdits(first: ${NEWEST}) { totalCount nodes { diff deletedAt editor { ... on Node { id } } } }
   timelineItems(itemTypes: RENAMED_TITLE_EVENT, last: ${NEWEST}) { filteredCount nodes { ... on RenamedTitleEvent { currentTitle } } }`;
-const HISTORY = `query($url: URI!) { viewer { login } resource(url: $url) { ... on Issue { ${FIELDS} } ... on PullRequest { ${FIELDS} } } }`;
+const HISTORY = `query($url: URI!) { viewer { id } resource(url: $url) { ... on Issue { ${FIELDS} } ... on PullRequest { ${FIELDS} } } }`;
 const historyOf = (cwd, url) => Effect.gen(function* () {
   const { data: { viewer, resource } } = yield* json(cwd, "api", "graphql", "-f", `query=${HISTORY}`, "-f", `url=${url}`);
   if (!resource) return yield* Effect.fail(new Error(`GitHub shows nothing at ${url}`));
   const { title, body, userContentEdits: { totalCount, nodes }, timelineItems: { filteredCount, nodes: renamed } } = resource;
   return {
     title, body, texts: totalCount || 1, bodies: totalCount ? nodes.map(({ diff, deletedAt }) => deletedAt ? null : diff ?? "") : [body],
-    // Whose edit each one is not: another account than that of the workflows made it.
-    theirs: totalCount ? nodes.map(({ editor }) => !!viewer?.login && !!editor?.login && editor.login !== viewer.login) : [false],
+    // The account that wrote each of them, where GitHub still knows it, and the one that this server signs in with now.
+    editors: totalCount ? nodes.map(({ editor }) => editor?.id) : [], account: viewer?.id,
     renames: filteredCount, titles: renamed.map(({ currentTitle }) => currentTitle).reverse(),
   };
 });
@@ -66,35 +66,40 @@ export const sending = (cwd, place, url, words, body) => Effect.gen(function* ()
 
 // `change(body)` for the text of an issue or a pull request (`kind`: how `gh` calls it), where people can be at work at that
 // moment. GitHub replaces a text whatever it has become since somebody read it. So the store gets each edit of the run before
-// it goes out, the digest of its text and the number of texts there were `before`. With that the run finds its own edits in
-// the history, also after a stop. The newest other text has the words that count, and the change goes to these once more
-// where they came between. Where it finds no room, or somebody answers each edit with another one, people keep their words
-// without it. The record goes once the text is as it has to be. `change` of a changed text gives the same one.
-const Edits = S.Array(S.Struct({ digest: S.String, before: S.Number }));
-const TRIES = 3;
-const wordsIn = ({ body, bodies, texts, theirs }, edits) => {
+// it goes out: the digest of its text and the number of texts there were `before`. The server can have another account later,
+// so the edit has the one of that moment (`by`). With that the run finds its own edits in the history, also after a stop. The newest
+// other text has the words that count, and the change goes to these once more where they came between. Where it finds no
+// room, or somebody answers each edit with another one, people keep their words without it. The record goes once the text is
+// as it has to be. Where somebody writes before each edit instead, it stays with the error, and the next attempt goes on
+// from it. `change` of a changed text gives the same one.
+const Edits = S.Array(S.Struct({ digest: S.String, before: S.Number, by: S.optional(S.String) }));
+const TRIES = 3; // the edits with the change
+const MOST = 2 * TRIES; // those and the ones that give people their words back
+const wordsIn = ({ body, bodies, texts, editors }, edits) => {
   const list = [body, ...bodies.slice(1)]; // the newest first, so the one at `i` is number `texts - i`
   const ours = new Set();
-  for (const edit of edits) {
-    const at = list.findLastIndex((text, i) => texts - i > edit.before && text !== null && !theirs[i] && !ours.has(i) && digest(text) === edit.digest);
+  for (const { digest: sent, before, by } of edits) {
+    const at = list.findLastIndex((text, i) => texts - i > before && text !== null && !ours.has(i) && digest(text) === sent && (!by || !editors[i] || editors[i] === by));
     if (at >= 0) ours.add(at);
   }
   return list.find((text, i) => text !== null && !ours.has(i)) ?? body;
 };
 export const amend = (cwd, kind, url, change) => Effect.gen(function* () {
   const record = T3.store.entry(`edits/${encodeURIComponent(url)}`, Edits);
-  for (let left = TRIES; ; left--) {
+  for (let sent = 0; ; sent++) {
     const now = yield* historyOf(cwd, url);
     const edits = Option.getOrNull(yield* record.get) ?? [];
     const words = wordsIn(now, edits);
     const next = change(words);
     const room = fits(next);
-    const to = digest(next) === digest(now.body) || (room && left > 0) ? next : words;
+    const to = digest(next) === digest(now.body) || (room && sent < TRIES) ? next : words;
     if (digest(to) === digest(now.body)) {
       yield* record.delete;
       return room ? undefined : yield* Effect.fail(new Error(`${url} has no room for what the run has to add, and has your text as you wrote it. Shorten it, then resume the run`));
     }
-    yield* record.set([...edits, { digest: digest(to), before: now.texts }]);
+    if (sent === MOST) return yield* Effect.fail(new Error(`Somebody wrote into ${url} right before each of ${MOST} edits of the run, so their last text can be missing there. ` +
+      "GitHub has it in the history of the text. Stop what writes there, then resume the run, which puts that text back"));
+    yield* record.set([...edits, { digest: digest(to), before: now.texts, ...(now.account && { by: now.account }) }]);
     yield* giveBody(cwd, kind, url, to);
   }
 });
