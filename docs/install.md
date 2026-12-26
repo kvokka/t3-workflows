@@ -7,7 +7,7 @@ tags: [installation, t3-code]
 
 # Install the workflows
 
-Verified `2026-12-25T21:34:26Z` on commit `3d0f98d3ad6d51b5a1cb1d1760dd9a7aaf85544c`.
+Verified `2026-12-26T03:17:44Z` on commit `517d67ec94e7a03c4553e4679dc8d0aa80b01c9d`.
 
 T3 Code loads the workflows from one folder of a clone. The steps start on a Linux machine with an empty home
 directory. Skip those that your machine has behind it.

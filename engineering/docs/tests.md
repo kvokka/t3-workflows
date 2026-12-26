@@ -138,28 +138,22 @@ Before all scenarios, the trial starts one T3 server and stops it again. It keep
 database of that server for the others. A first start without them takes a third more processor time. This step has the
 limit of a scenario. After a failure here, the trial ends.
 
-Measured on 2026-12-25 with T3 Code 0.1.17 on nine ARM64 cores, `mise run trial --seed 2008277349` on the workflows of
-commit `26b9197`:
+Measured on 2026-12-26 with T3 Code 0.1.17 on nine ARM64 cores. Each row stands for `mise run check` in a fresh clone. Another
+program on the machine kept about five cores busy all the time. The busy processes came on top of it:
 
-| Other work on the machine | Longest preparation | Longest scenario | Whole trial |
-| --- | --- | --- | --- |
-| Little | 2.3 seconds | 7.7 seconds | 37 seconds |
-| 18 busy processes | 3.7 seconds | 13.9 seconds | 109 seconds |
-| 36 busy processes, in `mise run check` | 3.9 seconds | 12.5 seconds | 119 seconds |
+| Commit | Busy processes | Runs | Longest preparation | Longest scenario | Whole trial | Whole check |
+| --- | --- | --- | --- | --- | --- | --- |
+| `a4a13f0` | 4 | 1 | 4.3 seconds | `merged_milestone` ran out of time | 152 seconds | 300 seconds, failed |
+| `ad5317f` | None | 2 | 3.3 seconds | 9.1 seconds | 72 and 86 seconds | 172 and 180 seconds |
+| `ad5317f` | 4 | 3 | 4.9 seconds | 16.1 seconds | 137 to 148 seconds | 272 to 280 seconds |
+| `ad5317f` | 9 | 1 | 6.6 seconds | 16.5 seconds | Ran out of time in the last scenario | 300 seconds, failed |
 
-The other work ran in a control group of its own, as a build in another container does. The kernel shares the processors
-between such groups. Beside 18 busy processes in its own group, the trial ran out of time while it prepared.
+Between these commits, the tests and the workflows came to start fewer processes. In the trial, the runs no longer start the
+command line of T3 to ask for each other. On a runner of GitHub, the whole check went from 180 to 130 seconds.
 
-In these runs a second scenario started once three processors had nothing to do. With six, the trial ran another six times
-on the same machine and day, beside other builds:
-
-| Load at the start | Longest scenario | Whole trial |
-| --- | --- | --- |
-| 19 to 42, in five trials | 8.1 to 14.9 seconds | 82 to 130 seconds |
-| 55 | `merged_milestone` ran out of time | 105 seconds |
-
-In the last one, the load reached 70 on the nine processors. T3's main thread worked for 3.8 seconds and waited 3.9. The
-scenario had come to the last report of its program. Measure again after an update of T3.
+A process costs more than its own time. T3 starts it from its main thread, which waits until the new one runs. In a
+profile of `merged_milestone`, this took two fifths of the time that the thread worked. To take one, set
+`NODE_OPTIONS=--cpu-prof` for the server. Measure again after an update of T3.
 
 ### After a failure
 
@@ -195,6 +189,7 @@ Add one when a guarantee depends on T3's journal, pools, or restarts.
 | `play.py` | Their actions on T3 and GitHub, and their look at the runs in T3's journal. It also has the checks after each one and prints the state of a failure |
 | `server.py` | The projects, settings, models, and T3 server in the home of a scenario, with the changes to the installed workflows. Also the start that all scenarios share |
 | `fakes.mjs`, `gh.mjs`, `bin/` | The played sessions, the process that plays GitHub, and the programs on the `PATH` of the server |
+| `show.py` | The answer that runs get when they ask `t3 workflow show` for each other. It comes from the journal, and `unknown_setting` compares it with that of the real command |
 | `scheduler.py`, `scene.py`, `limit.py`, `processes.py` | The order, the deadlines, the report, and the clean-up |
 
 `tests/trial/scheduler.test.mjs` proves the last row and the waits of `play.py` with invented scenarios and without T3. It
