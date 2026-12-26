@@ -13,6 +13,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { parseArgs } from "node:util";
+import { forPeople } from "../src/engine/secrets.mjs";
 import { commitOf, git } from "../src/git/read.mjs";
 import { worktreesIn } from "../src/git/registry.mjs";
 import { goesOnFrom, programId } from "../src/program/preflight.mjs";
@@ -51,7 +52,7 @@ const options = () => {
 
 const run = (file, args, cwd, env) => new Promise((done, fail) => {
   execFile(file, args, { cwd, env, timeout: 60_000, maxBuffer: 16 << 20 }, (error, stdout, stderr) =>
-    error ? fail(new Error(error.code === "ENOENT" ? `${file} is not on PATH` : (stderr || stdout || error.message).trim().split("\n")[0])) : done(stdout));
+    error ? fail(new Error(error.code === "ENOENT" ? `${file} is not on PATH` : forPeople((stderr || stdout || error.message).trim().split("\n")[0], env))) : done(stdout));
 });
 
 // Every check runs, and its failure is one line of the report.

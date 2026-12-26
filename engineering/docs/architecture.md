@@ -31,7 +31,7 @@ Each folder in `src/` has one responsibility. It can import from itself and from
 
 | Folder | Responsibility |
 | --- | --- |
-| `engine` | Steps with readable results, commands with limits and locks, a run's files, links, notices, pools, and versions |
+| `engine` | Steps with readable results, commands with limits and locks, [what may show of their output](#credentials-of-the-server), a run's files, links, notices, pools, and versions |
 | `git` | Git commands, the state of a checkout, files at a commit, passing copies of one, and the [lock for the worktrees of a repository](#worktrees-of-one-repository) |
 | `settings` | The settings file, the roles, what each provider instance offers, and the model of each new session |
 | `project` | Input from a project: scripts, budgets, the map of repositories, the goal, and its use of Engineering Principles. Also what the machine gives a run: programs, the profile of each client, the hooks that Codex runs, and the hook for reviews on Codex |
@@ -259,6 +259,17 @@ Reviews and scouts judge work and never change it. `sessions/reading.mjs` enforc
    with `mv`, so such a copy keeps its files and loses its registration. A copy that this user can't read stays as well, and
    other reviews go on.
 2. A hook of the client calls `bin/read-only.mjs` before each use of a tool. `sessions/reading-rules.mjs` lists the tools and
+### Credentials of the server
+
+The environment of the T3 server can have tokens, and the programs that a run starts inherit it. A program can print what it
+got. Its words go on to the page of the run, a session, or GitHub. `engine/secrets.mjs` knows a credential by the name of its variable:
+
+| Program | What it gets | What shows of its output |
+| --- | --- | --- |
+| A script of the project | The environment without credentials. `stack-build` also gets the token of GitHub | Everything but that token |
+| `gh` | The variables for a token of GitHub and no other credential, or the one token that `signedIn` took | Everything but the tokens, in results and in errors |
+| Git, `t3`, the clients, and the others | The environment of the server | The run parses their data without a change. Every other text goes through `forPeople`, which removes the credentials |
+
    shell commands that read. The hook refuses everything else at once. T3 has no mode for this. Its restricted modes wait
    for a person, and the sandbox of a client needs user namespaces, which containers can refuse.
 3. Claude Code reads the hook from the settings in the copy. Codex takes hooks from a person alone, so `project/reader.mjs` looks

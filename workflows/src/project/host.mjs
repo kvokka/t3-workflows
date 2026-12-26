@@ -21,13 +21,12 @@ export const authorIn = async (path) => {
 // since a hook may run tests.
 const REF = "refs/heads/t3-workflows/access-check";
 const SECONDS = 600;
-const bare = (text) => text.replace(/\/\/[^/@\s]+@/g, "//"); // an address without the credentials it may hold
 export const checkPush = async (path) => {
   const { code, stderr } = await call("sh", ["-c", 'exec timeout --verbose --kill-after=10 "$@"', "sh",
     String(SECONDS), "git", "push", "--dry-run", "--no-follow-tags", "origin", `HEAD:${REF}`],
   { cwd: path, timeout: 0, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   if (code === 0) return;
-  const lines = bare(stderr).split("\n").filter((line) => line.trim());
+  const lines = stderr.split("\n").filter((line) => line.trim());
   if (code === 124 || code === 137) throw new Error(`A push from ${path} to its origin takes longer than the ${SECONDS} seconds a run gives it, its pre-push hook included`);
   const said = lines.find((line) => /^(?:fatal|remote): | ! \[/.test(line));
   // Git says no more than this after a hook that refused.

@@ -3,8 +3,13 @@ import { execFile } from "node:child_process";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
+import { forPeople } from "../engine/secrets.mjs";
 
-const run = promisify(execFile);
+// The error of Node has all that Git and its hooks and helpers printed.
+const execute = promisify(execFile);
+const run = (...command) => execute(...command).catch(({ code, signal, message, stderr = "" }) => {
+  throw Object.assign(new Error(forPeople(message)), { code, signal, stderr: forPeople(stderr) });
+});
 const NETWORK = ["ls-remote", "fetch"];
 const CHECKOUT = ["worktree", "reset"];
 // `absent`: the exit code that means there is no such thing, answered with null. `under`: a command that runs Git, such as
@@ -18,8 +23,7 @@ export const git = async (cwd, args, absent, under = []) => {
   } catch (cause) {
     if (absent && cause.code === absent) return null;
     if (cause.code === "ENOENT") throw new Error(`${file} is not on PATH, or the folder ${cwd} is gone`, { cause });
-    // The address of a remote can hold a password.
-    const said = cause.stderr?.trim().replace(/\/\/[^/@\s]+@/g, "//");
+    const said = cause.stderr?.trim();
     if (NETWORK.includes(args[0]))
       throw new Error(`git ${args[0]} origin ${args.at(-1)} in ${cwd} exited ${cause.code ?? cause.signal}${said ? `: ${said}` : ""}`, { cause });
     throw new Error(`git ${args[0]} in ${cwd}: ${said || cause.message}`, { cause });

@@ -62,9 +62,9 @@ esac\n`, 0o755);
   write(file(".config/t3-workflows/settings.toml"), "[commands.repositories]\n" +
     Object.keys(repositories).map((name) => `"${name}" = "~/code/${name}"\n`).join(""));
   const connect = () => new Promise((resolve) => execFile(process.execPath, [TOOL],
-    { cwd: home, env: { HOME: home, T3CODE_HOME: "~/server", PATH: `${file("bin")}:${process.env.PATH}` } },
+    { cwd: home, env: { HOME: home, T3CODE_HOME: "~/server", GH_TOKEN: "gho_private", PATH: `${file("bin")}:${process.env.PATH}` } },
     (error, stdout, stderr) => {
-      assert.doesNotMatch(stdout + stderr, /secret/); // whoever has the address may call it
+      assert.doesNotMatch(stdout + stderr, /(?<!\[)secret|gho_/); // whoever has the address may call it, and the token is the person's
       const lines = readFileSync(file("sent"), "utf8").split("\n").filter(Boolean);
       const sent = lines.flatMap((line, i) => i % 2 ? [] : [{ args: line, hook: JSON.parse(lines[i + 1]) }]);
       resolve({ code: error?.code ?? 0, stdout, stderr, sent });
@@ -108,7 +108,7 @@ test("without a repository in the settings the tool says where to name one, and 
 
 test("a write that fails and prints what it was given is told by its cause and its repository, without the address, whole or in part", async (t) => {
   for (const hooks of [[[other]], [[{ id: 2, config: { url: OLD } }]]])
-    for (const echoes of ["cat", "echo 'HTTP 422: Validation Failed'; cat", "echo 'HTTP 422: Validation Failed'; sed 's/.*github.//'", "sed 's|/|%2F|g'"]) {
+    for (const echoes of ["cat", "echo 'HTTP 422: Validation Failed'; cat", "echo 'HTTP 422: Validation Failed'; sed 's/.*github.//'", "sed 's|/|%2F|g'", "echo 'HTTP 422: Validation Failed'; echo \"$GH_TOKEN\""]) {
       const { connect } = await setup(t, { hooks, echoes });
       const { code, stdout, stderr } = await connect(); // which looks for the address in all it prints
       assert.equal(code, 1);

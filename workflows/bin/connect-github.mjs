@@ -12,6 +12,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { setTimeout } from "node:timers/promises";
 import { t3Path } from "../src/engine/files.mjs";
+import { forPeople, hide } from "../src/engine/secrets.mjs";
 import { nameOf } from "../src/project/platform.mjs";
 import { loadSettings, settingsPath } from "../src/settings/file.mjs";
 
@@ -30,10 +31,10 @@ const parsed = (what, text) => {
   }
 };
 const secrets = new Set();
-const keep = (...values) => { for (const value of values) if (value.length >= 6) secrets.add(value).add(JSON.stringify(value).slice(1, -1)).add(encodeURIComponent(value)); };
-// The cause of a failure as a person may read it: what the program said, or else the message, without the address.
-const causeOf = (error) => [...secrets].sort((a, b) => b.length - a.length)
-  .reduce((text, secret) => text.replaceAll(secret, "[address of the hook]"), error.stderr?.trim() || error.message.split("\n")[0]);
+const keep = (...values) => { for (const value of values) if (value.length >= 6) secrets.add(value); };
+// The cause of a failure as a person may read it: what the program said, or else the message, without the address and
+// without a token of this environment.
+const causeOf = (error) => forPeople(hide(error.stderr?.trim() || error.message.split("\n")[0], [...secrets], "[address of the hook]"));
 
 // T3 prints the path of a hook, and the public start of its address only for a scheduled task. That start ends with the
 // end of the tunnel's name, which T3 logs at each connection; the log before holds it when this one is just begun.

@@ -39,7 +39,8 @@ case "$*" in
 esac
 test "$GH_REPO" = o/shop || { echo "gh was left to choose a repository" >&2; exit 1; }
 case "$*" in
-  "repo view o/shop --json nameWithOwner,viewerPermission") cat '${at("repository")}';;
+  "repo view o/shop --json nameWithOwner,viewerPermission") test -e '${at("repository")}' && exec cat '${at("repository")}'
+    echo "HTTP 401: Bad credentials $GH_TOKEN" >&2; exit 1;;
   "api graphql --paginate --slurp "*"url=https://github.com/o/shop/issues/1") cat '${at("comments")}';;
   "api graphql --paginate --slurp "*"issues(first: 100, "*"-F owner={owner} -F name={repo}") cat '${at("issues")}';;
   "api graphql -f query="*"url=https://github.com/o/shop/issues/1" | "api graphql -f query="*"url=https://github.com/o/Shop/issues/1")
@@ -69,7 +70,8 @@ print('{"interfaceVersion": 1, "split": []}')\n`);
   write(at("repository"), '{"nameWithOwner":"o/shop","viewerPermission":"WRITE"}');
   write(at("trusted"), 'github = ["owner"]\n');
   const check = (args = [], { cwd = shop, path = `${at("bin")}:${process.env.PATH}` } = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [TOOL, ...args], { cwd, encoding: "utf8", env: { HOME: dir, PATH: path } });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [TOOL, ...args], { cwd, encoding: "utf8", env: { HOME: dir, PATH: path, GH_TOKEN: "gho_synthetic" } });
+    assert.doesNotMatch(stdout + stderr, /synthetic/);
     const lines = stdout.split("\n").filter(Boolean).map((line) => /^(ok|note|fail) +([^:]+): (.*)$/.exec(line) ?? assert.fail(line));
     const said = (kind) => Object.fromEntries(lines.filter((l) => l[1] === kind).map(([, , about, text]) => [about, text]));
     return { status, stderr, ok: said("ok"), note: said("note"), fail: said("fail") };
@@ -173,6 +175,8 @@ test("a project that lacks things fails with a line for each and how to get it",
   assert.match(note["api push"], /Git cannot push from .*api to its origin: fatal: .*api\.git.*one without does not/);
   assert.match(note["trusted users"], /unknown key GitHub/);
   assert.match(check(["--workflow", "program"]).fail.GitHub, /gh may not write to o\/shop$/);
+  rmSync(at("repository"));
+  assert.match(check(["--workflow", "program"]).fail.GitHub, /HTTP 401: Bad credentials \[secret\]$/);
   assert.ok(ok["platform CI"]);
   write(at(".config/t3-workflows/settings.toml"), 'language = "German"\n');
   const wrong = check();

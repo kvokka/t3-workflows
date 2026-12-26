@@ -7,6 +7,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exec } from "../engine/exec.mjs";
+import { hide, withoutCredentials } from "../engine/secrets.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { git } from "../git/tree.mjs";
 import { ghRepoAt, nameOf } from "../project/platform.mjs";
@@ -18,25 +19,36 @@ const PROOF = 2000; // for the signature in front of a record (proof.mjs)
 
 // The origin of a checkout: its `owner/repository`, and what `gh` calls it. Git expands `insteadOf` aliases.
 export const originOf = (cwd) => Effect.map(git(cwd, "remote", "get-url", "origin"), (origin) => ({ name: nameOf(origin), target: ghRepoAt(origin) }));
+// The credentials that `gh` reads. It gets these and no others, the one of `signedIn` in place of all where a call has that.
+const TOKENS = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
+const tokensOf = (token) => token ? { GH_TOKEN: token, GH_ENTERPRISE_TOKEN: token }
+  : Object.fromEntries(TOKENS.filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
+const envWith = (tokens) => ({ ...withoutCredentials(process.env), ...tokens });
 // The place of a call: the folder of a checkout, or what `signedIn` made of it. A person can sign `gh` in with another account
 // at any moment. So a look and the write that follows from it go out with the same `token`, and what the look says of the
 // account holds for the write.
 export const signedIn = (cwd) => Effect.gen(function* () {
   const origin = yield* originOf(cwd);
   const parts = origin.target.split("/");
-  const { code, stdout, out } = yield* exec("gh", ["auth", "token", "--hostname", parts.length > 2 ? parts[0] : "github.com"], cwd);
+  const { code, stdout, stderr, out } = yield* exec("gh", ["auth", "token", "--hostname", parts.length > 2 ? parts[0] : "github.com"], cwd, envWith(tokensOf()));
   const token = stdout.trim();
-  if (code !== 0 || !token) return yield* Effect.fail(new Error(`gh auth token: ${out.trim() || "it gave none"}`));
+  // Whatever it printed there can be a token, also where it failed.
+  const said = hide(stderr, token.split(/\s+/)).trim() || (token ? "" : out.trim());
+  if (code !== 0) return yield* Effect.fail(new Error(`gh auth token: ${said || `it exited with ${code}`}`));
+  if (!/^\S+$/.test(token)) return yield* Effect.fail(new Error(`gh auth token: ${token ? "it gave more than one word, and a token is one" : said || "it gave none"}`));
   return { cwd, origin, token };
 });
 // A call of `gh` with its exit code, for a caller that has something to say about a refusal. `gh repo view` alone does
 // not know GH_REPO, so its caller names the repository. A query of `gh api` takes the repository for its placeholders alone.
+// No token that it got stands in what this gives, which goes into results, errors, and the store.
 // `origin`: that of the checkout, where the caller has it already. The T3 server starts a process for each look.
 export const ghResult = (at, args, known) => Effect.gen(function* () {
   const { cwd, origin = known, token } = typeof at === "string" ? { cwd: at } : at;
   const named = args[0] !== "api" || args.some((arg) => /\{(?:owner|repo)\}/.test(arg));
-  const env = { ...process.env, ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }), ...(token && { GH_TOKEN: token, GH_ENTERPRISE_TOKEN: token }) };
-  return yield* exec("gh", args, cwd, env);
+  const tokens = tokensOf(token);
+  const { code, out, stdout } = yield* exec("gh", args, cwd, { ...envWith(tokens), ...(named && { GH_REPO: (origin ?? (yield* originOf(cwd))).target }) });
+  const shown = (text) => hide(text, Object.values(tokens));
+  return { code, out: shown(out), stdout: shown(stdout) };
 });
 const said = (args) => (r) =>
   r.code === 0 ? Effect.succeed(r.stdout.trim()) : Effect.fail(new Error(`gh ${args.slice(0, 2).join(" ")}: ${r.out.trim()}`));

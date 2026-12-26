@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import { runFiles } from "./files.mjs";
+import { allForms, forPeople, withoutCredentials } from "./secrets.mjs";
 import { CI_LIMIT } from "./slots.mjs";
 import { tryPromise } from "./step.mjs";
 
@@ -20,6 +21,9 @@ const execute = (file, args, options, started) => new Promise((resolve) => {
 const exitCode = (error) => error ? (typeof error.code === "number" ? error.code : 124) : 0;
 const failure = (error) => !error ? "" : error.code === "ENOENT" && error.path ? `${error.path} is not on the PATH of the T3 server, or its folder is gone`
   : `Command failed (${error.signal ?? error.code})`;
+// What a command with the environment `env` gave. A caller parses `stdout`. The other texts are for people.
+const resultOf = ({ error, stdout, stderr }, env) =>
+  ({ code: exitCode(error), out: forPeople(stdout + stderr, env) || failure(error), stdout, stderr: forPeople(stderr, env) });
 
 // T3 can give a cancelled run's slot to a new CI while its command is still running.
 // Hold one of the same number of locks through the command, even across a server restart.
@@ -75,27 +79,24 @@ export const exec = (file, args, cwd, env, lock, encoding) => Effect.promise(asy
   const seconds = execSeconds(file, args);
   const command = lock || writes ? writer(lock ?? cwd, seconds, '(exec "$0" "$@" >&5 2>&6 5>&- 6>&-)', [file, ...args], { cwd, env })
     : execute(file, args, { cwd, env, ...(encoding && { encoding }), timeout: seconds * 1000 });
-  const { error, stdout, stderr } = await command;
-  return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
+  return resultOf(await command, env);
 });
 
 // The same for a command that only reads, once nothing works in the checkout `path` any more. An orphan can take an hour.
 export const afterOthers = (path, file, args) => Effect.promise(async () => {
-  const { error, stdout, stderr } = await execute("flock", [path, file, ...args], { cwd: path });
-  return { code: exitCode(error), out: stdout + stderr || failure(error), stdout };
+  return resultOf(await execute("flock", [path, file, ...args], { cwd: path }));
 });
 
 // A script of a project gets the server's environment without its credentials. One that needs a secret loads it itself.
-// shortcut: a credential is known by the name of its variable; let the settings name more once one goes by another name.
-const CREDENTIAL = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|(?:^|_)(?:KEY|PAT)(?:_|$)/i;
-const projectEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !CREDENTIAL.test(name)));
+const projectEnv = () => withoutCredentials(process.env);
 // The secrets a script was given, taken out of a file it wrote before anyone reads it. One can lie across two chunks.
 const withhold = async (file, secrets) => {
-  const longest = Math.max(...secrets.map((secret) => secret.length));
+  const forms = allForms(secrets);
+  const longest = forms[0].length;
   await pipeline(createReadStream(file, "latin1"), async function* (chunks) {
     let rest = "";
     for await (const chunk of chunks) {
-      const text = secrets.reduce((all, secret) => all.replaceAll(secret, "[secret]"), rest + chunk);
+      const text = forms.reduce((all, form) => all.replaceAll(form, "[secret]"), rest + chunk);
       const end = Math.max(0, text.length - longest + 1);
       yield Buffer.from(text.slice(0, end), "latin1");
       rest = text.slice(end);

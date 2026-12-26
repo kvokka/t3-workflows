@@ -28,7 +28,8 @@ stored results. The code between the steps runs once more after each pause and r
 - Read clocks, random values, files, Git, and services inside a step.
 - Derive each value between steps from the input and from stored results.
 - Put the field a reader needs first. T3 shows the start of a result in the row of its step.
-- Keep credentials and the output of `stack-up` out of results.
+- Keep credentials and the output of `stack-up` out of results. `exec` and `call` take the credentials of the server out of
+  what a program says to people. A program that you start in another way needs `forPeople` from `src/engine/secrets.mjs`.
 - T3 runs the body again after a wait in a pool too. A step that relies on an earlier look at something outside has to look
   again. `executionOf` in `src/engine/executions.mjs` tells one execution of the body from another.
 - The T3 server starts a process for each command, and the larger the server, the longer that takes. Ask Git once for what
@@ -39,6 +40,7 @@ stored results. The code between the steps runs once more after each pause and r
 | --- | --- | --- |
 | A result that the run can't continue without | `step` | The run pauses. T3 tries again after 5, 20, and 80 minutes, or when someone resumes it |
 | A result whose failure the run handles or reports | `step.try` | The step returns `{ outcome: "failed", reason }` |
+| The same where a person can have to act first, such as around a script in a checkout | `step.try` with `asks: true` | An error of `forPerson` pauses the run. The step returns every other one |
 
 ## Retries
 

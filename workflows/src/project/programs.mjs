@@ -1,6 +1,7 @@
 // The programs a run starts on its machine. Each has to answer a call that shows the interface the run needs, so a
 // program is judged by what it can do and never by its number.
 import { execFile } from "node:child_process";
+import { forPeople } from "../engine/secrets.mjs";
 
 // The versions the workflows were tried with. The guide lists them (docs/install.md), and every failure names them.
 export const TESTED = {
@@ -17,10 +18,12 @@ export const TESTED = {
 };
 const REQUIREMENTS = "https://github.com/kvokka/t3-workflows/blob/main/docs/install.md#requirements";
 
-// How a program ends: `code` is a number, "ENOENT" without the program, or the signal that stopped it.
+// How a program ends: `code` is a number, "ENOENT" without the program, or the signal that stopped it. Its messages go into
+// errors, and so does the output of one that failed.
 export const call = (file, args, { input, ...options } = {}) => new Promise((done) => {
+  const shown = (text) => forPeople(String(text), options.env);
   const child = execFile(file, args, { timeout: 60_000, maxBuffer: 64 << 20, ...options }, (error, stdout, stderr) =>
-    done({ code: error ? error.code ?? error.signal ?? 1 : 0, stdout, stderr: String(stderr) }));
+    done({ code: error ? error.code ?? error.signal ?? 1 : 0, stdout: error ? shown(stdout) : stdout, stderr: shown(stderr) }));
   if (input === undefined) return;
   child.stdin.on("error", () => {}); // it ended before it read all: its exit code says why
   child.stdin.end(input);

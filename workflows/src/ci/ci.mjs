@@ -56,8 +56,8 @@ export const Budgets = S.Struct({ ci: S.Number, test: S.Number });
 export const budgetsOf = (cwd) => tryPromise(() => budgetsIn(cwd));
 // A green CI needs only its log path unless reading that log failed.
 const shown = (log, cwd, end) =>
-  Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout }) => {
-    if (code !== 0) return { unreadable: true, excerpt: `\n\nReading \`${log}\` with tail exited ${code}: ${(out.slice(stdout.length) || out).trim()}` };
+  Effect.map(exec("tail", ["-c", String(end ? 8 << 20 : 1), log], cwd), ({ code, out, stdout, stderr }) => {
+    if (code !== 0) return { unreadable: true, excerpt: `\n\nReading \`${log}\` with tail exited ${code}: ${(stderr || out).trim()}` };
     return { excerpt: end ? `\n\n${RESULT_HEADING}\n${found(stdout) || "(none)"}\n\nThe end of the log:\n${stdout.slice(-end)}` : "" };
   });
 const CHECKS = 3; // runs per session

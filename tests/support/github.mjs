@@ -221,7 +221,7 @@ export const fakeGitHub = (url) => {
     return address;
   };
   const play = (args, { cwd, env }) => {
-    caller = /^token of (.*)$/.exec(env?.GH_TOKEN ?? "")?.[1] ?? hub.login;
+    caller = /^token-of-(.*)$/.exec(env?.GH_TOKEN ?? "")?.[1] ?? hub.login;
     const [kind, ...rest] = args;
     if (kind === "issue") return issues(rest, args);
     if (kind === "pr") return pulls(rest, args, cwd);
@@ -229,7 +229,7 @@ export const fakeGitHub = (url) => {
     assert.deepEqual([kind, rest[0]], ["api", "graphql"], `unexpected gh ${args.join(" ")}`);
     return graphql(args);
   };
-  commands.token = () => `token of ${hub.login}`;
+  commands.token = () => `token-of-${hub.login}`;
   commands.gh = (args, options) => {
     hub.calls.push(args.join(" "));
     return hub.on ? hub.on(args, () => play(args, options), options) : play(args, options);
