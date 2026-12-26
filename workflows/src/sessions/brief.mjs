@@ -54,13 +54,14 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
 // The worktree as the session `name` left it, whose thread did something last at `over`. Until its end every change counts as
 // the session's, also one by its background work. A pause or a restart can come before this look, and T3 also holds the body
 // while another step has paused the run. What is newer can belong to somebody else.
-const SOON = 5000; // ms after that time in which a change still counts as the session's
+const SOON = 5000; // ms after that end in which a change still counts as the session's
 const leftBy = (runId, name, { worktree, at, since }, over) => step(`${name}/left`, { returns: Tree, retry: READ_RETRY }, Effect.gen(function* () {
   const left = yield* tree(worktree);
-  if (Date.now() <= Date.parse(over) + SOON) return left;
+  const seen = Date.now();
+  const end = yield* endOfSession(runId, name, over);
+  if (seen <= end + SOON) return left;
   const { yes, command } = yield* acceptanceOf(runId, worktree, left);
   if (yes) return left;
-  const end = yield* endOfSession(runId, name, over);
   // After the look, so that a change during it is late as well.
   const path = yield* newerPath(worktree, end + SOON);
   const { head, now } = yield* headAt(worktree, end + SOON);

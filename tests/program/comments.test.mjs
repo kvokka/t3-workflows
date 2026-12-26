@@ -23,7 +23,7 @@ const url = "https://github.com/o/product", issue = url + "/issues/1";
 writeFileSync(join(dir, "t3-workflow"), `program/p\n${project}`);
 commands.on = (file, args) => {
   if (file === "flock" && args.includes("--absolute-git-dir")) return dir;
-  if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args), file);
+  if (file !== "git") return assert.ok(["gh", "claude"].includes(file) || threadShow(file, args) || args[0] === "workflow", file);
   if (args.includes("status")) return `# branch.oid ${head}\0# branch.head program/p\0`;
   if (args[0] === "rev-parse") return args.includes("--git-path") ? `${head}\n${dir}\n${dir}\nHEAD` : head;
   if (args[0] === "cat-file") return "Report";

@@ -72,10 +72,11 @@ const answer = (file, args, options) => {
   if (what === "thread" && verb === "show" && (Object.hasOwn(commands.threads, id) || threadShow(file, args)))
     return { thread: { updatedAt: new Date().toISOString(), ...(given(commands.threads, id, args) ?? { threadId: id, status: "completed", activeRunId: null }) } };
   if (what !== "workflow" || verb !== "show") return;
-  // A run whose body goes on over its journal (`replay`) looks at its own steps.
+  // A run also looks at itself. T3 has it at work, with the steps of its journal where the test keeps one (`replay`).
   const shown = Object.hasOwn(commands.runs, id) && given(commands.runs, id, args);
-  if (!shown && !journalled) return;
-  return shown?.run || !journalled ? shown : { run: { runId: id, status: "running", endedAt: null }, ...shown, steps: journalled() };
+  if (shown?.run || shown instanceof Refusal || (shown && !journalled)) return shown;
+  if (!shown && !journalled && played(file)) return;
+  return { run: { runId: id, status: "running", endedAt: null }, ...shown, steps: journalled?.() ?? [] };
 };
 // T3 repeats a step with `retry` by itself, so such a step only reads. The name of the one whose body runs, if any.
 const repeated = new AsyncLocalStorage();
@@ -381,6 +382,8 @@ export const replay = () => {
 };
 
 export const records = new Map();
+// What a person can put under a key that asks for `true`, and that is no consent: a refusal, and slips of other kinds.
+export const NO_CONSENT = [false, "true", 1, null, { yes: true }];
 // A new scenario begins with an empty store, and no run of the one before is known by its key.
 const { clear } = records;
 records.clear = () => { keys.clear(); clear.call(records); };

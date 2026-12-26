@@ -88,7 +88,7 @@ const unchanged = (start, end) => start.branch === end.branch && start.head === 
 const startOf = (run, name, setup, at) => Effect.gen(function* () {
   if (!at) return { start: yield* onBranch(setup), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? afterScript(run, setup, at.head, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
+  return { start: yield* (begun ? afterScript(run, setup, at, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a

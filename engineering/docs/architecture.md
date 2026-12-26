@@ -138,8 +138,8 @@ The result of a loop has the state for the next one, whatever ended it. A cancel
 steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
 run until a person has moved the work away.
 
-A look within five seconds after a session, or in the step of a script, needs no more than this. Later, the run finds out
-[who changed the checkout](#who-changed-a-checkout).
+A look within five seconds after the end of a session, or in the step of a script, needs no more than this. Later, the run
+finds out [who changed the checkout](#who-changed-a-checkout).
 
 The short id of a program, and with it the tag, can occur twice. `reporters` in `program/issue.mjs` compares the issue of
 a command, its parent, and the parent of that one with the issue each run reports to. That one stands in the input of
@@ -158,9 +158,9 @@ step has paused while another session of it still works. Days later a person can
 
 | Work | Its end |
 | --- | --- |
-| Session | The last word of its thread, and five seconds more. T3 moves it on when background work ends, and also for a pin or a new title. For this reason, an earlier end of its step in T3's journal counts instead, unless a look had found the thread still at work (`busyAfter`) |
-| Script | The time of the file `<trace>.ended`, which the shell makes right after the script. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
-| Setup of a new worktree | The end of its last script. The files `t3-setup` with the state after it and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
+| Session | The end of its step in T3's journal or the last word of its thread, whichever came first, and five seconds more. T3 also moves the last word on for a pin or a new title. It counts alone once a look had found the thread still at work (`busyAfter`), since background work goes on after the step |
+| Script | The time of the file `<trace>.ended`. The shell that holds the locks makes it right after the script, also when somebody killed the script or it reached its limit. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
+| Setup of a new worktree | The end of its last script. The files `t3-setup` with the state before a script and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
 
 A newer change belongs to somebody else. Functions in `git/tree.mjs` look for one:
 
@@ -171,10 +171,18 @@ A newer change belongs to somebody else. Functions in `git/tree.mjs` look for on
   one. Each move writes the file of the branch or of `HEAD`. With an older time on them, nothing has moved. If not, or where
   Git keeps the branches of all worktrees in shared files, its log of `HEAD` decides. It has to list its dates in order.
 
+The end of the machine also stops that shell, and the file doesn't appear. Every change since the start of the script can then
+belong to somebody else.
+
 This can blame the wrong change, such as a file beside a deleted one. On doubt, the run pauses with the change in its
-error. The person can move the work away. They can also say that it belongs to the run, with a command
-that sets `accepted/<run>/<state>` in the store. `acceptanceOf` reads it, and it counts for this one state. A clean worktree
-never needs that in a setup. The setup doesn't look at ignored files, since a person can have to add one that a script needs.
+error, before a script or a session can overwrite it. The person can move the work away. They can also say that it belongs to
+the run, with a command that sets `accepted/<run>/<state>` in the store to `true`. `acceptanceOf` reads it. It takes `true` alone
+for a yes, and that for this one state.
+
+The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
+them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
+it knows every uncommitted path as its own. It doesn't look at ignored files, since a person can have to add one that a
+script needs.
 
 ### Worktrees of one repository
 
@@ -281,7 +289,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
 | `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, one for each attempt | Until the clean-up of the run |
-| `accepted/<run>/<state>` | `runs` | A person says that this state of a checkout belongs to the run | Until the clean-up of the run |
+| `accepted/<run>/<state>` | `runs` | With `true`, a person says that this state of a checkout belongs to the run | Until the clean-up of the run |
 | `background/<run>/<session>` | `runs` | A look found the thread at work after the session had given its result | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |

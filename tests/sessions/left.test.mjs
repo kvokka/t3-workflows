@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { sandbox } from "../support/repos.mjs";
-import { commands, git, records, refused, replay } from "../support/runtime.mjs";
+import { commands, git, NO_CONSENT, records, refused, replay } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("left");
 after(cleanup);
@@ -95,10 +95,14 @@ const stopped = async (scene, { result, commit = work, at = "git" } = {}) => {
   await setTimeout(20);
   return { left: git(project, "rev-parse", "HEAD"), again: async (restart) => { const { left } = await pass({ restart }); assert.equal(started, 1); return left; } };
 };
-// What a person does whom the error tells that all of it belongs to the run.
-const accept = async (going) => {
-  const said = await going.then(assert.fail, ({ message }) => message);
+// What a person does whom the error tells that all of it belongs to the run. Nothing but `true` says so.
+const accept = async (again) => {
+  const said = await again(true).then(assert.fail, ({ message }) => message);
   const [, key, value] = /first run t3 workflow store set '(accepted\/[^']+)' (true)$/.exec(said) ?? assert.fail(said);
+  for (const other of NO_CONSENT) {
+    records.set(key, other);
+    await assert.rejects(again(true), ({ message }) => message === said, JSON.stringify(other));
+  }
   records.set(key, JSON.parse(value));
 };
 
@@ -148,7 +152,7 @@ test("what changes after the thread of a session did something last belongs to n
     // Some changes have no way back that a file system would show. A person can say so, and it counts for this state alone.
     if (undo) undo(scene);
     else {
-      await accept(again(true));
+      await accept(again);
       writeFileSync(join(project, "more"), "notes");
       await assert.rejects(again(true), /Move that away/, kind);
       rmSync(join(project, "more"));
@@ -183,7 +187,7 @@ test("where Git does not show whether a checkout moved after its session, the ru
     const now = git(scene.project, "rev-parse", "HEAD");
     assert.notEqual(now, left);
     await assert.rejects(again(true), new RegExp(`The session coder-1 ended at \\S+, and Git does not show where HEAD in \\S+ stood then\\. It is at ${now} now.*Move that away`), kind);
-    await accept(again(true));
+    await accept(again);
     assert.equal((await again(true)).head, now, kind);
   }
   for (const [kind, commit, meanwhile] of [
@@ -250,15 +254,25 @@ test("T3 holds a run that another step has paused, so a session can end long bef
   await assert.rejects(pass(), new RegExp(`HEAD in \\S+ stood at ${left ?? "\\w+"} then, and at \\w+ since`));
 });
 
-test("a session ends with its own work, also when T3 gives its thread a later time for a new title or a pin", async (t) => {
+test("a session ends with its own work, also when T3 gives its thread a later time for a new title or a pin, however recent that is", async (t) => {
   t.after(() => { commands.on = null; delete commands.threads.writer; });
-  const scene = paused("pinned");
-  const { again, left } = await stopped(scene, { at: "t3" });
-  git(scene.project, "commit", "--allow-empty", "-qm", "docs: mine");
-  scene.history.ended.set("coder-1", commands.threads.writer.updatedAt);
-  await setTimeout(20);
-  commands.threads.writer.updatedAt = new Date(Date.now() - 5001).toISOString(); // T3 did that right before the commit
-  await assert.rejects(again(true), new RegExp(`HEAD in \\S+ stood at ${left} then`));
+  for (const [n, age] of [5001, 5000, 4999, 0].entries()) {
+    const scene = paused(`pinned-${n}`);
+    const { again, left } = await stopped(scene, { at: "t3" });
+    scene.history.ended.set("coder-1", commands.threads.writer.updatedAt);
+    const pin = () => { commands.threads.writer.updatedAt = new Date(Date.now() - age).toISOString(); };
+    // Nobody has touched the checkout yet, so the pin alone says nothing.
+    const { journal } = scene.history;
+    const before = new Map(journal);
+    pin();
+    assert.equal((await again(true)).head, left, `${age}`);
+    journal.clear();
+    for (const entry of before) journal.set(...entry);
+    git(scene.project, "commit", "--allow-empty", "-qm", "docs: mine");
+    await setTimeout(20);
+    pin();
+    await assert.rejects(again(true), new RegExp(`HEAD in \\S+ stood at ${left} then`), `${age}`);
+  }
 });
 
 test("the background work of a session is its own until its thread has nothing at work any more", async (t) => {

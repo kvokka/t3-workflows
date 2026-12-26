@@ -31,6 +31,9 @@ export const waitsFor = async (path, act, what, { changes } = {}) => {
   return acted;
 };
 
+// The end of a script that goes down with the shells above it, down to the one that holds its locks, as with the machine.
+export const CRASH = `up() { cut -d " " -f 4 "/proc/$1/stat"; }; limit=$(up "$PPID"); kill -9 "$(up "$limit")" "$limit" "$PPID"; exit`;
+
 // The proof that `creator` made the worktree `path`, as src/runs/ownership.mjs reads it. A program makes its own as
 // `program/<id>`.
 export const provenTo = (path, creator) => writeFileSync(join(git(path, "rev-parse", "--absolute-git-dir"), "t3-workflow"), `${creator}\n${path}`);

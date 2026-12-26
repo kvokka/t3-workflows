@@ -36,23 +36,29 @@ const takeSlot = `
   shift
 `;
 
+// Makes the empty file whose path is the word `path` of a shell. Where it can't, the command is worth more than its trace.
+const mark = (path) => `(: >${path}) 2>/dev/null`;
+
 // The shell holds the checkout and CI locks until the process group stops. Capture
 // timeout's diagnostics here so the pipe still has a reader after the Node worker dies.
-// Only the command gets the original streams. Close the locks before starting it.
+// Only the command gets the original streams. Close the locks before starting it. The shell itself would call a command
+// killed, and that is no word of timeout.
 // `asked`: called with the shell once it has them all. The command begins when the shell reads a line, and not without this
-// process, whose end closes the input.
-const writer = (lock, seconds, script, args, options, { slots, asked } = {}) => execute("sh", [
+// process, whose end closes the input. `ended`: the shell makes this file once the command is over, whatever stopped it.
+const writer = (lock, seconds, script, args, options, { slots, asked, ended } = {}) => execute("sh", [
   "-c", `set -e
+    ${ended ? "ended=$1; shift" : ""}
     exec 3<"$0"
     flock 3
     ${slots ? takeSlot : ""}
     ${asked ? "echo ready; read -r go || exit 1" : ""}
-    exec 5>&1 6>&2
+    exec 5>&1 6>&2 2>/dev/null
     status=0
     diagnostic=$(exec timeout --verbose --kill-after=10 "$@" 2>&1) || status=$?
-    printf '%s' "$diagnostic" >&2
+    ${ended ? `${mark('"$ended"')} || :` : ""}
+    printf '%s' "$diagnostic" >&6
     exit "$status"`,
-  lock, ...(slots ? [slots] : []), String(seconds), "sh", "-c",
+  lock, ...(ended ? [ended] : []), ...(slots ? [slots] : []), String(seconds), "sh", "-c",
   // A script that exits on TERM can leave descendants ignoring it. Finish the group
   // before timeout exits and disarms its kill-after timer.
   `exec 3<&- 4>&-
@@ -125,11 +131,10 @@ const captureIn = async (keep) => {
   }
   return { folder: await mkdtemp(join(tmpdir(), "t3-script-")) };
 };
-// Whoever repeats a script that was cut short has to know what it can have changed. So its shell makes `<trace>.begun` right
-// before the script, after all waits for a place or a lock, and `<trace>.ended` right after it. Where it can't, the script
-// is worth more than its trace.
+// Whoever repeats a script that was cut short has to know what it can have changed. So `<trace>.begun` appears right before
+// the script, after all waits for a place or a lock, and `<trace>.ended` right after it. The shell that holds the locks makes
+// the second one, also for a script that somebody killed or that reached its limit. It is missing where that shell went too.
 const BEGUN = ".begun", ENDED = ".ended";
-const mark = (kind) => `(: >"$2${kind}") 2>/dev/null`;
 const timeOf = (path) => stat(path).then(({ mtimeMs }) => mtimeMs, (cause) => { if (cause.code !== "ENOENT") throw cause; });
 // `{ begun, ended }`: whether the script has, and the time in milliseconds or undefined.
 export const traceOf = (trace) => tryPromise(async () => ({ begun: (await timeOf(trace + BEGUN)) !== undefined, ended: await timeOf(trace + ENDED) }));
@@ -147,12 +152,10 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
     const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
     prints?.(...(keep?.private ? files.slice(1) : files));
     // Redirect the whole group so a shell reporting a killed script writes to its log.
-    const script = `${trace ? mark(BEGUN) : ""}
+    const script = `${trace ? mark(`"$2${BEGUN}"`) : ""}
       ${log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
       : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$3" 5>&- 6>&-'}
-      code=$?
-      ${trace ? mark(ENDED) : ""}
-      exit "$code"`;
+      exit "$?"`;
     const slots = log && runFiles("project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
     let refusal;
@@ -160,7 +163,7 @@ export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projec
       answer.on("error", () => {}); // the shell is gone, which its exit tells
       await check().then(() => answer.end("go\n"), (cause) => { refusal = cause; answer.end(); });
     });
-    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked });
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, { slots, asked, ended: trace && trace + ENDED });
     if (refusal) throw refusal;
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;

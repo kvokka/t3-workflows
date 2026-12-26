@@ -227,11 +227,11 @@ export const scriptOf = (id, name) => Effect.gen(function* () {
 });
 
 // Nobody can always tell who changed a checkout while the run `id` was away. Then a person says it: with `command` its present
-// state counts as the run's, and any other state doesn't. `yes`: whether they have.
+// state counts as the run's, and any other state doesn't. `yes`: whether they have. A `false` there is a no.
 const accepted = (id) => `accepted/${id}/`;
 export const acceptanceOf = (id, worktree, state) => Effect.gen(function* () {
   const key = accepted(id) + createHash("sha256").update(JSON.stringify([worktree, state])).digest("hex").slice(0, 16);
-  return { yes: Option.isSome(yield* T3.store.entry(key, S.Unknown).get), command: `t3 workflow store set '${key}' true` };
+  return { yes: Option.getOrNull(yield* T3.store.entry(key, S.Unknown).get) === true, command: `t3 workflow store set '${key}' true` };
 });
 
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the

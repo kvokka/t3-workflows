@@ -300,7 +300,7 @@ test("a next build cut off on its own branch is shelved, and a replacement loop 
   const { project, hub } = s;
   const { worktree } = records.get("run-results/build");
   git(worktree, "switch", "-qc", "milestone/parent-m2");
-  Object.assign(commands.runs, { interrupted: ended, recovery: { run: { endedAt: null } } });
+  Object.assign(commands.runs, { interrupted: ended, recovery: { run: { endedAt: null }, steps: [] } });
   T3.step = fakeStep((name, _, body) => name === "keep-answer-1" ? Effect.andThen(body, Effect.fail(new Error("cancel after answer"))) : body);
   T3.agent = fakeAgent(() => {
     writeFileSync(join(worktree, "unfinished"), "pending");
