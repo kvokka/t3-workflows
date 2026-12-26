@@ -301,6 +301,17 @@ test("a comment that the key signed under an earlier account counts again once t
   assert.equal(forged.viewerDidAuthor, true);
 });
 
+test("a look under another account rules a copy out, also once the original is gone", async () => {
+  scene(KEY);
+  await say("abc");
+  loseRecords();
+  hub.signIn("new");
+  copy();
+  assert.equal(await find(KEY), undefined);
+  remove();
+  assert.equal(await find(KEY), undefined);
+});
+
 test("a milestone whose issue is gone, or with a comment that GitHub leaves out, gives an answer or an error that says so", async () => {
   scene(KEY);
   const ticket = `${url}1`;

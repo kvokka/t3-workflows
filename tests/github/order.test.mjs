@@ -205,3 +205,18 @@ test("a new T3 keeps a turn other than the first one, for each text that says th
   loseRecords();
   assert.equal(await find(KEY), "abc");
 });
+
+test("a stop finds the newest signed start also after the server had another account for a while", async () => {
+  scene(KEY);
+  await say("abc");
+  hub.signIn("new");
+  await say("def");
+  loseRecords();
+  hub.signIn("t3");
+  assert.equal(await find(KEY), "abc");
+  hub.signIn("new");
+  assert.equal(await find(KEY), "def");
+  const { id: node, createdAt: at } = hub.comment(url, "/t3 stop!", said);
+  T3.runs = ({ keyPrefix }) => Effect.succeed(keyPrefix ? [] : [{ workflow: "epic", key: "direct", id: "def", startedAt: "2024-12-31T23:59:00Z" }]);
+  assert.equal(await find(KEY, { node, at }), "def");
+});

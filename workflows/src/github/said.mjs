@@ -37,8 +37,9 @@ export const withRequest = (said, of, place, request) => {
   const at = said.findIndex((one) => one.of === of);
   return at < 0 ? [...said, { of, ...place, sent: [request] }] : said.with(at, { ...said[at], sent: [...said[at].sent, request] });
 };
-// The number of the first comment that is known to have been there for something said, Infinity without one.
-const firstOf = ({ sent }) => Math.min(...sent.filter(({ url, seen }) => url && (!seen || seen === "text")).map(({ url }) => commentIn(url)));
+// The number of the first comment that is known to have been there for something said, Infinity without one. A copy of a signed text
+// under another account comes behind its original, so it tells at least that much.
+const firstOf = ({ sent }) => Math.min(...sent.filter(({ url, seen }) => url && seen !== "doubt").map(({ url }) => commentIn(url)));
 // The earliest place of the things with the digests `ofs`, and their first comment, also where it is gone by now.
 export const earliest = (said, ofs) => {
   const all = said.filter(({ of }) => ofs.includes(of));
