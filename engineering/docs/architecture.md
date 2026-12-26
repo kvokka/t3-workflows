@@ -131,11 +131,20 @@ can lie between a look at the worktree and the next step. `engine/executions.mjs
 With another name and a session that T3 hasn't started yet, `attempt` looks again.
 
 After a session, `lastWordOf` waits until its thread has nothing at work and gives the time of its last activity.
-Background work of the session counts until then. A commit or a file from more than five seconds later belongs to somebody
-else. `changedAfter` asks the file system for these times, since a commit can have any date.
+Background work of the session counts until then. A change from more than five seconds later belongs to somebody else.
+For an uncommitted file, `newerPath` in `git/tree.mjs` asks the file system for the time. For `HEAD`, `headAt` finds the
+commit where it stood. The time of a commit says nothing of this, since a branch can move to an old one. Each move writes the
+file of the branch or of `HEAD`. With an older time on both, nothing has moved. Otherwise the log of `HEAD` decides. Without a log, or
+with dates in a wrong order, the run stops and names its doubt.
 
-CI and the checks of a coder look in the step that runs them, and each check has a step. The store gets the path of the log
-right before the command. Once that log exists, the script has begun, and a repeated step accepts its files.
+CI and the checks of a coder look in the step that runs them, and each check has a step. The shell of a script
+makes its log right before the script, and the file `<log>.ended` right after it. `traceOf` in `engine/exec.mjs` reads this
+trace. The store gets the path of the log before the shell starts. After an interruption, `afterScript` in `runs/ownership.mjs` accepts
+the files of a script that has begun. It refuses a new commit, and a file from after the end of the script.
+
+The setup of a new worktree follows the same rule. `t3-setup` in the private Git directory has the state after the last
+script, and `t3-setup-script` the trace of the one after it. Without either, the setup needs the worktree as Git made it. A
+changed one pauses the run, since a repeated script could overwrite the work of a person.
 
 The result of a loop has the state for the next one, whatever ended it. A cancelled loop has it in the words it kept. The
 steps that read the commit of an architect or of a side need the commit that its session left. A changed worktree pauses the
@@ -253,7 +262,7 @@ workflows never delete a value marked *stays*.
 | `program/<id>/closing` | `program` | An accepted milestone that GitHub doesn't show as closed yet | Until its issue closes |
 | `program/<id>/owed/<milestone>` | `program` | Stand checks that a merged milestone still owes, without a sealed copy | Stays |
 | `program-stops/<run>` | `program` | The latest stop of a chain, named by its first run | Stays |
-| `scripts/<run>/<script>` | `runs` | The log of CI or of a check, whose file shows that the script has begun | Until the clean-up of the run |
+| `scripts/<run>/<script>` | `runs` | The logs of CI or of a check, from the last attempt that began and from the newest one | Until the clean-up of the run |
 | `stands/<run>/<stand>` | `program` | The commands and variables that stop a stand | Until `stack-down` exits with 0 |
 | `ci-proof/<branch><path>` | `ci` | The commit and command of the last green CI on a program's branch | Until the next CI there |
 | `pulls/<run>` | `github` | Pull requests that a run marks as ready | Until the run ends |

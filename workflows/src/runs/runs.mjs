@@ -1,7 +1,6 @@
 // The runs of another workflow: found, started, waited for, cancelled and cleaned up, and the agents' threads they leave.
-import { existsSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { exec } from "../engine/exec.mjs";
+import { exec, traceOf } from "../engine/exec.mjs";
 import { plainKey, uniqueKey } from "../engine/keys.mjs";
 import { live } from "../engine/live.mjs";
 import { closeScratch, removeScratch, scratchOf } from "../engine/scratch.mjs";
@@ -201,15 +200,16 @@ const checkAgents = (steps, cancelled) => Effect.gen(function* () {
   return true;
 });
 
-// A step that runs a script of the run `id` can run again, and a script that was cut short leaves files behind. Once it has
-// `begun`, nobody can tell them from those of a person. Its shell makes its log right before that, after all waits for a
-// place or a lock. So the step says right before the shell where that log goes (`starting`).
+// A step that runs a script of the run `id` can run again, and a script that was cut short leaves files behind. Its log is
+// its trace (`traceOf`). So the step says right before the shell where that log goes (`starting`), beside the log of the last
+// attempt whose script had `begun`.
 const scripts = (id) => `scripts/${id}/`;
+const Logs = S.Array(S.String);
 export const scriptOf = (id, name) => Effect.gen(function* () {
-  const entry = T3.store.entry(scripts(id) + name, S.String);
-  const log = Option.getOrNull(yield* entry.get);
-  const begun = log !== null && (yield* tryPromise(() => existsSync(log)));
-  return { begun, starting: (path) => begun ? Effect.void : entry.set(path) };
+  const entry = T3.store.entry(scripts(id) + name, Logs);
+  let begun;
+  for (const log of Option.getOrNull(yield* entry.get) ?? []) if ((yield* traceOf(log)).begun) begun = log;
+  return { begun, starting: (log) => entry.set([...(begun ? [begun] : []), log]) };
 });
 
 // The files a run made for its sessions, among them linked worktrees that Git has to forget. Its sessions and those of the
@@ -220,7 +220,7 @@ const discard = (id) => Effect.gen(function* () {
     yield* made.copy ? tryPromise(() => removeDetached({ path, ...made.copy })) : removeScratch(path, made);
     yield* record.delete;
   }
-  for (const { key } of yield* T3.store.entries(scripts(id), S.String)) yield* T3.store.entry(key, S.String).delete;
+  for (const { key } of yield* T3.store.entries(scripts(id), Logs)) yield* T3.store.entry(key, Logs).delete;
   const others = yield* closeScratch(id);
   if (others.length) console.warn(`The end of the workflow run ${id} left what it cannot prove to be its own: ${others.join(", ")}`);
 });

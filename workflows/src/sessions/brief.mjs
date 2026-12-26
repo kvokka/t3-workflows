@@ -2,7 +2,7 @@
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { READ_RETRY, step, tryPromise } from "../engine/step.mjs";
-import { changedAfter, Tree, tree } from "../git/tree.mjs";
+import { headAt, newerPath, Tree, tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
 import { onBranch } from "../runs/ownership.mjs";
 import { lastWordOf } from "../runs/runs.mjs";
@@ -56,8 +56,16 @@ const standsIn = (runId, name, checkout) => Effect.gen(function* () {
 // belongs to somebody else.
 const SOON = 5000; // ms after that time in which a change still counts as the session's
 const leftBy = (runId, name, worktree, over) => step(`${name}/left`, { returns: Tree, retry: READ_RETRY }, Effect.gen(function* () {
-  const late = yield* changedAfter(worktree, Date.parse(over) + SOON);
-  return late ? yield* theirs(runId, Effect.fail(new Error(`The session ${name} ended at ${over}, and ${late} in ${worktree} is newer`))) : yield* tree(worktree);
+  const left = yield* tree(worktree);
+  // After the look, so that a change during it is late as well.
+  const end = Date.parse(over) + SOON;
+  const path = yield* newerPath(worktree, end);
+  const { head, now } = yield* headAt(worktree, end);
+  if (!path && head === now && now === left.head) return left;
+  const ended = `The session ${name} ended at ${over}, and`;
+  if (path || head) return yield* theirs(runId, Effect.fail(new Error(`${ended} ${path ? `${path} in ${worktree} is newer` : `HEAD in ${worktree} stood at ${head} then, and at ${now} since`}`)));
+  return yield* Effect.fail(new Error(`${ended} Git does not show where HEAD in ${worktree} stood then. It is at ${now} now. ` +
+    "The next session could take what somebody else committed there for its own. Check the commits, then cancel this run and go on in a new one"));
 }));
 
 // `preset`, `refs` and `client` belong to a new session, `thread` to one that goes on, as an earlier attempt gave it.

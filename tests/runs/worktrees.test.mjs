@@ -1,12 +1,13 @@
 // The worktrees an epic and a program make for themselves, set up by the project's scripts and removed only by their
 // creator, and the checkouts an epic borrows. Real repositories, without T3.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { fakeGitHub } from "../support/github.mjs";
 import { provenTo, sandbox, waitsFor } from "../support/repos.mjs";
-import { commands, git, records } from "../support/runtime.mjs";
+import { commands, git, records, refused } from "../support/runtime.mjs";
 
 const { dir: tmp, repo, cleanup } = sandbox("worktrees");
 after(cleanup);
@@ -54,7 +55,7 @@ for (const workflow of ["epic", "program"]) {
     await assert.rejects(make(), /setup in .* exited 1/);
     // A local edit left while setup was paused cannot replace the committed commands, and no script overwrites it.
     writeFileSync(join(path, "t3.json"), '{"scripts":[{"name":"setup","command":"echo wrong >> attempts","runOnWorktreeCreate":true}]}');
-    await assert.rejects(make(), /changed after its setup had failed, and the scripts could overwrite that\. Move your work away/);
+    await assert.rejects(make(), /changed while its setup waited, and the scripts could overwrite that\. Move your work away/);
     git(path, "restore", "t3.json");
     writeFileSync(join(path, "ready"), "");
     const result = workflow === "epic"
@@ -67,6 +68,78 @@ for (const workflow of ["epic", "program"]) {
     assert.deepEqual(attempts(path), ["first", "setup", "first", "setup"]);
   });
 }
+
+// A project whose setup writes `config` in both of its scripts. The second one needs `ready` beside the worktree, and with
+// `cut` there its shell dies in the middle. The server stops at the first look at the worktree for which `stops(n)`, the n-th
+// of an attempt, holds.
+const waiting = (name) => {
+  const project = repo(name, { files: { config: "default", "t3.json": JSON.stringify({ scripts: [
+    { name: "ci", command: "true" },
+    { name: "first", command: "echo first >> ../ran; printf default > config; printf made > made", runOnWorktreeCreate: true },
+    { name: "second", command: "echo second >> ../ran; test ! -f ../cut || { printf cut > config; kill -9 $PPID; exit; }; printf default > config; test -f ../ready && rm made", runOnWorktreeCreate: true },
+  ] }) } });
+  git(project, "config", "core.hooksPath", "/dev/null");
+  const folder = join(tmp, ".t3", "worktrees", name);
+  return {
+    at: (file) => join(folder, "epic-test", file), beside: (file) => join(folder, file),
+    make: async (stops = () => false) => {
+      let looks = 0;
+      commands.on = (file, args) => file === "git" && args.includes("--porcelain=v2") && stops(++looks) ? refused("the server stopped") : undefined;
+      return worktreeOf(project, "epic/test", git(project, "rev-parse", "HEAD"), undefined, { id: "test" }).run().finally(() => { commands.on = null; });
+    },
+  };
+};
+const read = (path) => existsSync(path) ? readFileSync(path, "utf8") : "";
+
+test("wherever a setup stops, what a person changes in the worktree meanwhile stays, and no script begins before they have moved it away", async () => {
+  // One attempt that stops at its n-th look, and what a person does then. Whether it stopped.
+  const interrupted = async ({ at, beside, make }, n, what) => {
+    const stopped = await make((look) => look === n).then(assert.fail, ({ message }) => /the server stopped/.test(message));
+    const ran = read(beside("ran"));
+    await setTimeout(20); // the clock of a file system ticks every few milliseconds
+    writeFileSync(at("config"), "private");
+    writeFileSync(at("notes"), "mine");
+    await assert.rejects(make(), /Move your work away, then retry/, `${what}, look ${n}`);
+    assert.deepEqual([read(at("config")), read(at("notes")), read(beside("ran"))], ["private", "mine", ran], `${what}, look ${n}`);
+    rmSync(at("notes"));
+    git(at("."), "restore", "config");
+    return stopped;
+  };
+  // Right after Git made a new worktree, and before its first script.
+  for (const n of [1, 2]) assert.ok(await interrupted(waiting(`fresh-${n}`), n, "new"));
+  const scene = waiting("again");
+  await assert.rejects(scene.make(), /second in .* exited 1/);
+  // With a file there each state takes two looks. So the third one comes after the comparison with the state from before,
+  // and the fifth one after the first script. Without a stop both scripts run, and the second one fails.
+  for (const n of [3, 5, 0]) assert.equal(await interrupted(scene, n, "again"), n > 0);
+  writeFileSync(scene.beside("ready"), "");
+  await scene.make();
+});
+
+test("what a hook of the project leaves in a new worktree is no change by a person, also for the next attempt", async (t) => {
+  const { at, beside, make } = waiting("hooked");
+  const hook = join(tmp, "post-checkout");
+  writeFileSync(hook, "#!/bin/sh\necho made > made\n", { mode: 0o755 });
+  t.after(() => rmSync(hook));
+  git(join(tmp, "o/hooked"), "config", "core.hooksPath", tmp);
+  await assert.rejects(make((look) => look === 3), /the server stopped/);
+  assert.deepEqual([read(at("made")), read(beside("ran"))], ["made\n", ""]);
+  writeFileSync(beside("ready"), "");
+  await make();
+  assert.equal(read(beside("ran")), "first\nsecond\n");
+});
+
+test("a setup goes on after a script that was cut short, with whatever that left", async () => {
+  const { at, beside, make } = waiting("cut");
+  mkdirSync(beside("."), { recursive: true });
+  writeFileSync(beside("cut"), "");
+  await assert.rejects(make(() => read(beside("ran")).includes("second")), /the server stopped/);
+  assert.deepEqual([read(at("config")), read(at("made"))], ["cut", "made"]);
+  rmSync(beside("cut"));
+  writeFileSync(beside("ready"), "");
+  await make();
+  assert.deepEqual([read(at("config")), read(at("made")), read(beside("ran"))], ["default", "", "first\nsecond\nfirst\nsecond\n"]);
+});
 
 test("a passed epic removes its own clean worktree at the published commit, and none that moved, changed or is another's", async () => {
   const { project, head, kept, epic } = scene("removed");

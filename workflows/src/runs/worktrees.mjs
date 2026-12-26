@@ -1,16 +1,16 @@
 // The worktrees a run makes for itself or borrows: created under a lock, marked with their creator, set up by the
 // project's scripts, and removed only when they are the run's own.
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { exec, runScript } from "../engine/exec.mjs";
+import { exec, forgetTrace, runScript, traceOf } from "../engine/exec.mjs";
 import { t3Path } from "../engine/files.mjs";
 import { tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
 import { commonOf, registering } from "../git/registry.mjs";
 import { git, gitFor, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
 import { scriptsIn } from "../project/scripts.mjs";
-import { canonical, claim, madeFor, MARK, markOf, onBranch, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
+import { afterScript, canonical, claim, madeFor, MARK, markOf, onBranch, verifyMade, verifyTree, worktrees } from "./ownership.mjs";
 
 export const scriptsOf = (cwd, commit) => tryPromise(() => scriptsIn(cwd, commit, !!commit));
 
@@ -62,6 +62,37 @@ export const worktreePath = (repo, branch, create = false) => Effect.gen(functio
   return join(yield* canonical(parent), branch.replace("/", "-"));
 });
 
+// The scripts of a new worktree can write anywhere in it, so each starts only where the setup left it. Git's private folder has
+// that state from the end of one script to the start of the next, also between two attempts. Without it, no script has begun
+// and the worktree is as Git made it. `fresh`: Git made it just now, with whatever a hook of the project left there.
+const setUp = (repo, path, branch, base, fresh) => Effect.gen(function* () {
+  const file = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-setup");
+  const trace = `${file}-script`;
+  const place = { project: repo, worktree: path, branch };
+  const keep = (state) => tryPromise(async () => {
+    await writeFile(`${file}.new`, JSON.stringify(state));
+    await rename(`${file}.new`, file);
+    await forgetTrace(trace);
+  });
+  if (fresh) yield* keep(yield* tree(path));
+  else if ((yield* traceOf(trace)).begun) yield* keep(yield* afterScript(place, base, trace));
+  else {
+    const found = yield* onBranch(place, base);
+    const kept = yield* tryPromise(() => readFile(file, "utf8").catch(optional));
+    if (!isDeepStrictEqual(found, kept ? JSON.parse(kept) : { head: base, branch, dirty: 0 }))
+      return yield* Effect.fail(new Error(`${path} changed while its setup waited, and the scripts could overwrite that. Move your work away, then retry.`));
+  }
+  for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
+    yield* onBranch(place, base);
+    const ran = yield* runScript(script.command, path, { trace });
+    yield* keep(yield* tree(path));
+    if (ran.code !== 0) return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
+  }
+  // Both callers check the tree again once the lock is gone, so none follows the last script here.
+  yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
+  yield* tryPromise(() => rm(file, { force: true }));
+});
+
 // Returns null when the caller's place is absent from git's worktree list. A new worktree is locked as it is added,
 // so even a stop before the first script leaves the setup pending. Only the setup that took this lock releases it.
 // `owner`: the run that takes it, as `claim` takes it. `lender`: who made the place that the parent of that run lends.
@@ -98,26 +129,7 @@ export const prepareWorktree = (repo, branch, base, place, owner) =>
     else if ((yield* git(repo, "rev-parse", `refs/heads/${branch}`)) !== base)
       return yield* Effect.fail(new Error(`${branch} in ${repo} is no longer at ${base}`));
     if (!listed) yield* addWorktree(repo, path, branch, setupLock, creator);
-    if (!place && pending) {
-      // The scripts can write anywhere. After one that failed, nothing but its own files may lie there for the next attempt.
-      const failed = join(yield* gitFor(path, path, "rev-parse", "--absolute-git-dir"), "t3-setup");
-      const before = yield* tryPromise(() => readFile(failed, "utf8").catch(optional));
-      if (before && !isDeepStrictEqual(JSON.parse(before), yield* tree(path)))
-        return yield* Effect.fail(new Error(`${path} changed after its setup had failed, and the scripts could overwrite that. Move your work away, then retry.`));
-      yield* tryPromise(() => rm(failed, { force: true }));
-      // Both callers check the tree again once the lock is gone, so none follows the last script here.
-      for (const script of (yield* scriptsOf(path, base)).filter((s) => s.runOnWorktreeCreate)) {
-        yield* onBranch({ project: repo, worktree: path, branch }, base);
-        const ran = yield* runScript(script.command, path);
-        if (ran.code !== 0) {
-          const left = yield* tree(path);
-          yield* tryPromise(() => writeFile(failed, JSON.stringify(left)));
-        }
-        if (ran.code !== 0)
-          return yield* Effect.fail(new Error(`${script.name} in ${path} exited ${ran.code}: ${ran.out.slice(-2000)}`));
-      }
-      yield* gitRegistering({}, undefined, repo, "worktree", "unlock", path);
-    }
+    if (!place && pending) yield* setUp(repo, path, branch, base, !listed);
     if (place) yield* switchTo(path, branch, listed.branch ?? "", owner.lender);
     return path;
   });

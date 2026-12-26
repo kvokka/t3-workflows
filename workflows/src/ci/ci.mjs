@@ -9,7 +9,7 @@ import { commitOf, STATUS } from "../git/read.mjs";
 import { tree, Tree } from "../git/tree.mjs";
 import { budgetsIn } from "../project/budgets.mjs";
 import { gateIn } from "../project/scripts.mjs";
-import { onBranch } from "../runs/ownership.mjs";
+import { afterScript, onBranch } from "../runs/ownership.mjs";
 import { scriptOf } from "../runs/runs.mjs";
 
 const S = Schema;
@@ -83,12 +83,12 @@ export const ciOfProject = (project, head) => tryPromise(async () => {
 
 const unchanged = (start, end) => start.branch === end.branch && start.head === end.head && !start.dirty && !end.dirty;
 
-// The worktree before the script `name` of the run `run`: as the run left it, `at`, unless the script has begun already.
+// The worktree before the script `name` of the run `run`: as the run left it, `at`, or as an earlier attempt of the script did.
 // `starting` tells the store before the script where its log goes.
 const startOf = (run, name, setup, at) => Effect.gen(function* () {
   if (!at) return { start: yield* onBranch(setup), starting: () => Effect.void };
   const { begun, starting } = yield* scriptOf(run, name);
-  return { start: yield* (begun ? onBranch(setup) : onBranch({ ...setup, left: at }, at.head)), starting };
+  return { start: yield* (begun ? afterScript(setup, at.head, begun) : onBranch({ ...setup, left: at }, at.head)), starting };
 });
 // The command `ci` on the checkout as it stands; with `project` the one its commit names. Only a clean commit that CI
 // left as it was can pass, and nothing CI wrote is ever committed. `at`: the worktree as the coder left it, for the CI of a

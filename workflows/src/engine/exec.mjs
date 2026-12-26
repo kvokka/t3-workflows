@@ -115,20 +115,37 @@ const captureIn = async (keep) => {
   }
   return { folder: await mkdtemp(join(tmpdir(), "t3-script-")) };
 };
+// Whoever repeats a script that was cut short has to know what it can have changed. So its shell makes the file `trace` right
+// before the script, after all waits for a place or a lock, and `<trace>.ended` right after it. A log is a trace as well.
+const ENDED = ".ended";
+const timeOf = (path) => stat(path).then(({ ctimeMs }) => ctimeMs, absent);
+const absent = (cause) => { if (cause.code !== "ENOENT") throw cause; };
+// `{ begun, ended }` of a script: whether it has, and the time in milliseconds or undefined.
+export const traceOf = (trace) => tryPromise(async () => {
+  const ended = await timeOf(trace + ENDED);
+  return { begun: ended !== undefined || (await timeOf(trace)) !== undefined, ended };
+});
+export const forgetTrace = async (trace) => {
+  for (const file of [trace, trace + ENDED]) await rm(file, { force: true });
+};
 // A wrapper that fails before the script starts gives no result of the script: with `log` it is thrown, or a coder would
 // be sent to mend it. `secrets`: values of `env` that nothing the script prints may keep.
-export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
+export const runScript = (command, cwd, { seconds = SCRIPT_SECONDS, env = projectEnv(), log, trace = log, prints, lock = cwd, keep, secrets = [] } = {}) => tryPromise(async () => {
   const { folder, issue } = log ? {} : await captureIn(keep);
   let retained = false;
   try {
     const files = log ? [log] : [join(folder, "out"), join(folder, "err")];
     prints?.(...(keep?.private ? files.slice(1) : files));
     // Redirect the whole group so a shell reporting a killed script writes to its log.
-    const script = log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
-      : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$2" 5>&- 6>&-';
+    const script = `${trace && !log ? ': >"$2"' : ""}
+      ${log ? '{ sh -c "$1" "$0"; } >"$0" 2>&1 5>&- 6>&-'
+      : 'mask=$(umask); umask 077; { umask "$mask"; sh -c "$1"; } >"$0" 2>"$3" 5>&- 6>&-'}
+      code=$?
+      ${trace ? `: >"$2${ENDED}"` : ""}
+      exit "$code"`;
     const slots = log && runFiles("project-ci");
     if (slots) await mkdir(slots, { recursive: true, mode: 0o700 });
-    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, ...files.slice(1)], { cwd, env }, slots);
+    const { error, stderr } = await writer(lock, seconds, script, [files[0], command, trace ?? "", ...files.slice(1)], { cwd, env }, slots);
     const code = error?.signal === "SIGKILL" ? 137 : exitCode(error);
     const timedOut = (code === 124 || code === 137) && stderr.length > 0;
     if (secrets.length) for (const file of files) await withhold(file, secrets);

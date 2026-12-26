@@ -50,23 +50,33 @@ export const tree = (cwd) => Effect.gen(function* () {
   const state = stateOf(yield* git(cwd, ...TREE_STATUS), cwd);
   return state.dirty ? { ...state, work: yield* workOf(cwd) } : state;
 });
-// What of a checkout is newer than `time` in milliseconds, null for nothing: its commit, or an uncommitted path. A commit can
-// name any date, and an archive or a move keeps that of a file. So the file that Git made for the commit tells its time, and a
-// path tells when the system saw its last change, or that of the nearest folder where it is gone.
-export const changedAfter = (cwd, time) => Effect.gen(function* () {
-  const [head, objects] = (yield* git(cwd, "rev-parse", "HEAD", "--git-path", "objects")).split("\n");
-  const object = resolve(cwd, objects, head.slice(0, 2), head.slice(2));
-  const rows = yield* uncommitted(cwd);
-  return yield* tryPromise(async () => {
-    // Git packs old commits.
-    if ((await statsOf(object))?.mtimeMs > time) return "the last commit";
-    for (const { path } of rows) {
-      let at = join(cwd, path), file;
-      while (!(file = await statsOf(at))) at = dirname(at);
-      if (file.ctimeMs > time) return path;
-    }
-    return null;
-  });
+// An uncommitted path that changed after `time`, in milliseconds; null for none. An archive or a move keeps the time of a
+// file. So a path tells when the system saw its last change, or that of the nearest folder where it is gone.
+export const newerPath = (cwd, time) => Effect.flatMap(uncommitted(cwd), (rows) => tryPromise(async () => {
+  for (const { path } of rows) {
+    let at = join(cwd, path), file;
+    while (!(file = await statsOf(at))) at = dirname(at);
+    if (file.ctimeMs > time) return path;
+  }
+  return null;
+}));
+// Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
+// it. A commit tells nothing of this, since a branch can move to an old one and a commit can name any date. A move of HEAD
+// writes the file of the branch or of HEAD. Where all is older than `time`, nothing has moved. Git packs the branches at any
+// moment, and a person can come back to where they began. Then its log of HEAD decides, whose dates have to be in order.
+export const headAt = (cwd, time) => Effect.gen(function* () {
+  const [now, own, shared, branch] = (yield* git(cwd, "rev-parse", "HEAD", "--git-path", "HEAD", "--git-common-dir", "--symbolic-full-name", "HEAD")).split("\n");
+  const detached = branch === "HEAD"; // as in the middle of a rebase
+  const [pointer, packed, loose] = yield* tryPromise(() => Promise.all([own, join(shared, "packed-refs"), ...(detached ? [] : [join(shared, branch)])]
+    .map((file) => statsOf(resolve(cwd, file)))));
+  const written = [pointer, loose].some((file) => file?.ctimeMs > time);
+  if (!written && (loose || detached || packed?.ctimeMs <= time)) return { head: now, now };
+  const log = (yield* git(cwd, "reflog", "show", "--no-show-signature", "--date=unix", "--format=%H %gd", "HEAD")).split("\n")
+    .map((row) => /^(\w+) .*@\{(\d+)\}$/.exec(row)).filter(Boolean).map(([, commit, seconds]) => ({ commit, at: seconds * 1000 + 999 })); // whole seconds
+  const then = log.findIndex(({ at }) => at <= time);
+  const inOrder = log.slice(0, then + 2).every(({ at }, i, all) => !i || at <= all[i - 1].at);
+  // A file was written, so the log has to say by what.
+  return then >= 0 && inOrder && log[0].commit === now && (then > 0 || !written) ? { head: log[then].commit, now } : { now };
 });
 
 // Give a command its own checkout of a pinned commit. No branch or worktree registration

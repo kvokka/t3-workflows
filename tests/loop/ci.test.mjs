@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { provenTo, sandbox } from "../support/repos.mjs";
 import { records, replay } from "../support/runtime.mjs";
 
@@ -124,6 +125,37 @@ test("a script of a loop begins only in the worktree as the run left it, and onc
     // T3 lost the result of the script, whose file is there now.
     assert.equal((await script()).left.dirty, 1);
     rmSync(join(worktree, "output"));
+  }
+});
+
+test("a repeated script takes no commit and no file that somebody made after the first one, whose own files it takes", async () => {
+  const at = await tree(worktree).run();
+  const output = join(worktree, "output"), personal = join(worktree, "personal");
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  // `run()`: the step, whose result T3 loses. With `cut` the shell of the script dies in the middle, so nobody knows its end.
+  for (const [name, run, cut] of [
+    ["ci", (n, ci) => ciOf(n, { ...step, ci }).run(), false],
+    ["ci, cut short", (n, ci) => ciOf(n, { ...step, ci }).run(), true],
+    ["ci without its log", (n, ci) => ciOf(n, { ...step, ci: `${ci}; rm "$0"` }).run(), false],
+    ["check", (n, command) => checksOf(n, [{ command, why: "try" }], step).run(), false],
+  ].map(([name, run, cut], n) => [name, (command) => run(n + 10, command), cut])) {
+    const command = `echo generated > output${cut ? "; test -e ../again || { touch ../again; kill -9 $PPID; }" : ""}`;
+    rmSync(join(worktree, "../again"), { force: true });
+    await run(command);
+    git("commit", "--allow-empty", "-qm", "docs: mine");
+    await assert.rejects(run(command), new RegExp(`Expected main in \\S+ at ${at.head}`), name);
+    git("reset", "-q", "--soft", at.head);
+    await setTimeout(20); // the clock of a file system ticks every few milliseconds
+    writeFileSync(personal, "mine");
+    if (cut) assert.equal((await run(command)).left.dirty, 2, name);
+    else await assert.rejects(run(command), /A script in \S+ ended at \S+, and personal there is newer\. Move your work away/, name);
+    assert.equal(readFileSync(personal, "utf8"), "mine", name);
+    rmSync(personal);
+    // What the script left is its own, also when the next one never began or its result got lost as well.
+    records.set = (...entry) => { Map.prototype.set.apply(records, entry); throw new Error("reply lost"); };
+    await assert.rejects(run(command), /reply lost/).finally(() => { delete records.set; });
+    for (let again = 0; again < 2; again++) assert.equal([await run(command)].flat()[0].left.dirty, 1, name);
+    rmSync(output);
   }
 });
 

@@ -24,7 +24,7 @@ commands.gh = (args) => {
     return { data: { repository: { issues: { nodes, pageInfo: { hasNextPage: false } } } } };
   }
   if (a.startsWith("issue create")) return fresh;
-  if (a.includes(`url=${fresh}`)) return { data: { resource: { url: fresh, title: "t", body: "" } } };
+  if (a.includes(`url=${fresh}`)) return { data: { resource: { url: fresh, title: "t", body: "", userContentEdits: { totalCount: 0 }, timelineItems: { filteredCount: 0, nodes: [] } } } };
   if (a.startsWith(`issue edit ${fresh}`)) return "";
   if (a.includes("--json parent")) return { parent: { url: "program" } };
   if (a.includes("id0=offline")) return refused("", "Bad Gateway");

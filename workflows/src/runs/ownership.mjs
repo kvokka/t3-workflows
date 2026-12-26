@@ -2,11 +2,11 @@
 // cancellation, before the last script has left. Keep the chain of waiting runs per real path.
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { exec } from "../engine/exec.mjs";
+import { exec, traceOf } from "../engine/exec.mjs";
 import { step, tryPromise } from "../engine/step.mjs";
 import { commonDir, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, gitFor, tree } from "../git/tree.mjs";
+import { git, gitFor, newerPath, tree } from "../git/tree.mjs";
 import { binding, byKey, settled, showRun } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -76,6 +76,20 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
   return current;
+});
+
+// The checkout after a script whose step has no result, by the `trace` of that script. Its files stay there, and nobody can
+// tell them from what a person made meanwhile. It makes no commit, and what is newer than its end belongs to somebody else.
+export const afterScript = (place, head, trace) => Effect.gen(function* () {
+  const { worktree } = place;
+  // It can outlive its worker.
+  const waited = yield* exec("true", [], worktree, undefined, worktree);
+  if (waited.code) return yield* Effect.fail(new Error(`Cannot lock ${worktree}: ${waited.out.trim()}`));
+  const found = yield* onBranch(place, head);
+  const { ended } = yield* traceOf(trace);
+  const late = ended === undefined ? null : yield* newerPath(worktree, ended);
+  if (late) return yield* Effect.fail(new Error(`A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer. Move your work away, then retry.`));
+  return found;
 });
 
 // A lost start reply can pause the parent. Only a matching reservation waits for it.
