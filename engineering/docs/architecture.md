@@ -142,10 +142,12 @@ A run can end in any step, and the next one goes on in the same checkout. For th
 `writer`: the session or script that has had the checkout since then. The look right before a session or a script adds the writer. The look at
 what it left takes that out again. A run also writes the record when it makes, borrows, or takes over a checkout. All this happens before T3 has
 the result of the step, so a cancellation between two steps loses nothing. The journal can't give this state, since
-`t3 workflow show` cuts a result after 8,000 characters.
+`t3 workflow show` cuts a result after 8,000 characters. A state that a person gives to the run with a command becomes the record as well, so
+the next run doesn't ask again.
 
 The branch keeps two works in one checkout apart, such as an epic in a borrowed checkout and a later loop of its owner. The record has a
-time. A stash named after the branch from after that time has the work, and nothing of it counts as missing.
+time. A stash named after the branch from after that time has the work, and nothing of it counts as missing. For a loop of an earlier version,
+`uncommittedBy` takes the state from what that one kept, or from its last look in the journal.
 
 `takenOver` compares the checkout with this record. It first waits until no script has the lock of the checkout any more:
 
@@ -254,7 +256,8 @@ the rest of the run, even if they took the change back. For this reason, the CI 
 come from the commit that the run knows. A step also needs the working files for the pages of the plugin and for the choice of
 hints. `whileThere` looks at the checkout after such a read. If it finds another state than the run left, the run pauses for the person.
 `unlessMoved` looks after a failure alone, for a step whose script can change the checkout itself. `lookingAt` gives the read a state from before it.
-The search for hints takes the changed paths from there, since a second look at the files could name others.
+The search for hints takes the changed paths from there, since a second look at the files could name others. It refuses a file that somebody
+touched after that state.
 
 The scripts of a setup can overwrite each other's files. For this reason, `ready` in `runs/worktrees.mjs` looks before each of
 them. It passes the state on to the shell, which compares once more after its wait for the lock. The setup goes on where
@@ -265,8 +268,8 @@ script needs.
 
 Git deletes a file it ignores, or a whole folder, without a word where it has to write a tracked file. `git/obstacles.mjs` looks for
 such a place. `gitAfter` runs that check once the command has the lock of the checkout, right before it. With the
-[lock of the registrations](#worktrees-of-one-repository) the check comes after that one too. The error gives the
-path and the work for a person, and the run pauses until then.
+[lock of the registrations](#worktrees-of-one-repository) the check comes after that one too. It also compares the checkout with what the run
+saw before the wait, since a command on another branch would change the work of somebody else. The error gives the path and the work for a person, and the run pauses until then.
 
 | Before | What waits for a person |
 | --- | --- |
@@ -277,7 +280,8 @@ path and the work for a person, and the run pauses until then.
 
 A stash can't bring back these:
 
-- Another repository, and a submodule with any change but its removal. Git doesn't stash the removal alone
+- Another repository, and a submodule with any change but its removal. Git doesn't stash the removal alone. A person commits such a change,
+  since a submodule that moves away loses its index
 - A folder in the place of a file that the index still has, and a link in the place of a folder
 - A new file that the index has and the folder no longer
 - A file whose content changes on the way into Git and back, such as by a filter. The check makes that way with a copy in the private Git directory.
@@ -293,8 +297,8 @@ Out of the index and still in the folder, a file comes back as well, though `git
 
 A run also takes work over after a cancellation. Somebody can have taken out a file that a session had left there, while the report of
 that session still has it. `beforeTaking` in `program/left.mjs` compares with the last word on the checkout, and the run waits for that file.
-Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch while
-it had uncommitted work.
+Other changes of a person go into the stash with the rest. `/t3 resume` also waits if somebody has switched the checkout to another branch, or
+moved it, while it had uncommitted work.
 
 ### Worktrees of one repository
 

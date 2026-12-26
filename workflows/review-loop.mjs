@@ -174,7 +174,8 @@ export default workflow(
 
       const placed = yield* step.try("setup", { returns: Setup, asks: true }, Effect.gen(function* () {
         // An attempt before this one can have stored the place.
-        const found = yield* placeOf(input, Option.getOrNull(yield* kept.get) ?? inherited, run.id);
+        const before = Option.getOrNull(yield* kept.get);
+        const found = yield* placeOf(input, before ?? inherited, run.id, { again: !!before });
         place = locationIn(found);
         yield* T3.store.transaction(Effect.andThen(store(), noted(run.id, found, found.at)));
         return found;

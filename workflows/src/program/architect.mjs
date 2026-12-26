@@ -10,7 +10,7 @@ import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "..
 import { ROADMAP } from "../project/goal.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
-import { asLeft, asRecorded, onBranch, unlessMoved, whileThere } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, lookingAt, onBranch, unlessMoved, whileThere } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { PROGRAM } from "../runs/runs.mjs";
 import { scriptsOf } from "../runs/worktrees.mjs";
@@ -55,8 +55,8 @@ export const architect = (c) =>
     const hints = yield* planningHints({
       branch, task: input.goal, platform: setup.loop ? undefined : setup.worktree,
       projects: Object.entries(setup.places).map(([repo, worktree]) => ({ repo, project: setup.repos[repo] ?? input.project, worktree })),
-    }, (effect) => whileThere(Effect.all(Object.entries(setup.places).map(([repo, worktree]) =>
-      asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), effect));
+    }, (read) => lookingAt(Effect.all(Object.entries(setup.places).map(([repo, worktree]) =>
+      asRecorded(run.id, { worktree, creator: branch }, { branch, head: setup.heads[repo], dirty: 0 }))), read));
     // The milestone: one thread of the architect, which goes on for each answer of the owner.
     const tell = { runId: run.id, cwd: input.project, issue, thread: input.thread, where };
     const beside = Object.fromEntries(Object.entries(setup.places).filter(([repo]) => repo !== PLATFORM).map(([repo, path]) => [path, { branch, head: setup.heads[repo], dirty: 0 }]));

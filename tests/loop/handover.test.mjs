@@ -150,6 +150,21 @@ test("what a summary left is the last word on the worktree", async () => {
   assert.deepEqual(await wordOn(s), { run: s.id, at: await tree(s.project).run() });
 });
 
+test("a loop whose setup lost its result waits for a person who has switched the branch since", async () => {
+  const s = scene();
+  const lose = (go) => (name, ...rest) => Effect.flatMap(go(name, ...rest), (value) => name === "setup" ? Effect.sync(() => {
+    s.history.journal.delete(name);
+    throw new Error("the server stopped");
+  }) : Effect.succeed(value));
+  T3.step = Object.assign(lose(T3.step), { try: lose(T3.step.try) });
+  await assert.rejects(s.play(), /the server stopped/);
+  git(s.project, "switch", "-qc", "personal");
+  T3.step = s.history.step;
+  await assert.rejects(s.play(), new RegExp(`found personal at \\w+ .*switch back to main, then run t3 workflow resume ${s.id}`));
+  git(s.project, "switch", "-q", "main");
+  assert.equal((await s.play()).disposition, "passed");
+});
+
 test("a loop hands on what a person gave to it right before its end", async () => {
   const s = scene({ ci: "echo made > output; exit 3", input: { ciCycles: 1 } });
   const before = (go) => (name, ...rest) => name === "end-tree" ? Effect.andThen(Effect.sync(() => { T3.step = s.history.step; rmSync(s.at("output")); }), go(name, ...rest)) : go(name, ...rest);

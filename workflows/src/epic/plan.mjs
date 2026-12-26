@@ -9,7 +9,7 @@ import { astray, epicChanges, unfinished } from "../planning/changes.mjs";
 import { architectOf, PLAN_REVIEWS, planning, planQuestion, remarksOf } from "../planning/review.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { sessionsIn } from "../project/principles.mjs";
-import { asRecorded, whileThere } from "../runs/ownership.mjs";
+import { asRecorded, lookingAt } from "../runs/ownership.mjs";
 import { loopLimits } from "../runs/results.mjs";
 import { EPIC } from "../runs/runs.mjs";
 import { commitsOf, privateHandoff } from "../sessions/brief.mjs";
@@ -49,8 +49,8 @@ export const planOf = (ctx) =>
     const hints = yield* planningHints({
       branch, task, platform: path,
       projects: scouts.selected.map((repo) => ({ repo, project: ctx.repos[repo].path, worktree: places[repo].path })),
-    }, (effect) => whileThere(Effect.all(scouts.selected.map((repo) =>
-      asRecorded(run.id, treeOf(ctx, repo), repo === PLATFORM ? turn.left() : { branch, head: places[repo].base, dirty: 0 }))), effect));
+    }, (read) => lookingAt(Effect.all(scouts.selected.map((repo) =>
+      asRecorded(run.id, treeOf(ctx, repo), repo === PLATFORM ? turn.left() : { branch, head: places[repo].base, dirty: 0 }))), read));
     let head; // the platform's commit the last checked draft stands on
     const { ciCycles, reviews: loopReviews } = loopLimits(input);
     const answers = [];

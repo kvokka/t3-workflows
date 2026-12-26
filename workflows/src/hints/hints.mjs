@@ -89,13 +89,14 @@ const valid = (r, session) => {
 
 // Read only regular files under the worktree. Only the hash of a matching line goes into the store. A rules file can be
 // `linked` to another file of the checkout, as CLAUDE.md often is to AGENTS.md.
-const fingerprint = async (root, name, evidence, linked) => {
+const fingerprint = async (root, name, evidence, linked, since = Infinity) => {
   const file = join(root, name);
   try {
     const path = await realpath(file);
     if (path !== file && !(linked && path.startsWith(root + sep))) return null;
     const info = await stat(file);
     if (!info.isFile() || info.size > 2 ** 22) return null;
+    if (info.ctimeMs > since) throw new Error(`${file} changed during the lookup`);
     const data = await readFile(file);
     const proofs = new Set();
     if (evidence.size && !data.includes(0)) {
@@ -162,7 +163,7 @@ const headOf = ({ setup, input }, writing = false) => Effect.gen(function* () {
   return head;
 });
 
-const inspect = ({ setup, input }, head, visible, reports = []) => Effect.gen(function* () {
+const inspect = ({ setup, input }, head, visible, reports = [], since) => Effect.gen(function* () {
   const cwd = setup.worktree;
   const files = [...new Set([...visible.map(({ n }) => n), ...reports].flatMap((n) => n.files ?? []))];
   const tracked = files.length ? (yield* git(cwd, "ls-files", "-z", "--", ...files.map((f) => `:(literal)${f}`))).split("\0") : [];
@@ -172,7 +173,7 @@ const inspect = ({ setup, input }, head, visible, reports = []) => Effect.gen(fu
     const root = await realpath(cwd);
     const map = new Map();
     for (const name of new Set([...paths, ...files.filter((f) => tracked.includes(f))]))
-      map.set(name, await fingerprint(root, name, evidence, paths.includes(name)));
+      map.set(name, await fingerprint(root, name, evidence, paths.includes(name), since));
     return map;
   });
   if (paths.some((f) => !hashes.get(f))) return yield* Effect.fail(new Error("A rules file could not be fingerprinted"));
@@ -235,7 +236,7 @@ const relevant = (notes, include) => {
 
 // Keep the query local to the journalled lookup. Never store diagnostics, search terms or the list of changed paths. `at`: the worktree as the
 // run left it.
-const lookup = (ctx, { error = "", blocking = [] }, at) => Effect.gen(function* () {
+const lookup = (ctx, { error = "", blocking = [] }, at, since) => Effect.gen(function* () {
   const none = { shown: 0, invalidated: 0, hints: [] };
   const entry = book(ctx.setup.project);
   const before = yield* read(entry);
@@ -255,7 +256,7 @@ const lookup = (ctx, { error = "", blocking = [] }, at) => Effect.gen(function* 
   const notes = relevant(before.notes, (n) => hits(n, query));
   if (!notes.length) return none;
   const visible = yield* scoped(ctx.setup, head, notes);
-  const { matching, changed } = yield* inspect(ctx, head, visible);
+  const { matching, changed } = yield* inspect(ctx, head, visible, [], since);
   if ((yield* read(entry)).revision !== before.revision)
     return yield* Effect.fail(new Error("Hints changed during lookup"));
   const ranked = available(matching).map(({ n, confirmations, recent }) => {
@@ -270,7 +271,7 @@ const lookup = (ctx, { error = "", blocking = [] }, at) => Effect.gen(function* 
 // The same threshold as the longest lifetime. The original run cannot corroborate itself for planning.
 const STABLE = 2;
 const independent = (n, confirmations) => new Set(confirmations.filter((c) => c.run !== n.run).map((c) => c.run)).size;
-const candidates = ({ projects, branch, platform, task }) => Effect.gen(function* () {
+const candidates = ({ projects, branch, platform, task }, since) => Effect.gen(function* () {
   const ranked = [];
   const query = new Set(words(task));
   for (const { repo, project, worktree } of projects) {
@@ -283,7 +284,7 @@ const candidates = ({ projects, branch, platform, task }) => Effect.gen(function
     const ctx = { setup, input };
     const head = yield* headOf(ctx);
     const visible = yield* scoped(setup, head, notes);
-    const { matching } = yield* inspect(ctx, head, visible);
+    const { matching } = yield* inspect(ctx, head, visible, [], since);
     if ((yield* read(entry)).revision !== before.revision) return yield* Effect.fail(new Error("Hints changed during planning"));
     for (const { n, confirmations, recent } of available(matching)) {
       const count = independent(n, confirmations);
@@ -295,10 +296,10 @@ const candidates = ({ projects, branch, platform, task }) => Effect.gen(function
   return textOf(select(ranked));
 });
 
-// `watched(effect)`: the lookup with a look at the worktrees after it (`whileThere`). A person can change one meanwhile, and the step would keep
-// the hints for their files.
+// `watched(read)`: the lookup `read(at, since)`, with a look at the worktrees before and after it (`lookingAt`). A person can change one meanwhile,
+// and the step would keep the hints for their files.
 export const planningHints = (ctx, watched) => Effect.map(
-  step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched(candidates(ctx))),
+  step.try("planning-hints", { returns: S.String, retry: READ_RETRY, asks: true }, watched((_, since) => candidates(ctx, since))),
   (result) => result.outcome === "done" ? result.value : "(none)",
 );
 
@@ -388,11 +389,11 @@ const prepare = (ctx, name, observations, session) => Effect.gen(function* () {
 export const hintsOf = (ctx) => {
   let first = true;
   let session;
-  // `watched(read)`: the lookup `read(at)`, with a look at the worktree before and after it (`lookingAt`).
+  // `watched`: as for `planningHints`.
   const recall = (name, feedback = {}, watched = (read) => Effect.flatMap(tree(ctx.setup.worktree), read)) => Effect.gen(function* () {
     if (first) yield* once(ctx.run, "expire-hints", Effect.succeed(sweep(ctx.setup.project)));
     first = false;
-    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched((at) => lookup(ctx, feedback, at)));
+    const result = yield* step.try(`hints-${name}`, { returns: Lookup, retry: READ_RETRY, asks: true }, watched((at, since) => lookup(ctx, feedback, at, since)));
     const hints = result.outcome === "done" ? result.value.hints : [];
     session = { name, ids: new Set(hints.map((h) => h.id)), fields: hints.flatMap((h) => [h.when, h.symptom, h.action, ...h.files]) };
     return textOf(hints);

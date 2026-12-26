@@ -9,6 +9,7 @@ import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
 import { git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree, vanished } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
+import { noted } from "./words.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
 
@@ -91,7 +92,7 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
     return yield* Effect.fail(withAdvice(`Expected ${left?.dirty === 0 ? "a clean " : ""}${branch} in ${worktree}${head ? " at " + head : ""}${left?.dirty ? ` with ${left.dirty} uncommitted paths as they were` : ""}, ` +
       `found ${current.branch} at ${current.head} with ${current.dirty} uncommitted paths${changed && current.dirty === left.dirty ? ", changed since" : ""}`, elsewhere ? `Move your work away and switch back to ${branch}` : "Move your work away", {
       ...(elsewhere && { on: current.branch }),
-      ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, left, current, gone: known } }) }));
+      ...(left?.dirty && !elsewhere && (!head || current.head === head) && { work: { worktree, branch, left, current, gone: known } }) }));
   if (base && base !== current.head && !(yield* ancestor(worktree, base, current.head)))
     return yield* Effect.fail(new Error(`HEAD ${current.head} in ${worktree} does not descend from ${base}`));
   return current;
@@ -104,9 +105,12 @@ export const onBranch = ({ project, common, worktree, branch, base, clean, left 
 const moveAway = (id, command) => `Move your work away, then run t3 workflow resume ${id}${command ? `. If all of it belongs to the run, first run ${command}` : ""}`;
 export const asLeft = (id, effect, because = "", holder = id) => Effect.catch(effect, (cause) => Effect.gen(function* () {
   if (!cause.advice) return yield* Effect.fail(cause);
-  const { worktree, left, current, gone } = cause.work ?? {};
+  const { worktree, branch, left, current, gone } = cause.work ?? {};
   const { yes, command } = current ? yield* acceptanceOf(holder, worktree, { left, current }) : {}; // for the loss of that work alone
-  if (yes) return current;
+  if (yes) {
+    yield* noted(id, { worktree, branch }, current); // the run that goes on after this one asks nobody again
+    return current;
+  }
   return yield* Effect.fail(forPerson(new Error(`${cause.message}. ${cause.lost ? "" : because}${gone ? "Put the files of the run back" : cause.advice}, then run t3 workflow resume ${id}` +
     (command ? `. If ${gone ? "the run can go on without them" : "all of it belongs to the run"}, first run ${command}` : ""), { cause })));
 }));
@@ -133,7 +137,11 @@ export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cau
 // that somebody has just edited, and the run would keep that.
 export const whileThere = (look, effect) => Effect.flatMap(unlessMoved(look, effect), (value) => Effect.as(look, value));
 // The same for `read(at)`, which needs the state of the checkout too. Between two reads somebody can write a file and take it back.
-export const lookingAt = (look, read) => Effect.flatMap(look, (at) => whileThere(look, read(at)));
+// `since`: right before the first look, in milliseconds. Whoever touched a file after that can have had another text in it for the read.
+export const lookingAt = (look, read) => Effect.gen(function* () {
+  const since = Date.now();
+  return yield* whileThere(look, read(yield* look, since));
+});
 
 // What shows that somebody changed the checkout `worktree` after the time `end`, in milliseconds, in the words of an error; null for
 // nothing. `found`: as it is now. `at`: as the run knew it before the work that ended then, as far as it did. `files`: only what is

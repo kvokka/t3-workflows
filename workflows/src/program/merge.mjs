@@ -91,7 +91,7 @@ const candidates = (places, branch, epic, merging) =>
   });
 
 // Revalidate the whole set after the decision and teardown, before moving any branch.
-const mergeOf = (input, setup, branch, epic) =>
+const mergeOf = (id, input, setup, branch, epic) =>
   Effect.gen(function* () {
     const pending = yield* candidates(setup.places, branch, epic, true);
     yield* checkMap(input, epic.repos.find((r) => r.repo === PLATFORM).head, setup);
@@ -99,8 +99,8 @@ const mergeOf = (input, setup, branch, epic) =>
       // A checkout hook of the repository before can have changed this one.
       yield* verifyMade(path, branch);
       if (!switched) yield* onBranch({ project, worktree: path, branch: epic.branch, clean: true }, head);
-      yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
-      if (!accepted) yield* gitAfter(() => beforeMove(path, head), path, "merge", "--no-overwrite-ignore", "--ff-only", head);
+      const seen = yield* switchTo(path, branch, switched ? branch : epic.branch, branch);
+      if (!accepted) yield* gitAfter({ seen, id, check: () => beforeMove(path, head) }, path, "merge", "--no-overwrite-ignore", "--ff-only", head);
     }
     yield* standHeads(setup.places, { ...epic, branch }, branch);
     return epic.repos.length;
@@ -295,7 +295,7 @@ export const settle = (c) =>
       showed(seen());
     const word = reason ? `\n\nThe owner said: ${reason}` : "";
     if (choice === "merge") {
-      yield* step(`merge-${n}`, { returns: S.Number }, mergeOf(input, setup, branch, stored));
+      yield* step(`merge-${n}`, { returns: S.Number }, mergeOf(c.run.id, input, setup, branch, stored));
       const note = outcome + word + (rest ? `\n\n🧩 **Built in part.** Left for a later milestone:\n\n${rest}` : "");
       const repos = stored.repos.map(({ repo, head, issue }) => ({ repo, head, issue: issue ?? null }));
       yield* step(`publish-${n}`, { returns: S.Void }, Effect.andThen(

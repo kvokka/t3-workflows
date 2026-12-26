@@ -1,7 +1,7 @@
 // Git as this process reads it, without the engine: `bin/` uses it as well as the workflows.
 import { execFile } from "node:child_process";
 import { lstat, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, posix } from "node:path";
 import { promisify } from "node:util";
 import { forPeople } from "../engine/secrets.mjs";
 
@@ -93,9 +93,16 @@ const modesAt = async (cwd, commit, paths) => {
   return new Map(rows.split("\0").filter(Boolean).map((row) => [row.slice(row.indexOf("\t") + 1), row.slice(0, 6)]));
 };
 const blob = (cwd, commit, file) => git(cwd, ["cat-file", "blob", `${commit}:${file}`]);
-// The text of a file at a commit, undefined when it has none.
-export const textAt = async (cwd, commit, file) =>
-  (await modesAt(cwd, commit, [file])).has(file) ? blob(cwd, commit, file) : undefined;
+// The text of a file at a commit, undefined when it has none. A link counts as the file it leads to, inside the repository alone.
+export const textAt = async (cwd, commit, file, links = 0) => {
+  const mode = (await modesAt(cwd, commit, [file])).get(file);
+  if (!mode) return undefined;
+  const text = await blob(cwd, commit, file);
+  if (mode !== "120000") return text;
+  const target = posix.join(posix.dirname(file), text);
+  if (posix.isAbsolute(text) || target.startsWith("../") || links === 9) throw new Error(`${file} at ${commit} in ${cwd} is a link to no file of the repository: ${text}`);
+  return textAt(cwd, commit, target, links + 1);
+};
 
 // A missing file or parent is fine. A link can turn a later write into a change of another file or checkout, even when
 // the leaf does not exist yet.

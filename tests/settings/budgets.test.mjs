@@ -1,6 +1,6 @@
 // The time budgets of a project, from the environment of the server and `[env]` of its mise.toml, as mise reads them.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { sandbox } from "../support/repos.mjs";
@@ -53,6 +53,19 @@ test("anything but a positive whole number of seconds is an error that names the
 
 test("a mise.toml that does not parse is an error, not a project without budgets", async () => {
   await assert.rejects(budgets(["[env", "CI_BUDGET_SECONDS = 900"]), /mise\.toml does not parse/);
+});
+
+test("a mise.toml that links to another file of the repository has the budgets of that one, and no link leads out of it", async () => {
+  const project = repo("linked", { files: { "config/mise.toml": "[env]\nCI_BUDGET_SECONDS = 450\n" } });
+  const at = (target) => {
+    rmSync(join(project, "mise.toml"), { force: true });
+    symlinkSync(target, join(project, "mise.toml"));
+    git(project, "add", "-A");
+    git(project, "commit", "-qm", "chore: link");
+    return budgetsIn(project, git(project, "rev-parse", "HEAD"));
+  };
+  assert.deepEqual(await at("config/mise.toml"), { ci: 450, test: 20 });
+  for (const target of ["../mise.toml", "/etc/hostname", "mise.toml"]) await assert.rejects(at(target), /mise\.toml at \w+ in \S+ is a link to no file of the repository/, target);
 });
 
 test("the budgets are those of a commit, whatever the working file says", async () => {

@@ -137,7 +137,7 @@ test("a script that has to wait for a place begins only where the checkout is st
     const held = [0, 1].map((n) => spawn("flock", [join(places, String(n)), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] }));
     await Promise.all(held.map((one) => once(one.stdout, "data")));
     const run = () => ciOf(30, { ...options, setup: { worktree, branch: "main" }, at, ci: "echo ran > output" }).run();
-    const running = assert.rejects(run(), /paint-\d+ changed while a script waited for its turn\. Move your work away/);
+    const running = assert.rejects(run(), /paint-\d+ changed while a command waited for its turn\. Move your work away/);
     while (free()) await setTimeout(10);
     change();
     for (const one of held) one.stdin.end();

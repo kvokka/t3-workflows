@@ -9,7 +9,8 @@ import { LOOP } from "../runs/runs.mjs";
 
 const refuse = (reason) => Effect.fail(new Error(reason));
 
-export const placeOf = (input, inherited, id) =>
+// `inherited`: what the run takes over from another one, or with `again` from an attempt of its own whose result T3 lost.
+export const placeOf = (input, inherited, id, { again } = {}) =>
   Effect.gen(function* () {
     const { parent } = input;
     const creator = parent?.lender;
@@ -27,7 +28,7 @@ export const placeOf = (input, inherited, id) =>
     if (!(yield* worktrees(project)).some((entry) => entry.path === worktree)) return yield* refuse(`${worktree} is not registered in ${project}`);
     yield* claim(worktree, { id, parent: parent?.run, workflow: LOOP, key: parent?.key });
     // The run that lends a worktree says which branch it handed over (`onBranch` below).
-    const branch = parent?.branch ?? (yield* git(worktree, "branch", "--show-current"));
+    const branch = parent?.branch ?? (again ? inherited.branch : yield* git(worktree, "branch", "--show-current"));
     if (!branch) return yield* refuse(unfit(worktree, { branch }));
     if (inherited && (inherited.common !== common || inherited.worktree !== worktree || inherited.branch !== branch))
       return yield* refuse(`Continue in ${inherited.worktree} on ${inherited.branch} in the original repository`);

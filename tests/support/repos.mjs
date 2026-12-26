@@ -16,7 +16,7 @@ export const mapOf = (...names) => names.length === 0 ? "" :
 
 // `act()` while another process changes the worktrees of the repository `path`, or only reads them when `act` is to change
 // them itself (`changes`). It has to wait for that one to finish.
-export const waitsFor = async (path, act, what, { changes } = {}) => {
+export const waitsFor = async (path, act, what, { changes, meanwhile } = {}) => {
   const other = spawn("flock", [...(changes ? ["--shared"] : []), join(path, ".git"), "sh", "-c", "echo held; read -r _"], { stdio: ["pipe", "pipe", "inherit"] });
   await once(other.stdout, "data");
   let over = false;
@@ -24,6 +24,7 @@ export const waitsFor = async (path, act, what, { changes } = {}) => {
   try {
     await Promise.race([acted, delay(200)]);
     assert.equal(over, false, `${what} did not wait`);
+    await meanwhile?.();
   } finally {
     other.stdin.end();
     await once(other, "exit");

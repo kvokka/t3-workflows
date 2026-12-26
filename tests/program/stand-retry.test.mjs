@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { wordKey } from "../support/records.mjs";
 import { commands, git, records } from "../support/runtime.mjs";
 import { scenarios, stand, states, UP } from "../support/stand.mjs";
 
@@ -170,6 +171,17 @@ for (const status of ["completed", "cancelled"]) test(`a commit that a person ma
   s.before["e2e-write-1/head"] = () => s.commit("private", "mine");
   await assert.rejects(s.check(at), /Move your work away, then (?:run t3 workflow resume|resume the run)/);
   assert.doesNotMatch(git(`${s.root}.git`, "log", "--all", "--format=%s"), /private/);
+});
+
+test("a repair that somebody cancels before it begins leaves the commit that the owner accepted before", async (t) => {
+  const s = stand(t);
+  const at = s.milestone(1, { e2e: { write: "Check CSV", run: { mode: "none" } } });
+  // The last session of the program there ended before a commit of the owner.
+  const earlier = s.git("rev-parse", "HEAD~");
+  records.set(wordKey(s.root, at.stored.branch), { run: "run1", at: { branch: at.stored.branch, head: earlier, dirty: 0 } });
+  s.loops["e2e-write-1"] = () => ({ status: "cancelled" });
+  assert.match((await s.check(at)).stored.outcome, /cancelled without an accepted result/);
+  assert.equal(records.get(wordKey(s.root, at.stored.branch)).at.head, s.git("rev-parse", "HEAD"));
 });
 
 test("a commit that a person makes between two looks at the writer's checkout goes to no remote", async (t) => {

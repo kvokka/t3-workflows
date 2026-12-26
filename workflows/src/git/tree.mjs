@@ -28,9 +28,9 @@ export const gitRegistering = ({ check, ...options }, worktree, cwd, ...args) =>
   Effect.flatMap(tryPromise(() => commonOf(cwd)), (common) => check ? under([], worktree, cwd, args, check, { path: common, reads: options.reads })
     : under(registering(common, options), worktree, cwd, args));
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
-// A command that can delete work. `check()` looks at the checkout right before it, once nothing else works there, and throws where the
-// command may not begin (obstacles.mjs).
-export const gitAfter = (check, cwd, ...args) => under([], cwd, cwd, args, check);
+// A command of the run `id` that can delete work, and that belongs on the checkout as the run has seen it, `seen`. `check()` looks at the checkout
+// right before it, once nothing else works there, and throws where the command may not begin (obstacles.mjs).
+export const gitAfter = ({ seen, id, check }, cwd, ...args) => under([], cwd, cwd, args, stillFit(cwd, seen, id, check));
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
 // `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest, the two
@@ -77,9 +77,13 @@ const treeIn = async (cwd) => treeOf(cwd, await statusIn(cwd));
 const status = (cwd) => Effect.flatMap(exec("git", TREE_STATUS, cwd, undefined, undefined, { encoding: "latin1" }), (r) =>
   r.code === 0 ? Effect.succeed(r.stdout) : failed(cwd, `git ${TREE_STATUS.join(" ")}: ${r.out.trim()}`));
 export const tree = (cwd) => Effect.flatMap(status(cwd), (said) => tryPromise(() => treeOf(cwd, said)));
-// For the `check` of a script of the run `id` that had to wait: whether the checkout is still as the run saw it.
+// For the `check` of a script or a command of the run `id` that had to wait: whether the checkout is still as the run saw it.
 export const stillAt = (cwd, seen, id) => async () => {
-  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw forPerson(new Error(`${cwd} changed while a script waited for its turn. Move your work away, then run t3 workflow resume ${id}`));
+  if (!isDeepStrictEqual(await treeIn(cwd), seen)) throw forPerson(new Error(`${cwd} changed while a command waited for its turn. Move your work away, then run t3 workflow resume ${id}`));
+};
+export const stillFit = (cwd, seen, id, check) => async () => {
+  await stillAt(cwd, seen, id)();
+  await check();
 };
 
 // Whether somebody touched one of these files after `time`, in milliseconds.
@@ -138,15 +142,16 @@ export const lost = (cwd, found, at, time) => Effect.gen(function* () {
   });
 });
 // The uncommitted paths of `at` that the later state `found` has no more, and that no commit has since. A deletion of a file has none of its
-// work. Also those with another content in the index than in the folder, where the index has lost that. `time`: only what somebody took away after that.
+// work. Also those with another content in the index than in the folder, where one of the two is left. `time`: only what somebody took away after that.
 export const vanished = (cwd, found, at, time = -Infinity) => Effect.flatMap(newerIndex(cwd, time), (indexed) => tryPromise(async () => {
   const now = (found.work ?? []).map(partOf);
   const pathsOf = (parts) => new Set(parts.map(({ path }) => path));
-  const [any, inFolder, inIndex] = [now, now.filter(({ gone }) => !gone), now.filter(({ staged }) => staged)].map(pathsOf);
-  const missing = (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !inIndex.has(path)));
-  const there = new Set(); // what a commit has since
-  if (missing.length && found.head !== at.head)
-    for (const path of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", at.head, found.head, "--"])).split("\0")) there.add(path);
+  const [any, inFolder, twice] = [now, now.filter(({ gone }) => !gone), now.filter(({ apart }) => apart)].map(pathsOf);
+  const missing = (at.work ?? []).map(partOf).filter(({ path, gone, apart }) => !(gone ? any : inFolder).has(path) || (apart && !twice.has(path)));
+  const there = new Set(); // what a commit has since, on the branch of that work
+  const tip = missing.length && ((await bytesOf(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${Buffer.from(at.branch).toString("latin1")}`])).trim() || found.head);
+  if (tip && tip !== at.head)
+    for (const path of (await bytesOf(cwd, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", at.head, tip, "--"])).split("\0")) there.add(path);
   const gone = [];
   for (const { staged, path } of missing) if (!there.has(path) && ((staged && indexed) || await touched(cwd, path, time))) gone.push(textOf(path));
   return gone;

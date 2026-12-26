@@ -207,7 +207,7 @@ test("a script of a stand that has to wait for its turn begins only where each r
     writeFileSync(join(s.root, "../ran"), "");
     // The run has seen the repositories by then, and the shell of the script waits for the lock.
     commands.on = (file, args) => { if (file === "sh" && args.includes(script)) change(); };
-    await assert.rejects(s.check(at), new RegExp(`${changed} changed while a script waited for its turn\\. Move your work away`), script);
+    await assert.rejects(s.check(at), new RegExp(`${changed} changed while a command waited for its turn\\. Move your work away`), script);
     commands.on = null;
     assert.ok(!readFileSync(join(s.root, "../ran"), "utf8").includes(script.split(" ")[1]), script);
     back();
@@ -228,7 +228,7 @@ test("tests that a change right after their claim kept from starting run once so
     Map.prototype.set.call(records, key, value);
     if (Object.values(value?.checks ?? {}).some((check) => !check.result)) writeFileSync(file, "{");
   };
-  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /shop changed while a script waited for its turn\. Move your work away, then run t3 workflow resume run1/);
+  await assert.rejects(s.check(at).finally(() => { delete records.set; }), /shop changed while a command waited for its turn\. Move your work away, then run t3 workflow resume run1/);
   writeFileSync(file, text);
   s.restart();
   assert.equal((await s.check(at)).failed, false);

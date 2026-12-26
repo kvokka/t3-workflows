@@ -338,18 +338,16 @@ for (const [what, act] of [
   await setUp(epic, path);
   writeFileSync(git(path, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"), "built/\nmine\n");
   const head = git(path, "rev-parse", "HEAD");
-  let acted = false;
-  const removed = () => {
-    const over = removeWorktree({ path: project, worktree: path, head }, branch, "test").run();
-    commands.on = (file, args) => {
-      if (acted || file !== "sh" || !args.includes("remove")) return;
-      acted = true;
-      setTimeout(50).then(() => { act({ project, path }); writeFileSync(join(path, "mine"), "personal"); });
-    };
-    return over;
+  const { promise: began, resolve } = Promise.withResolvers();
+  commands.on = (file, args) => { if (file === "sh" && args.includes("remove")) resolve(); };
+  const meanwhile = async () => {
+    await began;
+    await setTimeout(50);
+    act({ project, path });
+    writeFileSync(join(path, "mine"), "personal");
   };
-  await assert.rejects(waitsFor(project, removed, "the removal", { changes: true }).finally(() => { commands.on = null; }), /Another worktree took the place|changed while a script waited|can have work of its own/);
-  assert.ok(acted);
+  const removed = () => removeWorktree({ path: project, worktree: path, head }, branch, "test").run();
+  await assert.rejects(waitsFor(project, removed, "the removal", { changes: true, meanwhile }).finally(() => { commands.on = null; }), /Another worktree took the place|changed while a command waited|can have work of its own/);
   assert.equal(readFileSync(join(path, "mine"), "utf8"), "personal");
 });
 
@@ -485,5 +483,5 @@ test("a script that waited beside a change names the run to resume", async () =>
   await assert.rejects(s.make(n => {
     if (n === 2) writeFileSync(s.at("notes"), "mine");
     return false;
-  }), /changed while a script waited.*resume test/);
+  }), /changed while a command waited.*resume test/);
 });

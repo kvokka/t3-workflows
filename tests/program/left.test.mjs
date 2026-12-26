@@ -271,6 +271,22 @@ test("a recovery that stopped right after its stash, or after the way home, asks
   }
 });
 
+test("a recovery stashes nothing on a branch that somebody goes to while it waits for its turn", async () => {
+  const s = store();
+  s.branch(built, "three");
+  s.git("switch", "-q", built);
+  s.write("draft", "work");
+  commands.on = (file, args) => {
+    if (file !== "sh" || !args.includes("push")) return;
+    commands.on = null;
+    s.git("switch", "-qc", "personal");
+    s.write("mine", "personal");
+  };
+  await assert.rejects(home(s.path, program, [built], "next").run(), /changed while a command waited for its turn\. Move your work away, then run t3 workflow resume next/);
+  assert.equal(commands.on, null);
+  assert.deepEqual([s.git("stash", "list"), readFileSync(join(s.path, "mine"), "utf8")], ["", "personal"]);
+});
+
 test("a checkout stays on the branch of a build while the folder of a submodule that the program's branch has as a file has something in it", async () => {
   const s = store();
   s.git("switch", "-qc", built);

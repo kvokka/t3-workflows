@@ -12,6 +12,7 @@ const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { ciOf } = await import("../../workflows/src/ci/ci.mjs");
 const { forgetWord, lastWord, leftByChild, noted, stillAsLeft, takenAway, takenOver } = await import("../../workflows/src/runs/checkouts.mjs");
+const { asRecorded } = await import("../../workflows/src/runs/ownership.mjs");
 const { attempt } = await import("../../workflows/src/sessions/brief.mjs");
 const { dir, repo, cleanup } = sandbox("checkouts");
 after(cleanup);
@@ -100,10 +101,13 @@ test("a state that a person gave to the run is its last word from then on", asyn
   put("draft");
   const at = await now();
   rmSync(join(worktree, "draft"));
-  const same = () => stillAsLeft("epic", place(), at).run();
-  accept(await said(same()));
-  assert.equal((await same()).dirty, 0);
-  assert.deepEqual(await word(), { run: "epic", at: await now() });
+  // Whichever way a step looks at it.
+  for (const look of [() => asRecorded("epic", place(), at), () => stillAsLeft("epic", place(), at)]) {
+    records.clear();
+    accept(await said(look().run()));
+    assert.equal((await look().run()).dirty, 0);
+    assert.deepEqual(await word(), { run: "epic", at: await now() });
+  }
 });
 
 test("the word of an unrelated run is none for a child that never began, and the checkout counts as its parent lent it", async () => {
@@ -176,6 +180,23 @@ test("a recovery misses an edit whose file somebody deleted, also where they sta
   assert.deepEqual(await gone(), ["f"], "the deletion is work as well");
 });
 
+test("a recovery misses a lost edit also from another branch, whose commits have that file in another state", async () => {
+  git(worktree, "switch", "-qc", "milestone");
+  put("f", "milestone\n");
+  git(worktree, "commit", "-qam", "feat: milestone");
+  put("f", "edited\n");
+  await noted("one", place(), await now()).run();
+  git(worktree, "restore", "f");
+  git(worktree, "switch", "-q", "main");
+  assert.deepEqual(await gone(), ["f"]);
+  // A commit on the branch of that work has it.
+  git(worktree, "switch", "-q", "milestone");
+  put("f", "edited\n");
+  git(worktree, "commit", "-qam", "feat: edit");
+  git(worktree, "switch", "-q", "main");
+  assert.equal(await gone(), null);
+});
+
 test("a recovery misses staged work that somebody only took out of the index", async () => {
   // The index alone has the staged text of these two, and a stash of what is there now would have the other one.
   put("f", "staged\n");
@@ -184,15 +205,21 @@ test("a recovery misses staged work that somebody only took out of the index", a
   put("f", "baseline\n");
   put("new", "working\n");
   put("both", "staged\n");
-  git(worktree, "add", "both");
+  put("cut", "staged\n");
+  git(worktree, "add", "both", "cut");
+  rmSync(join(worktree, "cut"));
   const at = await now();
-  assert.deepEqual(at.work.map((one) => one.slice(17)).sort(), ["A. both", "AM new", "MM f"]);
+  assert.deepEqual(at.work.map((one) => one.slice(17)).sort(), ["A. both", "AD cut", "AM new", "MM f"]);
   await setTimeout(20); // the clock of a file system ticks every few milliseconds
   await writing(at, new Date(Date.now() - 5000).toISOString());
   await setTimeout(20);
   git(worktree, "reset", "-q");
   assert.equal((await now()).dirty, 2);
-  assert.deepEqual((await gone()).sort(), ["f", "new"]);
+  assert.deepEqual((await gone()).sort(), ["cut", "f", "new"]);
+  // The version of the folder in its place is no copy of it either.
+  git(worktree, "add", "new");
+  assert.deepEqual((await gone()).sort(), ["cut", "f", "new"]);
+  git(worktree, "reset", "-q");
   accept(await said(take()));
   assert.equal((await take()).dirty, 2);
 });
@@ -215,8 +242,8 @@ test("a recovery knows what a loop of an earlier version left, by the last one t
   put("draft");
   const at = await now();
   rmSync(join(worktree, "draft"));
-  const kept = (run, startedAt, more) => {
-    commands.runs[run] = { run: { runId: run, startedAt, status: "cancelled", endedAt: "then" }, steps: [] };
+  const kept = (run, startedAt, more, steps = []) => {
+    commands.runs[run] = { run: { runId: run, startedAt, status: "cancelled", endedAt: new Date(Date.now() - 5000).toISOString() }, steps };
     records.set(`review-loop/runs/${run}`, { worktree, branch: "main", task: "Work", ...more });
   };
   kept("second", "2026-12-02", { at });
@@ -224,6 +251,14 @@ test("a recovery knows what a loop of an earlier version left, by the last one t
   kept("elsewhere", "2026-12-03", { at: start, worktree: "/other" });
   kept("unplaced", "2026-12-04", {});
   assert.deepEqual(await takenAway(worktree, "main", await now()).run(), { run: "second", at, paths: ["draft"] });
+  // Its last session can have ended after it had kept its position, and a stash after its end has the work.
+  const step = (name, more) => ({ name, kind: "step", status: "completed", ...more });
+  kept("second", "2026-12-02", { at: start }, [step("coder-1/left", { result: "none" }), step("keep-coder-1"), step("coder-2/left", { result: JSON.stringify(at) })]);
+  assert.deepEqual(await gone(), ["draft"]);
+  put("draft");
+  git(worktree, "stash", "push", "-q", "--include-untracked", "--message", "left on main");
+  assert.equal(await gone(), null);
+  git(worktree, "stash", "drop", "-q");
   // A word of this version counts more.
   await noted("one", place(), start).run();
   assert.equal(await gone(), null);

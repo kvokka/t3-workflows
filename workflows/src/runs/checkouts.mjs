@@ -5,22 +5,14 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { traceOf } from "../engine/exec.mjs";
 import { ciLogs } from "../engine/files.mjs";
-import { tryPromise } from "../engine/step.mjs";
+import { resultIn, tryPromise } from "../engine/step.mjs";
 import { optional } from "../git/read.mjs";
 import { git, Tree, vanished } from "../git/tree.mjs";
 import { afterCut, afterRun, asLeft, asLeftOn, onBranch, privateDir } from "./ownership.mjs";
 import { endOfSession, lastWordOf, proofOfStop, showRun, SOON } from "./runs.mjs";
+import { lastWord, noted } from "./words.mjs";
 
-// `run`: whose word it is. `at`: the state it knew last. `writer`: its session or script that has had the checkout since then. `time`: of this
-// word, in milliseconds.
-const Word = Schema.Struct({ run: Schema.String, at: Schema.optional(Tree), writer: Schema.optional(Schema.String), time: Schema.optional(Schema.Number) });
-const wordOf = (worktree, branch) => T3.store.entry(`checkouts/${encodeURIComponent(branch)}${worktree}`, Word);
-export const lastWord = (worktree, branch) => Effect.map(wordOf(worktree, branch).get, Option.getOrNull);
-export const forgetWord = (worktree, branch) => wordOf(worktree, branch).delete;
-// The run `id`, whose work needs `branch` in `worktree`, found that at `at`: right after a session or a script of its own, or before the one named
-// `writer` begins there. It says so at once, since somebody can cancel it before its next step.
-export const noted = (id, { worktree, branch }, { head, branch: on, dirty, work }, writer) =>
-  wordOf(worktree, branch ?? on).set({ run: id, at: { head, branch: on, dirty, ...(work && { work }) }, ...(writer && { writer }), time: Date.now() });
+export { forgetWord, lastWord, noted, wordsOn } from "./words.mjs";
 
 // The end of the script `name` of a run whose `logs` lie there, in milliseconds: undefined where it never began, null where
 // nobody can tell. Each attempt of it has a folder.
@@ -64,8 +56,8 @@ export const takenOver = (self, place, word, { anyBranch } = {}) => Effect.gen(f
 });
 // The same where the run knows the state `at` itself. Somebody can have said that another one belongs to the run.
 export const stillAsLeft = (self, place, at) => Effect.tap(asLeftOn(self, place, at), (now) => noted(self, place, now));
-// The same after the run `child`, which `self` started and waited for. `before`: the checkout as that one got it, for a child that never
-// began to work.
+// The same after the run `child`, which `self` started and waited for. `before`: the checkout as that one got it (`lent`), for a child that
+// never began to work.
 export const leftByChild = (self, child, place, before) => Effect.gen(function* () {
   const word = yield* lastWord(place.worktree, place.branch);
   return yield* takenOver(self, place, word && [self, child].includes(word.run) ? word : { run: child, at: before });
@@ -82,15 +74,21 @@ export const uncommittedBy = (worktree, branch) => Effect.gen(function* () {
   const word = (yield* lastWord(worktree, branch)) ?? (yield* earlierWord(worktree, branch));
   return word?.at?.dirty && !(yield* stashedSince(worktree, branch, word.time)) ? word : null;
 });
+const SHOWN = 8000; // characters of a result that `t3 workflow show` gives
 const earlierWord = (worktree, branch) => Effect.gen(function* () {
   let last = null;
   for (const { key, value } of yield* T3.store.entries("review-loop/runs/", Schema.Unknown)) {
     if (value.worktree !== worktree || value.branch !== branch || !value.at) continue;
-    const { at, writer } = value, run = key.split("/").at(-1);
-    const { startedAt } = (yield* showRun(run)).run;
-    if (!last || startedAt > last.startedAt) last = { run, at, writer, startedAt };
+    const id = key.split("/").at(-1);
+    const shown = yield* showRun(id);
+    if (!last || shown.run.startedAt > last.run.startedAt) last = { id, value, ...shown };
   }
-  return last;
+  if (!last) return null;
+  const { id, run, steps, value: { at, writer } } = last;
+  // A session can have ended after the last time that the loop kept its position. Its step has the checkout as that left it.
+  const since = steps.slice(steps.findLastIndex(({ name, status }) => name.startsWith("keep-") && status === "completed") + 1);
+  const left = since.findLast(({ name, status, result }) => name.endsWith("/left") && status === "completed" && result?.length <= SHOWN);
+  return { run: id, at: left ? yield* resultIn(Tree, left) : at, ...(writer && { writer }), time: Date.parse(run.endedAt) };
 });
 // For a run that takes over all uncommitted work in `worktree`, whoever made it: what the last word on the work of `branch` has and somebody has
 // taken out since. `found`: the state of the worktree now. Gives `{ run, at, paths }`, null for nothing.

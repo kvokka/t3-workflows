@@ -45,10 +45,16 @@ const isEmpty = async (cwd, path) => {
   const file = await statsOf(placeOf(cwd, path));
   return !file || (file.isDirectory() && !(await readdir(placeOf(cwd, path))).length);
 };
-// The first path there of which Git has no copy, by those it `known` has. An empty folder has nothing to lose.
+// Whether the folder `at` is a repository. One without a checkout has its parts in the folder itself.
+const isRepositoryAt = async (cwd, at) => {
+  const [own, ...parts] = await Promise.all([".git", "HEAD", "objects"].map((name) => statsOf(placeOf(cwd, `${at}/${name}`))));
+  return !!own || parts.every(Boolean);
+};
+// The first path there of which Git has no copy, by those it `known` has: a file, or a whole repository. An empty folder has nothing to lose.
 const unknownIn = async (cwd, known, { at, file }) => {
   if (!file?.isDirectory()) return file && !known.has(at) ? at : undefined;
   if (known.has(`${at}/`)) return; // another repository, as Git lists it
+  if (await isRepositoryAt(cwd, at)) return at;
   for (const name of await readdir(placeOf(cwd, at), "latin1")) {
     const path = `${at}/${name}`;
     const found = await unknownIn(cwd, known, { at: path, file: await statsOf(placeOf(cwd, path)) });
@@ -100,8 +106,8 @@ const intendedIn = async (cwd) => {
   return (await indexOf(cwd)).filter((path) => !added.has(path));
 };
 // Before a stash of all uncommitted work: it has to take all of that and leave a clean checkout, and `git stash apply --index` has to bring the
-// index and the files back.
-export const beforeStash = async (cwd) => {
+// index and the files back. `other`: somebody else makes the stash, so the index stays as it is.
+export const beforeStash = async (cwd, { other } = {}) => {
   await nothingHidden(cwd, "h");
   // One folder for each checkout, so a check goes on where another one was cut short, and leaves nothing.
   const [own, index] = textOf(await bytesOf(cwd, ["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-path", "index"])).split("\n");
@@ -116,12 +122,14 @@ export const beforeStash = async (cwd) => {
     const forget = (env) => bytesOf(cwd, ["update-index", "--force-remove", "-z", "--stdin"], { input: listed(intended), env });
     if (intended.length) await forget(env);
     await stashable(cwd, folder, env);
-    if (intended.length) await forget();
+    // A filter can take its time over the copies.
+    await stashable(cwd, null, env);
+    if (intended.length && !other) await forget();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
 };
-// `env`: with another index than that of the checkout. `folder`: for copies of files.
+// `env`: with another index than that of the checkout. `folder`: for copies of files, null for a look without them.
 const stashable = async (cwd, folder, env) => {
   const rows = await rowsIn(cwd, env);
   const fails = (path, why, advice) => refuse(`No stash can keep ${nameOf(path)} in ${cwd} and bring it back, since ${why}`, advice);
@@ -130,9 +138,8 @@ const stashable = async (cwd, folder, env) => {
   const known = new Set([...index, ...rows.map(({ path }) => path)]);
   // What lies in the way comes first, since no other advice helps before that has gone.
   const folders = foldersOf(rows.map(({ path }) => path));
-  // One without a checkout has its parts in the folder itself, and a stash leaves out the empty ones.
-  const has = async (at, ...names) => (await Promise.all(names.map((name) => statsOf(placeOf(cwd, `${at}/${name}`))))).every(Boolean);
-  for (const at of folders) if (await has(at, ".git") || await has(at, "HEAD", "objects")) fails(at, "it is a repository of its own", AWAY);
+  // A stash leaves out the empty folders that one without a checkout needs.
+  for (const at of folders) if (await isRepositoryAt(cwd, at)) fails(at, "it is a repository of its own", AWAY);
   for (const { path, state, inFolder } of rows) {
     if (inFolder === SUBMODULE || (state === "?" && path.endsWith("/"))) continue;
     const there = await standingAt(cwd, path);
@@ -157,10 +164,15 @@ const stashable = async (cwd, folder, env) => {
     // Only the removal of one goes into a stash, and only with other work beside it.
     if (isSubmodule(row) && /^(?:D\.|\.D)$/.test(state)) {
       if (rows.every(isSubmodule)) fails(path, "it is a submodule", "Commit its removal");
-    } else if (inIndex === SUBMODULE) fails(path, "it is a submodule", `${await isEmpty(cwd, path) ? "Run" : `${EMPTIED}, then run`} ${git(path, "reset", "--quiet")}`);
+    } else if (inIndex === SUBMODULE) {
+      // Git keeps the index and the commits of one in the folder of this repository, so it can't move away whole.
+      fails(path, "it is a submodule", await isRepositoryAt(cwd, path) ? "Commit the work in it, then commit it here"
+        : `${await isEmpty(cwd, path) ? "Run" : `${EMPTIED}, then run`} ${git(path, "reset", "--quiet")}`);
+    }
   }
   const attributes = rows.length > 1 && rows.find(({ path }) => /(?:^|\/)\.gitattributes$/.test(path));
   if (attributes) fails(attributes.path, "it decides how Git stores the other files", "Commit it");
+  if (!folder) return;
   const files = [];
   for (const path of new Set(rows.map(({ path }) => path))) {
     const file = await statsOf(placeOf(cwd, path));

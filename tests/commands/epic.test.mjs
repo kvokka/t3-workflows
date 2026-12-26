@@ -1,5 +1,6 @@
 // The commands on the issue of an epic or of a review loop: a resume starts a new epic with the work of the ones before.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -154,6 +155,29 @@ test("a resume of an ended epic waits while its uncommitted work is on another b
   await on("/t3 resume", { seed: { [key]: own } });
   assertBegun(startedWith().begun);
   git(api, "switch", "-q", "main", "--detach");
+});
+
+test("a resume of an ended epic takes over what somebody stashes in the checkout they had lent to it, by the command of its error, and waits for one that moved", async () => {
+  await left();
+  const lent = join(home, "o", "lent"), moved = join(home, "o", "elsewhere");
+  git(root, "worktree", "add", "-q", lent, "epic/e0");
+  writeFileSync(join(lent, "draft"), "work");
+  const seed = { [wordKey(lent, "epic/e0")]: { run: "e0", at: { head: git(lent, "rev-parse", "HEAD"), branch: "epic/e0", dirty: 1, work: ["0123456789abcdef ?? draft"] }, time: Date.now() } };
+  git(lent, "switch", "-q", "--detach");
+  git(root, "worktree", "move", lent, moved);
+  await assert.rejects(on("/t3 resume", { seed }), /The run e0 left 1 uncommitted paths of epic\/e0 in \S+lent, which is no worktree of the epic any more\. Move that back with git worktree move, then run t3 workflow resume run\. If the new epic can go on without the work, first run t3 workflow store set 'accepted\/after-e0\/\w+' true/);
+  assert.equal(startedWith(), undefined);
+  git(root, "worktree", "move", moved, lent);
+  git(lent, "switch", "-q", "epic/e0");
+  const { message } = await on("/t3 resume", { seed }).then(assert.fail, (cause) => cause);
+  execFileSync("sh", ["-ec", /or run (git .*?), then resume\./.exec(message)[1]], { stdio: "pipe" });
+  await on("/t3 resume", { seed });
+  assert.match(startedWith().begun.repos.platform, /what was not committed on `epic\/e0`/);
+  // Nor does the error give that command where a stash would lose something.
+  rmSync(join(lent, "t3.json"));
+  mkdirSync(join(lent, "t3.json"));
+  writeFileSync(join(lent, "t3.json/local"), "mine");
+  await assert.rejects(on("/t3 resume", { seed }), /No stash can keep t3\.json in \S+lent and bring it back/);
 });
 
 test("a resume of an ended epic waits for a file that somebody took out of the checkout they had lent to it", async () => {

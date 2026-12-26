@@ -1,15 +1,16 @@
 // What `/t3 resume` finds on an issue: the runs there that cannot go on by themselves, and the
 // work an ended epic leaves for the epic that goes on with it.
 import { isDeepStrictEqual } from "node:util";
-import { exec } from "../engine/exec.mjs";
+import { exec, quoted } from "../engine/exec.mjs";
 import { forPerson, tryPromise } from "../engine/step.mjs";
+import { beforeStash } from "../git/obstacles.mjs";
 import { STATUS } from "../git/read.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { branchOf } from "../program/keys.mjs";
 import { beforeTaking, leftOf } from "../program/left.mjs";
 import { shelve } from "../program/places.mjs";
 import { membersAt, PLATFORM } from "../project/platform.mjs";
-import { forgetWord, uncommittedBy } from "../runs/checkouts.mjs";
+import { forgetWord, stashName, uncommittedBy, wordsOn } from "../runs/checkouts.mjs";
 import { afterRun, claim, madeFor, verifyTree, worktrees } from "../runs/ownership.mjs";
 import { acceptanceOf, childrenOf, drainChildren, EPIC, findRun, LOOP, settled, showRun } from "../runs/runs.mjs";
 
@@ -92,8 +93,10 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
     const { members } = yield* tryPromise(() => membersAt(project, base, { required: true }));
     const places = { [PLATFORM]: project, ...Object.fromEntries(Object.entries(members).map(([name, { path }]) => [name, path])) };
     const branches = epics.map(branchOf);
+    const seen = new Set();
     for (const path of new Set(Object.values(places))) {
       for (const { path: cwd, branch } of yield* worktrees(path)) {
+        seen.add(cwd);
         for (const other of branches) if (other !== branch) yield* movedOff(self, cwd, other, branch);
         const i = branches.indexOf(branch);
         if (i < 0) continue;
@@ -105,13 +108,23 @@ export const begunBy = (project, ids, self, base = "HEAD") =>
           return yield* Effect.fail(new Error(`${cwd} moved off ${branch} during recovery`));
         yield* beforeTaking(self, cwd, branch, current);
         if (owned) {
-          yield* shelve(cwd, current);
+          yield* shelve(cwd, current, self);
           yield* forgetWord(cwd, branch);
-        } else if (current.dirty) return yield* Effect.fail(new Error(
-          `Uncommitted changes in ${cwd} on ${branch}. Commit the work to carry forward, or move it away if the new epic can go on without it, then resume.\n` +
-          (yield* git(cwd, ...STATUS, "--porcelain")),
-        ));
+        } else if (current.dirty) {
+          yield* tryPromise(() => beforeStash(cwd, { other: true }));
+          return yield* Effect.fail(new Error(
+            `Uncommitted changes in ${cwd} on ${branch}, which the new epic takes over from a commit or a stash. Commit them, or run git -C ${quoted(cwd)} stash push --include-untracked ` +
+            `--message ${quoted(stashName(branch))}, then resume.\n${yield* git(cwd, ...STATUS, "--porcelain")}`,
+          ));
+        }
       }
+    }
+    // Somebody can have moved a checkout, and the work in it went along.
+    for (const branch of branches) for (const [cwd, { run, at }] of yield* wordsOn(branch)) {
+      if (seen.has(cwd) || !at?.dirty) continue;
+      const { yes, command } = yield* acceptanceOf(afterRun(run), cwd, { left: at });
+      if (!yes) return yield* Effect.fail(forPerson(new Error(`The run ${run} left ${at.dirty} uncommitted paths of ${branch} in ${cwd}, which is no worktree of the epic any more. ` +
+        `Move that back with git worktree move, then run t3 workflow resume ${self}. If the new epic can go on without the work, first run ${command}`)));
     }
     return yield* leftOf(places, base, epics, self, "begun");
   });

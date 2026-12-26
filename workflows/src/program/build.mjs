@@ -5,7 +5,7 @@ import { READ_RETRY, step, withAdvice } from "../engine/step.mjs";
 import { fill } from "../engine/text.mjs";
 import { buildOptions, EpicResult } from "../epic/schema.mjs";
 import { beforeMerge, beforeMove } from "../git/obstacles.mjs";
-import { git, gitAfter, gitRegistering, hasBranch, tree } from "../git/tree.mjs";
+import { git, gitAfter, gitRegistering, hasBranch, stillFit, tree } from "../git/tree.mjs";
 import { PLATFORM } from "../project/platform.mjs";
 import { stillAsLeft } from "../runs/checkouts.mjs";
 import { onBranch, verifyMade, verifyTree } from "../runs/ownership.mjs";
@@ -39,9 +39,9 @@ const branchFor = ({ setup: { worktree: path }, branch: base, milestone, m, inpu
       return yield* Effect.fail(withAdvice(`Expected a clean ${base} in ${path}, found ${current.branch} with ${current.dirty} uncommitted paths`, "Move your work away"));
     // Cancellation can interrupt even the switch itself, before child() has a run to find.
     if (!owner) yield* intent.set({ parent, project });
-    yield* gitRegistering({ reads: true, hooks: true, check: () => beforeMove(path, exists ? `refs/heads/${name}` : from) }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
-    yield* onBranch({ worktree: path, branch: name, clean: true });
-    if (exists) yield* gitAfter(() => beforeMerge(path, from), path, "merge", "--no-overwrite-ignore", "--no-edit", from);
+    yield* gitRegistering({ reads: true, hooks: true, check: stillFit(path, current, parent, () => beforeMove(path, exists ? `refs/heads/${name}` : from)) }, path, path, "switch", "--no-overwrite-ignore", ...(exists ? [name] : ["-c", name, from]));
+    const seen = yield* onBranch({ worktree: path, branch: name, clean: true });
+    if (exists) yield* gitAfter({ seen, id: parent, check: () => beforeMerge(path, from) }, path, "merge", "--no-overwrite-ignore", "--no-edit", from);
     const commits = yield* git(path, "rev-list", "--count", `${from}..${name}`);
     // What was not committed on it went to a stash named after it (`home` of places.mjs).
     const stashes = (yield* git(path, "stash", "list", "--format=%H %gs")).split("\n").filter((s) => s.endsWith(`: left on ${name}`));

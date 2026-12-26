@@ -20,12 +20,13 @@ import { beforeTaking, leftOf } from "./left.mjs";
 
 // Keep unfinished work in a stash named for its branch so leftOf can find it.
 // Staging before the stash would replace the original index, including conflict stages.
-export const shelve = (path, { branch, dirty }) =>
+export const shelve = (path, current, id) =>
   Effect.gen(function* () {
+    const { branch, dirty } = current;
     if (!dirty) return;
     if (yield* git(path, "ls-files", "--unmerged"))
       return yield* Effect.fail(new Error(`Resolve the conflicts on ${branch} in ${path} before retrying. Git cannot stash an unmerged index.`));
-    yield* gitAfter(() => beforeStash(path), path, "stash", "push", "--include-untracked", "--message", stashName(branch));
+    yield* gitAfter({ seen: current, id, check: () => beforeStash(path) }, path, "stash", "push", "--include-untracked", "--message", stashName(branch));
   });
 // A kept folder back on the program's branch. What a milestone left there uncommitted is that milestone's: it goes to
 // a stash, not into the next one. `check(build, current)`: a look at the work of the branch `build` before it goes.
@@ -37,7 +38,7 @@ export const home = (path, branch, builds, id, check = () => Effect.void) =>
     if (current.branch !== branch) {
       if (!builds.includes(current.branch))
         return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. Switch back, then run t3 workflow resume ${id}`)));
-      yield* shelve(path, current);
+      yield* shelve(path, current, id);
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
     const at = yield* switchTo(path, branch, current.branch, branch);

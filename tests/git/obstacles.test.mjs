@@ -54,6 +54,13 @@ const KEPT = {
 // None of these does. Each has the path that the error names and what a person does by its advice.
 const move = (name) => ({ path, at }) => renameSync(at(name), join(dir, `away-${path.split("-").at(-1)}`));
 const advised = ({ message, advice }) => execFileSync("sh", ["-ec", /(?:run|Run) (git .*?)(?: to get it back, or .*)?$/.exec(advice)?.[1] ?? assert.fail(message)], { stdio: "pipe" });
+const inside = ({ at, run }, cause) => {
+  assert.equal(cause.advice, "Commit the work in it, then commit it here");
+  git(at("part"), "add", "-A");
+  git(at("part"), "commit", "-q", "--allow-empty", "-m", "feat: more");
+  run("add", "-A");
+  run("commit", "-qm", "feat: move the part");
+};
 const empty = (s, cause) => { move("part")(s); mkdirSync(s.at("part")); advised(cause); };
 const committed = (advice) => ({ run }, cause) => { assert.equal(cause.advice, advice); run("add", "-A"); run("commit", "-qm", "chore: by the advice"); };
 const LOST = {
@@ -80,9 +87,9 @@ const LOST = {
   "a tracked file whose name is no text with a folder in its place": ["$'\\xe9'", ({ path, run }) => {
     const odd = bytes(path, "\xe9"); put(odd); run("add", "."); run("commit", "-qm", "feat: odd"); rmSync(odd); mkdirSync(odd); put(Buffer.concat([odd, Buffer.from("/local")]));
   }, ({ path }) => renameSync(bytes(path, "\xe9"), join(dir, "odd"))],
-  "an edit in a submodule": ["part", (s) => { addPart(s); put(s.at("part/work")); }, empty],
-  "a new commit of a submodule in the index": ["part", (s) => { addPart(s); git(s.at("part"), "commit", "-q", "--allow-empty", "-m", "feat: more"); s.run("add", "part"); }, empty],
-  "a new submodule": ["part", (s) => { s.run("-c", "protocol.file.allow=always", "submodule", "add", "-q", part, "part"); }, empty],
+  "an edit in a submodule": ["part", (s) => { addPart(s); put(s.at("part/work")); }, inside],
+  "a new commit of a submodule in the index": ["part", (s) => { addPart(s); git(s.at("part"), "commit", "-q", "--allow-empty", "-m", "feat: more"); s.run("add", "part"); }, inside],
+  "a new submodule": ["part", (s) => { s.run("-c", "protocol.file.allow=always", "submodule", "add", "-q", part, "part"); }, inside],
   "a submodule that is gone from the folder alone": ["part", (s) => { addPart(s); rmSync(s.at("part"), { recursive: true }); }, committed("Commit its removal")],
   "a submodule that is gone from the index alone": ["part", (s) => { addPart(s); s.run("rm", "-q", "--cached", "part"); rmSync(s.at("part"), { recursive: true }); }, committed("Commit its removal")],
   "a file in a repository of its own that the index has": ["folder", ({ at, run }) => { put(at("folder/new")); run("add", "folder/new"); rmSync(at("folder/new")); git(at("folder"), "init", "-q"); put(at("folder/work")); }, (s) => { move("folder")(s); s.run("restore", "."); }],
@@ -127,7 +134,7 @@ for (const [what, [where, change, mend]] of Object.entries(LOST)) test(`a stash 
   assert.equal(await returns(lost), false);
   change(kept);
   const before = await stateOf(kept.path);
-  const shelved = async () => shelve(kept.path, await tree(kept.path).run()).run();
+  const shelved = async () => shelve(kept.path, await tree(kept.path).run(), "next").run();
   const cause = await shelved().then(assert.fail, (cause) => cause);
   if (where) assert.ok(cause.message.startsWith(`No stash can keep ${where} in ${kept.path} and bring it back, since `), cause.message);
   else assert.match(cause.message, /^Git can't take an uncommitted file in \S+: .*CRLF would be replaced by LF in new/s);
@@ -143,10 +150,31 @@ test("a stash takes a file that the index only means to have, as an untracked on
   put(s.at("it's [new]"));
   s.run("add", "--intent-to-add", ".");
   assert.throws(() => s.run("stash", "push", "-q", "--include-untracked"), /not uptodate/);
-  await shelve(s.path, await tree(s.path).run()).run();
+  await shelve(s.path, await tree(s.path).run(), "next").run();
   assert.equal((await tree(s.path).run()).dirty, 0);
   s.run("stash", "apply", "-q", "--index");
   assert.deepEqual([s.run("status", "--porcelain"), readFileSync(s.at("it's [new]"), "utf8")], ['?? "it\'s [new]"', "mine"]);
+});
+
+test("a folder that comes to the place of a file while a filter works on the copies stays", async () => {
+  const s = checkout();
+  attribute(s, "*.bin filter=slow");
+  s.run("config", "filter.slow.smudge", "mkdir -p file; echo mine > file/local; cat");
+  s.ignore("file/");
+  rmSync(s.at("file"));
+  put(s.at("new.bin"));
+  await assert.rejects(shelve(s.path, await tree(s.path).run(), "next").run(), /No stash can keep file in \S+ and bring it back/);
+  assert.deepEqual([readFileSync(s.at("file/local"), "utf8"), s.run("stash", "list")], ["mine\n", ""]);
+});
+
+test("a switch that would write into an ignored repository names all of it, and goes on once that has moved whole", async () => {
+  const s = branched(({ at }) => put(at("deps"), "theirs"));
+  s.ignore("deps");
+  s.run("clone", "-q", part, "deps/lib");
+  await assert.rejects(beforeMove(s.path, "next"), (cause) => cause.message === `Git would write over deps/lib in ${s.path}, and has no copy of it` && cause.advice === "Move it away");
+  renameSync(s.at("deps/lib"), join(dir, "whole"));
+  await beforeMove(s.path, "next");
+  assert.match(git(join(dir, "whole"), "log", "--format=%s"), /./);
 });
 
 test("a stash waits for a person because of a repository without a checkout, which comes back broken", async () => {
@@ -205,7 +233,7 @@ test("a folder that comes to the place of a file while the stash waits for its t
     mkdirSync(s.at("file"));
     put(s.at("file/local"));
   };
-  await assert.rejects(shelve(s.path, await tree(s.path).run()).run(), /No stash can keep file in /);
+  await assert.rejects(shelve(s.path, await tree(s.path).run(), "next").run(), /changed while a command waited for its turn\. Move your work away, then run t3 workflow resume next/);
   assert.equal(commands.on, null);
   assert.deepEqual([readFileSync(s.at("file/local"), "utf8"), s.run("stash", "list")], ["mine", ""]);
 });

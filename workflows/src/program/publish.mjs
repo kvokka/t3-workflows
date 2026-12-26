@@ -74,8 +74,8 @@ const advance = (path, branch, self, tip, local) =>
       yield* claim(cwd, { id: self });
       if (!(yield* madeFor(cwd, branch)))
         return yield* Effect.fail(new Error(`Cannot fast-forward ${branch} in ${path}: check its worktree`));
-      yield* onBranch({ worktree: cwd, branch, clean: true }, local);
-      yield* gitAfter(() => beforeMove(cwd, tip), cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
+      const seen = yield* onBranch({ worktree: cwd, branch, clean: true }, local);
+      yield* gitAfter({ seen, id: self, check: () => beforeMove(cwd, tip) }, cwd, "merge", "--no-overwrite-ignore", "--ff-only", tip);
     }
   });
 

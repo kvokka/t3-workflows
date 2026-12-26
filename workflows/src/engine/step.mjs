@@ -63,6 +63,9 @@ const stored = (returns) => {
   };
 };
 
+// The result of a step in the journal of another run, whole.
+export const resultIn = (returns, { result }) => stored(returns).read(result);
+
 // Only reads opt in. T3 retries the effect (including defects) before settling an attempt.
 export const READ_RETRY = { times: 1 };
 

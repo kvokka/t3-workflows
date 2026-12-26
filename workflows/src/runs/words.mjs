@@ -1,0 +1,18 @@
+// The records of the last word on a checkout (checkouts.mjs), one for each branch that some work needs there.
+import { Tree } from "../git/tree.mjs";
+
+// `run`: whose word it is. `at`: the state it knew last. `writer`: its session or script that has had the checkout since then. `time`: of this
+// word, in milliseconds.
+const Word = Schema.Struct({ run: Schema.String, at: Schema.optional(Tree), writer: Schema.optional(Schema.String), time: Schema.optional(Schema.Number) });
+const wordOf = (worktree, branch) => T3.store.entry(`checkouts/${encodeURIComponent(branch)}${worktree}`, Word);
+export const lastWord = (worktree, branch) => Effect.map(wordOf(worktree, branch).get, Option.getOrNull);
+export const forgetWord = (worktree, branch) => wordOf(worktree, branch).delete;
+// The run `id`, whose work needs `branch` in `worktree`, found that at `at`: right after a session or a script of its own, or before the one named
+// `writer` begins there. It says so at once, since somebody can cancel it before its next step.
+export const noted = (id, { worktree, branch }, { head, branch: on, dirty, work }, writer) =>
+  wordOf(worktree, branch ?? on).set({ run: id, at: { head, branch: on, dirty, ...(work && { work }) }, ...(writer && { writer }), time: Date.now() });
+// All of them on the work of `branch`, as `[worktree, word]`.
+export const wordsOn = (branch) => {
+  const prefix = `checkouts/${encodeURIComponent(branch)}`;
+  return Effect.map(T3.store.entries(`${prefix}/`, Word), (all) => all.map(({ key, value }) => [key.slice(prefix.length), value]));
+};

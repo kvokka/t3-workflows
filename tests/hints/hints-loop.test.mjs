@@ -1,6 +1,6 @@
 // The hints of whole review loops, alone and in a wave of an epic: played agents, and the project's CI run for real.
 import assert from "node:assert/strict";
-import { rmSync, symlinkSync } from "node:fs";
+import { readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import {
@@ -133,6 +133,29 @@ test("a file that somebody had there during a lookup chooses no hint, neither fo
     await loop.onEnd({ project }, { id: `glimpse-${name}`, outcome: "completed" }).run();
     T3.step = step;
   }
+});
+
+test("a hint about a file stays out also where somebody brings its old text back for a moment", async (t) => {
+  assert.equal((await learn(session("before"), [report])).accepted, 1);
+  const file = join(project, report.files[0]), old = readFileSync(file, "utf8");
+  t.after(() => { commands.on = null; git(project, "reset", "-q", "--hard", "HEAD~"); });
+  write(report.files[0], `${old}# another end\n`);
+  git(project, "commit", "-qam", "chore: change the script");
+  const history = replay();
+  play({ "coder-1": done({ status: "done", report: "", observations: [] }), "reviewer-1": done(pass), summary: done({ summary: "done" }) }, history);
+  // The old text is there from the search for the rules until the next question about the commit or the state, in both attempts of the lookup.
+  let open = false, back = 0;
+  beforeStep("hints-coder-1", () => { open = true; });
+  beforeStep("coder-1/laws", () => { open = false; });
+  commands.on = (command, args) => {
+    if (!open || command !== "git") return;
+    if (args[0] === "ls-files" && args.includes("--cached")) write(report.files[0], old);
+    else if (args.join(" ") === "rev-parse HEAD" || args.includes("--porcelain=v2")) back++, write(report.files[0], `${old}# another end\n`);
+  };
+  await history.run(loop.body({ project, task: "Filter the integration tests" }, { id: "moment" }));
+  assert.ok(back);
+  assert.doesNotMatch(briefs["coder-1"], /Use the acceptance task for integration filters/);
+  await loop.onEnd({ project }, { id: "moment", outcome: "completed" }).run();
 });
 
 test("a file that somebody had there between the two looks of a lookup chooses no hint", async (t) => {
