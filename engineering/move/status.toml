@@ -1,5 +1,5 @@
-cycle = 7
-turn = "review"
+cycle = 8
+turn = "implement"
 source_commit = "8b19e6a40530d5e8409b8531fc3e49431625af1d"
 principles_commit = "fdb3bfef2d2ce3ab42495e437ae9b4253dfb2411"
-handed_over_commit = "87873048c10ab323bdb163e7a7a2061becf01a55"
+handed_over_commit = "74ddca3063970dea50466fbe70a22930de2d2260"
