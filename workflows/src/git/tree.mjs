@@ -29,21 +29,23 @@ export const gitRegistering = (options, worktree, cwd, ...args) =>
 export const git = (cwd, ...args) => gitFor(undefined, cwd, ...args);
 export const hasBranch = (cwd, branch) =>
   Effect.map(exec("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd), (r) => r.code === 0);
-// `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest and
-// the path. The digest is of what Git says of it with the content of its file. Commits of other paths and the times of the files
-// change nothing in it.
+// `work` tells one state of the uncommitted paths from another, and a clean tree has none. For each path it has a short digest, the two
+// letters of Git for the index and the file, and the path with a byte in each character. The digest is of what Git says of the
+// path with the content of its file. Commits of other paths and the times of the files change nothing in it.
 export const Tree = S.Struct({ head: S.String, branch: S.String, dirty: S.Number, work: S.optional(S.Array(S.String)) });
 const DIGEST = 16;
+const partOf = (one) => ({ staged: !/[.?]/.test(one[DIGEST + 1]), path: one.slice(DIGEST + 4) });
 // A path in the status has a byte in each character (`statusIn`), and so has the place of its file in this module.
 const placeOf = (cwd, path) => Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from(path, "latin1")]);
 // A file can stand where a folder above the path was.
 const statsOf = (path) => lstat(path).catch((cause) => { if (!["ENOENT", "ENOTDIR"].includes(cause.code)) throw cause; });
+const isRepository = async (path, file) => file?.isDirectory() && !!await statsOf(placeOf(path, ".git"));
 const contentOf = async (path) => {
   const file = await statsOf(path);
   if (!file) return "gone";
   if (file.isSymbolicLink()) return `link ${await readlink(path, "latin1")}`;
   // Git says of a submodule that it changed, and nothing of what. Of another repository in the checkout it says still less.
-  if (file.isDirectory() && await statsOf(placeOf(path, ".git"))) return JSON.stringify(await treeIn(path.toString()));
+  if (await isRepository(path, file)) return JSON.stringify(await treeIn(path.toString()));
   if (!file.isFile()) return "no file";
   const content = createHash("sha256");
   const read = await pipeline(createReadStream(path), content).then(() => true, (cause) => { if (!["EACCES", "EPERM"].includes(cause.code)) throw cause; });
@@ -56,7 +58,7 @@ const treeOf = async (cwd, status) => {
   const work = [];
   for (const { row, path, from } of changedIn(status)) {
     const said = createHash("sha256").update(`${row}\0${from === undefined ? "" : `${from}\0`}${await contentOf(placeOf(cwd, path))}`);
-    work.push(`${said.digest("hex").slice(0, DIGEST)} ${textOf(path)}`);
+    work.push(`${said.digest("hex").slice(0, DIGEST)} ${row[0] === "?" ? "??" : row.slice(2, 4)} ${path}`);
   }
   return dirty ? { ...state, work: work.sort() } : state;
 };
@@ -87,6 +89,9 @@ const touched = async (cwd, path, time) => {
   const [root, ...way] = await wayTo(cwd, path);
   return newer(way.length ? way : [root], time);
 };
+// `git rm --cached` and `git restore --staged` change a path and none of its files.
+const newerIndex = (cwd, time) => Effect.flatMap(git(cwd, "rev-parse", "--git-path", "index"), (index) =>
+  tryPromise(async () => newer([await statsOf(resolve(cwd, index))], time)));
 // An uncommitted path that can have changed after `time`; null for none. An archive or a move keeps the time of a file, so
 // the time counts at which the system saw its last change. A folder that somebody moved here keeps even those of its files,
 // and a deleted path has none. So each folder above it counts too. That can blame a path for the file beside it, and the
@@ -94,11 +99,10 @@ const touched = async (cwd, path, time) => {
 export const newerPath = (cwd, time) => Effect.gen(function* () {
   const rows = changedIn(yield* status(cwd));
   if (!rows.length) return null;
-  const index = resolve(cwd, yield* git(cwd, "rev-parse", "--git-path", "index"));
+  const indexed = yield* newerIndex(cwd, time);
   const found = yield* tryPromise(async () => {
-    // `git rm --cached` changes a path and none of its files.
-    const staged = rows.find(({ row }) => /^(?:[12] [^.]|u)/.test(row));
-    if (staged && newer([await statsOf(index)], time)) return staged.path;
+    const staged = indexed && rows.find(({ row }) => /^(?:[12] [^.]|u)/.test(row));
+    if (staged) return staged.path;
     for (const { row, path } of rows) {
       // Nothing here shows a change in another repository: a submodule, or one that Git lists as a folder.
       if (/^[12u] \S+ S/.test(row) || path.endsWith("/") || await touched(cwd, path, time)) return path;
@@ -106,17 +110,21 @@ export const newerPath = (cwd, time) => Effect.gen(function* () {
   });
   return found === undefined ? null : textOf(found);
 });
-// Which part of the uncommitted work at `at` is no longer in the later state `found` as it was; undefined for none. On another
-// commit it can be a part of that.
-export const lacks = (found, at) => found.head === at?.head ? at.work?.find((one) => !found.work?.includes(one)) : undefined;
-// The path of a part that can have gone from there after `time`; undefined for none. The status of Git need not name it any more.
-export const goneSince = (cwd, found, at, time) => tryPromise(async () => {
-  if (!lacks(found, at)) return;
-  for (const one of at.work) {
-    const text = one.slice(DIGEST + 1), path = Buffer.from(text).toString("latin1");
-    // As above, nothing shows a change in another repository.
-    if (!found.work?.includes(one) && (await statsOf(placeOf(cwd, `${path}/.git`)) || await touched(cwd, path, time))) return text;
-  }
+// Whether a part of the uncommitted work at `at` is no longer in the later state `found` as it was.
+export const lacks = (found, at) => !!at?.work?.some((one) => !found.work?.includes(one));
+// The same for a part that somebody can have taken away or changed after `time`, whether or not a commit has it since. The status of
+// Git need not name such a path any more.
+export const lost = (cwd, found, at, time) => Effect.gen(function* () {
+  if (!lacks(found, at)) return false;
+  const indexed = yield* newerIndex(cwd, time);
+  return yield* tryPromise(async () => {
+    for (const { staged, path } of at.work.filter((one) => !found.work?.includes(one)).map(partOf)) {
+      const file = placeOf(cwd, path);
+      // As above, nothing shows a change in another repository.
+      if ((staged && indexed) || await isRepository(file, await statsOf(file)) || await touched(cwd, path, time)) return true;
+    }
+    return false;
+  });
 });
 // Where HEAD stood at `time`: `{ head }`, with `now` where it stands elsewhere since; without `head` where Git doesn't show
 // it. `switched`: whether another branch was checked out since, undefined where Git doesn't show that. A commit tells nothing of this, since a branch can

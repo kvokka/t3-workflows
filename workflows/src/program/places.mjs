@@ -1,5 +1,5 @@
 // The program's branches and the worktrees its milestones are built in.
-import { forPerson, tryPromise } from "../engine/step.mjs";
+import { forPerson, tryPromise, withAdvice } from "../engine/step.mjs";
 import { git, tree } from "../git/tree.mjs";
 import { accountComments, comment } from "../github/comments.mjs";
 import { marker } from "../github/gh.mjs";
@@ -35,6 +35,9 @@ export const home = (path, branch, builds, id) =>
       if (!builds.includes(current.branch))
         return yield* Effect.fail(forPerson(new Error(`Unexpected branch ${current.branch} in ${path}, expected ${branch} or its build. Switch back, then run t3 workflow resume ${id}`)));
       yield* shelve(path, current);
+      // Git leaves another repository in the checkout alone, and the next milestone would find it there.
+      const { dirty } = yield* tree(path);
+      if (dirty) return yield* Effect.fail(withAdvice(`The stash of ${current.branch} in ${path} lacks ${dirty} paths, such as another repository there`, "Move them away"));
     } else if (current.dirty) return yield* Effect.fail(forPerson(new Error(`Uncommitted changes on ${branch} in ${path}, where a milestone begins clean. Move them away, then run t3 workflow resume ${id}. ` +
       "If a script of the setup makes them, let the project ignore them")));
     return yield* switchTo(path, branch, current.branch, branch);

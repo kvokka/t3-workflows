@@ -1,0 +1,193 @@
+// A script of a loop whose step runs again: what the first one left is its own, and whatever somebody did since waits for them.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, beforeEach, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
+import { CRASH, sandbox } from "../support/repos.mjs";
+import { commands, git as gitIn, NO_CONSENT, records } from "../support/runtime.mjs";
+
+const { tree } = await import("../../workflows/src/git/tree.mjs");
+const { checksOf, ciOf } = await import("../../workflows/src/ci/ci.mjs");
+const { dir: root, repo, cleanup } = sandbox("review-loop-again");
+after(cleanup);
+let worktree, options, made = 0; // the repository of the test, on the branch `main`
+beforeEach(() => {
+  records.clear();
+  worktree = repo(`paint-${++made}`, { files: { fixture: "baseline" } });
+  options = { logs: join(root, "logs"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "paint" };
+});
+const git = (...args) => gitIn(worktree, ...args);
+const head = () => git("rev-parse", "HEAD");
+const write = (file, text) => writeFileSync(join(worktree, file), text);
+
+// Git keeps the time of a move by whole seconds, so it can leave open where HEAD stood.
+const MOVED = /A script in \S+ ended at \S+, and (?:HEAD in \S+ stood at \w+ then|Git does not show where HEAD in \S+ stood then).*\. Move your work away, then run t3 workflow resume paint/;
+
+test("a script of a loop begins only in the worktree as the run left it, and once it has begun a repeated one takes the files it finds", async () => {
+  const at = await tree(worktree).run();
+  const scripts = [
+    ["ci", () => ciOf(1, { ...options, at, ci: "echo generated > output" }).run()],
+    ["checks", async () => (await checksOf(1, [{ command: "echo generated > output", why: "try" }], { ...options, at }).run())[0]],
+  ];
+  for (const [name, script] of scripts) {
+    write("output", "personal");
+    await assert.rejects(script(), /Expected a clean \S* ?in .*with 1 uncommitted paths/);
+    assert.equal(readFileSync(join(worktree, "output"), "utf8"), "personal", name);
+    rmSync(join(worktree, "output"));
+    assert.equal((await script()).left.dirty, 1);
+    // T3 lost the result of the script, whose file is there now.
+    assert.equal((await script()).left.dirty, 1);
+    rmSync(join(worktree, "output"));
+  }
+});
+
+test("a repeated script takes no commit and no change that somebody made after the first one, whose own files it takes, whatever ended that", async () => {
+  const at = await tree(worktree).run();
+  const output = join(worktree, "output"), personal = join(worktree, "personal"), fixture = join(worktree, "fixture");
+  const step = { ...options, budgets: { ci: 1 }, setup: { worktree, branch: "main" }, at };
+  // `run(n, command)`: the step, whose result T3 loses. `end`: how the first script comes to its end, and the shell above it.
+  for (const [n, [name, run, end]] of [
+    ["ci", (n, ci) => ciOf(n, { ...step, ci }).run()],
+    ["ci, killed", (n, ci) => ciOf(n, { ...step, ci }).run(), "kill -9 $PPID"],
+    ["ci, over its time", (n, ci) => ciOf(n, { ...step, ci }).run(), "sleep 9"],
+    ["ci without its log", (n, ci) => ciOf(n, { ...step, ci: `${ci}; rm "$0"` }).run()],
+    ["ci, killed without its log", (n, ci) => ciOf(n, { ...step, ci: `rm -f "$0"; ${ci}` }).run(), "kill -9 $PPID"],
+    ["check", (n, command) => checksOf(n, [{ command, why: "try" }], step).run()],
+  ].entries()) {
+    const command = `echo generated > output; printf generated > fixture${end ? `; test -e ../again || { touch ../again; ${end}; }` : ""}`;
+    const again = () => run(n + 10, command);
+    rmSync(join(worktree, "../again"), { force: true });
+    await again();
+    git("commit", "--allow-empty", "-qm", "docs: mine");
+    await assert.rejects(again(), MOVED, name);
+    git("reset", "-q", "--soft", at.head);
+    await setTimeout(20); // the clock of a file system ticks every few milliseconds
+    for (const file of [personal, fixture]) {
+      writeFileSync(file, "mine");
+      await assert.rejects(again(), /A script in \S+ ended at \S+, and (?:personal|fixture) in \S+ is newer\. Move your work away/, name);
+      assert.equal(readFileSync(file, "utf8"), "mine", name);
+      if (file === personal) rmSync(personal);
+      else git("restore", "fixture");
+    }
+    // What the script left is its own, also when the next one never began or its result got lost as well.
+    records.set = (...entry) => { Map.prototype.set.apply(records, entry); throw new Error("reply lost"); };
+    await assert.rejects(again(), /reply lost/).finally(() => { delete records.set; });
+    for (let more = 0; more < 2; more++) assert.equal([await again()].flat()[0].left.dirty, 2, name);
+    rmSync(output);
+    git("restore", "fixture");
+  }
+});
+
+test("where the end of a script went down with its shells, a person decides about what lies there, and a clean checkout needs no word", async () => {
+  const at = await tree(worktree).run();
+  const fixture = join(worktree, "fixture");
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  const crash = (n) => ciOf(n, { ...step, ci: `test ! -e ../down || exit 0; touch ../down; ${CRASH}` }).run();
+  for (let again = 0; again < 2; again++) assert.equal((await crash(19)).code, again ? 0 : 137);
+  rmSync(join(worktree, "../down"));
+  await crash(18);
+  git("commit", "--allow-empty", "-qm", "docs: mine");
+  await assert.rejects(crash(18), new RegExp(`Expected \\S+ at ${at.head} after a script, found ${head()}\\. Move your work away`));
+  git("reset", "-q", "--soft", at.head);
+  for (const [n, run] of [(n, ci) => ciOf(n, { ...step, ci }).run(), (n, command) => checksOf(n, [{ command, why: "try" }], step).run()].entries())
+    for (const [i, theirs] of [false, true].entries()) {
+      const again = () => run(20 + 2 * n + i, `printf generated > fixture; test -e ../down || { touch ../down; ${CRASH}; }`);
+      records.clear();
+      rmSync(join(worktree, "../down"), { force: true });
+      // Also in the step that ran it, before the next script.
+      await assert.rejects(again(), /was cut short/);
+      if (theirs) writeFileSync(fixture, "mine");
+      const said = await again().then(assert.fail, ({ message }) => message);
+      const [, key] = /^A script in \S+ was cut short, so its 1 uncommitted paths can be of the script or of somebody else\. Move your work away, .* first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(said) ?? assert.fail(said);
+      assert.equal(readFileSync(fixture, "utf8"), theirs ? "mine" : "generated");
+      if (theirs) git("restore", "fixture");
+      else records.set(key, true);
+      assert.equal([await again()].flat()[0].left.dirty, 1);
+      git("restore", "fixture");
+    }
+});
+
+test("a commit that a person made after a script and took back is no reason for a question", async () => {
+  // The log of Git has whole seconds. The script often ends in that of this commit, and the log then seems to show the one before.
+  await setTimeout(1010);
+  git("commit", "--allow-empty", "-qm", "feat: work");
+  const at = await tree(worktree).run();
+  const run = () => ciOf(23, { ...options, setup: { worktree, branch: "main" }, at, ci: "echo generated > output" }).run();
+  await run();
+  git("commit", "--allow-empty", "-qm", "docs: mine");
+  git("reset", "-q", "--soft", at.head);
+  assert.equal((await run()).left.head, at.head);
+});
+
+test("a script takes over from one whose trace lost a file, and needs the word of a person where work of the run is gone", async () => {
+  const at = await tree(worktree).run();
+  const run = (n, ci, from = at) => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at: from, ci }).run();
+  const { log } = await run(40, "echo generated > output");
+  rmSync(`${log}.begun`);
+  assert.equal((await run(40, "echo generated > output")).left.dirty, 1);
+  // The script before had left that file, and this one took it away before it went down.
+  const left = await tree(worktree).run();
+  const command = `rm -f output; test -e ../gone || { touch ../gone; ${CRASH}; }`;
+  for (let i = 0; i < 2; i++) await assert.rejects(run(41, command, left), /A script in \S+ was cut short, and a part of the work that the run had left uncommitted there before is gone or changed, by the script or by somebody else/);
+});
+
+test("a run that comes late to look at what its script left takes no change for the script's that came later", async (t) => {
+  t.after(() => { commands.on = null; });
+  const at = await tree(worktree).run();
+  const step = { ...options, setup: { worktree, branch: "main" }, at };
+  for (const [n, change, found] of [[50, () => write("personal", "mine"), "A script in \\S+ ended at \\S+, and personal in \\S+ is newer"], [51, () => git("commit", "--allow-empty", "-qm", "docs: mine"), "A script in \\S+ ended at \\S+, and (?:HEAD in \\S+ stood at|Git does not show where)"]])
+    for (const [i, late] of [true, false].entries()) {
+      let looks = 0;
+      commands.on = (file, args) => {
+        if (file !== "git" || !args.includes("--porcelain=v2")) return;
+        const [log] = records.get(`scripts/paint/ci-${n}${i}`) ?? [];
+        if (!log || !existsSync(`${log}.ended`) || looks++) return;
+        // Six seconds have gone by since the script.
+        const then = new Date(Date.now() - 6000);
+        if (late) utimesSync(`${log}.ended`, then, then);
+        change();
+      };
+      const running = ciOf(`${n}${i}`, { ...step, ci: "true" }).run();
+      if (late) await assert.rejects(running, new RegExp(found));
+      else await running;
+      git("reset", "-q", "--hard", at.head);
+      git("clean", "-qfd");
+    }
+});
+
+test("where nobody can tell what a script left from what came later, a person can say that it is all of the run, for that state alone", async () => {
+  const at = await tree(worktree).run();
+  // A file that is gone has the time of its folder.
+  for (const [n, ci, dirty] of [[20, "rm -f fixture", 1], [21, "git commit --allow-empty -qm generated; rm -f fixture", 1]]) {
+    const run = () => ciOf(n, { ...options, setup: { worktree, branch: "main" }, at, ci }).run();
+    await run();
+    await setTimeout(20);
+    write("personal", "mine");
+    rmSync(join(worktree, "personal"));
+    const said = await run().then(assert.fail, ({ message }) => message);
+    const [, key] = /If all of it belongs to the run, first run t3 workflow store set '(accepted\/paint\/\w+)' true$/.exec(said) ?? assert.fail(said);
+    for (const other of NO_CONSENT) {
+      records.set(key, other);
+      await assert.rejects(run(), ({ message }) => message === said, JSON.stringify(other));
+    }
+    records.set(key, true);
+    write("personal", "mine");
+    await assert.rejects(run(), /Move your work away/);
+    rmSync(join(worktree, "personal"));
+    assert.equal((await run()).left.dirty, dirty);
+    git("reset", "-q", "--hard", at.head);
+  }
+});
+
+test("a repeated script takes the commit of the first one, which no CI may make, and no later commit of a person", async () => {
+  const at = await tree(worktree).run();
+  const run = () => ciOf(22, { ...options, setup: { worktree, branch: "main" }, at, ci: "git commit --allow-empty -qm generated" }).run();
+  await run();
+  const first = head();
+  const again = await run();
+  assert.deepEqual([again.head, again.stable], [first, false]);
+  await setTimeout(1010); // the log of Git has whole seconds
+  git("commit", "--allow-empty", "-qm", "docs: mine");
+  await assert.rejects(run(), MOVED);
+});

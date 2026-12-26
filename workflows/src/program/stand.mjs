@@ -98,8 +98,7 @@ const loopOf = (c, stored, name, work, about) =>
 const NONE = { stand: null, up: null };
 // A stand of a milestone, as each phase of its check hands it to the next. It holds the build's result as the loops
 // left it (`stored`) and the loop that wrote the tests (`writer`). It holds the stand (`stand`: null when the project
-// has none) and what of it the owner gets (`shown`). There, `left` has the worktrees as a start that failed left them, and
-// whatever looks at a stand that is up finds them clean. It also holds whether it showed the task not done (`failed`), and
+// has none) and what of it the owner gets (`shown`). It also holds whether it showed the task not done (`failed`), and
 // the checks it still owes (`pendingWrite`, `pendingRun`, `qa`). A phase that ends the check sets `over`, and `blocked`
 // when what stood in the way was no fault of the work.
 const over = (r, shown, blocked = null) => ({ ...r, shown, blocked, over: true });
@@ -226,7 +225,7 @@ const started = (c, r) =>
       text += `\n\nStarted again from its commit: ${start(up)}`;
     }
     if (up.addresses) stand = { ...stand, addresses: up.addresses };
-    r = { ...r, stand, shown: { stand, up, left: up.code === 0 ? undefined : up.left } };
+    r = { ...r, stand, shown: { stand, up } };
     if (unchecked("stack-up", up)) {
       yield* told(c, r, "Stand", "⛔ it could not start", `${text}\n\n${printed(stand, "stack-up")}`);
       return over(r, { ...r.shown, blocker: prerequisite("stack-up", up) }, "its stand could not start");

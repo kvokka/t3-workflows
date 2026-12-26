@@ -4,17 +4,15 @@ import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { shareOf, stopAfter, watchSteps } from "../support/person.mjs";
+import { stopEach } from "../support/person.mjs";
 import { sandbox } from "../support/repos.mjs";
-import { git, records, replay } from "../support/runtime.mjs";
+import { git, replay } from "../support/runtime.mjs";
 
 const { dir, repo, cleanup } = sandbox("stopped");
 after(cleanup);
 process.env.TMPDIR = dir;
 T3.stop = (reason) => Effect.fail(new Error(`stopped: ${reason}`));
 const { default: loop } = await import("../../workflows/review-loop.mjs");
-const { step } = T3;
-let scenes = 0;
 
 // The first CI fails, takes a file of the coder away, and leaves two. The coders take one of these away each, edit a draft, drop it,
 // and commit only at the end.
@@ -26,28 +24,16 @@ const coders = [
   (path) => rmSync(join(path, "out"), { recursive: true }),
   (path) => git(path, "commit", "--allow-empty", "-qm", "feat: work"),
 ];
-const scene = () => {
-  T3.step = step;
-  records.clear();
-  rmSync(join(dir, "tried"), { force: true });
-  const project = repo(`shop-${++scenes}`, { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: CI }] }) } });
-  const id = `run-${scenes}`, history = replay();
+
+test("a loop goes on without a question after a stop at each step", async (t) => {
+  const project = repo("shop", { files: { "t3.json": JSON.stringify({ scripts: [{ name: "ci", command: CI }] }) } });
+  const history = replay();
   T3.agent = history.agent((name) => {
     const [role, n] = name.split("-");
     if (role === "coder") coders[n - 1](project);
     return { outcome: "done", thread: { threadId: name }, value: role === "reviewer" ? { score: 9, findings: [], review: "good", observations: [] }
       : role === "summary" ? { summary: "done" } : { status: n < coders.length ? "ci" : "done", report: "done", observations: [], checks: [] } };
   });
-  return { history, play: () => history.run(loop.body({ project, task: "Work" }, { id })).then(({ disposition }) => disposition) };
-};
-const names = [], plain = scene(), stop = watchSteps(names);
-assert.equal(await plain.play(), "passed");
-stop();
-
-// Several tests share these steps, for the time limit of each.
-for (const nth of [0, 1, 2, 3]) test(`a loop goes on without a question after a stop at whichever step, share ${nth + 1}`, async (t) => {
-  for (const name of shareOf([...new Set(names)], nth, 16)) {
-    const { history, play } = scene();
-    assert.equal(await stopAfter(t, history, name, play).catch(({ message }) => message), "passed", name);
-  }
+  const lost = await stopEach(t, history, () => history.run(loop.body({ project, task: "Work" }, { id: "stopped" })).then(({ disposition }) => disposition), /^passed$/);
+  for (const name of ["setup", "ci-1", "coder-2/left", "coder-5/left", "ready-5", "result"]) assert.ok(lost.includes(name), name);
 });

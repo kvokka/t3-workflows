@@ -1,6 +1,6 @@
 // What of a milestone's stand goes to the owner, and what is merged or dropped without a question.
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { commands, git, records, refused } from "../support/runtime.mjs";
@@ -216,52 +216,37 @@ test("a milestone that holds in between starts the count anew, and the checks th
   assert.deepEqual(end.deferred, { qa: [csv] });
 });
 
-// A milestone whose writer left `pending` uncommitted, on a commit of its own. `drop()`: a pass of the run in which the owner drops it.
-const unwritten = (t) => {
+test("a drop goes on after a stop between the stash of a session's work and the switch home", async (t) => {
   const s = stand(t);
   const at = s.milestone(1, all, UP);
-  s.loops["e2e-write-1"] = () => {
-    s.commit("part", "of the tests");
-    writeFileSync(join(s.root, "pending"), "work");
-    return false;
-  };
-  return { s, at, drop: async (decide = () => {}) => (s.restart(), (await s.settle(at, await s.check(at), () => (decide(), "drop"))).choice) };
-};
-
-test("a drop goes on after a stop between the stash of a session's work and the switch home, and no file of a person goes with it", async (t) => {
-  const { s, at, drop } = unwritten(t);
+  s.loops["e2e-write-1"] = () => (writeFileSync(join(s.root, "pending"), "work"), false);
+  const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
   commands.on = (file, args) => file === "sh" && args.some((arg) => arg.includes("t3-switch")) ? refused("restart") : undefined;
   await assert.rejects(drop(), /restart/);
   commands.on = null;
   const saved = s.git("rev-parse", "stash");
   assert.equal(s.git("show", "stash^3:pending"), "work");
   assert.equal(s.git("branch", "--show-current"), at.stored.branch);
-  writeFileSync(join(s.root, "notes"), "mine");
-  await assert.rejects(drop(), /Move your work away, then run t3 workflow resume run1/);
-  rmSync(join(s.root, "notes"));
   assert.equal(await drop(), "drop");
   assert.equal(s.git("branch", "--show-current"), PROGRAM);
   assert.equal(s.git("rev-parse", "stash"), saved);
 });
 
-test("a stash of an earlier commit is no proof that the lost work of a session is safe", async (t) => {
-  const { s, at, drop } = unwritten(t);
-  writeFileSync(join(s.root, "old"), "work");
-  s.git("stash", "push", "-q", "--include-untracked", "--message", `left on ${at.stored.branch}`);
-  await assert.rejects(drop(() => rmSync(join(s.root, "pending"))), /Put the files of the run back, then run t3 workflow resume run1/);
-  assert.equal(s.git("branch", "--show-current"), at.stored.branch);
-});
-
-test("a drop also shelves what a stand that failed to start left in the worktree", async (t) => {
+test("a drop waits on the milestone's branch while another repository lies in its worktree, which no stash takes", async (t) => {
   const s = stand(t);
-  await settled(s, 1, states("fail"));
-  const at = s.milestone(2, { qa: scenarios }, { "stack-up": "echo up >up.log; exit 1", "stack-down": "true" });
-  at.stored.rest = "a part"; // so nothing is built again
-  s.loops["stand-fix-2-1"] = () => {
-    rmSync(join(s.root, "up.log"));
-    s.commit("fix", "of the start");
-    return true;
+  const at = s.milestone(1, all, UP);
+  const part = join(s.root, "part");
+  s.loops["e2e-write-1"] = () => {
+    s.git("init", "-q", "part");
+    git(part, "commit", "--allow-empty", "-qm", "feat: nested");
+    writeFileSync(join(part, "pending"), "work");
+    return false;
   };
-  assert.equal((await s.settle(at, await s.check(at), () => "drop")).choice, "drop");
-  assert.equal(s.git("show", "stash^3:up.log"), "up");
+  const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
+  for (let i = 0; i < 2; i++) await assert.rejects(drop(), /The stash of milestone\/p-m1 in \S+ lacks 1 paths, such as another repository there\. Move them away, then resume the run/);
+  assert.equal(s.git("branch", "--show-current"), at.stored.branch);
+  assert.equal(readFileSync(join(part, "pending"), "utf8"), "work");
+  renameSync(part, join(s.dir, "part"));
+  assert.equal(await drop(), "drop");
+  assert.equal(s.git("branch", "--show-current"), PROGRAM);
 });

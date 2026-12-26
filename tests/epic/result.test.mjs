@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { disturbEach, personal, stopEach } from "../support/person.mjs";
 import { GATE, mapOf, sandbox } from "../support/repos.mjs";
 import { beforeStep, fakeStart, git, records, replay } from "../support/runtime.mjs";
 
@@ -11,6 +12,7 @@ T3.stop = (reason) => Effect.fail(new Error(reason));
 const { default: epic } = await import("../../workflows/epic.mjs");
 const { fromText } = await import("../../workflows/src/engine/step.mjs");
 const { CHANGED_LAWS } = await import("../../workflows/src/epic/loops.mjs");
+const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { declare, seenBy } = await import("../../workflows/src/loop/board.mjs");
 
 const names = ["platform", "api", "web"];
@@ -21,9 +23,9 @@ const write = (path, file, text) => {
   mkdirSync(dirname(join(path, file)), { recursive: true });
   writeFileSync(join(path, file), text);
 };
-const commit = (path, file, text = "changed") => {
+const commit = (path, file, text = "changed", files = ["."]) => {
   write(path, file, text);
-  git(path, "add", ".");
+  git(path, "add", ...files);
   git(path, "commit", "-qm", `test: change ${file}`);
   return head(path);
 };
@@ -335,3 +337,50 @@ test("an epic whose own last CI leaves a file in the platform ends as failed, wi
   assert.equal(result().disposition, "failed");
   assert.match(result().outcome, /failed CI \(exit 42\)/);
 });
+
+test("what the summary itself changed in the platform ends the epic as failed, and asks nobody", async (t) => {
+  for (const [id, summary, dirty] of [["wrote", ({ platform }) => write(platform, "report", "left by the summary"), 1], ["commits", ({ platform }) => commit(platform, "report"), 0]]) {
+    const { platform, run, result } = stage(t, id, { summary });
+    await run();
+    assert.equal(result().disposition, "failed");
+    assert.match(result().outcome, new RegExp(`^not passed: the session of the summary changed \`platform\` \\(\\w+ to ${head(platform)}, ${dirty} uncommitted paths\\)$`));
+    assert.equal(headsOf(result()).platform, head(platform));
+  }
+});
+
+// The architect leaves files at first, the loop of the platform works in turns on a draft, and the last CI goes without the platform.
+const long = (t, id) => {
+  let turns = 0;
+  return stage(t, id, {
+    jobs: ["platform", "api"], ask: { choice: "more", reason: "go on" },
+    plans: {
+      "plan-1": ({ platform }) => { commit(platform, "engineering/decisions.md", "plan"); write(platform, "junk", "x"); },
+      "plan-2": ({ platform }) => rmSync(join(platform, "junk")),
+    },
+    loop: async ({ repo, path }) => {
+      if (repo !== "platform") return void commit(path, "feature");
+      const last = ++turns === 3;
+      if (last) rmSync(join(path, "draft"));
+      else write(path, "draft", `turn ${turns}`);
+      commit(path, "feature", `turn ${turns}`, ["feature"]);
+      return { left: await tree(path).run(), ...(!last && { disposition: "stopped", outcome: "limit" }) };
+    },
+  });
+};
+// Nothing of the scouts works in a worktree of the run, and they work side by side.
+const SCOUTS = /^(?:laws-|scout-)/;
+
+test("an epic goes on without a question after a stop at each of its steps", async (t) => {
+  const s = long(t, "stops");
+  const lost = await stopEach(t, s, async () => (await s.run(), s.result().disposition), /^passed$/, SCOUTS);
+  for (const name of ["plan-1/left", "plan-head-2", "loop/build-more-2/platform/result", "summary/left", "result"]) assert.ok(lost.includes(name), name);
+});
+
+for (const where of ["platform", "api"]) for (const [what, [make, undo]] of Object.entries(personal))
+  test(`an epic waits for a person who ${what} in ${where === "platform" ? "the platform" : "a member"}, before each of its steps, and passes once they take that back`, async (t) => {
+    const s = long(t, "person");
+    // The played loops look at no worktree as they start, and nothing of the epic does so in a member before the last one has ended.
+    const met = await disturbEach(s, async () => (await s.run(), s.result().disposition), [() => make(s[where]), () => undo(s[where], "epic/person")],
+      [where === "platform" ? "planning-hints" : "loop/build/api/result", "result"], /^passed$/, /^loop\/|\/(?:idle|left)$/);
+    for (const name of ["laws-build-more-1", "accepted-trees", "final-laws", "result"]) assert.ok(met.has(name), name);
+  });

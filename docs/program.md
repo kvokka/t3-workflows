@@ -93,7 +93,7 @@ The program merges a passed milestone without asking. It asks you in these cases
 | Answer | Effect |
 | --- | --- |
 | `merge` | The program takes the work as it stands. Your reason goes to the next architect |
-| `drop` | The program goes on without the work, which stays on its branch |
+| `drop` | The program goes on without the work, which stays on its branch. Uncommitted files go to the stash `left on <branch>` |
 | `again` | The program checks the work once more. Choose it after you repaired the cause, on the server or with commits on the milestone's branch |
 | `stop` | The program ends. The branch keeps the work |
 

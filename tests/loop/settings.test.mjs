@@ -285,7 +285,7 @@ test("a coder that could not start is no reason for lost work, and neither is a 
   await assert.rejects(cut.pass(() => draft("export const price = 42")), /status failed/);
   commands.on = null;
   rmSync(work);
-  await assert.rejects(cut.pass(), /left uncommitted work in \S+ before a script\. A part of it is gone.* resume cut/);
+  await assert.rejects(cut.pass(), /A script in \S+ ended at \S+, and a part of the work that the run had left uncommitted in \S+ before is gone.* resume cut/);
   assert.equal(records.has("run-results/cut"), false);
   await cut.end();
 });

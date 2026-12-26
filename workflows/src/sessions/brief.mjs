@@ -2,9 +2,9 @@
 import { executionOf, startedSessions } from "../engine/executions.mjs";
 import { inputFile } from "../engine/scratch.mjs";
 import { forPerson, READ_RETRY, step, tryPromise } from "../engine/step.mjs";
-import { goneSince, headAt, newerPath, Tree } from "../git/tree.mjs";
+import { Tree } from "../git/tree.mjs";
 import { checkPresets, refusalOf } from "../project/principles.mjs";
-import { asLeft, asRecorded, DETACHED, onBranch, whileThere } from "../runs/ownership.mjs";
+import { asLeft, asRecorded, changedAfter, onBranch, whileThere } from "../runs/ownership.mjs";
 import { acceptanceOf, busyAfter, endOfSession, lastWordOf, SOON } from "../runs/runs.mjs";
 import { existingWorktree } from "./limits.mjs";
 import { closeCopy, MODES, openCopy, readingNote } from "./reading.mjs";
@@ -34,7 +34,8 @@ const amend = (worktree, reason) =>
 // starts. So right before that the worktree has to be as the run left it, `at`: the commit and the uncommitted paths, as
 // `tree` gives them. `since`: what became of an attempt before this one, by `persist`. `ran`: a session worked and left the
 // state `left`, also in the middle of a rebase. `ended`: the name and the thread of that session, where nobody could tell at
-// the time that it had ended. `commits`: the attempt never started, and a person can have committed what mends the cause.
+// the time that it had ended, and the state it began `from` where that is another one than `at`. `commits`: the attempt never
+// started, and a person can have committed what mends the cause.
 // `beside` of a state: other worktrees of the run, each as `tree` gives it, by their paths. The session may only read those.
 const WHY = "The next session would take what somebody else left there for its own. ";
 const lastSeen = ({ at, since }) => since?.ran ? since.left : at;
@@ -70,22 +71,14 @@ const leftBy = (runId, name, { project, worktree, branch, creator, at, since, be
   const { yes, command } = yield* acceptanceOf(runId, worktree, left);
   if (yes) return left;
   // After the look, so that a change during it is late as well.
-  let found;
+  let change;
   const before = lastSeen({ at, since });
   for (const [place, now, known] of [[worktree, left, { branch, ...before }], ...beside.map((other) => [other, left.beside[other], before?.beside?.[other]])]) {
-    const path = yield* newerPath(place, end + SOON);
-    const { head, now: later, switched } = yield* headAt(place, end + SOON);
-    // Where Git doesn't show it, a session can have left the commit it began at. Then nobody's commit is there.
-    const stood = head ?? (known?.head === later ? later : undefined);
-    found = path ? `${path} in ${place} is newer`
-      : (yield* goneSince(place, now, known, end + SOON)) ? `a part of the work that the run had left uncommitted in ${place} before is gone or changed`
-      : stood !== later || later !== now.head
-        ? head ? `HEAD in ${place} stood at ${head} then, and at ${later} since` : `Git does not show where HEAD in ${place} stood then. It is at ${later} now`
-      : known && known.branch !== now.branch && (switched ?? now.branch !== DETACHED) ? `${place} can have gone from ${known.branch} to ${now.branch} since` : null;
-    if (found) break;
+    change = yield* changedAfter(place, now, known, end + SOON);
+    if (change) break;
   }
-  if (!found) return left;
-  return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${found}. ` +
+  if (!change) return left;
+  return yield* Effect.fail(forPerson(new Error(`The session ${name} ended at ${new Date(end).toISOString()}, and ${change}. ` +
     `${WHY}Move your work away, then run t3 workflow resume ${runId}. If all of it belongs to the run, first run ${command}`)));
 }));
 
@@ -125,9 +118,9 @@ export const attempt = (runId, name, { next, checkout, reads, client, preset, re
   // (`earlier`), since this attempt can fail to start.
   let earlier;
   if (writes && checkout.since?.ended) {
-    const { name: before, thread: id } = checkout.since.ended;
+    const { name: before, thread: id, from = checkout.at } = checkout.since.ended;
     const over = yield* step(`${before}/ended`, { returns: Schema.String, retry: READ_RETRY }, lastWordOf(id, busyAfter(runId, before)));
-    earlier = yield* leftBy(runId, before, { ...checkout, at: undefined, since: undefined, beside: Object.keys(checkout.at?.beside ?? {}) }, over);
+    earlier = yield* leftBy(runId, before, { ...checkout, at: from, since: undefined }, over);
     checkout = { ...checkout, since: { ...checkout.since, left: earlier } };
   }
   if (writes) yield* standsIn(runId, name, checkout);

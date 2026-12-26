@@ -117,7 +117,7 @@ export const capture = (c, stored, stand, tag, branch, verify) => Effect.gen(fun
     let saved = yield* step.try(name, { returns: Evidence }, evidence(folder, checks));
     if (saved.outcome === "done") {
       name = `commit-shots-${label}`;
-      saved = yield* step.try(name, { returns: Copy }, commitEvidence(c.run.id, input.project, folder, saved.value, branch));
+      saved = yield* step.try(name, { returns: Copy, asks: true }, commitEvidence(c.run.id, input.project, folder, saved.value, branch));
       if (saved.outcome === "done") return { ...result, copy: saved.value };
     }
     const brief = "\n\n## Recapture\n\nUse the new folder above. Leave earlier files intact. " +

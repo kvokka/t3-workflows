@@ -1,13 +1,11 @@
 // What the owner gets to see of a milestone they decide on: the diff on GitHub, a stand to look at, and only the choices
 // its checkouts allow.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { commands, git } from "../support/runtime.mjs";
+import { git } from "../support/runtime.mjs";
 import { PROGRAM, stand, UP } from "../support/stand.mjs";
-
-const { runFiles } = await import("../../workflows/src/engine/files.mjs");
 
 // Milestone 1, whose build stopped with the work its checkouts hold. `ask(decide)` settles it: `decide` answers for the
 // owner, and the result is what they were shown.
@@ -174,45 +172,23 @@ test("a worktree that took the place of the program's pauses it before anything 
   assert.equal(git(origin, "branch", "--list", branch), "");
 });
 
-test("a file that a person writes during the question about a milestone waits for them, and goes into no stash of the build", async (t) => {
-  const s = stand(t);
-  const at = s.milestone(1, {});
-  const end = { stored: { ...at.stored, disposition: "stopped" }, shown: null, failed: false, blocked: null, next: { changes: [] } };
-  const notes = join(s.root, "notes");
-  await assert.rejects(s.settle(at, end, () => {
-    writeFileSync(notes, "private");
-    return "drop";
-  }), /with 1 uncommitted paths\. Move your work away, then run t3 workflow resume/);
-  assert.deepEqual([s.git("stash", "list"), readFileSync(notes, "utf8")], ["", "private"]);
-});
-
-test("a drop also shelves what the start of the preview left in the worktree, unless its stop took that away", async (t) => {
-  for (const [down, stash] of [["true", "started"], ['rm "$STAND_REPO_API/preview.log"', null]]) {
-    const s = stand(t, { members: ["api"] });
-    const at = s.milestone(1, {}, { "stack-up": 'echo started > "$STAND_REPO_API/preview.log"', "stack-down": down });
-    at.c.input.autoMerge = false;
-    const { choice } = await s.settle(at, await s.check(at), () => "drop");
-    assert.equal(choice, "drop");
-    assert.equal(git(s.repos.api, "branch", "--show-current"), PROGRAM);
-    assert.equal(git(s.repos.api, "stash", "list") && git(s.repos.api, "show", "stash@{0}^3:preview.log"), stash ?? "");
-  }
-});
-
-test("a file that a person writes long after the start of the preview, before the run looks, waits for them", async (t) => {
-  const s = stand(t);
-  const at = s.milestone(1, {}, UP);
+test("a drop leaves nothing uncommitted behind: what a session, the start of the preview or a person left goes to the stash that its choice names", async (t) => {
+  const s = stand(t, { members: ["api"] });
+  const { api } = s.repos;
+  const at = s.milestone(1, {}, {
+    "stack-up": 'echo up >"$STAND_REPO_API/up.log"; echo up >"$STAND_REPO_API/preview.log"; echo up >"$STAND_REPO_PLATFORM/up.log"',
+    "stack-down": 'rm "$STAND_REPO_API/up.log"',
+  });
   at.c.input.autoMerge = false;
-  const ended = join(runFiles("run1"), "stand-p-m1/1/stack-up.ended");
-  commands.on = (file, args) => {
-    if (file !== "git" || !args.includes("--porcelain=v2") || !existsSync(ended)) return;
-    commands.on = null;
-    const then = new Date(Date.now() - 6000);
-    utimesSync(ended, then, then);
-    writeFileSync(join(s.root, "notes"), "mine");
-  };
-  const drop = async () => (s.restart(), (await s.settle(at, await s.check(at), () => "drop")).choice);
-  await assert.rejects(drop(), /^Error: A script in \S+ ended at \S+, and notes there is newer\. Move your work away, then run t3 workflow resume run1$/);
-  rmSync(join(s.root, "notes"));
-  assert.equal(await drop(), "drop");
-  assert.equal(s.git("stash", "list"), "");
+  const { choice } = await s.settle(at, await s.check(at), (spec) => {
+    assert.match(spec.choices.find(({ value }) => value === "drop").description, /nobody committed in its worktrees goes to a stash/);
+    writeFileSync(join(api, "notes"), "mine");
+    return "drop";
+  });
+  assert.equal(choice, "drop");
+  for (const [path, files] of [[s.root, "up.log"], [api, "notes\npreview.log"]]) {
+    assert.deepEqual([git(path, "branch", "--show-current"), git(path, "status", "--porcelain")], [PROGRAM, ""]);
+    assert.equal(git(path, "stash", "list", "--format=%gs"), `On ${at.stored.branch}: left on ${at.stored.branch}`);
+    assert.equal(git(path, "ls-tree", "--name-only", "stash^3"), files);
+  }
 });

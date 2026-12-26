@@ -9,7 +9,7 @@ import { git } from "../support/runtime.mjs";
 
 const { repo, cleanup } = sandbox("tree");
 after(cleanup);
-const { goneSince, tree } = await import("../../workflows/src/git/tree.mjs");
+const { lost, tree } = await import("../../workflows/src/git/tree.mjs");
 
 test("each change of the uncommitted paths gives another state, whatever their names, and a look changes nothing", async () => {
   const path = repo("shop", { files: { "a.txt": "a", "b.txt": "b", "c.txt": "c", "folder/part": "d" } });
@@ -106,33 +106,44 @@ test("no setting of a person hides a change: not in a submodule, and not of a fi
   assert.equal((await tree(path).run()).dirty, 1);
 });
 
-test("uncommitted work that went after a moment counts by its own time, or by that of its folder, and not what went before", async () => {
-  const path = repo("gone", { files: { tracked: "x", "folder/kept": "x" } });
-  const at = (name) => join(path, name);
-  writeFileSync(at("tracked"), "work");
-  for (const name of ["über", "folder/draft"]) writeFileSync(at(name), "work");
+test("uncommitted work that went after a moment counts by its own time, by that of its folder, or by the index, and not what went before", async () => {
+  const path = repo("gone", { files: { tracked: "x", staged: "x", "folder/kept": "x" } });
+  const at = (name) => typeof name === "string" ? join(path, name) : Buffer.concat([Buffer.from(`${path}/`), name]);
+  writeFileSync(at(".git/info/exclude"), "built");
+  const latin = Buffer.from([0xe9]); // a name that is no text
+  mkdirSync(at(latin));
+  for (const name of ["tracked", "staged", "über", "folder/draft", Buffer.concat([latin, Buffer.from("/draft")])]) writeFileSync(at(name), "work");
+  git(path, "add", "staged");
+  writeFileSync(at("staged"), "x"); // the work is in the index alone
+  symlinkSync("elsewhere", at("link"));
   mkdirSync(at("nested"));
   git(at("nested"), "init", "-q");
   git(at("nested"), "commit", "--allow-empty", "-qm", "work");
   const left = await tree(path).run();
+  assert.equal(left.dirty, 7);
   const since = async (change) => {
     await setTimeout(20); // the clock of a file system ticks every few milliseconds
     const then = Date.now();
     await setTimeout(20);
     change();
-    return goneSince(path, await tree(path).run(), left, then).run();
+    return lost(path, await tree(path).run(), left, then).run();
   };
-  assert.equal(await since(() => git(path, "restore", "tracked")), "tracked");
-  writeFileSync(at(".git/info/exclude"), "built");
-  assert.equal(await since(() => writeFileSync(at("built"), "")), undefined); // this changes the folder of the checkout alone
-  assert.equal(await since(() => writeFileSync(at("über"), "mine")), "über");
-  assert.equal(await since(() => {}), undefined);
-  assert.equal(await since(() => rmSync(at("folder/draft"))), "folder/draft");
-  assert.equal(await since(() => {}), undefined);
+  for (const change of [
+    () => git(path, "restore", "tracked"),
+    () => writeFileSync(at("über"), "mine"),
+    () => rmSync(at("folder/draft")),
+    () => rmSync(at(Buffer.concat([latin, Buffer.from("/draft")]))),
+    () => { rmSync(at("link")); symlinkSync(".", at("link")); }, // no other repository
+    () => git(path, "restore", "--staged", "staged"),
+  ]) {
+    assert.equal(await since(change), true, String(change));
+    assert.equal(await since(() => writeFileSync(at("built"), "")), false, `before: ${change}`); // this changes the folder of the checkout alone
+    rmSync(at("built"));
+  }
+  // A commit of something else has no part of that work.
+  assert.equal(await since(() => { git(path, "commit", "-qm", "docs: other", "--allow-empty"); rmSync(at("über")); }), true);
+  assert.equal(await since(() => {}), false);
   // Nobody can tell when another repository in the checkout changed.
   git(at("nested"), "commit", "--allow-empty", "-qm", "mine");
-  assert.equal(await since(() => {}), "nested/");
-  // On another commit the work can be a part of that.
-  git(path, "commit", "-qm", "feat: work", "--allow-empty");
-  assert.equal(await since(() => {}), undefined);
+  assert.equal(await since(() => {}), true);
 });

@@ -71,7 +71,7 @@ export const finishOf = (ctx, disposition, outcome) =>
         outcome = failure;
       }
     }
-    const notice = disposition === "stopped" ? publicStep(run.id, "result", "Epic stopped") : outcome;
+    let notice = disposition === "stopped" ? publicStep(run.id, "result", "Epic stopped") : outcome;
     let summary = null;
     let brief = null;
     const rest = plan?.rest?.trim() || null;
@@ -99,6 +99,13 @@ export const finishOf = (ctx, disposition, outcome) =>
       });
       if (summed.outcome === "done") brief = { done: summed.value.done, owner: summed.value.owner };
       summary = brief ? `${brief.done}\n\n${needs(brief.owner)}${summed.value.details}` : `(no summary: ${summed.notice})`;
+      // What that session changed there is work that nobody accepted, as in a loop. No other person has to answer for it.
+      const { left } = summed;
+      if (disposition === "passed" && left && (left.dirty || left.head !== platform.head)) {
+        disposition = "failed";
+        outcome = notice = `not passed: the session of the summary changed \`${PLATFORM}\` (${platform.head} to ${left.head}, ${left.dirty} uncommitted paths)`;
+      }
+      if (left?.branch === branch) platform.head = left.head;
     }
     // A passed epic waits for each changed repository. A failed build still reports its available drafts.
     let publication = "";

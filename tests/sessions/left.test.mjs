@@ -383,3 +383,34 @@ test("a commit in a worktree beside the session belongs to it until its end, and
     assert.deepEqual((await next(true)).beside[other.beside], other.at.checkout.at.beside[other.beside]);
   }
 });
+
+test("a draft that somebody deletes before the run can confirm the end of a failed session blocks the next attempt", async (t) => {
+  t.after(() => { delete commands.threads.writer; });
+  const { persist } = await import("../../workflows/src/sessions/persist.mjs");
+  // The draft is there from before the first attempt, or comes from it, and nobody can confirm the end of the last one at first.
+  for (const attempts of [1, 2]) {
+    const id = `draft-${attempts}`;
+    const { history, checkout, file, project } = paused(id);
+    if (attempts === 1) {
+      writeFileSync(file, "draft");
+      checkout.at = await tree(project).run();
+    }
+    let looks = 0, started = 0, updatedAt;
+    commands.threads.writer = () => started === attempts && ++looks === 1 ? refused("HTTP 503") : { threadId: "writer", activeRunId: null, status: "failed", updatedAt };
+    T3.agent = history.agent(() => {
+      if (++started > attempts) return { outcome: "done", value: "done", thread: { threadId: "next" } };
+      writeFileSync(file, "draft");
+      updatedAt = new Date(Date.now() - 4999).toISOString();
+      return { outcome: "failed", reason: "the agent's turn was cut short: the server went away", thread: { threadId: "writer" } };
+    });
+    T3.ask = () => Effect.succeed({ value: { choice: "again" } });
+    const going = history.run(persist("coder-1", (name, more, thread, since) => Effect.andThen(Effect.promise(async () => {
+      if (started !== attempts) return;
+      await setTimeout(20); // the clock of a file system ticks every few milliseconds
+      rmSync(file);
+    }), attempt(`${id}-run`, name, { client: "codex", preset: "coder", brief: "Paint it.", checkout: { ...checkout, since } })),
+    { runId: `${id}-run`, cwd: project, where: "", who: "" }));
+    await assert.rejects(going, /gone or changed/, id);
+    assert.equal(started, attempts);
+  }
+});

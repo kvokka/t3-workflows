@@ -168,7 +168,7 @@ test("what only a person can say of a cut setup and of the last CI pauses the pr
     }
     return on(file, args, options);
   };
-  assert.match(await advice(), /A script in \S+ ended at \S+, and notes there is newer\. Move your work away, then run t3 workflow resume abcd1234$/);
+  assert.match(await advice(), /A script in \S+ ended at \S+, and notes in \S+ is newer\. Move your work away, then run t3 workflow resume abcd1234$/);
   assert.match(await advice(), /Expected a clean program\/abcd1234 in .*\. Move your work away, then run t3 workflow resume abcd1234$/);
   assert.deepEqual([briefs, readFileSync(join(worktree, "notes"), "utf8")], [["milestone-1"], "mine"]);
   rmSync(join(worktree, "notes"));

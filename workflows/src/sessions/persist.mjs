@@ -91,7 +91,7 @@ export const persist = (name, start, tell, first) =>
     let since, tried = name;
     for (let n = 1; result.outcome === "failed"; n++) {
       const unstarted = !result.thread || result.reason?.startsWith("the agent could not be started: ");
-      const ran = result.thread && { ran: true, ...(result.left ? { left: result.left } : { ended: { name: tried, thread: result.thread.threadId } }) };
+      const ran = result.thread && { ran: true, ...(result.left ? { left: result.left } : { ended: { name: tried, thread: result.thread.threadId, from: result.earlier ?? since?.left } }) };
       since = { ...(ran || (result.earlier ? { ran: true, left: result.earlier } : since)), ...(unstarted && { commits: true }) };
       const { details, dead } = yield* step(`${name}/diagnosis-${n}`, { returns: Diagnosis, retry: READ_RETRY }, diagnosis(result));
       const kind = failureOf(result);

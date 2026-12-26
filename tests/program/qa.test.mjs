@@ -56,8 +56,8 @@ test("a result that arrives before its evidence is saved waits for that session,
   assert.equal((await s.check(at)).failed, false);
   assertPublished(qa);
   assert.deepEqual(events(), ["up"]);
-  // The checkout is checked at the configuration of the stand, before and after its start, on both sides of QA, and right around its session.
-  assert.equal(statuses, 8);
+  // The checkout is checked at the configuration of the stand, at its start, on both sides of QA, and right around its session.
+  assert.equal(statuses, 7);
 });
 
 test("an evidence file that is missing is captured again by a new session in a new folder", async (t) => {
@@ -92,7 +92,7 @@ test("a push of the evidence that failed is sent again from the saved commit: wi
   // The run goes on in a new container, whose temporary directory is empty.
   rmSync(temporary, { recursive: true });
   mkdirSync(temporary);
-  const { path, head } = fromText(s.journal.get("commit-shots-1-1").value);
+  const { path, head } = fromText(s.journal.get("commit-shots-1-1")).value;
   git(path, "config", "push.followTags", "true");
   git(path, "tag", "-am", "local", "local");
   writeFileSync(join(folder("qa-1-1"), "export.txt"), "changed after QA\n");
@@ -199,7 +199,7 @@ for (const [what, file, reason] of [["refuses", "refused.txt", /trailing space i
       return [{ ...states("pass")[0], shot: file, bytes: text.length }];
     };
     assert.equal((await s.check(at)).failed, false);
-    assert.match(s.journal.get("commit-shots-1-1").reason, reason);
+    assert.match(fromText(s.journal.get("commit-shots-1-1")).reason, reason);
     assertPublished(qa, file);
     assert.equal(readFileSync(join(folder("qa-1-1"), file), "utf8"), "CSV  \n");
   });

@@ -1,12 +1,13 @@
 // What a loop of an epic takes over from one that was cut short: its unfinished work, and nothing that came later.
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setTimeout } from "node:timers/promises";
 import { CRASH, sandbox } from "../support/repos.mjs";
 import { commands, git, records, refused } from "../support/runtime.mjs";
 
+const { toText } = await import("../../workflows/src/engine/step.mjs");
 const { ciLogs } = await import("../../workflows/src/engine/files.mjs");
 const { tree } = await import("../../workflows/src/git/tree.mjs");
 const { checksOf, ciOf } = await import("../../workflows/src/ci/ci.mjs");
@@ -58,9 +59,12 @@ test("uncommitted work of a coder that is gone after its cancelled script waits 
   await ciOf(1, { logs: ciLogs("cut"), setup: { worktree, branch: "main" }, budgets: { ci: 30 }, run: "cut", at: kept, ci: "true" }).run();
   cancelled([{ ...script, name: "ci-1" }], kept);
   rmSync(join(worktree, "draft"));
-  const said = await goOn().then(assert.fail, ({ message }) => message);
-  assert.match(said, /a part of the work that it had left uncommitted in \S+ is gone or changed/);
-  accept(said);
+  for (const file of readdirSync(ciLogs("cut"), { recursive: true }).filter((name) => name.endsWith(".ended")).concat("none")) {
+    const said = await goOn().then(assert.fail, ({ message }) => message);
+    assert.match(said, /a part of the work that the run had left uncommitted in \S+ before is gone or changed/);
+    if (file !== "none") rmSync(join(ciLogs("cut"), file)); // and now where nobody can tell the end of the script
+    else accept(said);
+  }
   assert.equal((await goOn()).dirty, 0);
 });
 
@@ -179,5 +183,96 @@ test("an edit of a draft by the cancelled coder goes on with the next loop, and 
   assert.deepEqual(await goOn(), await tree(worktree).run());
   await setTimeout(20);
   rmSync(join(worktree, "draft"));
-  await assert.rejects(goOn(), /a part of the work that it had left uncommitted in \S+ is gone or changed/);
+  await assert.rejects(goOn(), /a part of the work that the run had left uncommitted in \S+ before is gone or changed/);
+});
+
+const cutAfter = () => {
+  commands.threads.writer = { threadId: "writer", status: "interrupted", activeRunId: null, updatedAt: new Date(Date.now() - 4999).toISOString() };
+  return [{ name: "coder-2", kind: "agent", status: "cancelled", threadId: "writer" }];
+};
+
+test("a draft lost from the index after the coder stopped waits for its author", async () => {
+  write("fixture", "draft");
+  git(worktree, "add", "fixture");
+  write("fixture", "baseline");
+  const kept = await tree(worktree).run();
+  assert.equal(git(worktree, "show", ":fixture"), "draft");
+  cancelled(cutAfter(), kept);
+  await setTimeout(20);
+  git(worktree, "restore", "--staged", "fixture");
+  assert.equal((await tree(worktree).run()).dirty, 0);
+  await assert.rejects(goOn(), /cut short/);
+});
+
+test("a commit of another file does not hide a later loss of a draft", async () => {
+  write("draft", "work");
+  const kept = await tree(worktree).run();
+  write("fixture", "feature");
+  git(worktree, "commit", "-qam", "feat: feature");
+  cancelled(cutAfter(), kept);
+  await setTimeout(20);
+  rmSync(join(worktree, "draft"));
+  await assert.rejects(goOn(), /cut short/);
+});
+
+test("a person who unstages an added file after a cancelled coder must answer for it", async () => {
+  write("報告 file", "draft");
+  git(worktree, "add", "報告 file");
+  const kept = await tree(worktree).run();
+  cancelled(cutAfter(), kept);
+  await setTimeout(20);
+  git(worktree, "restore", "--staged", "報告 file");
+  await assert.rejects(goOn(), /cut short/);
+});
+
+test("the next loop keeps a draft that the cancelled summary changed", async () => {
+  write("draft", "first");
+  const kept = await tree(worktree).run();
+  write("draft", "from summary");
+  const [agent] = cutAfter();
+  cancelled([{ name: "keep-ci-1", kind: "step", status: "completed" }, { ...agent, name: "summary" }], kept);
+  assert.deepEqual(await goOn(), await tree(worktree).run());
+});
+
+test("a cancellation after coder-2/left still protects the draft it recorded", async () => {
+  write("draft", "work");
+  const [agent] = cutAfter();
+  cancelled([{ ...agent, status: "completed" }, { name: "coder-2/idle", kind: "step", status: "completed" },
+    { name: "coder-2/left", kind: "step", status: "completed", result: toText(await tree(worktree).run()) }]);
+  await setTimeout(20);
+  rmSync(join(worktree, "draft"));
+  await assert.rejects(goOn(), /cut short|Put the files/);
+});
+
+test("a rename that a person unstages after the coder is visible under the new name", async () => {
+  git(worktree, "mv", "fixture", "定 価");
+  write("fixture", "baseline");
+  const kept = await tree(worktree).run();
+  assert.match(git(worktree, "diff", "--cached", "--name-status"), /^R100/);
+  cancelled(cutAfter(), kept);
+  await setTimeout(20);
+  git(worktree, "restore", "--staged", ".");
+  await assert.rejects(goOn(), /cut short/);
+});
+
+test("a late loss of a draft whose folder is no text still blocks the next loop", async () => {
+  const folder = Buffer.concat([Buffer.from(worktree + "/"), Buffer.from([0xe9])]);
+  mkdirSync(folder);
+  const draft = Buffer.concat([folder, Buffer.from("/draft")]);
+  writeFileSync(draft, "work");
+  const kept = await tree(worktree).run();
+  cancelled(cutAfter(), kept);
+  await setTimeout(20);
+  rmSync(draft);
+  await assert.rejects(goOn(), /cut short/);
+});
+
+test("the next loop keeps a link the cancelled coder pointed at its own checkout", async () => {
+  const link = join(worktree, "latest");
+  symlinkSync("old", link);
+  const kept = await tree(worktree).run();
+  rmSync(link);
+  symlinkSync(".", link);
+  cancelled(cutAfter(), kept);
+  assert.deepEqual(await goOn(), await tree(worktree).run());
 });

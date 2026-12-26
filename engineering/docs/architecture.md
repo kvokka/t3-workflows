@@ -167,14 +167,15 @@ step has paused while another session of it still works. Days later a person can
 | Script | The time of the file `<trace>.ended`. The shell that holds the locks makes it right after the script, also when somebody killed the script or it reached its limit. `<trace>.begun` shows that it began. For CI, the trace lies beside the log, whose path the store gets before the shell starts. `traceOf` in `engine/exec.mjs` reads them |
 | Setup of a new worktree | The end of its last script. The files `t3-setup` with the state before a script and the trace `t3-setup-script` lie in the private Git directory. Before the first script, the time of the file `t3-workflow` counts, which follows the hook of the project |
 
-A newer change belongs to somebody else. Functions in `git/tree.mjs` look for one:
+A newer change belongs to somebody else. `changedAfter` in `runs/ownership.mjs` looks for one after a session, after a script, and
+after a loop that somebody cancelled. It asks these functions of `git/tree.mjs`:
 
 - `newerPath` asks the file system about each uncommitted path and its folders. A folder that somebody moved keeps
   the times of its files. The files of a submodule have a repository of their own, so a changed submodule always counts as
   newer.
-- `goneSince` looks for uncommitted work of the run that disappeared or changed. Git doesn't list such a path any more, so
-  `tree` keeps the path beside the digest of each uncommitted file. The time of the file counts, or that of the folder of a
-  deleted one. A coder can take the output of CI away, and the run then asks nobody.
+- `lost` looks for uncommitted work of the run that disappeared or changed. Git doesn't list such a path any more, so `tree`
+  keeps the path beside the digest of each uncommitted file. The time of the file counts, that of the folder of a deleted
+  one, or that of the index for staged work. A coder can take the output of CI away, and the run then asks nobody.
 - `headAt` finds the commit where `HEAD` stood. The time of a commit says nothing of this, since a branch can move to an old
   one. Each move writes the file of the branch or of `HEAD`. With an older time on them, nothing has moved. If not, or where
   Git keeps the branches of all worktrees in shared files, its log of `HEAD` decides. It has to list its dates in order.
@@ -207,13 +208,17 @@ Nobody of a loop writes during a review, nor after its summary. A change at that
 A run keeps the state of a checkout after each session and script. Every step that relies on the checkout first compares it
 with that state, by `asRecorded` in `runs/ownership.mjs`, and goes on with what this gives. The rules for a branch, a base,
 or a clean tree judge the work of the run itself and come after that. A coder that switches the branch ends its loop, an
-architect gets its branch back, and neither turns into a question to a person. The tests `loop/anytime`,
-`program/anytime`, and `program/stand-anytime` change the checkout before any step of a run.
+architect gets its branch back, and neither turns into a question to a person. The tests `loop/anytime`, `epic/result`,
+`program/anytime`, and `program/stand-anytime` change the checkout before each step of a run.
 
-The run asks nobody about its own changes. The step of a script returns the state that the script left, and the next steps
-compare with this. The last CI of an epic and the start of a stand do so as well. A step that changes a checkout can run a
-second time after a stop. It then has to recognize the work of its first attempt, so a `drop` also looks into the stash. The
-tests `loop/stopped` and `program/stopped` stop the server after any step and need the run to go on without a person.
+The run asks nobody about its own changes. The step of a script returns the state that the script left, also for the last CI of
+an epic, and the next steps compare with this. An epic whose summary changed the platform ends as failed. A step that
+changes a checkout can run a second time after a stop, and then goes on from the work of its first attempt. The tests
+`loop/stopped`, `epic/result`, and `program/stopped` stop the server after each step and need the run to go on without a
+person.
+
+After a `drop`, everything that nobody committed in the worktrees of a milestone goes to the stash of its branch, also what a
+person left there. The choice says so. Nothing of the milestone goes on, so no lost work can pass a review there.
 
 Some errors wait for a person. The run has to pause there, because `t3 workflow resume` takes a paused run alone. `forPerson`
 in `engine/step.mjs` marks such an error. With `asks`, `step.try` pauses the run at it and returns all other failures. T3 doesn't

@@ -7,7 +7,7 @@ import { afterOthers, exec, traceOf } from "../engine/exec.mjs";
 import { forPerson, step, tryPromise, withAdvice } from "../engine/step.mjs";
 import { commonDir, git as read, isAncestor, optional } from "../git/read.mjs";
 import { worktreesIn } from "../git/registry.mjs";
-import { git, goneSince, headAt, lacks, newerPath, stillAt, tree } from "../git/tree.mjs";
+import { git, headAt, lacks, lost as wentAfter, newerPath, stillAt, tree } from "../git/tree.mjs";
 import { acceptanceOf, binding, byKey, settled, showRun, SOON } from "./runs.mjs";
 
 export const worktrees = (path) => tryPromise(() => worktreesIn(path));
@@ -61,7 +61,7 @@ export const verifyMade = (path, creator) => Effect.gen(function* () {
 });
 
 export const ancestor = (path, from, to) => tryPromise(() => isAncestor(path, from, to));
-export const DETACHED = "(detached)"; // the branch in the status of Git
+const DETACHED = "(detached)"; // the branch in the status of Git
 // Whether Git is in the middle of a rebase of `branch` there. It then has no branch checked out and keeps the name aside.
 const rebasing = (worktree, branch) => Effect.gen(function* () {
   for (const state of ["rebase-merge", "rebase-apply"]) {
@@ -121,10 +121,27 @@ export const unlessMoved = (look, effect) => Effect.catch(effect, (cause) => cau
 // that somebody has just edited, and the run would keep that.
 export const whileThere = (look, effect) => Effect.flatMap(unlessMoved(look, effect), (value) => Effect.as(look, value));
 
+// What shows that somebody changed the checkout `worktree` after the time `end`, in milliseconds, in the words of an error; null for
+// nothing. `found`: as it is now. `at`: as the run knew it before the work that ended then, as far as it did. `files`: only what is
+// uncommitted there matters.
+const gone = (where) => `a part of the work that the run had left uncommitted ${where} before is gone or changed`;
+export const changedAfter = (worktree, found, at, end, files) => Effect.gen(function* () {
+  const path = yield* newerPath(worktree, end);
+  if (path) return `${path} in ${worktree} is newer`;
+  if (yield* wentAfter(worktree, found, at, end)) return gone(`in ${worktree}`);
+  if (files) return null;
+  const { head, now, switched } = yield* headAt(worktree, end);
+  // Where Git doesn't show it, that work can have left the commit it began at. Then nobody's commit is there.
+  const stood = head ?? (at?.head === now ? now : undefined);
+  if (stood !== now || now !== found.head)
+    return head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then. It is at ${now} now`;
+  return at?.branch && at.branch !== found.branch && (switched ?? found.branch !== DETACHED) ? `${worktree} can have gone from ${at.branch} to ${found.branch} since` : null;
+});
+
 // The checkout after a script of the run `id` whose step has no result, by the `trace` of that script. `at`: the checkout as
-// the script found it. Its files stay there, and nobody can tell them from what a person made meanwhile. What is newer than
-// its end can belong to somebody else, and so can a commit. Without that end the same goes for every change. `clean`: the
-// next attempt needs a clean checkout at the same commit, so nobody can leave a change there to the run.
+// the script found it. Whatever the script did until its end is the run's own. Without that end nobody can tell its files from
+// those of a person. `clean`: the next attempt needs a clean checkout at the same commit, so nobody can leave a change there to the
+// run.
 export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(function* () {
   const { worktree } = place;
   yield* asLeft(id, privateDir(worktree)); // the script can outlive its worker
@@ -133,34 +150,31 @@ export const afterScript = (id, { clean, ...place }, at, trace) => Effect.gen(fu
   const { yes, command } = clean ? {} : yield* acceptanceOf(id, worktree, { left: at, current: found });
   if (yes) return found;
   const { ended } = yield* traceOf(trace);
-  const late = ended === undefined ? null : yield* newerPath(worktree, ended);
-  // The script itself can have taken away what the run had left uncommitted, until its end.
-  const gone = ended === undefined ? lacks(found, at) : yield* goneSince(worktree, found, at, ended);
+  let why;
+  if (found.head !== at.head && ended === undefined) why = `Expected ${worktree} at ${at.head} after a script, found ${found.head}`;
+  else if (ended !== undefined) {
+    // A script leaves HEAD alone, and whoever moved it can have moved it back.
+    const change = yield* changedAfter(worktree, found, at, ended, found.head === at.head);
+    why = change && `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${change}`;
+  } else if (lacks(found, at)) why = `A script in ${worktree} was cut short, and ${gone("there")}, by the script or by somebody else`;
   // Without an uncommitted path nobody has anything to lose there.
-  if (found.head === at.head && !gone && (!found.dirty || (ended !== undefined && !late))) return found;
-  const why = found.head !== at.head ? `Expected ${worktree} at ${at.head} after a script, found ${found.head}`
-    : late ? `A script in ${worktree} ended at ${new Date(ended).toISOString()}, and ${late} there is newer`
-    : gone ? `The run had left uncommitted work in ${worktree} before a script. A part of it is gone or changed, ${ended === undefined ? "by the script or by somebody else" : `after that script ended at ${new Date(ended).toISOString()}`}`
-    : `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
+  else if (found.dirty) why = `A script in ${worktree} was cut short, so its ${found.dirty} uncommitted paths can be of the script or of somebody else`;
+  if (!why) return found;
   return yield* Effect.fail(forPerson(new Error(`${why}. ${moveAway(id, command)}`)));
 });
 
 // The same for the checkout `found` that the run `self` takes over from the run `id`, which was cut short. `at`: as that one last
 // knew it. `end`: of its last session or script there, in milliseconds, null where nobody can tell. A session can have committed.
 export const afterCut = (self, worktree, found, { run: id, at, end }) => Effect.gen(function* () {
-  const gone = end === null ? lacks(found, at) : yield* goneSince(worktree, found, at, end);
-  if (isDeepStrictEqual(found, at) || (!found.dirty && !gone && found.head === at?.head)) return;
+  if (isDeepStrictEqual(found, at)) return;
   // The clean-up of that run can come after this word, so it has a place of its own.
   const { yes, command } = yield* acceptanceOf(`after-${id}`, worktree, { left: at, current: found });
   if (yes) return;
-  const path = end === null ? null : yield* newerPath(worktree, end);
-  const { head, now } = end === null ? {} : yield* headAt(worktree, end);
-  if (end !== null && !gone && !path && head === now && now === found.head) return;
-  const why = gone && !path && head === now ? `a part of the work that it had left uncommitted in ${worktree} is gone or changed`
-    : end === null ? `nobody can tell its work in ${worktree} from that of somebody else`
-    : path ? `${path} in ${worktree} is newer`
-    : head ? `HEAD in ${worktree} stood at ${head} then, and at ${now} since` : `Git does not show where HEAD in ${worktree} stood then`;
-  return yield* Effect.fail(forPerson(new Error(`The run ${id} was cut short${end === null ? "" : ` at ${new Date(end).toISOString()}`}, and ${why}. ` +
+  const change = end !== null ? yield* changedAfter(worktree, found, at, end)
+    : lacks(found, at) ? gone(`in ${worktree}`)
+    : found.dirty || found.head !== at?.head ? `nobody can tell its work in ${worktree} from that of somebody else` : null;
+  if (!change) return;
+  return yield* Effect.fail(forPerson(new Error(`The run ${id} was cut short${end === null ? "" : ` at ${new Date(end).toISOString()}`}, and ${change}. ` +
     `Move your work away, then run t3 workflow resume ${self}. If all of it belongs to that run, first run ${command}`)));
 });
 
