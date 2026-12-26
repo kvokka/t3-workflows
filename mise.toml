@@ -16,6 +16,7 @@ lychee = "0.24.2"
 
 [env]
 _.path = ["{{config_root}}/node_modules/.bin"]
+CI_BUDGET_SECONDS = { default = "600" }
 
 [task_config]
 includes = ["tasks.toml"]

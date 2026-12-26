@@ -10,7 +10,7 @@ run = [
 
 [check]
 description = "Run every check of the project within its time budget and report all failures"
-run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS:-300}s" lint ::: structure ::: unused ::: actions ::: audit ::: docs ::: test ::: trial'
+run = 'mise run --continue-on-error --timeout "${CI_BUDGET_SECONDS}s" lint ::: structure ::: unused ::: actions ::: audit ::: docs ::: test ::: trial'
 
 [lint]
 description = "Check the JavaScript for mistakes and files over 500 lines"

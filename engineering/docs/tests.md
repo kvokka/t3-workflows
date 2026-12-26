@@ -26,8 +26,8 @@ mise run setup
 It installs the packages of the checks and of the workflows. The pinned tools, T3 included, come from `mise.toml`. The
 system must supply `git`, `flock`, `timeout`, and `tail`.
 
-To run every check, use `mise run check`. It stops at `CI_BUDGET_SECONDS`, 300 seconds unless your environment sets
-another value. It reports all failures together. GitHub Actions runs the same command. For the task behind each check,
+To run every check, use `mise run check`. It stops at `CI_BUDGET_SECONDS`, [600 seconds](decisions.md#time-for-the-checks) unless your
+environment sets another value. It reports all failures together. GitHub Actions runs the same command. For the task behind each check,
 see [tasks.toml](../../tasks.toml).
 
 ## Run the tests

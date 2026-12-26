@@ -76,6 +76,14 @@ belongs to the T3 workflows and leaves general rules out.
 A copied rule and its original drift apart. Leave a rule that the plugin gives a session out of the prompts, and link to
 the plugin where a reader needs it.
 
+### Time for the checks
+
+👑 `mise run check` of this repository may take 600 seconds. `mise.toml` sets this as `CI_BUDGET_SECONDS`.
+
+🧩 The runners of GitHub differ in speed, and other work can take the processors of a development machine. Under the earlier limit of 300
+seconds, the same commit passed or ran out of time. The [default of the workflows](../../docs/connect.md#change-the-time-limits) for other projects
+stays at 300 seconds, and that for one test at 20.
+
 ### Language
 
 👑 Texts that the owner reads as an agent wrote them use the owner's language. Everything else uses English.
